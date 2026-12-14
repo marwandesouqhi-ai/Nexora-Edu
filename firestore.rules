@@ -1,0 +1,705 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Default deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HARDENED HELPERS ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // Bootstrapped Platform Owner verified by both email AND email_verified == true
+    function isPlatformOwner() {
+      return isSignedIn() &&
+             request.auth.token.email == 'marwandesouqhi@gmail.com' &&
+             request.auth.token.email_verified == true;
+    }
+
+    // Active Assistant RBAC helpers (path uses ONLY request.auth.uid, safe for list & get)
+    function hasStaffDoc() {
+      return isSignedIn() &&
+             exists(/databases/$(database)/documents/staff_access/$(request.auth.uid));
+    }
+
+    function staffData() {
+      return get(/databases/$(database)/documents/staff_access/$(request.auth.uid)).data;
+    }
+
+    function isActiveAssistantOf(tId) {
+      return hasStaffDoc() &&
+             staffData().active == true &&
+             staffData().teacherId == tId;
+    }
+
+    function assistantCanScanQr(tId) {
+      return isActiveAssistantOf(tId) && staffData().canScanQr == true;
+    }
+
+    function assistantCanManageStudents(tId) {
+      return isActiveAssistantOf(tId) && staffData().canManageStudents == true;
+    }
+
+    function assistantCanManageSubscriptions(tId) {
+      return isActiveAssistantOf(tId) && staffData().canManageSubscriptions == true;
+    }
+
+    function assistantCanSendGroupMessages(tId) {
+      return isActiveAssistantOf(tId) && staffData().canSendGroupMessages == true;
+    }
+
+    // --- ENTITY VALIDATION BLUEPRINTS ---
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             (data.accountMode in ['TEACHER', 'ASSISTANT', 'STUDENT', 'GUARDIAN'] ||
+              (data.accountMode == 'PLATFORM_OWNER' && isPlatformOwner())) &&
+             // Strict Web Portal Policy: STUDENT & GUARDIAN MUST have webPortalAllowed == false
+             (!('webPortalAllowed' in data) ||
+              (data.webPortalAllowed is bool &&
+               ((data.accountMode in ['STUDENT', 'GUARDIAN'] && data.webPortalAllowed == false) ||
+                (data.accountMode in ['PLATFORM_OWNER', 'TEACHER', 'ASSISTANT'] && data.webPortalAllowed == true)))) &&
+             (!('subject' in data) || data.subject == null || (data.subject is string && data.subject.size() <= 80)) &&
+             (!('phone' in data) || data.phone == null || (data.phone is string && data.phone.size() <= 30)) &&
+             (!('workspaceCode' in data) || data.workspaceCode == null || (data.workspaceCode is string && data.workspaceCode.size() <= 24)) &&
+             (!('assignedTeacherId' in data) || data.assignedTeacherId == null || (data.assignedTeacherId is string && data.assignedTeacherId.size() <= 128)) &&
+             (!('assignedTeacherName' in data) || data.assignedTeacherName == null || (data.assignedTeacherName is string && data.assignedTeacherName.size() <= 80)) &&
+             (!('assistantCode' in data) || data.assistantCode == null || (data.assistantCode is string && data.assistantCode.size() <= 24)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidTeacherWorkspace(data) {
+      return data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
+             data.teacherName is string && data.teacherName.size() >= 1 && data.teacherName.size() <= 80 &&
+             data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 80 &&
+             (!('teacherPhone' in data) || data.teacherPhone == null || (data.teacherPhone is string && data.teacherPhone.size() <= 30)) &&
+             data.workspaceCode is string && data.workspaceCode.size() >= 4 && data.workspaceCode.size() <= 20 && data.workspaceCode.matches('^[A-Z0-9\\-]+$') &&
+             data.status in ['ACTIVE', 'SUSPENDED'] &&
+             (!('ownerUid' in data) || data.ownerUid == null || (data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidWorkspaceKey(data) {
+      return data.teacherId is string && data.teacherId.size() >= 1 && data.teacherId.size() <= 128 &&
+             data.keyMaterial is string && data.keyMaterial.size() >= 32 && data.keyMaterial.size() <= 128 &&
+             data.algorithm == 'AES-256-GCM' &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAssistantCode(data) {
+      return data.teacherId is string && data.teacherId.size() >= 1 && data.teacherId.size() <= 128 &&
+             data.teacherName is string && data.teacherName.size() >= 1 && data.teacherName.size() <= 80 &&
+             data.assistantName is string && data.assistantName.size() >= 1 && data.assistantName.size() <= 80 &&
+             (!('assistantPhone' in data) || data.assistantPhone == null || (data.assistantPhone is string && data.assistantPhone.size() <= 30)) &&
+             data.assistantCode is string && data.assistantCode.size() >= 4 && data.assistantCode.size() <= 20 && data.assistantCode.matches('^[A-Z0-9\\-]+$') &&
+             data.canScanQr is bool &&
+             data.canManageStudents is bool &&
+             data.canManageSubscriptions is bool &&
+             data.canSendGroupMessages is bool &&
+             (!('claimedByUid' in data) || data.claimedByUid == null || (data.claimedByUid is string && data.claimedByUid.size() >= 1 && data.claimedByUid.size() <= 128)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidStaffAccess(data) {
+      return data.assistantUid is string && data.assistantUid.size() >= 1 && data.assistantUid.size() <= 128 &&
+             data.teacherId is string && data.teacherId.size() >= 1 && data.teacherId.size() <= 128 &&
+             data.teacherName is string && data.teacherName.size() >= 1 && data.teacherName.size() <= 80 &&
+             data.assistantName is string && data.assistantName.size() >= 1 && data.assistantName.size() <= 80 &&
+             (!('assistantPhone' in data) || data.assistantPhone == null || (data.assistantPhone is string && data.assistantPhone.size() <= 30)) &&
+             data.assistantCode is string && data.assistantCode.size() >= 4 && data.assistantCode.size() <= 20 && data.assistantCode.matches('^[A-Z0-9\\-]+$') &&
+             data.active is bool &&
+             data.canScanQr is bool &&
+             data.canManageStudents is bool &&
+             data.canManageSubscriptions is bool &&
+             data.canSendGroupMessages is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidStudent(data) {
+      return data.teacherId is string && data.teacherId.size() >= 1 && data.teacherId.size() <= 128 &&
+             data.teacherName is string && data.teacherName.size() >= 1 && data.teacherName.size() <= 80 &&
+             data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 100 &&
+             data.gradeLevel is string && data.gradeLevel.size() >= 1 && data.gradeLevel.size() <= 60 &&
+             data.groupName is string && data.groupName.size() >= 1 && data.groupName.size() <= 60 &&
+             (!('phone' in data) || data.phone == null || (data.phone is string && data.phone.size() <= 300)) &&
+             (!('guardianPhone' in data) || data.guardianPhone == null || (data.guardianPhone is string && data.guardianPhone.size() <= 300)) &&
+             data.monthlyFee is number && data.monthlyFee >= 0 && data.monthlyFee <= 1000000 &&
+             data.currency is string && data.currency.size() >= 1 && data.currency.size() <= 10 &&
+             data.joinCode is string && data.joinCode.size() >= 4 && data.joinCode.size() <= 20 && data.joinCode.matches('^[A-Z0-9\\-]+$') &&
+             (!('guardianCode' in data) || data.guardianCode == null || (data.guardianCode is string && data.guardianCode.size() >= 4 && data.guardianCode.size() <= 20 && data.guardianCode.matches('^[A-Z0-9\\-]+$'))) &&
+             data.status in ['ACTIVE', 'INACTIVE'] &&
+             (!('notes' in data) || data.notes == null || (data.notes is string && data.notes.size() <= 1200)) &&
+             (!('encrypted' in data) || data.encrypted == null || data.encrypted is bool) &&
+             (!('studentUid' in data) || data.studentUid == null || (data.studentUid is string && data.studentUid.size() >= 1 && data.studentUid.size() <= 128)) &&
+             (!('guardianUid' in data) || data.guardianUid == null || (data.guardianUid is string && data.guardianUid.size() >= 1 && data.guardianUid.size() <= 128)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidInviteCode(data) {
+      return data.teacherId is string && data.teacherId.size() >= 1 && data.teacherId.size() <= 128 &&
+             data.teacherName is string && data.teacherName.size() >= 1 && data.teacherName.size() <= 80 &&
+             data.studentId is string && isValidId(data.studentId) &&
+             data.gradeLevel is string && data.gradeLevel.size() >= 1 && data.gradeLevel.size() <= 60 &&
+             data.groupName is string && data.groupName.size() >= 1 && data.groupName.size() <= 60 &&
+             (!('claimedByUid' in data) || data.claimedByUid == null || (data.claimedByUid is string && data.claimedByUid.size() >= 1 && data.claimedByUid.size() <= 128)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSubscription(data) {
+      return data.teacherId is string && data.teacherId.size() >= 1 && data.teacherId.size() <= 128 &&
+             data.studentId is string && isValidId(data.studentId) &&
+             data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 100 &&
+             data.groupName is string && data.groupName.size() >= 1 && data.groupName.size() <= 60 &&
+             (!('studentUid' in data) || data.studentUid == null || (data.studentUid is string && data.studentUid.size() >= 1 && data.studentUid.size() <= 128)) &&
+             (!('guardianUid' in data) || data.guardianUid == null || (data.guardianUid is string && data.guardianUid.size() >= 1 && data.guardianUid.size() <= 128)) &&
+             data.monthKey is string && data.monthKey.size() == 7 && data.monthKey.matches('^[0-9]{4}-[0-9]{2}$') &&
+             data.monthLabel is string && data.monthLabel.size() >= 1 && data.monthLabel.size() <= 40 &&
+             data.amount is number && data.amount >= 0 && data.amount <= 1000000 &&
+             data.paidAmount is number && data.paidAmount >= 0 && data.paidAmount <= 1000000 &&
+             data.currency is string && data.currency.size() >= 1 && data.currency.size() <= 10 &&
+             data.status in ['PAID', 'PARTIAL', 'UNPAID'] &&
+             (!('paymentMethod' in data) || data.paymentMethod == null || data.paymentMethod in ['CASH', 'WALLET', 'TRANSFER']) &&
+             (!('paidDateLabel' in data) || data.paidDateLabel == null || (data.paidDateLabel is string && data.paidDateLabel.size() <= 30)) &&
+             (!('notes' in data) || data.notes == null || (data.notes is string && data.notes.size() <= 300)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAttendance(data) {
+      return data.teacherId is string && data.teacherId.size() >= 1 && data.teacherId.size() <= 128 &&
+             data.studentId is string && isValidId(data.studentId) &&
+             data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 100 &&
+             data.groupName is string && data.groupName.size() >= 1 && data.groupName.size() <= 60 &&
+             (!('studentUid' in data) || data.studentUid == null || (data.studentUid is string && data.studentUid.size() >= 1 && data.studentUid.size() <= 128)) &&
+             (!('guardianUid' in data) || data.guardianUid == null || (data.guardianUid is string && data.guardianUid.size() >= 1 && data.guardianUid.size() <= 128)) &&
+             data.dateKey is string && data.dateKey.size() == 10 && data.dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+             data.status in ['PRESENT', 'LATE', 'ABSENT', 'EXCUSED'] &&
+             (!('checkInTime' in data) || data.checkInTime == null || (data.checkInTime is string && data.checkInTime.size() <= 20)) &&
+             (!('checkOutTime' in data) || data.checkOutTime == null || (data.checkOutTime is string && data.checkOutTime.size() <= 20)) &&
+             data.recordedBy in ['TEACHER', 'ASSISTANT', 'STUDENT'] &&
+             (!('notes' in data) || data.notes == null || (data.notes is string && data.notes.size() <= 300)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidGroupAnnouncement(data) {
+      return data.teacherId is string && data.teacherId.size() >= 1 && data.teacherId.size() <= 128 &&
+             data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128 &&
+             data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80 &&
+             data.senderRole in ['TEACHER', 'ASSISTANT', 'PLATFORM_OWNER'] &&
+             data.groupName is string && data.groupName.size() >= 1 && data.groupName.size() <= 60 &&
+             (!('gradeLevel' in data) || data.gradeLevel == null || (data.gradeLevel is string && data.gradeLevel.size() <= 60)) &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.body is string && data.body.size() >= 1 && data.body.size() <= 2000 &&
+             data.recipientUids is list && data.recipientUids.size() <= 500 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSupportTicket(data) {
+      return data.reporterUid is string && data.reporterUid.size() >= 1 && data.reporterUid.size() <= 128 &&
+             data.reporterName is string && data.reporterName.size() >= 1 && data.reporterName.size() <= 80 &&
+             data.reporterEmail is string && data.reporterEmail.size() <= 120 &&
+             data.reporterRole in ['PLATFORM_OWNER', 'TEACHER', 'ASSISTANT', 'STUDENT', 'GUARDIAN'] &&
+             (!('affiliatedTeacherId' in data) || data.affiliatedTeacherId == null || (data.affiliatedTeacherId is string && data.affiliatedTeacherId.size() <= 128)) &&
+             (!('affiliatedTeacherName' in data) || data.affiliatedTeacherName == null || (data.affiliatedTeacherName is string && data.affiliatedTeacherName.size() <= 80)) &&
+             (!('affiliatedStudentName' in data) || data.affiliatedStudentName == null || (data.affiliatedStudentName is string && data.affiliatedStudentName.size() <= 100)) &&
+             (!('affiliatedGroupName' in data) || data.affiliatedGroupName == null || (data.affiliatedGroupName is string && data.affiliatedGroupName.size() <= 60)) &&
+             data.category in ['TECHNICAL', 'ACCOUNT', 'ATTENDANCE_QR', 'SUBSCRIPTION', 'OTHER'] &&
+             data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 120 &&
+             data.description is string && data.description.size() >= 1 && data.description.size() <= 2000 &&
+             data.status in ['OPEN', 'IN_PROGRESS', 'RESOLVED'] &&
+             (!('ownerReply' in data) || data.ownerReply == null || (data.ownerReply is string && data.ownerReply.size() <= 2000)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // --- 1. USERS COLLECTION ---
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isPlatformOwner());
+      allow list: if isPlatformOwner();
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'accountMode', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'accountMode', 'webPortalAllowed', 'subject', 'phone', 'workspaceCode', 'assignedTeacherId', 'assignedTeacherName', 'assistantCode', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       (request.auth.uid == userId || isPlatformOwner()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'accountMode', 'webPortalAllowed', 'subject', 'phone', 'workspaceCode', 'assignedTeacherId', 'assignedTeacherName', 'assistantCode', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isPlatformOwner());
+    }
+
+    // --- 1B. WEB PORTAL ACCESS GATE (BLOCKS STUDENT & GUARDIAN UIDS FROM WEB) ---
+    match /web_portal_sessions/{uid} {
+      allow get, create, update: if isSignedIn() &&
+                                    isValidId(uid) &&
+                                    request.auth.uid == uid &&
+                                    exists(/databases/$(database)/documents/users/$(uid)) &&
+                                    get(/databases/$(database)/documents/users/$(uid)).data.accountMode in ['PLATFORM_OWNER', 'TEACHER', 'ASSISTANT'] &&
+                                    get(/databases/$(database)/documents/users/$(uid)).data.webPortalAllowed == true;
+      allow list, delete: if false;
+    }
+
+    // --- 2. PLATFORM OWNER -> TEACHER WORKSPACES ---
+    match /teacher_workspaces/{workspaceCode} {
+      allow get: if isSignedIn() && isValidId(workspaceCode);
+      allow list: if isPlatformOwner() ||
+                     (isSignedIn() && 'ownerUid' in existing() && existing().ownerUid == request.auth.uid);
+
+      allow create: if isPlatformOwner() &&
+                       isValidId(workspaceCode) &&
+                       incoming().createdByUid == request.auth.uid &&
+                       incoming().workspaceCode == workspaceCode &&
+                       !('ownerUid' in incoming()) &&
+                       incoming().keys().hasAll(['createdByUid', 'teacherName', 'subject', 'workspaceCode', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['createdByUid', 'teacherName', 'subject', 'teacherPhone', 'workspaceCode', 'status', 'createdAt', 'updatedAt']) &&
+                       isValidTeacherWorkspace(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(workspaceCode) &&
+                       isValidTeacherWorkspace(incoming()) &&
+                       incoming().createdByUid == existing().createdByUid &&
+                       incoming().workspaceCode == existing().workspaceCode &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         (isPlatformOwner() &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['teacherName', 'subject', 'teacherPhone', 'status', 'updatedAt'])) ||
+                         (existing().status == 'ACTIVE' &&
+                          !('ownerUid' in existing()) &&
+                          'ownerUid' in incoming() &&
+                          incoming().ownerUid == request.auth.uid &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['ownerUid', 'updatedAt']))
+                       );
+
+      allow delete: if isPlatformOwner() && isValidId(workspaceCode);
+    }
+
+    // --- 3. PER-TEACHER AES-256-GCM KEY VAULT ---
+    match /workspace_keys/{teacherId} {
+      allow get: if isSignedIn() &&
+                    isValidId(teacherId) &&
+                    (request.auth.uid == teacherId ||
+                     assistantCanManageStudents(teacherId) ||
+                     isPlatformOwner());
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+                       isValidId(teacherId) &&
+                       request.auth.uid == teacherId &&
+                       incoming().teacherId == request.auth.uid &&
+                       incoming().keys().hasAll(['teacherId', 'keyMaterial', 'algorithm', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['teacherId', 'keyMaterial', 'algorithm', 'createdAt', 'updatedAt']) &&
+                       isValidWorkspaceKey(incoming());
+
+      allow update, delete: if false;
+    }
+
+    // --- 3B. ASSISTANT INVITE CODES ---
+    match /assistant_codes/{assistantCode} {
+      allow get: if isSignedIn() && isValidId(assistantCode);
+      allow list: if isPlatformOwner() || (isSignedIn() && existing().teacherId == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+                       isValidId(assistantCode) &&
+                       (incoming().teacherId == request.auth.uid || isPlatformOwner()) &&
+                       incoming().assistantCode == assistantCode &&
+                       !('claimedByUid' in incoming()) &&
+                       incoming().keys().hasAll(['teacherId', 'teacherName', 'assistantName', 'assistantCode', 'canScanQr', 'canManageStudents', 'canManageSubscriptions', 'canSendGroupMessages', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['teacherId', 'teacherName', 'assistantName', 'assistantPhone', 'assistantCode', 'canScanQr', 'canManageStudents', 'canManageSubscriptions', 'canSendGroupMessages', 'createdAt', 'updatedAt']) &&
+                       isValidAssistantCode(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(assistantCode) &&
+                       isValidAssistantCode(incoming()) &&
+                       incoming().teacherId == existing().teacherId &&
+                       incoming().assistantCode == existing().assistantCode &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         (!('claimedByUid' in existing()) &&
+                          'claimedByUid' in incoming() &&
+                          incoming().claimedByUid == request.auth.uid &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['claimedByUid', 'updatedAt'])) ||
+                         ((existing().teacherId == request.auth.uid || isPlatformOwner()) &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['assistantName', 'assistantPhone', 'canScanQr', 'canManageStudents', 'canManageSubscriptions', 'canSendGroupMessages', 'updatedAt']))
+                       );
+
+      allow delete: if isSignedIn() && isValidId(assistantCode) && (existing().teacherId == request.auth.uid || isPlatformOwner());
+    }
+
+    // --- 3C. ACTIVE ASSISTANT RBAC ACCESS (KEYED BY ASSISTANT UID) ---
+    match /staff_access/{assistantUid} {
+      allow get: if isSignedIn() &&
+                    isValidId(assistantUid) &&
+                    (isPlatformOwner() ||
+                     request.auth.uid == assistantUid ||
+                     existing().teacherId == request.auth.uid);
+
+      allow list: if isPlatformOwner() || (isSignedIn() && existing().teacherId == request.auth.uid);
+
+      // Assistant claims invite atomically; permissions MUST match the teacher's /assistant_codes/{code}
+      allow create: if isSignedIn() &&
+                       isValidId(assistantUid) &&
+                       request.auth.uid == assistantUid &&
+                       incoming().assistantUid == request.auth.uid &&
+                       incoming().active == true &&
+                       incoming().keys().hasAll(['assistantUid', 'teacherId', 'teacherName', 'assistantName', 'assistantCode', 'active', 'canScanQr', 'canManageStudents', 'canManageSubscriptions', 'canSendGroupMessages', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['assistantUid', 'teacherId', 'teacherName', 'assistantName', 'assistantPhone', 'assistantCode', 'active', 'canScanQr', 'canManageStudents', 'canManageSubscriptions', 'canSendGroupMessages', 'createdAt', 'updatedAt']) &&
+                       isValidStaffAccess(incoming()) &&
+                       exists(/databases/$(database)/documents/assistant_codes/$(incoming().assistantCode)) &&
+                       getAfter(/databases/$(database)/documents/assistant_codes/$(incoming().assistantCode)).data.claimedByUid == request.auth.uid &&
+                       get(/databases/$(database)/documents/assistant_codes/$(incoming().assistantCode)).data.teacherId == incoming().teacherId &&
+                       get(/databases/$(database)/documents/assistant_codes/$(incoming().assistantCode)).data.canScanQr == incoming().canScanQr &&
+                       get(/databases/$(database)/documents/assistant_codes/$(incoming().assistantCode)).data.canManageStudents == incoming().canManageStudents &&
+                       get(/databases/$(database)/documents/assistant_codes/$(incoming().assistantCode)).data.canManageSubscriptions == incoming().canManageSubscriptions &&
+                       get(/databases/$(database)/documents/assistant_codes/$(incoming().assistantCode)).data.canSendGroupMessages == incoming().canSendGroupMessages;
+
+      allow update: if isSignedIn() &&
+                       isValidId(assistantUid) &&
+                       isValidStaffAccess(incoming()) &&
+                       (existing().teacherId == request.auth.uid || isPlatformOwner()) &&
+                       incoming().assistantUid == existing().assistantUid &&
+                       incoming().teacherId == existing().teacherId &&
+                       incoming().assistantCode == existing().assistantCode &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['assistantName', 'assistantPhone', 'active', 'canScanQr', 'canManageStudents', 'canManageSubscriptions', 'canSendGroupMessages', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(assistantUid) && (existing().teacherId == request.auth.uid || isPlatformOwner());
+    }
+
+    // --- 4. STUDENTS COLLECTION (MULTI-TENANT ISOLATION + RBAC ASSISTANTS + OWNER SUPPORT) ---
+    match /students/{studentId} {
+      allow get: if isSignedIn() &&
+                    isValidId(studentId) &&
+                    (isPlatformOwner() ||
+                     existing().teacherId == request.auth.uid ||
+                     isActiveAssistantOf(existing().teacherId) ||
+                     ('studentUid' in existing() && existing().studentUid == request.auth.uid) ||
+                     ('guardianUid' in existing() && existing().guardianUid == request.auth.uid));
+
+      allow list: if isSignedIn() &&
+                     (isPlatformOwner() ||
+                      existing().teacherId == request.auth.uid ||
+                      isActiveAssistantOf(existing().teacherId) ||
+                      ('studentUid' in existing() && existing().studentUid == request.auth.uid) ||
+                      ('guardianUid' in existing() && existing().guardianUid == request.auth.uid));
+
+      allow create: if isSignedIn() &&
+                       isValidId(studentId) &&
+                       (incoming().teacherId == request.auth.uid ||
+                        assistantCanManageStudents(incoming().teacherId) ||
+                        isPlatformOwner()) &&
+                       !('studentUid' in incoming()) &&
+                       !('guardianUid' in incoming()) &&
+                       incoming().keys().hasAll(['teacherId', 'teacherName', 'fullName', 'gradeLevel', 'groupName', 'monthlyFee', 'currency', 'joinCode', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['teacherId', 'teacherName', 'fullName', 'gradeLevel', 'groupName', 'phone', 'guardianPhone', 'monthlyFee', 'currency', 'joinCode', 'guardianCode', 'status', 'notes', 'encrypted', 'createdAt', 'updatedAt']) &&
+                       isValidStudent(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(studentId) &&
+                       isValidStudent(incoming()) &&
+                       incoming().teacherId == existing().teacherId &&
+                       incoming().joinCode == existing().joinCode &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         ((existing().teacherId == request.auth.uid ||
+                           assistantCanManageStudents(existing().teacherId) ||
+                           isPlatformOwner()) &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['teacherName', 'fullName', 'gradeLevel', 'groupName', 'phone', 'guardianPhone', 'monthlyFee', 'currency', 'guardianCode', 'status', 'notes', 'encrypted', 'updatedAt'])) ||
+                         (!('studentUid' in existing()) &&
+                          'studentUid' in incoming() &&
+                          incoming().studentUid == request.auth.uid &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['studentUid', 'updatedAt']) &&
+                          getAfter(/databases/$(database)/documents/student_codes/$(existing().joinCode)).data.claimedByUid == request.auth.uid &&
+                          getAfter(/databases/$(database)/documents/student_codes/$(existing().joinCode)).data.studentId == studentId) ||
+                         ('guardianCode' in existing() &&
+                          !('guardianUid' in existing()) &&
+                          'guardianUid' in incoming() &&
+                          incoming().guardianUid == request.auth.uid &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['guardianUid', 'updatedAt']) &&
+                          getAfter(/databases/$(database)/documents/guardian_codes/$(existing().guardianCode)).data.claimedByUid == request.auth.uid &&
+                          getAfter(/databases/$(database)/documents/guardian_codes/$(existing().guardianCode)).data.studentId == studentId)
+                       );
+
+      allow delete: if isSignedIn() && isValidId(studentId) && (existing().teacherId == request.auth.uid || isPlatformOwner());
+    }
+
+    // --- 5. STUDENT JOIN CODES (NON-PII) ---
+    match /student_codes/{joinCode} {
+      allow get: if isSignedIn() && isValidId(joinCode);
+      allow list: if isPlatformOwner() || (isSignedIn() && existing().teacherId == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+                       isValidId(joinCode) &&
+                       (incoming().teacherId == request.auth.uid ||
+                        assistantCanManageStudents(incoming().teacherId) ||
+                        isPlatformOwner()) &&
+                       !('claimedByUid' in incoming()) &&
+                       incoming().keys().hasAll(['teacherId', 'teacherName', 'studentId', 'gradeLevel', 'groupName', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['teacherId', 'teacherName', 'studentId', 'gradeLevel', 'groupName', 'createdAt', 'updatedAt']) &&
+                       isValidInviteCode(incoming()) &&
+                       existsAfter(/databases/$(database)/documents/students/$(incoming().studentId));
+
+      allow update: if isSignedIn() &&
+                       isValidId(joinCode) &&
+                       isValidInviteCode(incoming()) &&
+                       incoming().teacherId == existing().teacherId &&
+                       incoming().studentId == existing().studentId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         (!('claimedByUid' in existing()) &&
+                          'claimedByUid' in incoming() &&
+                          incoming().claimedByUid == request.auth.uid &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['claimedByUid', 'updatedAt'])) ||
+                         ((existing().teacherId == request.auth.uid ||
+                           assistantCanManageStudents(existing().teacherId) ||
+                           isPlatformOwner()) &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['teacherName', 'gradeLevel', 'groupName', 'updatedAt']))
+                       );
+
+      allow delete: if isSignedIn() && isValidId(joinCode) && (existing().teacherId == request.auth.uid || isPlatformOwner());
+    }
+
+    // --- 6. GUARDIAN / PARENT JOIN CODES (NON-PII) ---
+    match /guardian_codes/{guardianCode} {
+      allow get: if isSignedIn() && isValidId(guardianCode);
+      allow list: if isPlatformOwner() || (isSignedIn() && existing().teacherId == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+                       isValidId(guardianCode) &&
+                       (incoming().teacherId == request.auth.uid ||
+                        assistantCanManageStudents(incoming().teacherId) ||
+                        isPlatformOwner()) &&
+                       !('claimedByUid' in incoming()) &&
+                       incoming().keys().hasAll(['teacherId', 'teacherName', 'studentId', 'gradeLevel', 'groupName', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['teacherId', 'teacherName', 'studentId', 'gradeLevel', 'groupName', 'createdAt', 'updatedAt']) &&
+                       isValidInviteCode(incoming()) &&
+                       existsAfter(/databases/$(database)/documents/students/$(incoming().studentId));
+
+      allow update: if isSignedIn() &&
+                       isValidId(guardianCode) &&
+                       isValidInviteCode(incoming()) &&
+                       incoming().teacherId == existing().teacherId &&
+                       incoming().studentId == existing().studentId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         (!('claimedByUid' in existing()) &&
+                          'claimedByUid' in incoming() &&
+                          incoming().claimedByUid == request.auth.uid &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['claimedByUid', 'updatedAt'])) ||
+                         ((existing().teacherId == request.auth.uid ||
+                           assistantCanManageStudents(existing().teacherId) ||
+                           isPlatformOwner()) &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['teacherName', 'gradeLevel', 'groupName', 'updatedAt']))
+                       );
+
+      allow delete: if isSignedIn() && isValidId(guardianCode) && (existing().teacherId == request.auth.uid || isPlatformOwner());
+    }
+
+    // --- 7. SUBSCRIPTIONS COLLECTION ---
+    match /subscriptions/{subscriptionId} {
+      allow get: if isSignedIn() &&
+                    isValidId(subscriptionId) &&
+                    (isPlatformOwner() ||
+                     existing().teacherId == request.auth.uid ||
+                     assistantCanManageSubscriptions(existing().teacherId) ||
+                     ('studentUid' in existing() && existing().studentUid == request.auth.uid) ||
+                     ('guardianUid' in existing() && existing().guardianUid == request.auth.uid));
+
+      allow list: if isSignedIn() &&
+                     (isPlatformOwner() ||
+                      existing().teacherId == request.auth.uid ||
+                      assistantCanManageSubscriptions(existing().teacherId) ||
+                      ('studentUid' in existing() && existing().studentUid == request.auth.uid) ||
+                      ('guardianUid' in existing() && existing().guardianUid == request.auth.uid));
+
+      allow create: if isSignedIn() &&
+                       isValidId(subscriptionId) &&
+                       (incoming().teacherId == request.auth.uid ||
+                        assistantCanManageSubscriptions(incoming().teacherId) ||
+                        isPlatformOwner()) &&
+                       incoming().keys().hasAll(['teacherId', 'studentId', 'studentName', 'groupName', 'monthKey', 'monthLabel', 'amount', 'paidAmount', 'currency', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['teacherId', 'studentId', 'studentName', 'groupName', 'studentUid', 'guardianUid', 'monthKey', 'monthLabel', 'amount', 'paidAmount', 'currency', 'status', 'paymentMethod', 'paidDateLabel', 'notes', 'createdAt', 'updatedAt']) &&
+                       isValidSubscription(incoming()) &&
+                       exists(/databases/$(database)/documents/students/$(incoming().studentId)) &&
+                       get(/databases/$(database)/documents/students/$(incoming().studentId)).data.teacherId == incoming().teacherId;
+
+      allow update: if isSignedIn() &&
+                       isValidId(subscriptionId) &&
+                       isValidSubscription(incoming()) &&
+                       (existing().teacherId == request.auth.uid ||
+                        assistantCanManageSubscriptions(existing().teacherId) ||
+                        isPlatformOwner()) &&
+                       incoming().teacherId == existing().teacherId &&
+                       incoming().studentId == existing().studentId &&
+                       incoming().monthKey == existing().monthKey &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['studentName', 'groupName', 'studentUid', 'guardianUid', 'monthLabel', 'amount', 'paidAmount', 'currency', 'status', 'paymentMethod', 'paidDateLabel', 'notes', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(subscriptionId) && (existing().teacherId == request.auth.uid || isPlatformOwner());
+    }
+
+    // --- 8. ATTENDANCE & QR DEPARTURE COLLECTION ---
+    match /attendance/{attendanceId} {
+      allow get: if isSignedIn() &&
+                    isValidId(attendanceId) &&
+                    (isPlatformOwner() ||
+                     existing().teacherId == request.auth.uid ||
+                     assistantCanScanQr(existing().teacherId) ||
+                     ('studentUid' in existing() && existing().studentUid == request.auth.uid) ||
+                     ('guardianUid' in existing() && existing().guardianUid == request.auth.uid));
+
+      allow list: if isSignedIn() &&
+                     (isPlatformOwner() ||
+                      existing().teacherId == request.auth.uid ||
+                      assistantCanScanQr(existing().teacherId) ||
+                      ('studentUid' in existing() && existing().studentUid == request.auth.uid) ||
+                      ('guardianUid' in existing() && existing().guardianUid == request.auth.uid));
+
+      allow create: if isSignedIn() &&
+                       isValidId(attendanceId) &&
+                       incoming().keys().hasAll(['teacherId', 'studentId', 'studentName', 'groupName', 'dateKey', 'status', 'recordedBy', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['teacherId', 'studentId', 'studentName', 'groupName', 'studentUid', 'guardianUid', 'dateKey', 'status', 'checkInTime', 'checkOutTime', 'recordedBy', 'notes', 'createdAt', 'updatedAt']) &&
+                       isValidAttendance(incoming()) &&
+                       (
+                         ((incoming().teacherId == request.auth.uid || isPlatformOwner()) &&
+                          incoming().recordedBy == 'TEACHER' &&
+                          exists(/databases/$(database)/documents/students/$(incoming().studentId)) &&
+                          get(/databases/$(database)/documents/students/$(incoming().studentId)).data.teacherId == incoming().teacherId) ||
+                         (assistantCanScanQr(incoming().teacherId) &&
+                          incoming().recordedBy == 'ASSISTANT' &&
+                          exists(/databases/$(database)/documents/students/$(incoming().studentId)) &&
+                          get(/databases/$(database)/documents/students/$(incoming().studentId)).data.teacherId == incoming().teacherId) ||
+                         ('studentUid' in incoming() &&
+                          incoming().studentUid == request.auth.uid &&
+                          incoming().recordedBy == 'STUDENT' &&
+                          incoming().status in ['PRESENT', 'LATE'] &&
+                          exists(/databases/$(database)/documents/students/$(incoming().studentId)) &&
+                          get(/databases/$(database)/documents/students/$(incoming().studentId)).data.studentUid == request.auth.uid &&
+                          get(/databases/$(database)/documents/students/$(incoming().studentId)).data.teacherId == incoming().teacherId)
+                       );
+
+      allow update: if isSignedIn() &&
+                       isValidId(attendanceId) &&
+                       isValidAttendance(incoming()) &&
+                       incoming().teacherId == existing().teacherId &&
+                       incoming().studentId == existing().studentId &&
+                       incoming().dateKey == existing().dateKey &&
+                       incoming().recordedBy == existing().recordedBy &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         ((existing().teacherId == request.auth.uid ||
+                           assistantCanScanQr(existing().teacherId) ||
+                           isPlatformOwner()) &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['studentName', 'groupName', 'studentUid', 'guardianUid', 'status', 'checkInTime', 'checkOutTime', 'notes', 'updatedAt'])) ||
+                         ('studentUid' in existing() &&
+                          existing().studentUid == request.auth.uid &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['checkOutTime', 'updatedAt']))
+                       );
+
+      allow delete: if isSignedIn() && isValidId(attendanceId) && (existing().teacherId == request.auth.uid || isPlatformOwner());
+    }
+
+    // --- 9. GROUP ANNOUNCEMENTS / BROADCAST MESSAGES ---
+    match /group_announcements/{announcementId} {
+      allow get: if isSignedIn() &&
+                    isValidId(announcementId) &&
+                    (isPlatformOwner() ||
+                     existing().teacherId == request.auth.uid ||
+                     isActiveAssistantOf(existing().teacherId) ||
+                     ('recipientUids' in existing() && request.auth.uid in existing().recipientUids));
+
+      allow list: if isSignedIn() &&
+                     (isPlatformOwner() ||
+                      existing().teacherId == request.auth.uid ||
+                      isActiveAssistantOf(existing().teacherId) ||
+                      ('recipientUids' in existing() && request.auth.uid in existing().recipientUids));
+
+      allow create: if isSignedIn() &&
+                       isValidId(announcementId) &&
+                       incoming().senderUid == request.auth.uid &&
+                       incoming().keys().hasAll(['teacherId', 'senderUid', 'senderName', 'senderRole', 'groupName', 'title', 'body', 'recipientUids', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['teacherId', 'senderUid', 'senderName', 'senderRole', 'groupName', 'gradeLevel', 'title', 'body', 'recipientUids', 'createdAt', 'updatedAt']) &&
+                       isValidGroupAnnouncement(incoming()) &&
+                       (
+                         (incoming().teacherId == request.auth.uid && incoming().senderRole == 'TEACHER') ||
+                         (assistantCanSendGroupMessages(incoming().teacherId) && incoming().senderRole == 'ASSISTANT') ||
+                         (isPlatformOwner() && incoming().senderRole == 'PLATFORM_OWNER')
+                       );
+
+      allow update: if isSignedIn() &&
+                       isValidId(announcementId) &&
+                       isValidGroupAnnouncement(incoming()) &&
+                       (existing().teacherId == request.auth.uid ||
+                        assistantCanSendGroupMessages(existing().teacherId) ||
+                        isPlatformOwner()) &&
+                       incoming().teacherId == existing().teacherId &&
+                       incoming().senderUid == existing().senderUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'body', 'recipientUids', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(announcementId) && (existing().teacherId == request.auth.uid || isPlatformOwner());
+    }
+
+    // --- 10. TECHNICAL SUPPORT TICKETS (ROUTED TO PLATFORM OWNER) ---
+    match /support_tickets/{ticketId} {
+      allow get: if isSignedIn() &&
+                    isValidId(ticketId) &&
+                    (isPlatformOwner() || existing().reporterUid == request.auth.uid);
+
+      allow list: if isPlatformOwner() || (isSignedIn() && existing().reporterUid == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+                       isValidId(ticketId) &&
+                       incoming().reporterUid == request.auth.uid &&
+                       incoming().status == 'OPEN' &&
+                       !('ownerReply' in incoming()) &&
+                       incoming().keys().hasAll(['reporterUid', 'reporterName', 'reporterEmail', 'reporterRole', 'category', 'subject', 'description', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['reporterUid', 'reporterName', 'reporterEmail', 'reporterRole', 'affiliatedTeacherId', 'affiliatedTeacherName', 'affiliatedStudentName', 'affiliatedGroupName', 'category', 'subject', 'description', 'status', 'createdAt', 'updatedAt']) &&
+                       isValidSupportTicket(incoming());
+
+      allow update: if isPlatformOwner() &&
+                       isValidId(ticketId) &&
+                       isValidSupportTicket(incoming()) &&
+                       incoming().reporterUid == existing().reporterUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'ownerReply', 'updatedAt']);
+
+      allow delete: if isPlatformOwner() && isValidId(ticketId);
+    }
+  }
+}

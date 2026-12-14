@@ -1,0 +1,188 @@
+<resources>
+    <string name="app_name">فصلي</string>
+    <string name="app_tagline">دفتر المعلم والطالب الذكي</string>
+    <string name="welcome_subtitle">سجّل بيانات طلابك، تابع الاشتراكات الشهرية، واضبط الحضور والانصراف بسهولة وفي مكان واحد.</string>
+    <string name="sign_in_with_google">تسجيل الدخول بحساب Google</string>
+    <string name="signing_in">جاري تسجيل الدخول...</string>
+    <string name="feature_students">بيانات ومجموعات الطلاب</string>
+    <string name="feature_subscriptions">متابعة الاشتراكات الشهرية</string>
+    <string name="feature_attendance">تسجيل الحضور والانصراف</string>
+
+    <!-- Role Selection -->
+    <string name="choose_account_mode_title">كيف ستستخدم فصلي؟</string>
+    <string name="choose_account_mode_subtitle">مساحات معزولة ومشفرة لكل معلم، وطالب، وولي أمر.</string>
+    <string name="mode_owner_title">مالك المنصة</string>
+    <string name="mode_owner_desc">إنشاء وإدارة حسابات ومساحات المدرسين المعزولة وإرسال أكواد التفعيل لهم عبر واتساب.</string>
+    <string name="mode_teacher_title">حساب معلم</string>
+    <string name="mode_teacher_desc">مساحة معزولة ومشفرة لإضافة الطلاب، مسح QR للحضور، مراسلة المجموعات، وإضافة مساعدين بصلاحيات.</string>
+    <string name="mode_assistant_title">مساعد معلم</string>
+    <string name="mode_assistant_desc">العمل داخل مساحة المعلم لمسح أكواد QR أو إدارة البيانات حسب الصلاحيات الممنوحة لك (تطبيق + ويب).</string>
+    <string name="mode_student_title">حساب طالب</string>
+    <string name="mode_student_desc">ربط الحساب بكود الطالب لعرض بطاقة QR الحضور، إعلانات المجموعة، والاشتراكات (تطبيق فقط).</string>
+    <string name="mode_guardian_title">حساب ولي أمر</string>
+    <string name="mode_guardian_desc">متابعة آمنة ومعزولة لحضور وانصراف وإعلانات واشتراكات أبنائك لحظة بلحظة (تطبيق فقط).</string>
+    <string name="field_display_name">الاسم الكامل</string>
+    <string name="field_subject_optional">المادة الدراسية (اختياري للمعلم)</string>
+    <string name="field_workspace_code_optional">كود مساحة المعلم من مالك المنصة (مثال: TCH-7K2M - اختياري)</string>
+    <string name="field_assistant_code">كود المساعد من المعلم (مثال: AST-7K2M9)</string>
+    <string name="btn_start_now">ابدأ الآن</string>
+
+    <!-- Navigation -->
+    <string name="nav_owner_console">لوحة مالك المنصة</string>
+    <string name="nav_dashboard">الرئيسية</string>
+    <string name="nav_students">الطلاب</string>
+    <string name="nav_attendance">الحضور</string>
+    <string name="nav_subscriptions">الاشتراكات</string>
+    <string name="nav_student_card">بطاقتي</string>
+    <string name="nav_student_attendance">حضوري</string>
+    <string name="nav_student_subscriptions">اشتراكاتي</string>
+    <string name="nav_guardian_children">أبنائي</string>
+    <string name="nav_guardian_attendance">حضور الأبناء</string>
+    <string name="nav_guardian_subscriptions">الاشتراكات</string>
+
+    <!-- Common Actions & Labels -->
+    <string name="action_save">حفظ</string>
+    <string name="action_cancel">إلغاء</string>
+    <string name="action_delete">حذف</string>
+    <string name="action_edit">تعديل</string>
+    <string name="action_copy">نسخ</string>
+    <string name="action_close">إغلاق</string>
+    <string name="action_sign_out">تسجيل الخروج</string>
+    <string name="action_retry">إعادة المحاولة</string>
+    <string name="all_groups">الكل</string>
+    <string name="currency_egp">ج.م</string>
+
+    <!-- Platform Owner Console -->
+    <string name="owner_console_subtitle">إدارة مساحات المدرسين المعزولة</string>
+    <string name="owner_create_workspace">إنشاء حساب معلم</string>
+    <string name="owner_total_workspaces">المساحات</string>
+    <string name="owner_activated_workspaces">مفعّلة</string>
+    <string name="owner_active_workspaces">نشطة</string>
+    <string name="owner_isolation_banner">عزل تام بين مساحات المدرسين، مع تحكم دعم فني مباشر لمالك المنصة، وحظر دخول الطلاب وأولياء الأمور للويب.</string>
+    <string name="owner_empty_title">لا توجد مساحات مدرسين بعد</string>
+    <string name="owner_empty_desc">أنشئ أول حساب معلم لتوليد كود تفعيل فريد وإرساله للمعلم مباشرة عبر واتساب.</string>
+    <string name="owner_dialog_title">إنشاء مساحة معلم جديدة</string>
+    <string name="field_teacher_name">اسم المعلم</string>
+    <string name="field_teacher_subject">المادة الدراسية</string>
+    <string name="field_teacher_phone">رقم واتساب المعلم (اختياري)</string>
+    <string name="workspace_status_active">نشطة</string>
+    <string name="workspace_status_suspended">موقوفة</string>
+    <string name="workspace_activated">تم التفعيل</string>
+    <string name="workspace_pending">بانتظار المعلم</string>
+    <string name="action_suspend_workspace">إيقاف</string>
+    <string name="action_activate_workspace">تفعيل</string>
+    <string name="btn_whatsapp_teacher">إرسال للمعلم واتساب</string>
+    <string name="btn_whatsapp_student">واتساب الطالب</string>
+    <string name="btn_whatsapp_guardian">واتساب ولي الأمر</string>
+    <string name="badge_aes_encrypted">تشفير AES-256</string>
+    <string name="badge_workspace_isolated">مساحة معزولة • تشفير AES-256</string>
+
+    <!-- Teacher Dashboard -->
+    <string name="dashboard_greeting">أهلاً أستاذ %1$s</string>
+    <string name="dashboard_total_students">إجمالي الطلاب</string>
+    <string name="dashboard_today_attendance">حضور اليوم</string>
+    <string name="dashboard_month_revenue">تحصيل الشهر</string>
+    <string name="dashboard_quick_actions">إجراءات سريعة</string>
+    <string name="action_add_student">إضافة طالب</string>
+    <string name="action_take_attendance">تحضير اليوم</string>
+    <string name="action_record_payment">تسجيل اشتراك</string>
+    <string name="dashboard_pending_checkout">طلاب متواجدون الآن</string>
+    <string name="dashboard_overdue_subscriptions">اشتراكات غير مكتملة هذا الشهر</string>
+    <string name="empty_dashboard_hint">ابدأ بإضافة أول طالب لتظهر إحصائيات الحضور والاشتراكات هنا تلقائياً.</string>
+
+    <!-- Students -->
+    <string name="search_students_hint">ابحث بالاسم أو المجموعة أو الكود...</string>
+    <string name="add_student_title">إضافة طالب جديد</string>
+    <string name="edit_student_title">تعديل بيانات الطالب</string>
+    <string name="field_student_name">اسم الطالب ثلاثي</string>
+    <string name="field_grade_level">الصف الدراسي</string>
+    <string name="field_group_name">اسم المجموعة / الموعد</string>
+    <string name="field_student_phone">رقم واتساب الطالب (اختياري)</string>
+    <string name="field_guardian_phone">رقم واتساب ولي الأمر (اختياري)</string>
+    <string name="field_monthly_fee">الاشتراك الشهري</string>
+    <string name="field_notes">ملاحظات (اختياري)</string>
+    <string name="student_code_label">كود دخول الطالب</string>
+    <string name="guardian_code_label">كود متابعة ولي الأمر</string>
+    <string name="student_linked_badge">الطالب مرتبط</string>
+    <string name="student_unlinked_badge">غير مرتبط بعد</string>
+    <string name="guardian_linked_badge">ولي الأمر مرتبط</string>
+    <string name="guardian_unlinked_badge">بانتظار ولي الأمر</string>
+    <string name="copied_code_message">تم نسخ الكود: %1$s</string>
+    <string name="empty_students_title">لا يوجد طلاب مسجلون بعد</string>
+    <string name="empty_students_desc">اضغط على زر الإضافة لتسجيل بيانات أول طالب وإنشاء أكواد الطالب وولي الأمر المشفرة.</string>
+    <string name="confirm_delete_student_title">حذف ملف الطالب؟</string>
+    <string name="confirm_delete_student_msg">سيتم حذف بيانات الطالب %1$s من قائمتك. لا يمكن التراجع عن هذا الإجراء.</string>
+
+    <!-- Attendance & Departure -->
+    <string name="attendance_title">سجل الحضور والانصراف</string>
+    <string name="attendance_tab_daily">التسجيل اليومي</string>
+    <string name="attendance_tab_monthly_stats">إحصائيات الشهر</string>
+    <string name="monthly_attendance_rate">نسبة الحضور الشهرية</string>
+    <string name="monthly_recorded_sessions">إجمالي السجلات: %1$d</string>
+    <string name="monthly_no_records_hint">لا توجد سجلات حضور مسجلة في هذا الشهر بعد.</string>
+    <string name="btn_mark_all_present">تحضير الكل</string>
+    <string name="btn_check_in">تسجيل حضور</string>
+    <string name="btn_check_out">تسجيل انصراف</string>
+    <string name="status_present">حاضر</string>
+    <string name="status_late">متأخر</string>
+    <string name="status_absent">غائب</string>
+    <string name="status_excused">مستأذن</string>
+    <string name="status_not_marked">لم يُسجّل</string>
+    <string name="label_check_in_time">الحضور: %1$s</string>
+    <string name="label_check_out_time">الانصراف: %1$s</string>
+    <string name="label_still_present">متواجد حالياً</string>
+    <string name="btn_today">اليوم</string>
+
+    <!-- Subscriptions -->
+    <string name="subscriptions_title">الاشتراكات الشهرية</string>
+    <string name="subs_tab_unpaid_current">غير المسددين (%1$d)</string>
+    <string name="subs_tab_all_months">سجل الاشتراكات</string>
+    <string name="subs_unpaid_banner_title">الطلاب غير المسددين لشهر %1$s</string>
+    <string name="subs_all_paid_title">ممتاز! جميع الطلاب مسددون</string>
+    <string name="subs_all_paid_desc">تم سداد جميع اشتراكات الشهر الحالي بالكامل.</string>
+    <string name="status_paid">مدفوع</string>
+    <string name="status_partial">مدفوع جزئياً</string>
+    <string name="status_unpaid">غير مدفوع</string>
+    <string name="label_collected">المحصّل</string>
+    <string name="label_remaining">المتبقي</string>
+    <string name="dialog_payment_title">تسجيل اشتراك الشهر</string>
+    <string name="field_paid_amount">المبلغ المدفوع</string>
+    <string name="field_payment_date">تاريخ الدفع</string>
+    <string name="btn_full_amount">كامل المبلغ</string>
+    <string name="btn_yesterday">أمس</string>
+    <string name="payment_method_cash">نقدي</string>
+    <string name="payment_method_wallet">محفظة إلكترونية</string>
+    <string name="payment_method_transfer">تحويل بنكي</string>
+
+    <!-- Student & Guardian Portals -->
+    <string name="student_link_title">ربط حسابك بكود المعلم</string>
+    <string name="student_link_desc">أدخل كود الطالب الذي أرسله لك المعلم عبر واتساب (مثل STU-7K2M) لعرض حضورك واشتراكاتك.</string>
+    <string name="field_join_code">كود الطالب</string>
+    <string name="guardian_link_title">ربط حساب ولي الأمر</string>
+    <string name="guardian_link_desc">أدخل كود ولي الأمر الذي أرسله المعلم عبر واتساب (مثل PAR-9M4X) لمتابعة حضور وانصراف واشتراكات ابنك بأمان.</string>
+    <string name="field_guardian_code">كود ولي الأمر</string>
+    <string name="guardian_readonly_badge">متابعة ولي الأمر • قراءة فقط</string>
+    <string name="btn_link_account">ربط الحساب</string>
+    <string name="student_self_checkin">تسجيل حضوري اليوم</string>
+    <string name="student_self_checkout">تسجيل انصرافي الآن</string>
+    <string name="student_checked_out_done">تم تسجيل الحضور والانصراف لليوم</string>
+    <string name="student_no_attendance">لا توجد سجلات حضور مسجلة حتى الآن.</string>
+    <string name="student_no_subscriptions">لا توجد اشتراكات مسجلة حتى الآن.</string>
+
+    <!-- Account Dialog -->
+    <string name="account_settings_title">إعدادات الحساب والمساحة</string>
+    <string name="switch_to_owner_mode">لوحة مالك المنصة</string>
+    <string name="switch_to_teacher_mode">مساحة المعلم المعزولة</string>
+    <string name="switch_to_assistant_mode">بوابة مساعد المعلم</string>
+    <string name="switch_to_student_mode">بوابة الطالب</string>
+    <string name="switch_to_guardian_mode">بوابة ولي الأمر</string>
+
+    <!-- Content Descriptions -->
+    <string name="cd_welcome_illustration">رسم توضيحي لدفتر المعلم والمتابعة الدراسية</string>
+    <string name="cd_account_menu">إعدادات الحساب</string>
+    <string name="cd_previous_day">اليوم السابق</string>
+    <string name="cd_next_day">اليوم التالي</string>
+    <string name="cd_previous_month">الشهر السابق</string>
+    <string name="cd_next_month">الشهر التالي</string>
+    <string name="cd_copy_code">نسخ الكود</string>
+</resources>

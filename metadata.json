@@ -1,0 +1,6 @@
+{
+  "name": "فصلي",
+  "description": "تطبيق متكامل للمدرسين والطلاب لتسجيل بيانات الطلبة، إدارة الاشتراكات، ومتابعة الحضور والانصراف.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

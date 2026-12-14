@@ -1,0 +1,178 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Account profile with Firebase Auth UID, role mode, and strict webPortalAllowed policy (true for PLATFORM_OWNER/TEACHER/ASSISTANT, false for STUDENT/GUARDIAN).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "accountMode": { "type": "string", "enum": ["PLATFORM_OWNER", "TEACHER", "ASSISTANT", "STUDENT", "GUARDIAN"] },
+        "webPortalAllowed": { "type": "boolean" },
+        "subject": { "type": "string" },
+        "phone": { "type": "string" },
+        "workspaceCode": { "type": "string" },
+        "assignedTeacherId": { "type": "string" },
+        "assignedTeacherName": { "type": "string" },
+        "assistantCode": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "accountMode", "webPortalAllowed", "createdAt", "updatedAt"]
+    },
+    "TeacherWorkspace": {
+      "title": "TeacherWorkspace",
+      "description": "Teacher workspace provisioned by Platform Owner with unique activation code and status.",
+      "type": "object",
+      "properties": {
+        "createdByUid": { "type": "string" },
+        "teacherName": { "type": "string" },
+        "subject": { "type": "string" },
+        "teacherPhone": { "type": "string" },
+        "workspaceCode": { "type": "string" },
+        "status": { "type": "string", "enum": ["ACTIVE", "SUSPENDED"] },
+        "ownerUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["createdByUid", "teacherName", "subject", "workspaceCode", "status", "createdAt", "updatedAt"]
+    },
+    "WorkspaceKey": {
+      "title": "WorkspaceKey",
+      "description": "Per-teacher AES-256-GCM encryption key isolated to the teacher, authorized student-management assistants, and Platform Owner support.",
+      "type": "object",
+      "properties": {
+        "teacherId": { "type": "string" },
+        "keyMaterial": { "type": "string" },
+        "algorithm": { "type": "string", "enum": ["AES-256-GCM"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["teacherId", "keyMaterial", "algorithm", "createdAt", "updatedAt"]
+    },
+    "AssistantInviteCode": {
+      "title": "AssistantInviteCode",
+      "description": "One-time teacher-issued invite code for a staff assistant with granular RBAC permission flags.",
+      "type": "object",
+      "properties": {
+        "teacherId": { "type": "string" },
+        "teacherName": { "type": "string" },
+        "assistantName": { "type": "string" },
+        "assistantPhone": { "type": "string" },
+        "assistantCode": { "type": "string" },
+        "canScanQr": { "type": "boolean" },
+        "canManageStudents": { "type": "boolean" },
+        "canManageSubscriptions": { "type": "boolean" },
+        "canSendGroupMessages": { "type": "boolean" },
+        "claimedByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["teacherId", "teacherName", "assistantName", "assistantCode", "canScanQr", "canManageStudents", "canManageSubscriptions", "canSendGroupMessages", "createdAt", "updatedAt"]
+    },
+    "StaffAccess": {
+      "title": "StaffAccess",
+      "description": "Active RBAC membership for a teacher assistant keyed by the assistant's Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "assistantUid": { "type": "string" },
+        "teacherId": { "type": "string" },
+        "teacherName": { "type": "string" },
+        "assistantName": { "type": "string" },
+        "assistantPhone": { "type": "string" },
+        "assistantCode": { "type": "string" },
+        "active": { "type": "boolean" },
+        "canScanQr": { "type": "boolean" },
+        "canManageStudents": { "type": "boolean" },
+        "canManageSubscriptions": { "type": "boolean" },
+        "canSendGroupMessages": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["assistantUid", "teacherId", "teacherName", "assistantName", "assistantCode", "active", "canScanQr", "canManageStudents", "canManageSubscriptions", "canSendGroupMessages", "createdAt", "updatedAt"]
+    },
+    "Student": {
+      "title": "Student",
+      "description": "Student record isolated to teacherId, linked studentUid, linked guardianUid, authorized teacher assistants, and Platform Owner support.",
+      "type": "object",
+      "properties": {
+        "teacherId": { "type": "string" },
+        "teacherName": { "type": "string" },
+        "fullName": { "type": "string" },
+        "gradeLevel": { "type": "string" },
+        "groupName": { "type": "string" },
+        "phone": { "type": "string" },
+        "guardianPhone": { "type": "string" },
+        "monthlyFee": { "type": "number" },
+        "currency": { "type": "string" },
+        "joinCode": { "type": "string" },
+        "guardianCode": { "type": "string" },
+        "status": { "type": "string", "enum": ["ACTIVE", "INACTIVE"] },
+        "notes": { "type": "string" },
+        "encrypted": { "type": "boolean" },
+        "studentUid": { "type": "string" },
+        "guardianUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["teacherId", "teacherName", "fullName", "gradeLevel", "groupName", "monthlyFee", "currency", "joinCode", "status", "createdAt", "updatedAt"]
+    },
+    "GroupAnnouncement": {
+      "title": "GroupAnnouncement",
+      "description": "Broadcast message sent by a teacher or authorized assistant to a specific study group.",
+      "type": "object",
+      "properties": {
+        "teacherId": { "type": "string" },
+        "senderUid": { "type": "string" },
+        "senderName": { "type": "string" },
+        "senderRole": { "type": "string", "enum": ["TEACHER", "ASSISTANT", "PLATFORM_OWNER"] },
+        "groupName": { "type": "string" },
+        "gradeLevel": { "type": "string" },
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "recipientUids": { "type": "array", "items": { "type": "string" } },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["teacherId", "senderUid", "senderName", "senderRole", "groupName", "title", "body", "recipientUids", "createdAt", "updatedAt"]
+    },
+    "SupportTicket": {
+      "title": "SupportTicket",
+      "description": "Technical support request submitted by any role with full affiliation metadata routed to Platform Owner.",
+      "type": "object",
+      "properties": {
+        "reporterUid": { "type": "string" },
+        "reporterName": { "type": "string" },
+        "reporterEmail": { "type": "string" },
+        "reporterRole": { "type": "string", "enum": ["PLATFORM_OWNER", "TEACHER", "ASSISTANT", "STUDENT", "GUARDIAN"] },
+        "affiliatedTeacherId": { "type": "string" },
+        "affiliatedTeacherName": { "type": "string" },
+        "affiliatedStudentName": { "type": "string" },
+        "affiliatedGroupName": { "type": "string" },
+        "category": { "type": "string", "enum": ["TECHNICAL", "ACCOUNT", "ATTENDANCE_QR", "SUBSCRIPTION", "OTHER"] },
+        "subject": { "type": "string" },
+        "description": { "type": "string" },
+        "status": { "type": "string", "enum": ["OPEN", "IN_PROGRESS", "RESOLVED"] },
+        "ownerReply": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reporterUid", "reporterName", "reporterEmail", "reporterRole", "category", "subject", "description", "status", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": { "schema": "UserProfile", "description": "User profiles with role and webPortalAllowed enforcement." },
+    "/teacher_workspaces/{workspaceCode}": { "schema": "TeacherWorkspace", "description": "Owner-provisioned teacher workspaces." },
+    "/workspace_keys/{teacherId}": { "schema": "WorkspaceKey", "description": "Per-teacher AES-256-GCM encryption keys." },
+    "/assistant_codes/{assistantCode}": { "schema": "AssistantInviteCode", "description": "Teacher-issued assistant activation codes." },
+    "/staff_access/{assistantUid}": { "schema": "StaffAccess", "description": "Active RBAC permissions for teacher assistants." },
+    "/students/{studentId}": { "schema": "Student", "description": "Student roster isolated by teacherId." },
+    "/student_codes/{joinCode}": { "schema": "InviteCode", "description": "Student one-time join codes." },
+    "/guardian_codes/{guardianCode}": { "schema": "InviteCode", "description": "Guardian one-time join codes." },
+    "/subscriptions/{subscriptionId}": { "schema": "Subscription", "description": "Monthly subscription payments." },
+    "/attendance/{attendanceId}": { "schema": "AttendanceRecord", "description": "Daily attendance & QR scan check-in/out records." },
+    "/group_announcements/{announcementId}": { "schema": "GroupAnnouncement", "description": "Teacher-to-group broadcast messages." },
+    "/support_tickets/{ticketId}": { "schema": "SupportTicket", "description": "Support tickets with full user/teacher affiliation." },
+    "/web_portal_sessions/{uid}": { "schema": "WebPortalSession", "description": "Web portal access gate blocking STUDENT and GUARDIAN UIDs." }
+  }
+}
