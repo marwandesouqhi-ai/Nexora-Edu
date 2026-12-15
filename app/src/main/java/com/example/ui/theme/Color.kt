@@ -2,48 +2,66 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Primary: Deep Academic Emerald Teal
-val DeepTeal = Color(0xFF0F3D3E)
-val TealContainer = Color(0xFFD1ECE8)
-val OnTealContainer = Color(0xFF062526)
-val SoftTealDark = Color(0xFF7FD1CC)
-val DeepTealSurfaceDark = Color(0xFF0A2A2B)
+// NexoraEDU Brand Primary: Vibrant Modern Emerald Teal
+val NexoraEmerald = Color(0xFF00A896)
+val NexoraEmeraldDeep = Color(0xFF00897B)
+val NexoraEmeraldDarker = Color(0xFF006D62)
+val NexoraCyanGlow = Color(0xFF14B8A6)
+val NexoraMintGlow = Color(0xFF2DD4BF)
+val NexoraWhatsAppGreen = Color(0xFF22C55E)
 
-// Secondary: Warm Amber Gold
-val WarmAmber = Color(0xFFD97706)
+// Backward-compatible primary aliases used across feature banners
+val DeepTeal = NexoraEmerald
+val TealContainer = Color(0xFFE6F7F5)
+val OnTealContainer = Color(0xFF004D45)
+val SoftTealDark = NexoraMintGlow
+val DeepTealSurfaceDark = Color(0xFF042F2E)
+
+// Secondary: Sky Cyan & Warm Amber Accent
+val WarmAmber = Color(0xFFF59E0B)
 val AmberContainer = Color(0xFFFEF3C7)
-val OnAmberContainer = Color(0xFF451A03)
+val OnAmberContainer = Color(0xFF78350F)
 val SoftAmberDark = Color(0xFFFBBF24)
 
-// Tertiary: Terracotta Clay
-val Terracotta = Color(0xFFC2410C)
-val TerracottaContainer = Color(0xFFFFEDD5)
-val OnTerracottaContainer = Color(0xFF431407)
+// Tertiary: Info Sky Cyan (Admin & Analytics Accent)
+val Terracotta = Color(0xFF06B6D4)
+val TerracottaContainer = Color(0xFFE0F2FE)
+val OnTerracottaContainer = Color(0xFF0C4A6E)
 
-// Warm Parchment Neutral Surfaces (Light)
-val ParchmentBg = Color(0xFFF7F4EE)
+// Cool Crisp Alabaster Surfaces (Light Mode — NexoraEDU Light)
+val ParchmentBg = Color(0xFFF4F7F9)
 val PaperWhite = Color(0xFFFFFFFF)
-val LinenSurface = Color(0xFFF1ECE2)
-val SandSurfaceHigh = Color(0xFFE9E2D5)
-val InkDark = Color(0xFF1A1C1B)
-val InkMuted = Color(0xFF565E5C)
-val WarmBorder = Color(0xFFDAD2C4)
-val WarmDivider = Color(0xFFE7E0D3)
+val LinenSurface = Color(0xFFEEF3F7)
+val SandSurfaceHigh = Color(0xFFE2E8F0)
+val InkDark = Color(0xFF0F172A)
+val InkMuted = Color(0xFF64748B)
+val WarmBorder = Color(0xFFCBD5E1)
+val WarmDivider = Color(0xFFE2E8F0)
 
-// Deep Slate Neutral Surfaces (Dark)
-val ObsidianBg = Color(0xFF101717)
-val SlateSurface = Color(0xFF172222)
-val SlateSurfaceHigh = Color(0xFF213030)
-val IvoryLight = Color(0xFFF3EFE7)
-val IvoryMuted = Color(0xFFAAB5B3)
-val DarkBorder = Color(0xFF334444)
+// Midnight Slate Surfaces (Dark Mode — NexoraEDU Dark)
+val ObsidianBg = Color(0xFF0B1218)
+val SlateSurface = Color(0xFF131D27)
+val SlateSurfaceHigh = Color(0xFF1B2836)
+val IvoryLight = Color(0xFFF8FAFC)
+val IvoryMuted = Color(0xFF94A3B8)
+val DarkBorder = Color(0xFF243447)
 
-// Semantic Status Tokens
-val StatusSuccessFg = Color(0xFF15803D)
-val StatusSuccessBg = Color(0xFFDCFCE7)
-val StatusWarningFg = Color(0xFFB45309)
+// Semantic Status Tokens (Light)
+val StatusSuccessFg = Color(0xFF059669)
+val StatusSuccessBg = Color(0xFFD1FAE5)
+val StatusWarningFg = Color(0xFFD97706)
 val StatusWarningBg = Color(0xFFFEF3C7)
-val StatusDangerFg = Color(0xFFB91C1C)
+val StatusDangerFg = Color(0xFFDC2626)
 val StatusDangerBg = Color(0xFFFEE2E2)
-val StatusInfoFg = Color(0xFF1D4ED8)
-val StatusInfoBg = Color(0xFFDBEAFE)
+val StatusInfoFg = Color(0xFF0284C7)
+val StatusInfoBg = Color(0xFFE0F2FE)
+
+// Semantic Status Tokens (Dark Mode translucent pills)
+val StatusSuccessFgDark = Color(0xFF34D399)
+val StatusSuccessBgDark = Color(0xFF0B352A)
+val StatusWarningFgDark = Color(0xFFFBBF24)
+val StatusWarningBgDark = Color(0xFF3B2B0C)
+val StatusDangerFgDark = Color(0xFFF87171)
+val StatusDangerBgDark = Color(0xFF3D161E)
+val StatusInfoFgDark = Color(0xFF38BDF8)
+val StatusInfoBgDark = Color(0xFF0D2E42)

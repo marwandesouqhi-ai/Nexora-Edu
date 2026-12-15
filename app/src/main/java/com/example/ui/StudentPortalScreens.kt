@@ -55,8 +55,12 @@ import com.example.R
 import com.example.data.ArabicDateHelper
 import com.example.data.AttendanceRecord
 import com.example.data.AttendanceStatus
+import com.example.data.ClassSchedule
+import com.example.data.ExamResult
 import com.example.data.GroupAnnouncement
+import com.example.data.HomeworkSubmission
 import com.example.data.Student
+import com.example.data.StudyMaterial
 import com.example.data.Subscription
 import com.example.data.SubscriptionStatus
 import com.example.ui.theme.DeepTeal
@@ -71,10 +75,15 @@ fun StudentOverviewTab(
     attendance: List<AttendanceRecord>,
     subscriptions: List<Subscription>,
     announcements: List<GroupAnnouncement> = emptyList(),
+    exams: List<ExamResult> = emptyList(),
+    schedules: List<ClassSchedule> = emptyList(),
+    materials: List<StudyMaterial> = emptyList(),
+    homeworkSubmissions: List<HomeworkSubmission> = emptyList(),
     isBusy: Boolean,
     onLinkCode: (String) -> Unit,
     onSelfCheckIn: (Student) -> Unit,
-    onSelfCheckOut: (AttendanceRecord) -> Unit
+    onSelfCheckOut: (AttendanceRecord) -> Unit,
+    onSubmitHomework: (Student, StudyMaterial, String?, String?) -> Unit = { _, _, _, _ -> }
 ) {
     var showAddAnotherCode by remember { mutableStateOf(false) }
     var qrModalStudent by remember { mutableStateOf<Student?>(null) }
@@ -103,6 +112,11 @@ fun StudentOverviewTab(
                 }
 
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    // Prominent in-app Digital QR Pass first so assistant scans immediately upon classroom entry
+                    StudentQrBadgeCard(
+                        student = enrollment,
+                        onExpand = { qrModalStudent = enrollment }
+                    )
                     StudentEnrollmentCard(
                         student = enrollment,
                         todayRecord = todayRecord,
@@ -111,11 +125,15 @@ fun StudentOverviewTab(
                         onSelfCheckIn = { onSelfCheckIn(enrollment) },
                         onSelfCheckOut = { rec -> onSelfCheckOut(rec) }
                     )
-                    StudentQrBadgeCard(
-                        student = enrollment,
-                        onExpand = { qrModalStudent = enrollment }
-                    )
                 }
+            }
+
+            item {
+                PortalMotivationPointsCard(
+                    attendance = attendance,
+                    exams = exams,
+                    submissions = homeworkSubmissions
+                )
             }
 
             if (announcements.isNotEmpty()) {
@@ -140,6 +158,31 @@ fun StudentOverviewTab(
                 items(announcements.take(10), key = { "stu_ann_${it.id}" }) { ann ->
                     AnnouncementCard(announcement = ann)
                 }
+            }
+
+            item {
+                PortalExamsSection(exams = exams)
+            }
+
+            item {
+                PortalScheduleSection(schedules = schedules)
+            }
+
+            item {
+                PortalMaterialsSection(
+                    materials = materials,
+                    submissions = homeworkSubmissions,
+                    canSubmit = true,
+                    isBusy = isBusy,
+                    onSubmitHomework = { mat, note, url ->
+                        val matchedStudent = linkedStudents.firstOrNull {
+                            it.teacherId == mat.teacherId && (mat.groupName == "الكل" || it.groupName == mat.groupName)
+                        } ?: linkedStudents.firstOrNull { it.teacherId == mat.teacherId } ?: linkedStudents.firstOrNull()
+                        if (matchedStudent != null) {
+                            onSubmitHomework(matchedStudent, mat, note, url)
+                        }
+                    }
+                )
             }
 
             item {
@@ -277,7 +320,7 @@ private fun StudentEnrollmentCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Brush.linearGradient(listOf(DeepTeal, Color(0xFF1A5E60))))
+                    .background(Brush.linearGradient(listOf(DeepTeal, Color(0xFF00796B))))
                     .padding(18.dp)
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

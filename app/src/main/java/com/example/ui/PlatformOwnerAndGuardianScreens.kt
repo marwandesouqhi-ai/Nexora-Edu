@@ -79,8 +79,12 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.ArabicDateHelper
 import com.example.data.AttendanceRecord
+import com.example.data.ClassSchedule
+import com.example.data.ExamResult
 import com.example.data.GroupAnnouncement
+import com.example.data.HomeworkSubmission
 import com.example.data.Student
+import com.example.data.StudyMaterial
 import com.example.data.Subscription
 import com.example.data.SubscriptionStatus
 import com.example.data.SupportStatus
@@ -178,7 +182,7 @@ fun PlatformOwnerConsoleScreen(
                         .fillMaxWidth()
                         .background(
                             Brush.linearGradient(
-                                listOf(DeepTeal, Color(0xFF134E4F), Color(0xFF1D6264))
+                                listOf(Color(0xFF0F172A), Color(0xFF0E3A3B), DeepTeal)
                             )
                         )
                         .padding(20.dp)
@@ -702,6 +706,10 @@ fun GuardianPortalOverviewTab(
     attendance: List<AttendanceRecord>,
     subscriptions: List<Subscription>,
     announcements: List<GroupAnnouncement> = emptyList(),
+    exams: List<ExamResult> = emptyList(),
+    schedules: List<ClassSchedule> = emptyList(),
+    materials: List<StudyMaterial> = emptyList(),
+    homeworkSubmissions: List<HomeworkSubmission> = emptyList(),
     isBusy: Boolean,
     onLinkGuardianCode: (String) -> Unit
 ) {
@@ -736,6 +744,14 @@ fun GuardianPortalOverviewTab(
                 )
             }
 
+            item {
+                PortalMotivationPointsCard(
+                    attendance = attendance,
+                    exams = exams,
+                    submissions = homeworkSubmissions
+                )
+            }
+
             if (announcements.isNotEmpty()) {
                 item {
                     Row(
@@ -758,6 +774,22 @@ fun GuardianPortalOverviewTab(
                 items(announcements.take(10), key = { "par_ann_${it.id}" }) { ann ->
                     AnnouncementCard(announcement = ann)
                 }
+            }
+
+            item {
+                PortalExamsSection(exams = exams)
+            }
+
+            item {
+                PortalScheduleSection(schedules = schedules)
+            }
+
+            item {
+                PortalMaterialsSection(
+                    materials = materials,
+                    submissions = homeworkSubmissions,
+                    canSubmit = false
+                )
             }
 
             item {
@@ -884,7 +916,7 @@ private fun GuardianChildMonitorCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Brush.linearGradient(listOf(DeepTeal, Color(0xFF1A5E60))))
+                    .background(Brush.linearGradient(listOf(DeepTeal, Color(0xFF00796B))))
                     .padding(18.dp)
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

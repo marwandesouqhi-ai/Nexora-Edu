@@ -23,25 +23,36 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Campaign
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.EnhancedEncryption
 import androidx.compose.material.icons.filled.FamilyRestroom
+import androidx.compose.material.icons.filled.Grading
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.HowToReg
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Logout
 import androidx.compose.material.icons.filled.ManageAccounts
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Summarize
+import com.example.util.TelegramBotShareHelper
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -84,11 +95,21 @@ import com.example.R
 import com.example.data.ArabicDateHelper
 import com.example.data.AttendanceRecord
 import com.example.data.AttendanceStatus
+import com.example.data.ExamResult
 import com.example.data.Student
 import com.example.data.Subscription
 import com.example.data.SubscriptionStatus
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.delay
 import com.example.data.UserProfile
-import com.example.ui.theme.DeepTeal
+import com.example.data.WorkspaceAggregates
+import com.example.data.WorkspaceSummary
+import com.example.ui.theme.LocalIsDarkTheme
+import com.example.ui.theme.NexoraCyanGlow
+import com.example.ui.theme.NexoraEmerald
+import com.example.ui.theme.NexoraEmeraldDeep
+import com.example.ui.theme.NexoraWhatsAppGreen
 import com.example.ui.theme.StatusDangerBg
 import com.example.ui.theme.StatusDangerFg
 import com.example.ui.theme.StatusInfoBg
@@ -97,9 +118,13 @@ import com.example.ui.theme.StatusSuccessBg
 import com.example.ui.theme.StatusSuccessFg
 import com.example.ui.theme.StatusWarningBg
 import com.example.ui.theme.StatusWarningFg
+import com.example.ui.theme.adaptiveDangerColors
+import com.example.ui.theme.adaptiveInfoColors
+import com.example.ui.theme.adaptiveSuccessColors
+import com.example.ui.theme.adaptiveWarningColors
 import com.example.util.WhatsAppShareHelper
 
-private val WhatsAppActionGreen = Color(0xFF16A34A)
+private val WhatsAppActionGreen = NexoraWhatsAppGreen
 
 @Composable
 fun TeacherDashboardTab(
@@ -107,6 +132,8 @@ fun TeacherDashboardTab(
     students: List<Student>,
     subscriptions: List<Subscription>,
     attendance: List<AttendanceRecord>,
+    workspaceSummary: WorkspaceSummary? = null,
+    workspaceAggregates: WorkspaceAggregates? = null,
     workspaceHeaderName: String = profile.displayName,
     canScanQr: Boolean = true,
     canManageStudents: Boolean = true,
@@ -119,18 +146,43 @@ fun TeacherDashboardTab(
     onOpenQrScanner: () -> Unit = {},
     onOpenGroups: () -> Unit = {},
     onOpenAssistants: () -> Unit = {},
+    onOpenExams: () -> Unit = {},
+    onOpenSchedule: () -> Unit = {},
+    onOpenMaterials: () -> Unit = {},
+    onOpenSmartAlerts: () -> Unit = {},
+    onOpenLeaderboard: () -> Unit = {},
+    onOpenFinance: () -> Unit = {},
     onCheckOutNow: (Student, AttendanceRecord) -> Unit,
     onSelectStudent: (Student) -> Unit
 ) {
+    val isDark = LocalIsDarkTheme.current
+    val (successBg, successFg) = adaptiveSuccessColors()
+    val (warnBg, warnFg) = adaptiveWarningColors()
+    val (dangerBg, dangerFg) = adaptiveDangerColors()
+    val (infoBg, infoFg) = adaptiveInfoColors()
+
     val todayKey = remember { ArabicDateHelper.todayDateKey() }
     val currentMonthKey = remember { ArabicDateHelper.currentMonthKey() }
     val todayRecords = remember(attendance, todayKey) {
         attendance.filter { it.dateKey == todayKey }
     }
+    val todayByStudent = remember(todayRecords) {
+        todayRecords.associateBy { it.studentId }
+    }
     val presentTodayCount = remember(todayRecords) {
         todayRecords.count {
             it.statusEnum == AttendanceStatus.PRESENT || it.statusEnum == AttendanceStatus.LATE
         }
+    }
+    val resolvedTotalStudents = remember(students.size, workspaceSummary, workspaceAggregates) {
+        maxOf(
+            students.size,
+            (workspaceAggregates?.totalStudentsCount ?: 0L).toInt(),
+            (workspaceSummary?.totalStudents ?: 0L).toInt()
+        )
+    }
+    val todayAttendanceRate = remember(presentTodayCount, resolvedTotalStudents) {
+        if (resolvedTotalStudents > 0) ((presentTodayCount * 100) / resolvedTotalStudents).coerceIn(0, 100) else 0
     }
     val awaitingCheckout = remember(todayRecords, students) {
         val studentMap = students.associateBy { it.id }
@@ -144,8 +196,22 @@ fun TeacherDashboardTab(
     val monthSubsMap = remember(subscriptions, currentMonthKey) {
         subscriptions.filter { it.monthKey == currentMonthKey }.associateBy { it.studentId }
     }
-    val monthCollected = remember(monthSubsMap) {
-        monthSubsMap.values.sumOf { it.paidAmount }
+    val monthExpected = remember(students, workspaceSummary) {
+        maxOf(
+            students.sumOf { it.monthlyFee },
+            workspaceSummary?.totalExpectedMonthlyFee ?: 0.0
+        )
+    }
+    val monthCollected = remember(monthSubsMap, workspaceAggregates, workspaceSummary, currentMonthKey) {
+        val localSum = monthSubsMap.values.sumOf { it.paidAmount }
+        val serverAggSum = workspaceAggregates?.monthlyCollectedSum ?: 0.0
+        val summarySum = if (workspaceSummary?.currentMonthKey == currentMonthKey) {
+            workspaceSummary.monthlyCollectedRevenue
+        } else 0.0
+        maxOf(localSum, serverAggSum, summarySum)
+    }
+    val collectionRate = remember(monthCollected, monthExpected) {
+        if (monthExpected > 0.0) ((monthCollected / monthExpected) * 100.0).toInt().coerceIn(0, 100) else 0
     }
     val unpaidStudents = remember(students, monthSubsMap) {
         students.filter { stu ->
@@ -153,202 +219,561 @@ fun TeacherDashboardTab(
             sub == null || sub.statusEnum != SubscriptionStatus.PAID
         }
     }
+    val repeatedAbsenceCount = remember(students, attendance, currentMonthKey) {
+        val absencesByStu = attendance
+            .filter { it.dateKey.startsWith(currentMonthKey) && it.statusEnum == AttendanceStatus.ABSENT }
+            .groupBy { it.studentId }
+        students.count { (absencesByStu[it.id]?.size ?: 0) >= 2 }
+    }
+    val totalAlertsCount = repeatedAbsenceCount + unpaidStudents.size
+
+    val todayGroups = remember(students) {
+        students.groupBy { it.groupName.ifBlank { "المجموعة العامة" } }
+            .entries
+            .sortedBy { it.key }
+    }
 
     LazyColumn(
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
+        contentPadding = PaddingValues(bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
         modifier = Modifier.fillMaxSize()
     ) {
-        // Editorial Hero Summary Card
+        // NexoraEDU Curved Emerald Hero + Overlapping 3-Card KPI Strip
         item {
-            Card(
-                shape = MaterialTheme.shapes.extraLarge,
-                elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
+            Box(modifier = Modifier.fillMaxWidth()) {
+                // Hero Background Block (Emerald gradient in Light, Midnight card in Dark)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .height(if (isDark) 136.dp else 172.dp)
+                        .clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
                         .background(
-                            Brush.linearGradient(
-                                listOf(DeepTeal, Color(0xFF17595B))
-                            )
+                            if (isDark) {
+                                Brush.linearGradient(
+                                    listOf(
+                                        MaterialTheme.colorScheme.surfaceContainerLowest,
+                                        Color(0xFF0E252C)
+                                    )
+                                )
+                            } else {
+                                Brush.linearGradient(listOf(NexoraEmerald, NexoraEmeraldDeep))
+                            }
                         )
-                        .padding(20.dp)
+                        .padding(horizontal = 16.dp, vertical = 14.dp)
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        Column {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                modifier = Modifier.fillMaxWidth()
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.weight(1f)
                             ) {
-                                Text(
-                                    text = ArabicDateHelper.formatDateArabic(todayKey),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = Color(0xFFB8E2DE)
-                                )
                                 Surface(
-                                    shape = RoundedCornerShape(999.dp),
-                                    color = Color.White.copy(alpha = 0.14f)
+                                    shape = CircleShape,
+                                    color = if (isDark) NexoraCyanGlow.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.22f),
+                                    border = BorderStroke(1.5.dp, if (isDark) NexoraCyanGlow else Color.White.copy(alpha = 0.7f)),
+                                    modifier = Modifier.size(46.dp)
                                 ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Filled.EnhancedEncryption,
-                                            contentDescription = null,
-                                            tint = Color(0xFFFDE68A),
-                                            modifier = Modifier.size(13.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(4.dp))
+                                    Box(contentAlignment = Alignment.Center) {
                                         Text(
-                                            text = if (!profile.workspaceCode.isNullOrBlank()) {
-                                                "${profile.workspaceCode} • AES-256"
-                                            } else {
-                                                stringResource(R.string.badge_aes_encrypted)
-                                            },
+                                            text = workspaceHeaderName.trim().firstOrNull()?.toString() ?: "أ",
+                                            style = MaterialTheme.typography.titleLarge,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = if (isDark) NexoraCyanGlow else Color.White
+                                        )
+                                    }
+                                }
+                                Column {
+                                    Text(
+                                        text = "أهلاً يا أستاذ",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (isDark) MaterialTheme.colorScheme.onSurfaceVariant else Color.White.copy(alpha = 0.85f)
+                                    )
+                                    Text(
+                                        text = workspaceHeaderName,
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = if (isDark) MaterialTheme.colorScheme.onSurface else Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (!profile.subject.isNullOrBlank()) {
+                                        Text(
+                                            text = "${profile.subject} • ${ArabicDateHelper.formatDateArabic(todayKey)}",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = Color.White
+                                            color = if (isDark) NexoraCyanGlow else Color(0xFFD1FAE5),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }
                             }
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = stringResource(R.string.dashboard_greeting, workspaceHeaderName),
-                                style = MaterialTheme.typography.headlineMedium,
-                                color = Color.White
-                            )
-                            if (!profile.subject.isNullOrBlank()) {
-                                Text(
-                                    text = profile.subject,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = Color(0xFFFDE68A)
-                                )
+
+                            // Notification Bell for Smart Alerts
+                            Surface(
+                                onClick = onOpenSmartAlerts,
+                                shape = CircleShape,
+                                color = if (isDark) MaterialTheme.colorScheme.surfaceContainerLow else Color.White.copy(alpha = 0.16f),
+                                border = if (isDark) BorderStroke(1.dp, MaterialTheme.colorScheme.outline) else null,
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .testTag("dashboard_alerts_bell")
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Filled.NotificationsActive,
+                                        contentDescription = "التنبيهات",
+                                        tint = if (totalAlertsCount > 0) Color(0xFFFBBF24) else if (isDark) MaterialTheme.colorScheme.onSurface else Color.White,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
                             }
                         }
 
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.fillMaxWidth()
+                        if (!profile.workspaceCode.isNullOrBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = if (isDark) NexoraCyanGlow.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.16f)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.EnhancedEncryption,
+                                        contentDescription = null,
+                                        tint = if (isDark) NexoraCyanGlow else Color(0xFFD1FAE5),
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text(
+                                        text = "${profile.workspaceCode} • تشفير معزول AES-256",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (isDark) MaterialTheme.colorScheme.onSurface else Color.White
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Floating 3-Card KPI Strip (overlapping the hero bottom in Light, glowing cyan borders in Dark)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            start = 16.dp,
+                            end = 16.dp,
+                            top = if (isDark) 114.dp else 128.dp
+                        )
+                ) {
+                    NexoraKpiCard(
+                        icon = Icons.Filled.Groups,
+                        iconTint = MaterialTheme.colorScheme.primary,
+                        label = "إجمالي الطلاب",
+                        value = "$resolvedTotalStudents طالب",
+                        isDark = isDark,
+                        modifier = Modifier.weight(1f)
+                    )
+                    NexoraKpiCard(
+                        icon = Icons.Filled.CheckCircle,
+                        iconTint = successFg,
+                        label = "نسبة حضور اليوم",
+                        value = "$todayAttendanceRate%",
+                        isDark = isDark,
+                        modifier = Modifier.weight(1f)
+                    )
+                    NexoraKpiCard(
+                        icon = Icons.Filled.Payments,
+                        iconTint = warnFg,
+                        label = "الاشتراكات المحصلة",
+                        value = "$collectionRate%",
+                        subtitle = ArabicDateHelper.formatCurrency(monthCollected),
+                        isDark = isDark,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+
+        // Today's Groups Section ("مجموعات اليوم" — signature NexoraEDU cards with inline CTAs)
+        if (todayGroups.isNotEmpty()) {
+            item {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "مجموعات اليوم",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                        StatusBadge(
+                            text = "${todayGroups.size} مجموعات",
+                            backgroundColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+
+                    todayGroups.take(4).forEach { (groupName, groupStudents) ->
+                        val groupPresent = groupStudents.count { stu ->
+                            val st = todayByStudent[stu.id]?.statusEnum
+                            st == AttendanceStatus.PRESENT || st == AttendanceStatus.LATE
+                        }
+                        val groupRate = if (groupStudents.isNotEmpty()) (groupPresent * 100) / groupStudents.size else 0
+                        val gradeLabel = groupStudents.firstOrNull()?.gradeLevel.orEmpty()
+
+                        Card(
+                            shape = MaterialTheme.shapes.large,
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("dashboard_group_card_$groupName")
                         ) {
-                            HeroMetricTile(
-                                label = stringResource(R.string.dashboard_total_students),
-                                value = "${students.size}",
-                                modifier = Modifier.weight(1f)
-                            )
-                            HeroMetricTile(
-                                label = stringResource(R.string.dashboard_today_attendance),
-                                value = "$presentTodayCount/${students.size}",
-                                modifier = Modifier.weight(1f)
-                            )
-                            HeroMetricTile(
-                                label = stringResource(R.string.dashboard_month_revenue),
-                                value = ArabicDateHelper.formatCurrency(monthCollected),
-                                modifier = Modifier.weight(1.25f)
-                            )
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.padding(14.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = groupName,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (gradeLabel.isNotBlank()) {
+                                            Text(
+                                                text = gradeLabel,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                    StatusBadge(
+                                        text = "حضور $groupRate%",
+                                        backgroundColor = if (groupRate >= 75) successBg else warnBg,
+                                        contentColor = if (groupRate >= 75) successFg else warnFg
+                                    )
+                                }
+
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Groups,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(
+                                            text = "${groupStudents.size} طالب",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            imageVector = Icons.Filled.HowToReg,
+                                            contentDescription = null,
+                                            tint = successFg,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(
+                                            text = "حاضر اليوم: $groupPresent",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Button(
+                                        onClick = onGoToAttendance,
+                                        shape = MaterialTheme.shapes.small,
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                                        modifier = Modifier.weight(1.1f)
+                                    ) {
+                                        Text(
+                                            text = "تسجيل الحضور",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1
+                                        )
+                                    }
+                                    if (canManageStudents) {
+                                        OutlinedButton(
+                                            onClick = onQuickAddStudent,
+                                            shape = MaterialTheme.shapes.small,
+                                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Text(
+                                                text = "إضافة طالب",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                    if (canManageSubscriptions) {
+                                        OutlinedButton(
+                                            onClick = onGoToSubscriptions,
+                                            shape = MaterialTheme.shapes.small,
+                                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Text(
+                                                text = "تحصيل اشتراك",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
         }
 
-        // Quick Actions Grid (2 clean rows respecting RBAC)
+        // Quick Actions Grid (respecting RBAC)
         item {
-            Text(
-                text = stringResource(R.string.dashboard_quick_actions),
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onBackground
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                if (canScanQr) {
+            Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+                Text(
+                    text = stringResource(R.string.dashboard_quick_actions),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    if (canScanQr) {
+                        QuickActionCard(
+                            icon = Icons.Filled.QrCodeScanner,
+                            label = "مسح QR للحضور",
+                            tint = MaterialTheme.colorScheme.primary,
+                            onClick = onOpenQrScanner,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("quick_qr_scanner_card")
+                        )
+                    }
+                    if (canManageStudents) {
+                        QuickActionCard(
+                            icon = Icons.Filled.PersonAdd,
+                            label = stringResource(R.string.action_add_student),
+                            tint = successFg,
+                            onClick = onQuickAddStudent,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("quick_add_student_card")
+                        )
+                    }
+                    if (canManageSubscriptions) {
+                        QuickActionCard(
+                            icon = Icons.Filled.Payments,
+                            label = stringResource(R.string.action_record_payment),
+                            tint = warnFg,
+                            onClick = onGoToSubscriptions,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("quick_subscriptions_card")
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     QuickActionCard(
-                        icon = Icons.Filled.QrCodeScanner,
-                        label = "مسح QR للحضور",
+                        icon = Icons.Filled.HowToReg,
+                        label = stringResource(R.string.action_take_attendance),
+                        tint = successFg,
+                        onClick = onGoToAttendance,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("quick_attendance_card")
+                    )
+                    if (canSendGroupMessages) {
+                        QuickActionCard(
+                            icon = Icons.Filled.Campaign,
+                            label = "رسائل المجموعات",
+                            tint = infoFg,
+                            onClick = onOpenGroups,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("quick_group_messages_card")
+                        )
+                    }
+                    if (canManageAssistants) {
+                        QuickActionCard(
+                            icon = Icons.Filled.ManageAccounts,
+                            label = "المساعدون",
+                            tint = MaterialTheme.colorScheme.primary,
+                            onClick = onOpenAssistants,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("quick_assistants_card")
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    QuickActionCard(
+                        icon = Icons.Filled.Grading,
+                        label = "الامتحانات",
+                        tint = warnFg,
+                        onClick = onOpenExams,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("quick_exams_card")
+                    )
+                    QuickActionCard(
+                        icon = Icons.Filled.CalendarMonth,
+                        label = "جدول الحصص",
                         tint = MaterialTheme.colorScheme.primary,
-                        onClick = onOpenQrScanner,
+                        onClick = onOpenSchedule,
                         modifier = Modifier
                             .weight(1f)
-                            .testTag("quick_qr_scanner_card")
+                            .testTag("quick_schedule_card")
+                    )
+                    QuickActionCard(
+                        icon = Icons.AutoMirrored.Filled.MenuBook,
+                        label = "المذكرات",
+                        tint = infoFg,
+                        onClick = onOpenMaterials,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("quick_materials_card")
                     )
                 }
-                if (canManageStudents) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     QuickActionCard(
-                        icon = Icons.Filled.PersonAdd,
-                        label = stringResource(R.string.action_add_student),
-                        tint = StatusSuccessFg,
-                        onClick = onQuickAddStudent,
+                        icon = Icons.Filled.NotificationsActive,
+                        label = if (totalAlertsCount > 0) "التنبيهات ($totalAlertsCount)" else "التنبيهات",
+                        tint = if (totalAlertsCount > 0) dangerFg else warnFg,
+                        onClick = onOpenSmartAlerts,
                         modifier = Modifier
                             .weight(1f)
-                            .testTag("quick_add_student_card")
+                            .testTag("quick_smart_alerts_card")
                     )
-                }
-                if (canManageSubscriptions) {
                     QuickActionCard(
-                        icon = Icons.Filled.Payments,
-                        label = stringResource(R.string.action_record_payment),
-                        tint = MaterialTheme.colorScheme.secondary,
-                        onClick = onGoToSubscriptions,
+                        icon = Icons.Filled.EmojiEvents,
+                        label = "لوحة الشرف",
+                        tint = warnFg,
+                        onClick = onOpenLeaderboard,
                         modifier = Modifier
                             .weight(1f)
-                            .testTag("quick_subscriptions_card")
+                            .testTag("quick_leaderboard_card")
                     )
+                    if (canManageAssistants) {
+                        QuickActionCard(
+                            icon = Icons.Filled.AccountBalanceWallet,
+                            label = "الأرباح والمصروفات",
+                            tint = successFg,
+                            onClick = onOpenFinance,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("quick_finance_card")
+                        )
+                    }
                 }
             }
-            Spacer(modifier = Modifier.height(10.dp))
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                QuickActionCard(
-                    icon = Icons.Filled.HowToReg,
-                    label = stringResource(R.string.action_take_attendance),
-                    tint = StatusSuccessFg,
-                    onClick = onGoToAttendance,
+        }
+
+        if (totalAlertsCount > 0) {
+            item {
+                Card(
+                    shape = MaterialTheme.shapes.large,
+                    colors = CardDefaults.cardColors(containerColor = warnBg),
+                    border = BorderStroke(1.dp, warnFg.copy(alpha = 0.35f)),
                     modifier = Modifier
-                        .weight(1f)
-                        .testTag("quick_attendance_card")
-                )
-                if (canSendGroupMessages) {
-                    QuickActionCard(
-                        icon = Icons.Filled.Campaign,
-                        label = "رسائل المجموعات",
-                        tint = StatusInfoFg,
-                        onClick = onOpenGroups,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("quick_group_messages_card")
-                    )
-                }
-                if (canManageAssistants) {
-                    QuickActionCard(
-                        icon = Icons.Filled.ManageAccounts,
-                        label = "المساعدون",
-                        tint = MaterialTheme.colorScheme.primary,
-                        onClick = onOpenAssistants,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("quick_assistants_card")
-                    )
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .clip(MaterialTheme.shapes.large)
+                        .clickable(onClick = onOpenSmartAlerts)
+                        .testTag("dashboard_smart_alerts_banner")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.padding(14.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Icon(
+                                imageVector = Icons.Filled.NotificationsActive,
+                                contentDescription = null,
+                                tint = warnFg,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Column {
+                                Text(
+                                    text = "لديك $totalAlertsCount تنبيه متابعة هذا الشهر",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = warnFg
+                                )
+                                Text(
+                                    text = "غياب متكرر ($repeatedAbsenceCount) • متأخرو اشتراك (${unpaidStudents.size}) — اضغط للتذكير بواتساب",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = warnFg.copy(alpha = 0.9f)
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
 
         if (students.isEmpty()) {
             item {
-                EmptyStateCard(
-                    icon = Icons.Filled.Groups,
-                    title = stringResource(R.string.empty_students_title),
-                    subtitle = stringResource(R.string.empty_dashboard_hint),
-                    actionLabel = if (canManageStudents) stringResource(R.string.action_add_student) else null,
-                    onAction = if (canManageStudents) onQuickAddStudent else null
-                )
+                Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                    EmptyStateCard(
+                        icon = Icons.Filled.Groups,
+                        title = stringResource(R.string.empty_students_title),
+                        subtitle = stringResource(R.string.empty_dashboard_hint),
+                        actionLabel = if (canManageStudents) stringResource(R.string.action_add_student) else null,
+                        onAction = if (canManageStudents) onQuickAddStudent else null
+                    )
+                }
             }
         }
 
@@ -358,17 +783,20 @@ fun TeacherDashboardTab(
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
                 ) {
                     Text(
                         text = stringResource(R.string.dashboard_pending_checkout),
                         style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.ExtraBold,
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     StatusBadge(
                         text = "${awaitingCheckout.size}",
-                        backgroundColor = StatusSuccessBg,
-                        contentColor = StatusSuccessFg
+                        backgroundColor = successBg,
+                        contentColor = successFg
                     )
                 }
             }
@@ -377,7 +805,9 @@ fun TeacherDashboardTab(
                     shape = MaterialTheme.shapes.medium,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -431,11 +861,14 @@ fun TeacherDashboardTab(
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
                 ) {
                     Text(
                         text = stringResource(R.string.dashboard_overdue_subscriptions),
                         style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.ExtraBold,
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     TextButton(onClick = onGoToSubscriptions) {
@@ -444,14 +877,17 @@ fun TeacherDashboardTab(
                 }
             }
             items(unpaidStudents.take(4), key = { "unpaid_${it.id}" }) { student ->
+                val context = LocalContext.current
                 val sub = monthSubsMap[student.id]
                 val status = sub?.statusEnum ?: SubscriptionStatus.UNPAID
+                val remainingAmt = ((sub?.amount ?: student.monthlyFee) - (sub?.paidAmount ?: 0.0)).coerceAtLeast(0.0)
                 Card(
                     shape = MaterialTheme.shapes.medium,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
                         .clip(MaterialTheme.shapes.medium)
                         .clickable { onSelectStudent(student) }
                 ) {
@@ -461,8 +897,8 @@ fun TeacherDashboardTab(
                     ) {
                         StudentAvatar(
                             name = student.fullName,
-                            containerColor = StatusWarningBg,
-                            contentColor = StatusWarningFg
+                            containerColor = dangerBg,
+                            contentColor = dangerFg
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
@@ -472,11 +908,40 @@ fun TeacherDashboardTab(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "${student.groupName} • ${ArabicDateHelper.formatCurrency(student.monthlyFee, student.currency)}",
+                                text = "${student.groupName} • ${ArabicDateHelper.formatCurrency(remainingAmt, student.currency)}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+                        Surface(
+                            onClick = {
+                                WhatsAppShareHelper.sendViaWhatsApp(
+                                    context = context,
+                                    phone = student.guardianPhone ?: student.phone,
+                                    message = WhatsAppShareHelper.buildSubscriptionReminderMessage(
+                                        student = student,
+                                        monthKey = currentMonthKey,
+                                        remainingAmount = remainingAmt,
+                                        teacherName = workspaceHeaderName
+                                    )
+                                )
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            color = NexoraWhatsAppGreen,
+                            modifier = Modifier
+                                .size(38.dp)
+                                .testTag("dashboard_whatsapp_remind_${student.id}")
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Filled.Share,
+                                    contentDescription = "إرسال تذكير واتساب للاشتراك",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(8.dp))
                         SubscriptionStatusBadge(status = status)
                     }
                 }
@@ -486,31 +951,70 @@ fun TeacherDashboardTab(
 }
 
 @Composable
-private fun HeroMetricTile(label: String, value: String, modifier: Modifier = Modifier) {
-    Surface(
-        shape = MaterialTheme.shapes.medium,
-        color = Color.White.copy(alpha = 0.13f),
+private fun NexoraKpiCard(
+    icon: ImageVector,
+    iconTint: Color,
+    label: String,
+    value: String,
+    isDark: Boolean,
+    subtitle: String? = null,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
+        elevation = CardDefaults.cardElevation(defaultElevation = if (isDark) 0.dp else 4.dp),
+        border = BorderStroke(
+            width = if (isDark) 1.2.dp else 1.dp,
+            color = if (isDark) NexoraCyanGlow.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outlineVariant
+        ),
         modifier = modifier
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp)
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 12.dp)
         ) {
-            Text(
-                text = value,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(modifier = Modifier.height(2.dp))
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(iconTint.copy(alpha = if (isDark) 0.16f else 0.12f))
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(19.dp)
+                )
+            }
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.85f),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.ExtraBold,
+                color = if (isDark) NexoraCyanGlow else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
@@ -567,21 +1071,59 @@ private fun QuickActionCard(
 @Composable
 fun TeacherStudentsTab(
     students: List<Student>,
+    teacherName: String = "",
+    teacherSubject: String? = null,
+    serverSearchResults: List<Student> = emptyList(),
+    isSearchingServer: Boolean = false,
+    hasMoreStudents: Boolean = false,
+    isLoadingMore: Boolean = false,
+    onLoadMore: () -> Unit = {},
+    onDebouncedSearch: (String) -> Unit = {},
     onAddStudent: () -> Unit,
     onSelectStudent: (Student) -> Unit,
-    onCodeCopied: (String) -> Unit
+    onCodeCopied: (String) -> Unit,
+    onStatusMessage: (String) -> Unit = {}
 ) {
     val clipboard = LocalClipboardManager.current
     var searchQuery by remember { mutableStateOf("") }
+    var debouncedQuery by remember { mutableStateOf("") }
     var selectedGroup by remember { mutableStateOf<String?>(null) }
 
-    val groups = remember(students) {
-        students.map { it.groupName }.distinct().sorted()
+    // 450ms debounce before firing any server-side Firestore prefix query (requires >= 2 chars)
+    LaunchedEffect(searchQuery) {
+        val trimmed = searchQuery.trim()
+        if (trimmed.isEmpty()) {
+            debouncedQuery = ""
+            onDebouncedSearch("")
+            return@LaunchedEffect
+        }
+        delay(450L)
+        debouncedQuery = trimmed
+        if (trimmed.length >= 2) {
+            onDebouncedSearch(trimmed)
+        } else {
+            onDebouncedSearch("")
+        }
     }
-    val filteredStudents = remember(students, searchQuery, selectedGroup) {
-        students.filter { stu ->
+
+    val mergedPool = remember(students, serverSearchResults, debouncedQuery) {
+        if (debouncedQuery.length < 2 || serverSearchResults.isEmpty()) {
+            students
+        } else {
+            val map = LinkedHashMap<String, Student>(students.size + serverSearchResults.size)
+            students.forEach { map[it.id] = it }
+            serverSearchResults.forEach { map[it.id] = it }
+            map.values.sortedBy { it.fullName }
+        }
+    }
+
+    val groups = remember(mergedPool) {
+        mergedPool.map { it.groupName }.distinct().sorted()
+    }
+    val filteredStudents = remember(mergedPool, debouncedQuery, selectedGroup) {
+        mergedPool.filter { stu ->
             val matchGroup = selectedGroup == null || stu.groupName == selectedGroup
-            val q = searchQuery.trim()
+            val q = debouncedQuery
             val matchQuery = q.isEmpty() ||
                 stu.fullName.contains(q, ignoreCase = true) ||
                 stu.groupName.contains(q, ignoreCase = true) ||
@@ -598,6 +1140,14 @@ fun TeacherStudentsTab(
             onValueChange = { searchQuery = it },
             placeholder = { Text(stringResource(R.string.search_students_hint)) },
             leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+            trailingIcon = {
+                if (isSearchingServer) {
+                    CircularProgressIndicator(
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            },
             singleLine = true,
             shape = MaterialTheme.shapes.medium,
             modifier = Modifier
@@ -637,12 +1187,39 @@ fun TeacherStudentsTab(
                 items(filteredStudents, key = { it.id }) { student ->
                     StudentListCard(
                         student = student,
+                        teacherName = teacherName,
+                        teacherSubject = teacherSubject,
                         onClick = { onSelectStudent(student) },
                         onCopyCode = {
                             clipboard.setText(AnnotatedString(student.joinCode))
                             onCodeCopied(student.joinCode)
-                        }
+                        },
+                        onStatusMessage = onStatusMessage
                     )
+                }
+                if (hasMoreStudents && debouncedQuery.isEmpty()) {
+                    item(key = "load_more_students_footer") {
+                        OutlinedButton(
+                            onClick = onLoadMore,
+                            enabled = !isLoadingMore,
+                            shape = MaterialTheme.shapes.medium,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 6.dp)
+                                .testTag("load_more_students_button")
+                        ) {
+                            if (isLoadingMore) {
+                                CircularProgressIndicator(
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("جاري تحميل المزيد...")
+                            } else {
+                                Text("تحميل المزيد من الطلاب")
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -652,8 +1229,11 @@ fun TeacherStudentsTab(
 @Composable
 private fun StudentListCard(
     student: Student,
+    teacherName: String,
+    teacherSubject: String?,
     onClick: () -> Unit,
-    onCopyCode: () -> Unit
+    onCopyCode: () -> Unit,
+    onStatusMessage: (String) -> Unit
 ) {
     val context = LocalContext.current
     Card(
@@ -840,6 +1420,44 @@ private fun StudentListCard(
                     }
                 }
             }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            OutlinedButton(
+                onClick = {
+                    val botUsername = TelegramBotShareHelper.getSavedBotUsername(context)
+                    TelegramBotShareHelper.shareQrCardImage(
+                        context = context,
+                        student = student,
+                        teacherName = teacherName.ifBlank { student.teacherName },
+                        subject = teacherSubject ?: student.subject,
+                        botUsername = botUsername,
+                        targetPackage = null
+                    ).onFailure {
+                        onStatusMessage("تعذر مشاركة صورة بطاقة QR")
+                    }
+                },
+                shape = MaterialTheme.shapes.small,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("quick_share_qr_${student.id}")
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.QrCode2,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "إرسال بطاقة QR كصورة (واتساب / تليجرام)",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
@@ -850,9 +1468,13 @@ fun StudentDetailSheet(
     student: Student,
     subscriptions: List<Subscription>,
     attendance: List<AttendanceRecord>,
+    exams: List<ExamResult> = emptyList(),
+    teacherName: String = student.teacherName,
+    teacherSubject: String? = student.subject,
     canEdit: Boolean = true,
     canDelete: Boolean = true,
     onCopyCode: (String) -> Unit,
+    onStatusMessage: (String) -> Unit = {},
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     onDismiss: () -> Unit
@@ -862,12 +1484,20 @@ fun StudentDetailSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var showFullQr by remember { mutableStateOf(false) }
+    val botUsername = remember { TelegramBotShareHelper.getSavedBotUsername(context) }
 
     val studentSubs = remember(subscriptions, student.id) {
         subscriptions.filter { it.studentId == student.id }.sortedByDescending { it.monthKey }
     }
     val studentAttendance = remember(attendance, student.id) {
         attendance.filter { it.studentId == student.id }.sortedByDescending { it.dateKey }
+    }
+    val studentExams = remember(exams, student.id) {
+        exams.filter { it.studentId == student.id }
+    }
+    val currentMonthKey = remember { ArabicDateHelper.currentMonthKey() }
+    val currentMonthSub = remember(studentSubs, currentMonthKey) {
+        studentSubs.firstOrNull { it.monthKey == currentMonthKey }
     }
 
     ModalBottomSheet(
@@ -937,6 +1567,181 @@ fun StudentDetailSheet(
                 student = student,
                 onExpand = { showFullQr = true }
             )
+
+            // Direct QR Card PNG Share & Telegram Bot Panel (for iOS / no-phone students)
+            Surface(
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(14.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.QrCode2,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column {
+                                Text(
+                                    text = "إرسال QR وبوت تليجرام (لأيفون وبدون هاتف)",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "يظهر للطالب QR منفصل لكل مدرس مع الاشتراكات والدرجات والمواعيد",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer
+                        ) {
+                            Text(
+                                text = "@$botUsername",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Button(
+                            onClick = {
+                                TelegramBotShareHelper.shareQrCardImage(
+                                    context = context,
+                                    student = student,
+                                    teacherName = teacherName,
+                                    subject = teacherSubject ?: student.subject,
+                                    botUsername = botUsername,
+                                    targetPackage = TelegramBotShareHelper.PACKAGE_WHATSAPP
+                                ).onFailure {
+                                    onStatusMessage("تعذر إرسال صورة QR عبر واتساب")
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = WhatsAppActionGreen,
+                                contentColor = Color.White
+                            ),
+                            shape = MaterialTheme.shapes.small,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("sheet_share_qr_whatsapp_button")
+                        ) {
+                            Icon(Icons.Filled.QrCode2, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "صورة QR واتساب",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        Button(
+                            onClick = {
+                                TelegramBotShareHelper.shareQrCardImage(
+                                    context = context,
+                                    student = student,
+                                    teacherName = teacherName,
+                                    subject = teacherSubject ?: student.subject,
+                                    botUsername = botUsername,
+                                    targetPackage = TelegramBotShareHelper.PACKAGE_TELEGRAM
+                                ).onFailure {
+                                    onStatusMessage("تعذر إرسال صورة QR عبر تليجرام")
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFF0088CC),
+                                contentColor = Color.White
+                            ),
+                            shape = MaterialTheme.shapes.small,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("sheet_share_qr_telegram_button")
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "صورة QR تليجرام",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        FilledTonalButton(
+                            onClick = {
+                                TelegramBotShareHelper.sendBotInviteViaTelegram(
+                                    context = context,
+                                    student = student,
+                                    teacherName = teacherName,
+                                    subject = teacherSubject ?: student.subject,
+                                    botUsername = botUsername
+                                )
+                            },
+                            shape = MaterialTheme.shapes.small,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("sheet_share_telegram_bot_link_button")
+                        ) {
+                            Icon(Icons.Filled.Link, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "إرسال رابط بوت تليجرام",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                val deepLink = TelegramBotShareHelper.buildBotDeepLink(botUsername, student.joinCode)
+                                clipboard.setText(AnnotatedString(deepLink))
+                                onStatusMessage("تم نسخ رابط تفعيل بوت تليجرام للطالب")
+                            },
+                            shape = MaterialTheme.shapes.small,
+                            modifier = Modifier.testTag("sheet_copy_telegram_link_button")
+                        ) {
+                            Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("نسخ الرابط", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+            }
 
             // Student Access Code + WhatsApp Share Banner
             Surface(
@@ -1131,6 +1936,46 @@ fun StudentDetailSheet(
                         DetailInfoRow(label = "ملاحظات", value = student.notes)
                     }
                 }
+            }
+
+            // One-tap Comprehensive Monthly Parent Report via WhatsApp
+            Button(
+                onClick = {
+                    WhatsAppShareHelper.sendViaWhatsApp(
+                        context = context,
+                        phone = student.guardianPhone ?: student.phone,
+                        message = WhatsAppShareHelper.buildMonthlyParentReportMessage(
+                            teacherName = teacherName,
+                            student = student,
+                            monthKey = currentMonthKey,
+                            attendanceRecords = studentAttendance,
+                            subscription = currentMonthSub,
+                            exams = studentExams
+                        )
+                    )
+                },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = WhatsAppActionGreen,
+                    contentColor = Color.White
+                ),
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("sheet_monthly_parent_report_button")
+            ) {
+                Icon(Icons.Filled.Summarize, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "إرسال التقرير الشهري الشامل لولي الأمر (واتساب)",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            // Student Exam Grades Summary
+            if (studentExams.isNotEmpty()) {
+                PortalExamsSection(exams = studentExams)
             }
 
             // Recent Attendance

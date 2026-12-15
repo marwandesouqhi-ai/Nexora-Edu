@@ -18,17 +18,21 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Badge
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.FamilyRestroom
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.HowToReg
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Payments
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SupportAgent
 import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.Dashboard
@@ -40,6 +44,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -78,8 +83,10 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.auth.authStateFlow
 import com.example.auth.signOutFromGoogle
+import com.example.data.AcademicRepository
 import com.example.data.AccountMode
 import com.example.data.FaslyRepository
+import com.example.data.FirestoreProvider
 import com.example.data.RecordedBy
 import com.example.data.Student
 import com.example.data.TeacherWorkspace
@@ -90,46 +97,72 @@ import com.example.ui.AssistantActivationScreen
 import com.example.ui.AuthScreen
 import com.example.ui.CreateTeacherWorkspaceDialog
 import com.example.ui.EmptyStateCard
+import com.example.ui.ExamsAndGradesSheet
+import com.example.ui.FinanceLedgerSheet
 import com.example.ui.GroupAnnouncementsSheet
 import com.example.ui.GuardianPortalOverviewTab
+import com.example.ui.LeaderboardSheet
 import com.example.ui.PlatformOwnerConsoleScreen
 import com.example.ui.QrAttendanceScannerDialog
 import com.example.ui.RoleSelectionScreen
+import com.example.ui.SmartAlertsSheet
 import com.example.ui.StudentAttendanceTab
 import com.example.ui.StudentDetailSheet
 import com.example.ui.StudentFormDialog
 import com.example.ui.StudentOverviewTab
 import com.example.ui.StudentSubscriptionsTab
+import com.example.ui.StudyMaterialsSheet
 import com.example.ui.SupportCenterSheet
 import com.example.ui.TeacherAssistantsSheet
 import com.example.ui.TeacherAttendanceTab
 import com.example.ui.TeacherDashboardTab
 import com.example.ui.TeacherStudentsTab
 import com.example.ui.TeacherSubscriptionsTab
+import com.example.ui.WeeklyScheduleSheet
 import com.example.ui.WorkspaceCreatedShareDialog
 import com.example.ui.theme.FaslyTheme
 import com.example.ui.theme.StatusWarningBg
 import com.example.ui.theme.StatusWarningFg
+import com.example.util.ExcelExportHelper
+import com.example.util.PdfExportHelper
 import com.example.viewmodel.FaslyViewModel
 import com.example.viewmodel.UiState
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
-import com.google.firebase.firestore.FirebaseFirestore
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        val prefs = getSharedPreferences("nexora_ui_prefs", MODE_PRIVATE)
+        val initialPref = prefs.getInt("dark_mode_pref", -1)
         setContent {
-            FaslyTheme {
-                AppContent()
+            val systemDark = isSystemInDarkTheme()
+            var themePref by remember { mutableIntStateOf(initialPref) }
+            val isDark = when (themePref) {
+                1 -> true
+                0 -> false
+                else -> systemDark
+            }
+            FaslyTheme(darkTheme = isDark) {
+                AppContent(
+                    isDarkTheme = isDark,
+                    onToggleDarkMode = {
+                        val nextDark = !isDark
+                        themePref = if (nextDark) 1 else 0
+                        prefs.edit().putInt("dark_mode_pref", themePref).apply()
+                    }
+                )
             }
         }
     }
 }
 
 @Composable
-fun AppContent() {
+fun AppContent(
+    isDarkTheme: Boolean,
+    onToggleDarkMode: () -> Unit
+) {
     val auth = remember { Firebase.auth }
     val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
     val user = currentUser
@@ -144,7 +177,9 @@ fun AppContent() {
             AuthenticatedFaslyRoot(
                 currentUserId = uid,
                 defaultDisplayName = displayName,
-                userEmail = email
+                userEmail = email,
+                isDarkTheme = isDarkTheme,
+                onToggleDarkMode = onToggleDarkMode
             )
         }
     }
@@ -155,7 +190,9 @@ fun AppContent() {
 private fun AuthenticatedFaslyRoot(
     currentUserId: String,
     defaultDisplayName: String,
-    userEmail: String
+    userEmail: String,
+    isDarkTheme: Boolean,
+    onToggleDarkMode: () -> Unit
 ) {
     val viewModel: FaslyViewModel = viewModel(
         key = currentUserId,
@@ -164,11 +201,11 @@ private fun AuthenticatedFaslyRoot(
                 val app = checkNotNull(this[APPLICATION_KEY]) {
                     "APPLICATION_KEY missing from CreationExtras"
                 }
-                val databaseId = app.getString(R.string.firestore_database_id)
-                val db = FirebaseFirestore.getInstance(databaseId)
+                val db = FirestoreProvider.getInstance(app)
                 FaslyViewModel(
                     repository = FaslyRepository(db),
                     extRepository = WorkspaceExtensionRepository(db),
+                    academicRepository = AcademicRepository(db),
                     currentUserId = currentUserId,
                     defaultDisplayName = defaultDisplayName,
                     userEmail = userEmail
@@ -241,6 +278,8 @@ private fun AuthenticatedFaslyRoot(
                     userEmail = userEmail,
                     viewModel = viewModel,
                     snackbarHostState = snackbarHostState,
+                    isDarkTheme = isDarkTheme,
+                    onToggleDarkMode = onToggleDarkMode,
                     onSignOut = { signOutFromGoogle(credentialManager, scope) }
                 )
             }
@@ -255,6 +294,8 @@ private fun FaslyMainScaffold(
     userEmail: String,
     viewModel: FaslyViewModel,
     snackbarHostState: SnackbarHostState,
+    isDarkTheme: Boolean,
+    onToggleDarkMode: () -> Unit,
     onSignOut: () -> Unit
 ) {
     val activeMode = if (profile.modeEnum == AccountMode.PLATFORM_OWNER && !viewModel.isPlatformOwnerAccount) {
@@ -275,11 +316,18 @@ private fun FaslyMainScaffold(
     var editingStudent by remember { mutableStateOf<Student?>(null) }
     var selectedStudentForSheet by remember { mutableStateOf<Student?>(null) }
 
+    val context = LocalContext.current
     var showQrScannerDialog by remember { mutableStateOf(false) }
     var lastQrScanResult by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
     var showGroupAnnouncementsSheet by remember { mutableStateOf(false) }
     var showAssistantsSheet by remember { mutableStateOf(false) }
     var showSupportSheet by remember { mutableStateOf(false) }
+    var showExamsSheet by remember { mutableStateOf(false) }
+    var showScheduleSheet by remember { mutableStateOf(false) }
+    var showMaterialsSheet by remember { mutableStateOf(false) }
+    var showSmartAlertsSheet by remember { mutableStateOf(false) }
+    var showLeaderboardSheet by remember { mutableStateOf(false) }
+    var showFinanceSheet by remember { mutableStateOf(false) }
 
     val ownerWorkspacesState by viewModel.ownerWorkspacesState.collectAsStateWithLifecycle()
     val allSupportTicketsState by viewModel.allSupportTicketsState.collectAsStateWithLifecycle()
@@ -303,9 +351,30 @@ private fun FaslyMainScaffold(
     val guardianAttState by viewModel.guardianAttendanceState.collectAsStateWithLifecycle()
     val recipientAnnouncementsState by viewModel.recipientAnnouncementsState.collectAsStateWithLifecycle()
 
+    val workspaceExamsState by viewModel.workspaceExamsState.collectAsStateWithLifecycle()
+    val workspaceSchedulesState by viewModel.workspaceSchedulesState.collectAsStateWithLifecycle()
+    val workspaceMaterialsState by viewModel.workspaceMaterialsState.collectAsStateWithLifecycle()
+    val studentExamsState by viewModel.studentExamsState.collectAsStateWithLifecycle()
+    val guardianExamsState by viewModel.guardianExamsState.collectAsStateWithLifecycle()
+    val recipientSchedulesState by viewModel.recipientSchedulesState.collectAsStateWithLifecycle()
+    val recipientMaterialsState by viewModel.recipientMaterialsState.collectAsStateWithLifecycle()
+
+    val workspaceHomeworkState by viewModel.workspaceHomeworkSubmissionsState.collectAsStateWithLifecycle()
+    val studentHomeworkState by viewModel.studentHomeworkSubmissionsState.collectAsStateWithLifecycle()
+    val guardianHomeworkState by viewModel.guardianHomeworkSubmissionsState.collectAsStateWithLifecycle()
+    val teacherExpensesState by viewModel.teacherExpensesState.collectAsStateWithLifecycle()
+
     val selectedDateKey by viewModel.selectedDateKey.collectAsStateWithLifecycle()
     val selectedMonthKey by viewModel.selectedMonthKey.collectAsStateWithLifecycle()
     val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
+    val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
+
+    val workspaceSummary by viewModel.workspaceSummary.collectAsStateWithLifecycle()
+    val workspaceAggregates by viewModel.workspaceAggregates.collectAsStateWithLifecycle()
+    val hasMoreStudents by viewModel.hasMoreStudents.collectAsStateWithLifecycle()
+    val isLoadingMoreStudents by viewModel.isLoadingMoreStudents.collectAsStateWithLifecycle()
+    val serverSearchResults by viewModel.serverSearchResults.collectAsStateWithLifecycle()
+    val isSearchingStudents by viewModel.isSearchingStudents.collectAsStateWithLifecycle()
 
     val ownerWorkspaces = (ownerWorkspacesState as? UiState.Success)?.data ?: emptyList()
     val allSupportTickets = (allSupportTicketsState as? UiState.Success)?.data ?: emptyList()
@@ -328,6 +397,19 @@ private fun FaslyMainScaffold(
     val guardianAttendance = (guardianAttState as? UiState.Success)?.data ?: emptyList()
     val recipientAnnouncements = (recipientAnnouncementsState as? UiState.Success)?.data ?: emptyList()
 
+    val workspaceExams = (workspaceExamsState as? UiState.Success)?.data ?: emptyList()
+    val workspaceSchedules = (workspaceSchedulesState as? UiState.Success)?.data ?: emptyList()
+    val workspaceMaterials = (workspaceMaterialsState as? UiState.Success)?.data ?: emptyList()
+    val studentExams = (studentExamsState as? UiState.Success)?.data ?: emptyList()
+    val guardianExams = (guardianExamsState as? UiState.Success)?.data ?: emptyList()
+    val recipientSchedules = (recipientSchedulesState as? UiState.Success)?.data ?: emptyList()
+    val recipientMaterials = (recipientMaterialsState as? UiState.Success)?.data ?: emptyList()
+
+    val workspaceHomeworkSubmissions = (workspaceHomeworkState as? UiState.Success)?.data ?: emptyList()
+    val studentHomeworkSubmissions = (studentHomeworkState as? UiState.Success)?.data ?: emptyList()
+    val guardianHomeworkSubmissions = (guardianHomeworkState as? UiState.Success)?.data ?: emptyList()
+    val teacherExpenses = (teacherExpensesState as? UiState.Success)?.data ?: emptyList()
+
     // Determine effective workspace context & RBAC permissions
     val currentInspected = inspectedWorkspace
     val isOwnerInspecting = activeMode == AccountMode.PLATFORM_OWNER &&
@@ -345,6 +427,10 @@ private fun FaslyMainScaffold(
         isOwnerInspecting -> currentInspected!!.teacherName
         isActiveAssistant -> myStaffAccess!!.teacherName
         else -> profile.displayName
+    }
+    val activeWorkspaceSubject = when {
+        isOwnerInspecting -> currentInspected?.subject
+        else -> profile.subject
     }
 
     val canScanQr = !isActiveAssistant || (myStaffAccess?.canScanQr == true)
@@ -403,6 +489,147 @@ private fun FaslyMainScaffold(
         else -> "بوابة ولي الأمر • تطبيق فقط"
     }
 
+    if (showExamsSheet && isWorkspaceShell) {
+        ExamsAndGradesSheet(
+            students = teacherStudents,
+            exams = workspaceExams,
+            canAdd = canManageStudents,
+            canDelete = canManageAssistants,
+            isBusy = isBusy,
+            onAddExam = { stu, title, score, maxScore, dateLabel, notes ->
+                viewModel.addExamResult(
+                    teacherId = activeWorkspaceTeacherId,
+                    student = stu,
+                    examTitle = title,
+                    score = score,
+                    maxScore = maxScore,
+                    examDateLabel = dateLabel,
+                    notes = notes
+                )
+            },
+            onDeleteExam = { id -> viewModel.deleteExamResult(id) },
+            onBack = { showExamsSheet = false }
+        )
+        return
+    }
+
+    if (showScheduleSheet && isWorkspaceShell) {
+        WeeklyScheduleSheet(
+            students = teacherStudents,
+            schedules = workspaceSchedules,
+            canAdd = canManageStudents,
+            canDelete = canManageAssistants,
+            isBusy = isBusy,
+            onAddSchedule = { group, day, start, end, location, notes ->
+                viewModel.addClassSchedule(
+                    teacherId = activeWorkspaceTeacherId,
+                    teacherName = activeWorkspaceTeacherName,
+                    groupName = group,
+                    dayOfWeek = day,
+                    startTime = start,
+                    endTime = end,
+                    location = location,
+                    notes = notes,
+                    studentsInWorkspace = teacherStudents
+                )
+            },
+            onDeleteSchedule = { id -> viewModel.deleteClassSchedule(id) },
+            onBack = { showScheduleSheet = false }
+        )
+        return
+    }
+
+    if (showMaterialsSheet && isWorkspaceShell) {
+        StudyMaterialsSheet(
+            students = teacherStudents,
+            materials = workspaceMaterials,
+            submissions = workspaceHomeworkSubmissions,
+            canAdd = canManageStudents || canSendGroupMessages,
+            canDelete = canManageAssistants,
+            isBusy = isBusy,
+            onAddMaterial = { group, type, title, desc, url, due ->
+                viewModel.addStudyMaterial(
+                    teacherId = activeWorkspaceTeacherId,
+                    teacherName = activeWorkspaceTeacherName,
+                    groupName = group,
+                    materialType = type,
+                    title = title,
+                    description = desc,
+                    resourceUrl = url,
+                    dueDateLabel = due,
+                    studentsInWorkspace = teacherStudents
+                )
+            },
+            onDeleteMaterial = { id -> viewModel.deleteStudyMaterial(id) },
+            onGradeSubmission = { subId, status, score, feedback ->
+                viewModel.gradeHomeworkSubmission(subId, status, score, feedback)
+            },
+            onDeleteSubmission = { subId -> viewModel.deleteHomeworkSubmission(subId) },
+            onBack = { showMaterialsSheet = false }
+        )
+        return
+    }
+
+    if (showSmartAlertsSheet && isWorkspaceShell) {
+        SmartAlertsSheet(
+            students = teacherStudents,
+            attendance = teacherAttendance,
+            subscriptions = teacherSubs,
+            teacherName = activeWorkspaceTeacherName,
+            onBack = { showSmartAlertsSheet = false }
+        )
+        return
+    }
+
+    if (showLeaderboardSheet && isWorkspaceShell) {
+        LeaderboardSheet(
+            students = teacherStudents,
+            attendance = teacherAttendance,
+            exams = workspaceExams,
+            submissions = workspaceHomeworkSubmissions,
+            teacherName = activeWorkspaceTeacherName,
+            onBack = { showLeaderboardSheet = false }
+        )
+        return
+    }
+
+    if (showFinanceSheet && isWorkspaceShell && canManageAssistants) {
+        FinanceLedgerSheet(
+            subscriptions = teacherSubs,
+            expenses = teacherExpenses,
+            selectedMonthKey = selectedMonthKey,
+            isBusy = isBusy,
+            onShiftMonth = { viewModel.shiftSelectedMonth(it) },
+            onAddExpense = { monthKey, cat, title, amount, currency, dateLabel, notes ->
+                viewModel.addTeacherExpense(
+                    teacherId = activeWorkspaceTeacherId,
+                    monthKey = monthKey,
+                    category = cat,
+                    title = title,
+                    amount = amount,
+                    currency = currency,
+                    expenseDateLabel = dateLabel,
+                    notes = notes
+                )
+            },
+            onDeleteExpense = { expId -> viewModel.deleteTeacherExpense(expId) },
+            onExportFinancePdf = { monthKey, collected, monthExpenses, currency ->
+                PdfExportHelper.exportMonthlyFinancePdf(
+                    context = context,
+                    teacherName = activeWorkspaceTeacherName,
+                    monthKey = monthKey,
+                    collectedAmount = collected,
+                    expenses = monthExpenses,
+                    currency = currency
+                ).onFailure {
+                    viewModel.showMessage("تعذر تصدير التقرير المالي PDF")
+                }
+            },
+            onBack = { showFinanceSheet = false }
+        )
+        return
+    }
+
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
@@ -422,15 +649,39 @@ private fun FaslyMainScaffold(
                     }
                 },
                 actions = {
+                    IconButton(
+                        onClick = { viewModel.refreshActiveView() },
+                        enabled = !isRefreshing,
+                        modifier = Modifier.testTag("manual_refresh_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Refresh,
+                            contentDescription = "تحديث البيانات",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    IconButton(
+                        onClick = onToggleDarkMode,
+                        modifier = Modifier.testTag("toggle_theme_mode_button")
+                    ) {
+                        Icon(
+                            imageVector = if (isDarkTheme) Icons.Filled.LightMode else Icons.Filled.DarkMode,
+                            contentDescription = if (isDarkTheme) "التبديل للوضع الفاتح" else "التبديل للوضع الداكن",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
                     if (activeMode != AccountMode.PLATFORM_OWNER) {
                         IconButton(
-                            onClick = { showSupportSheet = true },
+                            onClick = {
+                                viewModel.ensureMySupportTicketsLoaded()
+                                showSupportSheet = true
+                            },
                             modifier = Modifier.testTag("open_support_center_button")
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.SupportAgent,
                                 contentDescription = "الدعم الفني",
-                                tint = MaterialTheme.colorScheme.secondary
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -446,7 +697,7 @@ private fun FaslyMainScaffold(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLowest
                 )
             )
         },
@@ -482,10 +733,16 @@ private fun FaslyMainScaffold(
         },
         bottomBar = {
             if (isWorkspaceShell || activeMode == AccountMode.STUDENT || activeMode == AccountMode.GUARDIAN) {
-                NavigationBar(
-                    windowInsets = WindowInsets.navigationBars,
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLowest
-                ) {
+                Column {
+                    HorizontalDivider(
+                        thickness = 1.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant
+                    )
+                    NavigationBar(
+                        windowInsets = WindowInsets.navigationBars,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                        tonalElevation = 0.dp
+                    ) {
                     when {
                         isWorkspaceShell -> {
                             val items = listOf(
@@ -567,6 +824,7 @@ private fun FaslyMainScaffold(
                             }
                         }
                     }
+                }
                 }
             }
         }
@@ -652,6 +910,8 @@ private fun FaslyMainScaffold(
                                 students = teacherStudents,
                                 subscriptions = teacherSubs,
                                 attendance = teacherAttendance,
+                                workspaceSummary = workspaceSummary,
+                                workspaceAggregates = workspaceAggregates,
                                 workspaceHeaderName = activeWorkspaceTeacherName,
                                 canScanQr = canScanQr,
                                 canManageStudents = canManageStudents,
@@ -665,8 +925,38 @@ private fun FaslyMainScaffold(
                                     lastQrScanResult = null
                                     showQrScannerDialog = true
                                 },
-                                onOpenGroups = { showGroupAnnouncementsSheet = true },
-                                onOpenAssistants = { showAssistantsSheet = true },
+                                onOpenGroups = {
+                                    viewModel.ensureWorkspaceAnnouncementsLoaded()
+                                    showGroupAnnouncementsSheet = true
+                                },
+                                onOpenAssistants = {
+                                    viewModel.ensureWorkspaceStaffLoaded()
+                                    showAssistantsSheet = true
+                                },
+                                onOpenExams = {
+                                    viewModel.ensureWorkspaceExamsLoaded()
+                                    showExamsSheet = true
+                                },
+                                onOpenSchedule = {
+                                    viewModel.ensureWorkspaceSchedulesLoaded()
+                                    showScheduleSheet = true
+                                },
+                                onOpenMaterials = {
+                                    viewModel.ensureWorkspaceMaterialsAndHomeworkLoaded()
+                                    showMaterialsSheet = true
+                                },
+                                onOpenSmartAlerts = { showSmartAlertsSheet = true },
+                                onOpenLeaderboard = {
+                                    viewModel.ensureWorkspaceExamsLoaded()
+                                    viewModel.ensureWorkspaceMaterialsAndHomeworkLoaded()
+                                    showLeaderboardSheet = true
+                                },
+                                onOpenFinance = {
+                                    if (canManageAssistants) {
+                                        viewModel.ensureTeacherExpensesLoaded()
+                                        showFinanceSheet = true
+                                    }
+                                },
                                 onCheckOutNow = { student, record ->
                                     if (canScanQr) {
                                         viewModel.recordTeacherCheckOut(
@@ -679,26 +969,44 @@ private fun FaslyMainScaffold(
                                         viewModel.showMessage("ليس لديك صلاحية تسجيل الحضور والانصراف")
                                     }
                                 },
-                                onSelectStudent = { selectedStudentForSheet = it }
+                                onSelectStudent = {
+                                    viewModel.ensureWorkspaceExamsLoaded()
+                                    selectedStudentForSheet = it
+                                }
                             )
                             1 -> TeacherStudentsTab(
                                 students = teacherStudents,
+                                teacherName = activeWorkspaceTeacherName,
+                                teacherSubject = activeWorkspaceSubject,
+                                serverSearchResults = serverSearchResults,
+                                isSearchingServer = isSearchingStudents,
+                                hasMoreStudents = hasMoreStudents,
+                                isLoadingMore = isLoadingMoreStudents,
+                                onLoadMore = { viewModel.loadMoreStudents() },
+                                onDebouncedSearch = { q -> viewModel.searchStudentsServerSide(q) },
                                 onAddStudent = {
                                     if (canManageStudents) showAddStudentDialog = true
                                     else viewModel.showMessage("ليس لديك صلاحية إضافة طلاب")
                                 },
-                                onSelectStudent = { selectedStudentForSheet = it },
+                                onSelectStudent = {
+                                    viewModel.ensureWorkspaceExamsLoaded()
+                                    selectedStudentForSheet = it
+                                },
                                 onCodeCopied = { code ->
                                     viewModel.showMessage("تم نسخ الكود: $code")
-                                }
+                                },
+                                onStatusMessage = { msg -> viewModel.showMessage(msg) }
                             )
                             2 -> TeacherAttendanceTab(
                                 students = teacherStudents,
+                                serverSearchResults = serverSearchResults,
                                 attendance = teacherAttendance,
                                 selectedDateKey = selectedDateKey,
                                 selectedMonthKey = selectedMonthKey,
                                 isBusy = isBusy,
+                                teacherName = activeWorkspaceTeacherName,
                                 canScanQr = canScanQr,
+                                onDebouncedSearch = { q -> viewModel.searchStudentsServerSide(q) },
                                 onOpenQrScanner = {
                                     lastQrScanResult = null
                                     showQrScannerDialog = true
@@ -741,6 +1049,28 @@ private fun FaslyMainScaffold(
                                         )
                                     }
                                 },
+                                onExportMonthlyPdf = { monthKey, studentsList, records ->
+                                    PdfExportHelper.exportMonthlyAttendancePdf(
+                                        context = context,
+                                        teacherName = activeWorkspaceTeacherName,
+                                        monthKey = monthKey,
+                                        students = studentsList,
+                                        records = records
+                                    ).onFailure {
+                                        viewModel.showMessage("تعذر تصدير ملف PDF للحضور")
+                                    }
+                                },
+                                onExportMonthlyExcel = { monthKey, studentsList, records ->
+                                    ExcelExportHelper.exportMonthlyAttendanceExcel(
+                                        context = context,
+                                        teacherName = activeWorkspaceTeacherName,
+                                        monthKey = monthKey,
+                                        students = studentsList,
+                                        records = records
+                                    ).onFailure {
+                                        viewModel.showMessage("تعذر تصدير ملف Excel للحضور")
+                                    }
+                                },
                                 onAddStudent = {
                                     if (canManageStudents) showAddStudentDialog = true
                                 }
@@ -760,6 +1090,7 @@ private fun FaslyMainScaffold(
                                         subscriptions = teacherSubs,
                                         selectedMonthKey = selectedMonthKey,
                                         isBusy = isBusy,
+                                        teacherName = activeWorkspaceTeacherName,
                                         onShiftMonth = { viewModel.shiftSelectedMonth(it) },
                                         onSavePayment = { student, targetMonthKey, amount, method, paidDate, notes, existing ->
                                             viewModel.saveSubscriptionPayment(
@@ -771,6 +1102,38 @@ private fun FaslyMainScaffold(
                                                 notes = notes,
                                                 existingSubscription = existing
                                             )
+                                        },
+                                        onExportReceiptPdf = { student, sub ->
+                                            PdfExportHelper.exportPaymentReceiptPdf(
+                                                context = context,
+                                                teacherName = activeWorkspaceTeacherName,
+                                                student = student,
+                                                subscription = sub
+                                            ).onFailure {
+                                                viewModel.showMessage("تعذر إنشاء إيصال الدفع PDF")
+                                            }
+                                        },
+                                        onExportMonthlyPdf = { monthKey, studentsList, subsList ->
+                                            PdfExportHelper.exportMonthlySubscriptionsPdf(
+                                                context = context,
+                                                teacherName = activeWorkspaceTeacherName,
+                                                monthKey = monthKey,
+                                                students = studentsList,
+                                                subscriptions = subsList
+                                            ).onFailure {
+                                                viewModel.showMessage("تعذر تصدير كشف الاشتراكات PDF")
+                                            }
+                                        },
+                                        onExportMonthlyExcel = { monthKey, studentsList, subsList ->
+                                            ExcelExportHelper.exportMonthlySubscriptionsExcel(
+                                                context = context,
+                                                teacherName = activeWorkspaceTeacherName,
+                                                monthKey = monthKey,
+                                                students = studentsList,
+                                                subscriptions = subsList
+                                            ).onFailure {
+                                                viewModel.showMessage("تعذر تصدير كشف الاشتراكات Excel")
+                                            }
                                         },
                                         onAddStudent = {
                                             if (canManageStudents) showAddStudentDialog = true
@@ -787,10 +1150,17 @@ private fun FaslyMainScaffold(
                                 attendance = studentAttendance,
                                 subscriptions = studentSubs,
                                 announcements = recipientAnnouncements,
+                                exams = studentExams,
+                                schedules = recipientSchedules,
+                                materials = recipientMaterials,
+                                homeworkSubmissions = studentHomeworkSubmissions,
                                 isBusy = isBusy,
                                 onLinkCode = { code -> viewModel.linkStudentByCode(code) },
                                 onSelfCheckIn = { student -> viewModel.studentSelfCheckIn(student) },
-                                onSelfCheckOut = { record -> viewModel.studentSelfCheckOut(record) }
+                                onSelfCheckOut = { record -> viewModel.studentSelfCheckOut(record) },
+                                onSubmitHomework = { student, mat, note, url ->
+                                    viewModel.submitStudentHomework(student, mat, note, url)
+                                }
                             )
                             1 -> StudentAttendanceTab(attendance = studentAttendance)
                             else -> StudentSubscriptionsTab(subscriptions = studentSubs)
@@ -803,6 +1173,10 @@ private fun FaslyMainScaffold(
                                 attendance = guardianAttendance,
                                 subscriptions = guardianSubs,
                                 announcements = recipientAnnouncements,
+                                exams = guardianExams,
+                                schedules = recipientSchedules,
+                                materials = recipientMaterials,
+                                homeworkSubmissions = guardianHomeworkSubmissions,
                                 isBusy = isBusy,
                                 onLinkGuardianCode = { code -> viewModel.linkGuardianByCode(code) }
                             )
@@ -824,6 +1198,7 @@ private fun FaslyMainScaffold(
             onSwitchMode = { newMode -> viewModel.switchAccountMode(newMode) },
             onActivateWorkspaceCode = { code -> viewModel.activateTeacherWorkspace(code) },
             onClaimAssistantCode = { code -> viewModel.claimAssistantInvite(code) },
+            onStatusMessage = { msg -> viewModel.showMessage(msg) },
             onSignOut = onSignOut,
             onDismiss = { showAccountDialog = false }
         )
@@ -865,6 +1240,7 @@ private fun FaslyMainScaffold(
                     viewModel.addStudent(
                         teacherId = activeWorkspaceTeacherId,
                         teacherName = activeWorkspaceTeacherName,
+                        subject = activeWorkspaceSubject,
                         fullName = name,
                         gradeLevel = grade,
                         groupName = group,
@@ -907,9 +1283,13 @@ private fun FaslyMainScaffold(
             student = freshStudent,
             subscriptions = teacherSubs,
             attendance = teacherAttendance,
+            exams = workspaceExams,
+            teacherName = activeWorkspaceTeacherName,
+            teacherSubject = activeWorkspaceSubject ?: freshStudent.subject,
             canEdit = canManageStudents,
             canDelete = canManageAssistants,
             onCopyCode = { code -> viewModel.showMessage("تم نسخ الكود: $code") },
+            onStatusMessage = { msg -> viewModel.showMessage(msg) },
             onEdit = {
                 selectedStudentForSheet = null
                 editingStudent = freshStudent

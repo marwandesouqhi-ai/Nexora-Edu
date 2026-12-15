@@ -320,4 +320,438 @@ describe("Fasly Zero-Trust Multi-Tenant, RBAC Assistants, Web Gate & Support Rul
     // Other student cannot read student_1's ticket
     await assertFails(studentOther.collection("support_tickets").doc("tkt_1").get());
   });
+
+  test("Exams, Weekly Schedules & Study Materials: group/tenant isolation and safe URL scheme validation", async () => {
+    await testEnv.clearFirestore();
+    const now = past();
+
+    const teacher1 = dbFor("teacher_1");
+    const teacher2 = dbFor("teacher_2");
+    const student1 = dbFor("student_1");
+    const guardian1 = dbFor("guardian_1");
+    const outsider = dbFor("outsider_1");
+
+    // Seed student_1 linked to student1 and guardian1
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const adminDb = ctx.firestore(DATABASE_ID);
+      await adminDb.collection("students").doc("stu_1").set({
+        teacherId: "teacher_1",
+        teacherName: "أ. كريم",
+        fullName: "عمر حسن",
+        gradeLevel: "أولى ثانوي",
+        groupName: "جروب 1 أولى ثانوي",
+        monthlyFee: 300,
+        currency: "ج.م",
+        joinCode: "STU-1111",
+        guardianCode: "PAR-1111",
+        studentUid: "student_1",
+        guardianUid: "guardian_1",
+        status: "ACTIVE",
+        createdAt: now,
+        updatedAt: now,
+      });
+    });
+
+    // Teacher 1 records an exam result (score > maxScore must FAIL)
+    await assertFails(
+      teacher1.collection("exam_results").doc("ex_bad").set({
+        teacherId: "teacher_1",
+        studentId: "stu_1",
+        studentName: "عمر حسن",
+        groupName: "جروب 1 أولى ثانوي",
+        studentUid: "student_1",
+        guardianUid: "guardian_1",
+        examTitle: "امتحان الشهر الأول",
+        score: 25,
+        maxScore: 20,
+        examDateLabel: "14/12/2026",
+        createdAt: now,
+        updatedAt: now,
+      })
+    );
+
+    await assertSucceeds(
+      teacher1.collection("exam_results").doc("ex_1").set({
+        teacherId: "teacher_1",
+        studentId: "stu_1",
+        studentName: "عمر حسن",
+        groupName: "جروب 1 أولى ثانوي",
+        studentUid: "student_1",
+        guardianUid: "guardian_1",
+        examTitle: "امتحان الشهر الأول",
+        score: 18.5,
+        maxScore: 20,
+        examDateLabel: "14/12/2026",
+        notes: "مستوى ممتاز",
+        createdAt: now,
+        updatedAt: now,
+      })
+    );
+
+    // Student & Guardian can read exam result; Teacher 2 & Outsider are DENIED
+    await assertSucceeds(student1.collection("exam_results").where("studentUid", "==", "student_1").get());
+    await assertSucceeds(guardian1.collection("exam_results").where("guardianUid", "==", "guardian_1").get());
+    await assertFails(teacher2.collection("exam_results").doc("ex_1").get());
+    await assertFails(outsider.collection("exam_results").doc("ex_1").get());
+
+    // Teacher 1 adds a weekly schedule for group 1
+    await assertSucceeds(
+      teacher1.collection("class_schedules").doc("sch_1").set({
+        teacherId: "teacher_1",
+        teacherName: "أ. كريم",
+        groupName: "جروب 1 أولى ثانوي",
+        dayOfWeek: "SAT",
+        startTime: "04:00 م",
+        endTime: "06:00 م",
+        location: "قاعة 2 - سنتر النور",
+        recipientUids: ["student_1", "guardian_1"],
+        createdAt: now,
+        updatedAt: now,
+      })
+    );
+    await assertSucceeds(student1.collection("class_schedules").where("recipientUids", "array-contains", "student_1").get());
+    await assertFails(outsider.collection("class_schedules").doc("sch_1").get());
+
+    // Study Material rejects dangerous javascript: URL scheme!
+    await assertFails(
+      teacher1.collection("study_materials").doc("mat_xss").set({
+        teacherId: "teacher_1",
+        teacherName: "أ. كريم",
+        groupName: "جروب 1 أولى ثانوي",
+        materialType: "NOTES_PDF",
+        title: "ملزمة مشبوهة",
+        resourceUrl: "javascript:alert(1)",
+        recipientUids: ["student_1", "guardian_1"],
+        createdAt: now,
+        updatedAt: now,
+      })
+    );
+
+    // Valid https:// study material SUCCEEDS and is isolated to recipients
+    await assertSucceeds(
+      teacher1.collection("study_materials").doc("mat_1").set({
+        teacherId: "teacher_1",
+        teacherName: "أ. كريم",
+        groupName: "جروب 1 أولى ثانوي",
+        materialType: "NOTES_PDF",
+        title: "مذكرة مراجعة الوحدة الأولى PDF",
+        description: "ملخص شامل مع أهم الأسئلة المتوقعة",
+        resourceUrl: "https://drive.google.com/file/d/example123/view",
+        dueDateLabel: "السبت القادم",
+        recipientUids: ["student_1", "guardian_1"],
+        createdAt: now,
+        updatedAt: now,
+      })
+    );
+    await assertSucceeds(guardian1.collection("study_materials").where("recipientUids", "array-contains", "guardian_1").get());
+    await assertFails(outsider.collection("study_materials").doc("mat_1").get());
+  });
+
+  test("Homework Submissions (anti-self-grading & safe URL) & Teacher Private Expenses (assistants/students denied)", async () => {
+    await testEnv.clearFirestore();
+    const now = past();
+
+    const teacher1 = dbFor("teacher_1");
+    const assistant1 = dbFor("assistant_1");
+    const student1 = dbFor("student_1");
+    const guardian1 = dbFor("guardian_1");
+    const outsider = dbFor("outsider_1");
+
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const adminDb = ctx.firestore(DATABASE_ID);
+      await adminDb.collection("students").doc("stu_1").set({
+        teacherId: "teacher_1",
+        teacherName: "أ. كريم",
+        fullName: "عمر حسن",
+        gradeLevel: "أولى ثانوي",
+        groupName: "جروب 1 أولى ثانوي",
+        monthlyFee: 300,
+        currency: "ج.م",
+        joinCode: "STU-1111",
+        guardianCode: "PAR-1111",
+        studentUid: "student_1",
+        guardianUid: "guardian_1",
+        status: "ACTIVE",
+        createdAt: now,
+        updatedAt: now,
+      });
+      await adminDb.collection("staff_access").doc("assistant_1").set({
+        assistantUid: "assistant_1",
+        teacherId: "teacher_1",
+        teacherName: "أ. كريم",
+        assistantName: "سارة المساعدة",
+        assistantCode: "AST-1111",
+        active: true,
+        canScanQr: true,
+        canManageStudents: true,
+        canManageSubscriptions: true,
+        canSendGroupMessages: true,
+        createdAt: now,
+        updatedAt: now,
+      });
+    });
+
+    // Student CANNOT self-grade or submit a javascript: URL
+    await assertFails(
+      student1.collection("homework_submissions").doc("hw_1_stu_1").set({
+        teacherId: "teacher_1",
+        materialId: "hw_1",
+        materialTitle: "واجب الوحدة الأولى",
+        studentId: "stu_1",
+        studentName: "عمر حسن",
+        groupName: "جروب 1 أولى ثانوي",
+        studentUid: "student_1",
+        guardianUid: "guardian_1",
+        status: "COMPLETED",
+        score: 100,
+        createdAt: now,
+        updatedAt: now,
+      })
+    );
+    await assertFails(
+      student1.collection("homework_submissions").doc("hw_1_stu_1").set({
+        teacherId: "teacher_1",
+        materialId: "hw_1",
+        materialTitle: "واجب الوحدة الأولى",
+        studentId: "stu_1",
+        studentName: "عمر حسن",
+        groupName: "جروب 1 أولى ثانوي",
+        studentUid: "student_1",
+        guardianUid: "guardian_1",
+        status: "SUBMITTED",
+        submissionUrl: "javascript:alert(1)",
+        createdAt: now,
+        updatedAt: now,
+      })
+    );
+
+    // Valid student homework submission SUCCEEDS
+    await assertSucceeds(
+      student1.collection("homework_submissions").doc("hw_1_stu_1").set({
+        teacherId: "teacher_1",
+        materialId: "hw_1",
+        materialTitle: "واجب الوحدة الأولى",
+        studentId: "stu_1",
+        studentName: "عمر حسن",
+        groupName: "جروب 1 أولى ثانوي",
+        studentUid: "student_1",
+        guardianUid: "guardian_1",
+        status: "SUBMITTED",
+        submissionNote: "تم حل جميع المسائل",
+        submissionUrl: "https://drive.google.com/file/d/homework123/view",
+        createdAt: now,
+        updatedAt: now,
+      })
+    );
+
+    // Student CANNOT grade their own submission on update
+    await assertFails(
+      student1.collection("homework_submissions").doc("hw_1_stu_1").update({
+        status: "COMPLETED",
+        score: 95,
+        updatedAt: now,
+      })
+    );
+
+    // Authorized Assistant / Teacher CAN grade submission; Guardian CAN read it; Outsider DENIED
+    await assertSucceeds(
+      assistant1.collection("homework_submissions").doc("hw_1_stu_1").update({
+        status: "COMPLETED",
+        score: 95,
+        teacherFeedback: "حل ممتاز ومنظم جداً!",
+        updatedAt: now,
+      })
+    );
+    await assertSucceeds(
+      guardian1.collection("homework_submissions").where("guardianUid", "==", "guardian_1").get()
+    );
+    await assertFails(outsider.collection("homework_submissions").doc("hw_1_stu_1").get());
+
+    // Teacher private expenses: Teacher CAN create/read; Assistant, Student, and Outsider are STRICTLY DENIED
+    await assertSucceeds(
+      teacher1.collection("teacher_expenses").doc("exp_1").set({
+        teacherId: "teacher_1",
+        monthKey: "2026-12",
+        category: "HALL_RENT",
+        title: "إيجار قاعة سنتر النور",
+        amount: 2500,
+        currency: "ج.م",
+        expenseDateLabel: "14/12/2026",
+        notes: "إيجار شهر ديسمبر",
+        createdAt: now,
+        updatedAt: now,
+      })
+    );
+    await assertSucceeds(
+      teacher1.collection("teacher_expenses").where("teacherId", "==", "teacher_1").get()
+    );
+    await assertFails(assistant1.collection("teacher_expenses").doc("exp_1").get());
+    await assertFails(
+      assistant1.collection("teacher_expenses").where("teacherId", "==", "teacher_1").get()
+    );
+    await assertFails(student1.collection("teacher_expenses").doc("exp_1").get());
+    await assertFails(outsider.collection("teacher_expenses").doc("exp_1").get());
+  });
+
+  test("Workspace Summaries & Grouped Attendance Sessions: 1-read optimization preserves strict multi-tenant & student PII isolation", async () => {
+    await testEnv.clearFirestore();
+    const now = past();
+
+    const teacher1 = dbFor("teacher_1");
+    const teacher2 = dbFor("teacher_2");
+    const assistant1 = dbFor("assistant_1");
+    const student1 = dbFor("student_1");
+    const guardian1 = dbFor("guardian_1");
+
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const adminDb = ctx.firestore(DATABASE_ID);
+      await adminDb.collection("staff_access").doc("assistant_1").set({
+        assistantUid: "assistant_1",
+        teacherId: "teacher_1",
+        teacherName: "أ. كريم",
+        assistantName: "مساعد الحضور",
+        assistantCode: "AST-QR22",
+        active: true,
+        canScanQr: true,
+        canManageStudents: false,
+        canManageSubscriptions: false,
+        canSendGroupMessages: false,
+        createdAt: now,
+        updatedAt: now,
+      });
+    });
+
+    // Teacher 1 writes denormalized KPI summary doc
+    await assertSucceeds(
+      teacher1.collection("workspace_summaries").doc("teacher_1").set({
+        teacherId: "teacher_1",
+        totalStudents: 42,
+        activeStudents: 42,
+        totalExpectedMonthlyFee: 12600,
+        currentMonthKey: "2026-12",
+        monthlyCollectedRevenue: 9000,
+        lastAttendanceDateKey: "2026-12-14",
+        todayPresentCount: 38,
+        todayAbsentCount: 4,
+        createdAt: now,
+        updatedAt: now,
+      })
+    );
+
+    // Teacher 1 & active assistant CAN read summary; Teacher 2, Student, Guardian & list queries are DENIED
+    await assertSucceeds(teacher1.collection("workspace_summaries").doc("teacher_1").get());
+    await assertSucceeds(assistant1.collection("workspace_summaries").doc("teacher_1").get());
+    await assertFails(teacher2.collection("workspace_summaries").doc("teacher_1").get());
+    await assertFails(student1.collection("workspace_summaries").doc("teacher_1").get());
+    await assertFails(guardian1.collection("workspace_summaries").doc("teacher_1").get());
+    await assertFails(teacher1.collection("workspace_summaries").get());
+
+    // Teacher 1 writes grouped daily attendance session doc (1 doc for entire class)
+    await assertSucceeds(
+      teacher1.collection("attendance_sessions").doc("teacher_1_2026-12-14").set({
+        teacherId: "teacher_1",
+        dateKey: "2026-12-14",
+        presentCount: 1,
+        entries: {
+          stu_1: {
+            studentName: "عمر حسن",
+            groupName: "جروب 1",
+            status: "PRESENT",
+            checkInTime: "04:00 م",
+            recordedBy: "TEACHER",
+          },
+        },
+        createdAt: now,
+        updatedAt: now,
+      })
+    );
+
+    // QR Assistant CAN read & update Teacher 1's grouped session doc
+    await assertSucceeds(
+      assistant1.collection("attendance_sessions").doc("teacher_1_2026-12-14").get()
+    );
+    await assertSucceeds(
+      assistant1.collection("attendance_sessions").doc("teacher_1_2026-12-14").update({
+        entries: {
+          stu_1: {
+            studentName: "عمر حسن",
+            groupName: "جروب 1",
+            status: "PRESENT",
+            checkInTime: "04:00 م",
+            checkOutTime: "06:00 م",
+            recordedBy: "ASSISTANT",
+          },
+        },
+        updatedAt: now,
+      })
+    );
+
+    // CRITICAL PRIVACY: Students, Guardians, and Teacher 2 are STRICTLY DENIED from reading grouped sessions
+    await assertFails(student1.collection("attendance_sessions").doc("teacher_1_2026-12-14").get());
+    await assertFails(guardian1.collection("attendance_sessions").doc("teacher_1_2026-12-14").get());
+    await assertFails(teacher2.collection("attendance_sessions").doc("teacher_1_2026-12-14").get());
+    await assertFails(
+      teacher2.collection("attendance_sessions").where("teacherId", "==", "teacher_1").get()
+    );
+  });
+
+  test("Telegram Bot Integration: normalizedFullName/subject allowed on students, while telegram_links is strictly server-only", async () => {
+    await testEnv.clearFirestore();
+    const now = past();
+
+    const owner = dbFor("owner_uid", { email: "marwandesouqhi@gmail.com", email_verified: true });
+    const teacher1 = dbFor("teacher_1");
+    const student1 = dbFor("student_1");
+
+    // Teacher creates student with Arabic normalizedFullName + subject + matching student_code in batch
+    const batch = teacher1.batch();
+    batch.set(teacher1.collection("students").doc("stu_tg_1"), {
+      teacherId: "teacher_1",
+      teacherName: "أ. كريم",
+      subject: "الرياضيات",
+      fullName: "أحمد محمد السيد علي",
+      normalizedFullName: "احمد محمد السيد علي",
+      gradeLevel: "الثالث الثانوي",
+      groupName: "مجموعة أ",
+      monthlyFee: 350,
+      currency: "ج.م",
+      joinCode: "STU-TG100",
+      status: "ACTIVE",
+      createdAt: now,
+      updatedAt: now,
+    });
+    batch.set(teacher1.collection("student_codes").doc("STU-TG100"), {
+      teacherId: "teacher_1",
+      teacherName: "أ. كريم",
+      subject: "الرياضيات",
+      studentId: "stu_tg_1",
+      gradeLevel: "الثالث الثانوي",
+      groupName: "مجموعة أ",
+      createdAt: now,
+      updatedAt: now,
+    });
+    await assertSucceeds(batch.commit());
+
+    // Seed a server-created telegram_links document via Admin bypass
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const adminDb = ctx.firestore(DATABASE_ID);
+      await adminDb.collection("telegram_links").doc("987654321").set({
+        telegramUserId: "987654321",
+        studentFullName: "أحمد محمد السيد علي",
+        normalizedFullName: "احمد محمد السيد علي",
+        enrollments: [{ studentId: "stu_tg_1", teacherId: "teacher_1", joinCode: "STU-TG100" }],
+      });
+    });
+
+    // ALL clients (student, teacher, even platform owner) MUST be strictly denied from reading/writing telegram_links
+    await assertFails(student1.collection("telegram_links").doc("987654321").get());
+    await assertFails(teacher1.collection("telegram_links").doc("987654321").get());
+    await assertFails(owner.collection("telegram_links").doc("987654321").get());
+    await assertFails(
+      student1.collection("telegram_links").doc("987654321").set({ telegramUserId: "987654321" })
+    );
+    await assertFails(
+      teacher1.collection("telegram_links").doc("987654321").delete()
+    );
+  });
 });

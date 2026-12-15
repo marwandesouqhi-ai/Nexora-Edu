@@ -7,6 +7,7 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -51,6 +52,10 @@ class WorkspaceExtensionRepository(
 
     // --- ASSISTANT INVITES & STAFF RBAC ---
 
+    /**
+     * Single-document live listener for the signed-in assistant's RBAC flags (1 read)
+     * so permission revocations take effect immediately.
+     */
     fun observeMyStaffAccess(assistantUid: String): Flow<StaffAccess?> = flow {
         val uid = requireUserId()
         require(uid == assistantUid) { "Unauthorized staff access observation" }
@@ -70,38 +75,54 @@ class WorkspaceExtensionRepository(
         )
     }
 
-    fun observeTeacherAssistantInvites(teacherId: String): Flow<List<AssistantInvite>> = flow {
-        val uid = requireUserId()
+    suspend fun fetchTeacherAssistantInvites(
+        teacherId: String,
+        limitCount: Long = DEFAULT_LIMIT
+    ): Result<List<AssistantInvite>> {
         val path = "assistant_codes"
-        emitAll(
-            db.collection("assistant_codes")
+        return try {
+            requireUserId()
+            val snap = db.collection("assistant_codes")
                 .whereEqualTo("teacherId", teacherId)
-                .snapshots()
-                .map { snap ->
-                    snap.toObjects(
-                        AssistantInvite::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    ).sortedByDescending { it.createdAt?.seconds ?: 0L }
-                }
-                .logFirestoreErrors(uid, OperationType.LIST, path)
-        )
+                .limit(limitCount)
+                .get()
+                .await()
+            val list = snap.toObjects(
+                AssistantInvite::class.java,
+                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+            ).sortedByDescending { it.createdAt?.seconds ?: 0L }
+            Result.success(list)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, path)
+            Result.failure(e)
+        }
     }
 
-    fun observeTeacherStaff(teacherId: String): Flow<List<StaffAccess>> = flow {
-        val uid = requireUserId()
+    suspend fun fetchTeacherStaff(
+        teacherId: String,
+        limitCount: Long = DEFAULT_LIMIT
+    ): Result<List<StaffAccess>> {
         val path = "staff_access"
-        emitAll(
-            db.collection("staff_access")
+        return try {
+            requireUserId()
+            val snap = db.collection("staff_access")
                 .whereEqualTo("teacherId", teacherId)
-                .snapshots()
-                .map { snap ->
-                    snap.toObjects(
-                        StaffAccess::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    ).sortedByDescending { it.createdAt?.seconds ?: 0L }
-                }
-                .logFirestoreErrors(uid, OperationType.LIST, path)
-        )
+                .limit(limitCount)
+                .get()
+                .await()
+            val list = snap.toObjects(
+                StaffAccess::class.java,
+                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+            ).sortedByDescending { it.createdAt?.seconds ?: 0L }
+            Result.success(list)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, path)
+            Result.failure(e)
+        }
     }
 
     suspend fun createAssistantInvite(
@@ -319,41 +340,57 @@ class WorkspaceExtensionRepository(
         }
     }
 
-    // --- GROUP ANNOUNCEMENTS / BROADCAST MESSAGES ---
+    // --- GROUP ANNOUNCEMENTS / BROADCAST MESSAGES (BOUNDED ONE-TIME READS) ---
 
-    fun observeTeacherAnnouncements(teacherId: String): Flow<List<GroupAnnouncement>> = flow {
-        val uid = requireUserId()
+    suspend fun fetchTeacherAnnouncements(
+        teacherId: String,
+        limitCount: Long = ANNOUNCEMENTS_LIMIT
+    ): Result<List<GroupAnnouncement>> {
         val path = "group_announcements"
-        emitAll(
-            db.collection("group_announcements")
+        return try {
+            requireUserId()
+            val snap = db.collection("group_announcements")
                 .whereEqualTo("teacherId", teacherId)
-                .snapshots()
-                .map { snap ->
-                    snap.toObjects(
-                        GroupAnnouncement::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    ).sortedByDescending { it.createdAt?.seconds ?: 0L }
-                }
-                .logFirestoreErrors(uid, OperationType.LIST, path)
-        )
+                .limit(limitCount)
+                .get()
+                .await()
+            val list = snap.toObjects(
+                GroupAnnouncement::class.java,
+                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+            ).sortedByDescending { it.createdAt?.seconds ?: 0L }
+            Result.success(list)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, path)
+            Result.failure(e)
+        }
     }
 
-    fun observeRecipientAnnouncements(userUid: String): Flow<List<GroupAnnouncement>> = flow {
-        val uid = requireUserId()
-        require(uid == userUid) { "Unauthorized announcements query" }
+    suspend fun fetchRecipientAnnouncements(
+        userUid: String,
+        limitCount: Long = ANNOUNCEMENTS_LIMIT
+    ): Result<List<GroupAnnouncement>> {
         val path = "group_announcements"
-        emitAll(
-            db.collection("group_announcements")
+        return try {
+            val uid = requireUserId()
+            require(uid == userUid) { "Unauthorized announcements query" }
+            val snap = db.collection("group_announcements")
                 .whereArrayContains("recipientUids", uid)
-                .snapshots()
-                .map { snap ->
-                    snap.toObjects(
-                        GroupAnnouncement::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    ).sortedByDescending { it.createdAt?.seconds ?: 0L }
-                }
-                .logFirestoreErrors(uid, OperationType.LIST, path)
-        )
+                .limit(limitCount)
+                .get()
+                .await()
+            val list = snap.toObjects(
+                GroupAnnouncement::class.java,
+                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+            ).sortedByDescending { it.createdAt?.seconds ?: 0L }
+            Result.success(list)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, path)
+            Result.failure(e)
+        }
     }
 
     suspend fun sendGroupAnnouncement(
@@ -365,7 +402,7 @@ class WorkspaceExtensionRepository(
         title: String,
         body: String,
         studentsInWorkspace: List<Student>
-    ): Result<Unit> {
+    ): Result<GroupAnnouncement> {
         val docRef = db.collection("group_announcements").document()
         val path = docRef.path
         return try {
@@ -389,13 +426,16 @@ class WorkspaceExtensionRepository(
                 }
             }.take(500)
 
+            val cleanSenderName = senderName.trim().take(80).ifEmpty { "المعلم" }
+            val cleanGrade = gradeLevel?.trim()?.take(60)?.takeIf { it.isNotEmpty() }
+
             val payload = mapOf(
                 "teacherId" to teacherId,
                 "senderUid" to uid,
-                "senderName" to senderName.trim().take(80).ifEmpty { "المعلم" },
+                "senderName" to cleanSenderName,
                 "senderRole" to senderRole,
                 "groupName" to cleanGroup,
-                "gradeLevel" to gradeLevel?.trim()?.take(60)?.takeIf { it.isNotEmpty() },
+                "gradeLevel" to cleanGrade,
                 "title" to cleanTitle,
                 "body" to cleanBody,
                 "recipientUids" to recipients,
@@ -404,7 +444,20 @@ class WorkspaceExtensionRepository(
             ).filterValues { it != null } as Map<String, Any>
 
             docRef.set(payload).await()
-            Result.success(Unit)
+            Result.success(
+                GroupAnnouncement(
+                    id = docRef.id,
+                    teacherId = teacherId,
+                    senderUid = uid,
+                    senderName = cleanSenderName,
+                    senderRole = senderRole,
+                    groupName = cleanGroup,
+                    gradeLevel = cleanGrade,
+                    title = cleanTitle,
+                    body = cleanBody,
+                    recipientUids = recipients
+                )
+            )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -427,40 +480,56 @@ class WorkspaceExtensionRepository(
         }
     }
 
-    // --- TECHNICAL SUPPORT TICKETS ---
+    // --- TECHNICAL SUPPORT TICKETS (BOUNDED ONE-TIME READS) ---
 
-    fun observeMySupportTickets(userUid: String): Flow<List<SupportTicket>> = flow {
-        val uid = requireUserId()
-        require(uid == userUid) { "Unauthorized support ticket observation" }
+    suspend fun fetchMySupportTickets(
+        userUid: String,
+        limitCount: Long = DEFAULT_LIMIT
+    ): Result<List<SupportTicket>> {
         val path = "support_tickets"
-        emitAll(
-            db.collection("support_tickets")
+        return try {
+            val uid = requireUserId()
+            require(uid == userUid) { "Unauthorized support ticket observation" }
+            val snap = db.collection("support_tickets")
                 .whereEqualTo("reporterUid", uid)
-                .snapshots()
-                .map { snap ->
-                    snap.toObjects(
-                        SupportTicket::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    ).sortedByDescending { it.createdAt?.seconds ?: 0L }
-                }
-                .logFirestoreErrors(uid, OperationType.LIST, path)
-        )
+                .limit(limitCount)
+                .get()
+                .await()
+            val list = snap.toObjects(
+                SupportTicket::class.java,
+                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+            ).sortedByDescending { it.createdAt?.seconds ?: 0L }
+            Result.success(list)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, path)
+            Result.failure(e)
+        }
     }
 
-    fun observeAllSupportTickets(): Flow<List<SupportTicket>> = flow {
-        val uid = requireUserId()
+    suspend fun fetchAllSupportTickets(
+        limitCount: Long = SUPPORT_OWNER_LIMIT
+    ): Result<List<SupportTicket>> {
         val path = "support_tickets"
-        emitAll(
-            db.collection("support_tickets")
-                .snapshots()
-                .map { snap ->
-                    snap.toObjects(
-                        SupportTicket::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    ).sortedByDescending { it.createdAt?.seconds ?: 0L }
-                }
-                .logFirestoreErrors(uid, OperationType.LIST, path)
-        )
+        return try {
+            requireUserId()
+            val snap = db.collection("support_tickets")
+                .orderBy("createdAt", Query.Direction.DESCENDING)
+                .limit(limitCount)
+                .get()
+                .await()
+            val list = snap.toObjects(
+                SupportTicket::class.java,
+                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+            )
+            Result.success(list)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, path)
+            Result.failure(e)
+        }
     }
 
     suspend fun submitSupportTicket(
@@ -474,7 +543,7 @@ class WorkspaceExtensionRepository(
         category: SupportCategory,
         subject: String,
         description: String
-    ): Result<Unit> {
+    ): Result<SupportTicket> {
         val docRef = db.collection("support_tickets").document()
         val path = docRef.path
         return try {
@@ -484,15 +553,22 @@ class WorkspaceExtensionRepository(
             require(cleanSubject.isNotEmpty()) { "يرجى كتابة عنوان المشكلة" }
             require(cleanDesc.isNotEmpty()) { "يرجى شرح المشكلة بالتفصيل" }
 
+            val cleanReporter = reporterName.trim().take(80).ifEmpty { "مستخدم فصلي" }
+            val cleanEmail = reporterEmail.trim().take(120)
+            val cleanAffTeacherId = affiliatedTeacherId?.takeIf { it.isNotBlank() }
+            val cleanAffTeacherName = affiliatedTeacherName?.trim()?.take(80)?.takeIf { it.isNotEmpty() }
+            val cleanAffStudent = affiliatedStudentName?.trim()?.take(100)?.takeIf { it.isNotEmpty() }
+            val cleanAffGroup = affiliatedGroupName?.trim()?.take(60)?.takeIf { it.isNotEmpty() }
+
             val payload = mapOf(
                 "reporterUid" to uid,
-                "reporterName" to reporterName.trim().take(80).ifEmpty { "مستخدم فصلي" },
-                "reporterEmail" to reporterEmail.trim().take(120),
+                "reporterName" to cleanReporter,
+                "reporterEmail" to cleanEmail,
                 "reporterRole" to reporterRole.name,
-                "affiliatedTeacherId" to affiliatedTeacherId?.takeIf { it.isNotBlank() },
-                "affiliatedTeacherName" to affiliatedTeacherName?.trim()?.take(80)?.takeIf { it.isNotEmpty() },
-                "affiliatedStudentName" to affiliatedStudentName?.trim()?.take(100)?.takeIf { it.isNotEmpty() },
-                "affiliatedGroupName" to affiliatedGroupName?.trim()?.take(60)?.takeIf { it.isNotEmpty() },
+                "affiliatedTeacherId" to cleanAffTeacherId,
+                "affiliatedTeacherName" to cleanAffTeacherName,
+                "affiliatedStudentName" to cleanAffStudent,
+                "affiliatedGroupName" to cleanAffGroup,
                 "category" to category.name,
                 "subject" to cleanSubject,
                 "description" to cleanDesc,
@@ -502,7 +578,23 @@ class WorkspaceExtensionRepository(
             ).filterValues { it != null } as Map<String, Any>
 
             docRef.set(payload).await()
-            Result.success(Unit)
+            Result.success(
+                SupportTicket(
+                    id = docRef.id,
+                    reporterUid = uid,
+                    reporterName = cleanReporter,
+                    reporterEmail = cleanEmail,
+                    reporterRole = reporterRole.name,
+                    affiliatedTeacherId = cleanAffTeacherId,
+                    affiliatedTeacherName = cleanAffTeacherName,
+                    affiliatedStudentName = cleanAffStudent,
+                    affiliatedGroupName = cleanAffGroup,
+                    category = category.name,
+                    subject = cleanSubject,
+                    description = cleanDesc,
+                    status = SupportStatus.OPEN.name
+                )
+            )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -533,5 +625,11 @@ class WorkspaceExtensionRepository(
             handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(e)
         }
+    }
+
+    companion object {
+        const val DEFAULT_LIMIT = 25L
+        const val ANNOUNCEMENTS_LIMIT = 30L
+        const val SUPPORT_OWNER_LIMIT = 50L
     }
 }

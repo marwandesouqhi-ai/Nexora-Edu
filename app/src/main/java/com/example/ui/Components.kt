@@ -54,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -63,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.AccountMode
 import com.example.data.AttendanceStatus
+import com.example.util.TelegramBotShareHelper
 import com.example.data.PaymentMethod
 import com.example.data.SubscriptionStatus
 import com.example.data.UserProfile
@@ -101,26 +103,31 @@ fun StatusBadge(
 
 @Composable
 fun AttendanceStatusBadge(status: AttendanceStatus?) {
+    val (successBg, successFg) = com.example.ui.theme.adaptiveSuccessColors()
+    val (warnBg, warnFg) = com.example.ui.theme.adaptiveWarningColors()
+    val (dangerBg, dangerFg) = com.example.ui.theme.adaptiveDangerColors()
+    val (infoBg, infoFg) = com.example.ui.theme.adaptiveInfoColors()
+
     when (status) {
         AttendanceStatus.PRESENT -> StatusBadge(
             text = stringResource(R.string.status_present),
-            backgroundColor = StatusSuccessBg,
-            contentColor = StatusSuccessFg
+            backgroundColor = successBg,
+            contentColor = successFg
         )
         AttendanceStatus.LATE -> StatusBadge(
             text = stringResource(R.string.status_late),
-            backgroundColor = StatusWarningBg,
-            contentColor = StatusWarningFg
+            backgroundColor = warnBg,
+            contentColor = warnFg
         )
         AttendanceStatus.ABSENT -> StatusBadge(
             text = stringResource(R.string.status_absent),
-            backgroundColor = StatusDangerBg,
-            contentColor = StatusDangerFg
+            backgroundColor = dangerBg,
+            contentColor = dangerFg
         )
         AttendanceStatus.EXCUSED -> StatusBadge(
             text = stringResource(R.string.status_excused),
-            backgroundColor = StatusInfoBg,
-            contentColor = StatusInfoFg
+            backgroundColor = infoBg,
+            contentColor = infoFg
         )
         null -> StatusBadge(
             text = stringResource(R.string.status_not_marked),
@@ -132,21 +139,25 @@ fun AttendanceStatusBadge(status: AttendanceStatus?) {
 
 @Composable
 fun SubscriptionStatusBadge(status: SubscriptionStatus) {
+    val (successBg, successFg) = com.example.ui.theme.adaptiveSuccessColors()
+    val (warnBg, warnFg) = com.example.ui.theme.adaptiveWarningColors()
+    val (dangerBg, dangerFg) = com.example.ui.theme.adaptiveDangerColors()
+
     when (status) {
         SubscriptionStatus.PAID -> StatusBadge(
             text = stringResource(R.string.status_paid),
-            backgroundColor = StatusSuccessBg,
-            contentColor = StatusSuccessFg
+            backgroundColor = successBg,
+            contentColor = successFg
         )
         SubscriptionStatus.PARTIAL -> StatusBadge(
             text = stringResource(R.string.status_partial),
-            backgroundColor = StatusWarningBg,
-            contentColor = StatusWarningFg
+            backgroundColor = warnBg,
+            contentColor = warnFg
         )
         SubscriptionStatus.UNPAID -> StatusBadge(
             text = stringResource(R.string.status_unpaid),
-            backgroundColor = StatusDangerBg,
-            contentColor = StatusDangerFg
+            backgroundColor = dangerBg,
+            contentColor = dangerFg
         )
     }
 }
@@ -293,11 +304,14 @@ fun AccountSettingsDialog(
     onSwitchMode: (AccountMode) -> Unit,
     onActivateWorkspaceCode: (String) -> Unit,
     onClaimAssistantCode: (String) -> Unit = {},
+    onStatusMessage: (String) -> Unit = {},
     onSignOut: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
     var workspaceCodeInput by remember { mutableStateOf("") }
     var assistantCodeInput by remember { mutableStateOf("") }
+    var botUsernameInput by remember { mutableStateOf(TelegramBotShareHelper.getSavedBotUsername(context)) }
     val availableModes = buildList {
         if (isPlatformOwner) add(AccountMode.PLATFORM_OWNER)
         add(AccountMode.TEACHER)
@@ -474,6 +488,42 @@ fun AccountSettingsDialog(
                             .testTag("settings_claim_assistant_button")
                     ) {
                         Text("تفعيل كود المساعد")
+                    }
+                }
+
+                if (profile.modeEnum == AccountMode.PLATFORM_OWNER ||
+                    profile.modeEnum == AccountMode.TEACHER ||
+                    profile.modeEnum == AccountMode.ASSISTANT
+                ) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Text(
+                        text = "بوت تليجرام للطلاب (iOS وبدون هاتف)",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    OutlinedTextField(
+                        value = botUsernameInput,
+                        onValueChange = { botUsernameInput = it.trim().take(36) },
+                        label = { Text("اسم مستخدم البوت (مثال: NexoraEduBot)") },
+                        prefix = { Text("@") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_telegram_bot_input")
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            val saved = TelegramBotShareHelper.saveBotUsername(context, botUsernameInput)
+                            botUsernameInput = saved
+                            onStatusMessage("تم حفظ اسم بوت تليجرام: @$saved")
+                        },
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_save_telegram_bot_button")
+                    ) {
+                        Text("حفظ اسم بوت تليجرام")
                     }
                 }
 

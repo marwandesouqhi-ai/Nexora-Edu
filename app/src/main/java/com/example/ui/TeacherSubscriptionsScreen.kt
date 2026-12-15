@@ -1,6 +1,7 @@
 package com.example.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,6 +29,10 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.EventBusy
 import androidx.compose.material.icons.filled.Payments
+import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -35,12 +40,15 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -58,6 +66,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -70,11 +84,20 @@ import com.example.data.PaymentMethod
 import com.example.data.Student
 import com.example.data.Subscription
 import com.example.data.SubscriptionStatus
+import com.example.ui.theme.LocalIsDarkTheme
+import com.example.ui.theme.NexoraCyanGlow
+import com.example.ui.theme.NexoraEmerald
+import com.example.ui.theme.NexoraWhatsAppGreen
 import com.example.ui.theme.StatusDangerBg
 import com.example.ui.theme.StatusDangerFg
+import com.example.ui.theme.StatusSuccessBg
 import com.example.ui.theme.StatusSuccessFg
 import com.example.ui.theme.StatusWarningBg
 import com.example.ui.theme.StatusWarningFg
+import com.example.ui.theme.adaptiveDangerColors
+import com.example.ui.theme.adaptiveSuccessColors
+import com.example.ui.theme.adaptiveWarningColors
+import com.example.util.WhatsAppShareHelper
 
 @Composable
 fun TeacherSubscriptionsTab(
@@ -82,6 +105,7 @@ fun TeacherSubscriptionsTab(
     subscriptions: List<Subscription>,
     selectedMonthKey: String,
     isBusy: Boolean,
+    teacherName: String = "",
     onShiftMonth: (Int) -> Unit,
     onSavePayment: (
         student: Student,
@@ -92,6 +116,9 @@ fun TeacherSubscriptionsTab(
         notes: String?,
         existing: Subscription?
     ) -> Unit,
+    onExportReceiptPdf: (Student, Subscription) -> Unit = { _, _ -> },
+    onExportMonthlyPdf: (String, List<Student>, List<Subscription>) -> Unit = { _, _, _ -> },
+    onExportMonthlyExcel: (String, List<Student>, List<Subscription>) -> Unit = { _, _, _ -> },
     onAddStudent: () -> Unit
 ) {
     var subTab by rememberSaveable { mutableIntStateOf(0) }
@@ -151,7 +178,13 @@ fun TeacherSubscriptionsTab(
         } else if (subTab == 0) {
             UnpaidCurrentMonthContent(
                 currentMonthKey = currentMonthKey,
+                teacherName = teacherName,
+                allStudents = students,
+                currentMonthSubs = currentMonthSubsMap.values.toList(),
                 unpaidRows = unpaidCurrentRows,
+                onExportReceiptPdf = onExportReceiptPdf,
+                onExportMonthlyPdf = onExportMonthlyPdf,
+                onExportMonthlyExcel = onExportMonthlyExcel,
                 onOpenPayment = { stu, sub -> paymentTarget = Triple(stu, sub, currentMonthKey) }
             )
         } else {
@@ -159,9 +192,13 @@ fun TeacherSubscriptionsTab(
                 students = students,
                 monthSubsMap = selectedMonthSubsMap,
                 selectedMonthKey = selectedMonthKey,
+                teacherName = teacherName,
                 statusFilter = statusFilter,
                 onSelectStatusFilter = { statusFilter = it },
                 onShiftMonth = onShiftMonth,
+                onExportReceiptPdf = onExportReceiptPdf,
+                onExportMonthlyPdf = onExportMonthlyPdf,
+                onExportMonthlyExcel = onExportMonthlyExcel,
                 onOpenPayment = { stu, sub -> paymentTarget = Triple(stu, sub, selectedMonthKey) }
             )
         }
@@ -185,9 +222,19 @@ fun TeacherSubscriptionsTab(
 @Composable
 private fun UnpaidCurrentMonthContent(
     currentMonthKey: String,
+    teacherName: String,
+    allStudents: List<Student>,
+    currentMonthSubs: List<Subscription>,
     unpaidRows: List<Pair<Student, Subscription?>>,
+    onExportReceiptPdf: (Student, Subscription) -> Unit,
+    onExportMonthlyPdf: (String, List<Student>, List<Subscription>) -> Unit,
+    onExportMonthlyExcel: (String, List<Student>, List<Subscription>) -> Unit,
     onOpenPayment: (Student, Subscription?) -> Unit
 ) {
+    val context = LocalContext.current
+    val (successBg, successFg) = adaptiveSuccessColors()
+    val (warnBg, warnFg) = adaptiveWarningColors()
+    val (dangerBg, dangerFg) = adaptiveDangerColors()
     val totalDueRemaining = remember(unpaidRows) {
         unpaidRows.sumOf { (stu, sub) -> (stu.monthlyFee - (sub?.paidAmount ?: 0.0)).coerceAtLeast(0.0) }
     }
@@ -211,40 +258,74 @@ private fun UnpaidCurrentMonthContent(
         item {
             Card(
                 shape = MaterialTheme.shapes.large,
-                colors = CardDefaults.cardColors(containerColor = StatusDangerBg),
-                border = BorderStroke(1.dp, StatusDangerFg.copy(alpha = 0.25f)),
+                colors = CardDefaults.cardColors(containerColor = dangerBg),
+                border = BorderStroke(1.dp, dangerFg.copy(alpha = 0.28f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Row(
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(16.dp)
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(
-                                R.string.subs_unpaid_banner_title,
-                                ArabicDateHelper.formatMonthArabic(currentMonthKey)
-                            ),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = StatusDangerFg
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "عدد الطلاب: ${unpaidRows.size} • المتبقي تحصيله: ${ArabicDateHelper.formatCurrency(totalDueRemaining)}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = StatusDangerFg.copy(alpha = 0.9f)
+                    Row(
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(
+                                    R.string.subs_unpaid_banner_title,
+                                    ArabicDateHelper.formatMonthArabic(currentMonthKey)
+                                ),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = dangerFg
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "عدد الطلاب: ${unpaidRows.size} • المتبقي تحصيله: ${ArabicDateHelper.formatCurrency(totalDueRemaining)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = dangerFg.copy(alpha = 0.92f)
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Filled.WarningAmber,
+                            contentDescription = null,
+                            tint = dangerFg,
+                            modifier = Modifier.size(30.dp)
                         )
                     }
-                    Icon(
-                        imageVector = Icons.Filled.WarningAmber,
-                        contentDescription = null,
-                        tint = StatusDangerFg,
-                        modifier = Modifier.size(30.dp)
-                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        OutlinedButton(
+                            onClick = { onExportMonthlyPdf(currentMonthKey, allStudents, currentMonthSubs) },
+                            shape = MaterialTheme.shapes.small,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("unpaid_export_pdf_button")
+                        ) {
+                            Icon(Icons.Filled.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("تصدير PDF", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        }
+                        OutlinedButton(
+                            onClick = { onExportMonthlyExcel(currentMonthKey, allStudents, currentMonthSubs) },
+                            shape = MaterialTheme.shapes.small,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("unpaid_export_excel_button")
+                        ) {
+                            Icon(Icons.Filled.TableChart, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("تصدير Excel", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        }
+                    }
                 }
             }
         }
@@ -266,14 +347,15 @@ private fun UnpaidCurrentMonthContent(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         StudentAvatar(
                             name = student.fullName,
-                            containerColor = if (status == SubscriptionStatus.PARTIAL) StatusWarningBg else StatusDangerBg,
-                            contentColor = if (status == SubscriptionStatus.PARTIAL) StatusWarningFg else StatusDangerFg
+                            containerColor = if (status == SubscriptionStatus.PARTIAL) warnBg else dangerBg,
+                            contentColor = if (status == SubscriptionStatus.PARTIAL) warnFg else dangerFg
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = student.fullName,
                                 style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -285,6 +367,35 @@ private fun UnpaidCurrentMonthContent(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
+                        Surface(
+                            onClick = {
+                                WhatsAppShareHelper.sendViaWhatsApp(
+                                    context = context,
+                                    phone = student.guardianPhone ?: student.phone,
+                                    message = WhatsAppShareHelper.buildSubscriptionReminderMessage(
+                                        student = student,
+                                        monthKey = currentMonthKey,
+                                        remainingAmount = due,
+                                        teacherName = teacherName
+                                    )
+                                )
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            color = NexoraWhatsAppGreen,
+                            modifier = Modifier
+                                .size(38.dp)
+                                .testTag("whatsapp_remind_icon_${student.id}")
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Filled.Share,
+                                    contentDescription = "إرسال تذكير واتساب للاشتراك",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(8.dp))
                         SubscriptionStatusBadge(status = status)
                     }
 
@@ -295,7 +406,7 @@ private fun UnpaidCurrentMonthContent(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "المتبقي: ${ArabicDateHelper.formatCurrency(due, student.currency)}",
                                 style = MaterialTheme.typography.labelLarge,
@@ -311,14 +422,81 @@ private fun UnpaidCurrentMonthContent(
                             }
                         }
 
-                        Button(
-                            onClick = { onOpenPayment(student, sub) },
-                            shape = MaterialTheme.shapes.small,
-                            modifier = Modifier.testTag("pay_unpaid_button_${student.id}")
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FilledTonalButton(
+                                onClick = {
+                                    WhatsAppShareHelper.sendViaWhatsApp(
+                                        context = context,
+                                        phone = student.guardianPhone ?: student.phone,
+                                        message = WhatsAppShareHelper.buildSubscriptionReminderMessage(
+                                            student = student,
+                                            monthKey = currentMonthKey,
+                                            remainingAmount = due,
+                                            teacherName = teacherName
+                                        )
+                                    )
+                                },
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = StatusSuccessBg,
+                                    contentColor = StatusSuccessFg
+                                ),
+                                shape = MaterialTheme.shapes.small,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier.testTag("whatsapp_remind_unpaid_${student.id}")
+                            ) {
+                                Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("تذكير واتساب", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                            }
+                            Button(
+                                onClick = { onOpenPayment(student, sub) },
+                                shape = MaterialTheme.shapes.small,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier.testTag("pay_unpaid_button_${student.id}")
+                            ) {
+                                Icon(Icons.Filled.Payments, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("تسجيل الدفع", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+
+                    if (sub != null && paid > 0.0) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Icon(Icons.Filled.Payments, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("تسجيل الدفع", style = MaterialTheme.typography.labelMedium)
+                            FilledTonalButton(
+                                onClick = {
+                                    WhatsAppShareHelper.sendViaWhatsApp(
+                                        context = context,
+                                        phone = student.guardianPhone ?: student.phone,
+                                        message = WhatsAppShareHelper.buildPaymentReceiptWhatsAppMessage(teacherName, sub)
+                                    )
+                                },
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = StatusSuccessBg,
+                                    contentColor = StatusSuccessFg
+                                ),
+                                shape = MaterialTheme.shapes.small,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Filled.ReceiptLong, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("إيصال واتساب", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                            }
+                            OutlinedButton(
+                                onClick = { onExportReceiptPdf(student, sub) },
+                                shape = MaterialTheme.shapes.small,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Filled.PictureAsPdf, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("إيصال PDF", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
                 }
@@ -332,17 +510,26 @@ private fun AllMonthsSubscriptionsContent(
     students: List<Student>,
     monthSubsMap: Map<String, Subscription>,
     selectedMonthKey: String,
+    teacherName: String,
     statusFilter: SubscriptionStatus?,
     onSelectStatusFilter: (SubscriptionStatus?) -> Unit,
     onShiftMonth: (Int) -> Unit,
+    onExportReceiptPdf: (Student, Subscription) -> Unit,
+    onExportMonthlyPdf: (String, List<Student>, List<Subscription>) -> Unit,
+    onExportMonthlyExcel: (String, List<Student>, List<Subscription>) -> Unit,
     onOpenPayment: (Student, Subscription?) -> Unit
 ) {
+    val context = LocalContext.current
+    val isDark = LocalIsDarkTheme.current
+    val (successBg, successFg) = adaptiveSuccessColors()
+    val (dangerBg, dangerFg) = adaptiveDangerColors()
     val totalExpected = remember(students) { students.sumOf { it.monthlyFee } }
     val totalCollected = remember(students, monthSubsMap) {
         students.sumOf { monthSubsMap[it.id]?.paidAmount ?: 0.0 }
     }
     val remaining = (totalExpected - totalCollected).coerceAtLeast(0.0)
     val progress = if (totalExpected > 0.0) (totalCollected / totalExpected).toFloat().coerceIn(0f, 1f) else 0f
+    val collectedPct = (progress * 100f).toInt().coerceIn(0, 100)
 
     val rows = remember(students, monthSubsMap, statusFilter) {
         students.map { stu -> stu to monthSubsMap[stu.id] }
@@ -353,16 +540,139 @@ private fun AllMonthsSubscriptionsContent(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // Month Switcher & Revenue Card
-        Card(
-            shape = MaterialTheme.shapes.large,
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        // NexoraEDU Split Summary Grid: Collected & Overdue Card + Circular Donut Ring Card
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 6.dp)
         ) {
-            Column(modifier = Modifier.padding(14.dp)) {
+            // Stacked Collected & Overdue Card
+            Card(
+                shape = MaterialTheme.shapes.large,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.weight(1.05f)
+            ) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(14.dp)
+                ) {
+                    Column {
+                        Text(
+                            text = "إجمالي المحصل",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = ArabicDateHelper.formatCurrency(totalCollected),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = if (isDark) NexoraCyanGlow else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Column {
+                        Text(
+                            text = "المتأخرات",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = ArabicDateHelper.formatCurrency(remaining),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = if (remaining > 0.0) dangerFg else successFg,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
+            // Donut Progress Ring Card (signature NexoraEDU design)
+            Card(
+                shape = MaterialTheme.shapes.large,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
+                border = BorderStroke(
+                    width = if (isDark) 1.2.dp else 1.dp,
+                    color = if (isDark) NexoraCyanGlow.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outlineVariant
+                ),
+                modifier = Modifier.weight(0.95f)
+            ) {
+                val trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                val ringColor = if (isDark) NexoraCyanGlow else NexoraEmerald
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp)
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.size(72.dp)
+                    ) {
+                        Canvas(modifier = Modifier.size(72.dp)) {
+                            val strokeW = size.minDimension * 0.16f
+                            val inset = strokeW / 2f
+                            val arcSize = Size(size.width - strokeW, size.height - strokeW)
+                            drawArc(
+                                color = trackColor,
+                                startAngle = 0f,
+                                sweepAngle = 360f,
+                                useCenter = false,
+                                topLeft = Offset(inset, inset),
+                                size = arcSize,
+                                style = Stroke(width = strokeW)
+                            )
+                            drawArc(
+                                color = ringColor,
+                                startAngle = -90f,
+                                sweepAngle = 360f * progress,
+                                useCenter = false,
+                                topLeft = Offset(inset, inset),
+                                size = arcSize,
+                                style = Stroke(width = strokeW, cap = StrokeCap.Round)
+                            )
+                        }
+                        Text(
+                            text = "$collectedPct%",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = ringColor
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "نسبة المحصل",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = ArabicDateHelper.formatCurrency(totalExpected),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+
+        // Month Switcher + PDF/Excel Export Bar
+        Card(
+            shape = MaterialTheme.shapes.medium,
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp)
+        ) {
+            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -379,7 +689,8 @@ private fun AllMonthsSubscriptionsContent(
                     }
                     Text(
                         text = ArabicDateHelper.formatMonthArabic(selectedMonthKey),
-                        style = MaterialTheme.typography.titleLarge
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
                     )
                     IconButton(
                         onClick = { onShiftMonth(1) },
@@ -392,48 +703,40 @@ private fun AllMonthsSubscriptionsContent(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
-
-                LinearProgressIndicator(
-                    progress = { progress },
-                    color = StatusSuccessFg,
-                    trackColor = MaterialTheme.colorScheme.surfaceContainer,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(9.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                )
-
-                Spacer(modifier = Modifier.height(10.dp))
-
                 Row(
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column {
+                    OutlinedButton(
+                        onClick = { onExportMonthlyPdf(selectedMonthKey, students, monthSubsMap.values.toList()) },
+                        shape = MaterialTheme.shapes.small,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("export_monthly_subscriptions_pdf_button")
+                    ) {
+                        Icon(Icons.Filled.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = stringResource(R.string.label_collected),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = ArabicDateHelper.formatCurrency(totalCollected),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = StatusSuccessFg
+                            text = "تصدير PDF",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold
                         )
                     }
-                    Column(horizontalAlignment = Alignment.End) {
+                    FilledTonalButton(
+                        onClick = { onExportMonthlyExcel(selectedMonthKey, students, monthSubsMap.values.toList()) },
+                        shape = MaterialTheme.shapes.small,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("export_monthly_subscriptions_excel_button")
+                    ) {
+                        Icon(Icons.Filled.TableChart, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = stringResource(R.string.label_remaining),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = ArabicDateHelper.formatCurrency(remaining),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = if (remaining > 0.0) StatusDangerFg else MaterialTheme.colorScheme.primary
+                            text = "تصدير Excel",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold
                         )
                     }
                 }
@@ -577,6 +880,85 @@ private fun AllMonthsSubscriptionsContent(
                                         text = if (status == SubscriptionStatus.PAID) "تعديل الدفع" else "تسجيل الدفع",
                                         style = MaterialTheme.typography.labelMedium
                                     )
+                                }
+                            }
+
+                            if (status != SubscriptionStatus.PAID) {
+                                val dueAmt = ((sub?.amount ?: student.monthlyFee) - paid).coerceAtLeast(0.0)
+                                Spacer(modifier = Modifier.height(8.dp))
+                                FilledTonalButton(
+                                    onClick = {
+                                        WhatsAppShareHelper.sendViaWhatsApp(
+                                            context = context,
+                                            phone = student.guardianPhone ?: student.phone,
+                                            message = WhatsAppShareHelper.buildSubscriptionReminderMessage(
+                                                student = student,
+                                                monthKey = selectedMonthKey,
+                                                remainingAmount = dueAmt,
+                                                teacherName = teacherName
+                                            )
+                                        )
+                                    },
+                                    colors = ButtonDefaults.filledTonalButtonColors(
+                                        containerColor = StatusSuccessBg,
+                                        contentColor = StatusSuccessFg
+                                    ),
+                                    shape = MaterialTheme.shapes.small,
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("whatsapp_remind_all_${student.id}")
+                                ) {
+                                    Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(15.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "إرسال تذكير سداد الاشتراك عبر واتساب",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+
+                            if (sub != null && paid > 0.0) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    FilledTonalButton(
+                                        onClick = {
+                                            WhatsAppShareHelper.sendViaWhatsApp(
+                                                context = context,
+                                                phone = student.guardianPhone ?: student.phone,
+                                                message = WhatsAppShareHelper.buildPaymentReceiptWhatsAppMessage(teacherName, sub)
+                                            )
+                                        },
+                                        colors = ButtonDefaults.filledTonalButtonColors(
+                                            containerColor = StatusSuccessBg,
+                                            contentColor = StatusSuccessFg
+                                        ),
+                                        shape = MaterialTheme.shapes.small,
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("whatsapp_receipt_${student.id}")
+                                    ) {
+                                        Icon(Icons.Filled.ReceiptLong, contentDescription = null, modifier = Modifier.size(15.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("إيصال واتساب", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                    }
+                                    OutlinedButton(
+                                        onClick = { onExportReceiptPdf(student, sub) },
+                                        shape = MaterialTheme.shapes.small,
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("pdf_receipt_${student.id}")
+                                    ) {
+                                        Icon(Icons.Filled.PictureAsPdf, contentDescription = null, modifier = Modifier.size(15.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("إيصال PDF", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                    }
                                 }
                             }
                         }

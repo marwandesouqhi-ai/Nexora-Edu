@@ -151,7 +151,7 @@ fun StudentQrBadgeCard(
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = "بطاقة الحضور الذكية (QR)",
+                        text = "كود حضورك الرقمي داخل التطبيق (QR)",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
@@ -165,12 +165,12 @@ fun StudentQrBadgeCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "UID: ${(student.studentUid ?: student.id).take(14)}...",
+                    text = "كود الطالب: ${student.joinCode}",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    text = "اضغط لتكبير الـ QR أمام المعلم أو المساعد",
+                    text = "اضغط لتكبير الـ QR أمام المساعد عند دخول الحصة لتسجيل حضورك فوراً",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.secondary,
                     fontWeight = FontWeight.Bold

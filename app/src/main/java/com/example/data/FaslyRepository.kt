@@ -1,15 +1,18 @@
 package com.example.data
 
 import android.content.Context
-import com.example.R
 import com.example.security.WorkspaceCrypto
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
+import com.google.firebase.firestore.AggregateField
+import com.google.firebase.firestore.AggregateSource
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -25,11 +28,7 @@ class FaslyRepository(
     private val db: FirebaseFirestore,
     private val auth: FirebaseAuth = Firebase.auth
 ) {
-    constructor(context: Context) : this(
-        FirebaseFirestore.getInstance(
-            context.applicationContext.getString(R.string.firestore_database_id)
-        )
-    )
+    constructor(context: Context) : this(FirestoreProvider.getInstance(context))
 
     @Volatile
     private var cachedKeyUid: String? = null
@@ -113,7 +112,7 @@ class FaslyRepository(
         )
     }
 
-    // --- USER PROFILE ---
+    // --- USER PROFILE (SINGLE-DOCUMENT LIVE LISTENER — 1 READ) ---
 
     fun observeUserProfile(userId: String): Flow<UserProfile?> = flow {
         val uid = requireUserId()
@@ -210,22 +209,39 @@ class FaslyRepository(
         }
     }
 
-    // --- PLATFORM OWNER -> TEACHER WORKSPACES ---
+    // --- PLATFORM OWNER -> TEACHER WORKSPACES (BOUNDED ONE-TIME READ + PAGINATION) ---
 
-    fun observeAllWorkspaces(): Flow<List<TeacherWorkspace>> = flow {
-        val uid = requireUserId()
+    suspend fun fetchWorkspacesPage(
+        pageSize: Long = DEFAULT_PAGE_SIZE,
+        lastSnapshot: DocumentSnapshot? = null
+    ): Result<PagedResult<TeacherWorkspace>> {
         val path = "teacher_workspaces"
-        emitAll(
-            db.collection("teacher_workspaces")
-                .snapshots()
-                .map { snap ->
-                    snap.toObjects(
-                        TeacherWorkspace::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    ).sortedByDescending { it.createdAt?.seconds ?: 0L }
-                }
-                .logFirestoreErrors(uid, OperationType.LIST, path)
-        )
+        return try {
+            requireUserId()
+            var query: Query = db.collection("teacher_workspaces")
+                .orderBy("createdAt", Query.Direction.DESCENDING)
+                .limit(pageSize)
+            if (lastSnapshot != null) {
+                query = query.startAfter(lastSnapshot)
+            }
+            val snap = query.get().await()
+            val items = snap.toObjects(
+                TeacherWorkspace::class.java,
+                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+            )
+            Result.success(
+                PagedResult(
+                    items = items,
+                    lastSnapshot = snap.documents.lastOrNull(),
+                    hasMore = snap.size().toLong() >= pageSize
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, path)
+            Result.failure(e)
+        }
     }
 
     suspend fun createTeacherWorkspace(
@@ -335,10 +351,8 @@ class FaslyRepository(
                 ).await()
             }
 
-            // Initialize private AES-256-GCM key vault for this isolated workspace
             ensureTeacherEncryptionKey()
 
-            // Save workspace metadata on teacher's user profile
             val userRef = db.collection("users").document(uid)
             val userSnap = userRef.get().await()
             if (userSnap.exists()) {
@@ -375,178 +389,414 @@ class FaslyRepository(
         }
     }
 
-    // --- TEACHER STREAMS (STRICTLY SCOPED + AUTOMATIC AES-256-GCM DECRYPTION) ---
+    // --- DENORMALIZED WORKSPACE SUMMARY (1 READ) & SERVER-SIDE AGGREGATIONS ---
 
-    fun observeTeacherStudents(teacherId: String): Flow<List<Student>> = flow {
-        val uid = requireUserId()
-        val secretKey = ensureTeacherEncryptionKey(teacherId)
-        val path = "students"
-        emitAll(
-            db.collection("students")
+    suspend fun fetchWorkspaceSummary(teacherId: String): Result<WorkspaceSummary?> {
+        val path = "workspace_summaries/$teacherId"
+        return try {
+            requireUserId()
+            val snap = db.collection("workspace_summaries").document(teacherId).get().await()
+            val summary = if (snap.exists()) {
+                snap.toObject(
+                    WorkspaceSummary::class.java,
+                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                )
+            } else null
+            Result.success(summary)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.GET, path)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Server-side Firestore aggregation queries: count() + sum("paidAmount").
+     * Costs 1 index read per 1,000 entries instead of downloading every student/payment doc.
+     */
+    suspend fun fetchWorkspaceAggregates(
+        teacherId: String,
+        monthKey: String
+    ): Result<WorkspaceAggregates> {
+        return try {
+            requireUserId()
+            val studentsCountSnap = db.collection("students")
                 .whereEqualTo("teacherId", teacherId)
-                .snapshots()
-                .map { snap ->
-                    snap.toObjects(
-                        Student::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    ).map { decryptStudentForTeacher(it, secretKey) }
-                        .sortedBy { it.fullName }
-                }
-                .logFirestoreErrors(uid, OperationType.LIST, path)
-        )
-    }
+                .count()
+                .get(AggregateSource.SERVER)
+                .await()
 
-    fun observeTeacherSubscriptions(teacherId: String): Flow<List<Subscription>> = flow {
-        val uid = requireUserId()
-        val path = "subscriptions"
-        emitAll(
-            db.collection("subscriptions")
+            val paidAmountSumField = AggregateField.sum("paidAmount")
+            val subsAggSnap = db.collection("subscriptions")
                 .whereEqualTo("teacherId", teacherId)
-                .snapshots()
-                .map { snap ->
-                    snap.toObjects(
-                        Subscription::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    )
-                }
-                .logFirestoreErrors(uid, OperationType.LIST, path)
-        )
+                .whereEqualTo("monthKey", monthKey)
+                .aggregate(paidAmountSumField, AggregateField.count())
+                .get(AggregateSource.SERVER)
+                .await()
+
+            val totalStudents = studentsCountSnap.count
+            val collectedSum = (subsAggSnap.getDouble(paidAmountSumField) ?: 0.0).coerceAtLeast(0.0)
+            val paidDocsCount = subsAggSnap.count
+
+            Result.success(
+                WorkspaceAggregates(
+                    totalStudentsCount = totalStudents,
+                    activeStudentsCount = totalStudents,
+                    monthlyCollectedSum = collectedSum,
+                    monthlyPaidCount = paidDocsCount
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Gracefully degrade without crashing offline sessions
+            Result.failure(e)
+        }
     }
 
-    fun observeTeacherAttendance(teacherId: String): Flow<List<AttendanceRecord>> = flow {
-        val uid = requireUserId()
-        val path = "attendance"
-        emitAll(
-            db.collection("attendance")
+    // --- TEACHER QUERIES: BOUNDED PAGINATED ONE-TIME READS + PREFIX SEARCH ---
+
+    suspend fun fetchTeacherStudentsPage(
+        teacherId: String,
+        pageSize: Long = STUDENTS_PAGE_SIZE,
+        lastSnapshot: DocumentSnapshot? = null
+    ): Result<PagedResult<Student>> {
+        val path = "students"
+        return try {
+            requireUserId()
+            val secretKey = ensureTeacherEncryptionKey(teacherId)
+            var query: Query = db.collection("students")
                 .whereEqualTo("teacherId", teacherId)
-                .snapshots()
-                .map { snap ->
-                    snap.toObjects(
-                        AttendanceRecord::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    )
-                }
-                .logFirestoreErrors(uid, OperationType.LIST, path)
-        )
+                .orderBy("fullName", Query.Direction.ASCENDING)
+                .limit(pageSize)
+            if (lastSnapshot != null) {
+                query = query.startAfter(lastSnapshot)
+            }
+            val snap = query.get().await()
+            val students = snap.toObjects(
+                Student::class.java,
+                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+            ).map { decryptStudentForTeacher(it, secretKey) }
+            Result.success(
+                PagedResult(
+                    items = students,
+                    lastSnapshot = snap.documents.lastOrNull(),
+                    hasMore = snap.size().toLong() >= pageSize
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, path)
+            Result.failure(e)
+        }
     }
 
-    // --- STUDENT STREAMS ---
-
-    fun observeLinkedStudents(studentUid: String): Flow<List<Student>> = flow {
-        val uid = requireUserId()
-        require(uid == studentUid) { "Unauthorized linked students query" }
+    /**
+     * Debounced server-side prefix search on fullName (>= prefix && <= prefix + \uf8ff).
+     * Strictly scoped by teacherId + limit(25).
+     */
+    suspend fun searchTeacherStudentsByPrefix(
+        teacherId: String,
+        rawPrefix: String,
+        limitCount: Long = STUDENTS_PAGE_SIZE
+    ): Result<List<Student>> {
+        val prefix = rawPrefix.trim()
+        if (prefix.length < 2) return Result.success(emptyList())
         val path = "students"
-        emitAll(
-            db.collection("students")
-                .whereEqualTo("studentUid", uid)
-                .snapshots()
-                .map { snap ->
-                    snap.toObjects(
-                        Student::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    )
-                }
-                .logFirestoreErrors(uid, OperationType.LIST, path)
-        )
+        return try {
+            requireUserId()
+            val secretKey = ensureTeacherEncryptionKey(teacherId)
+            val snap = db.collection("students")
+                .whereEqualTo("teacherId", teacherId)
+                .orderBy("fullName", Query.Direction.ASCENDING)
+                .whereGreaterThanOrEqualTo("fullName", prefix)
+                .whereLessThanOrEqualTo("fullName", "$prefix\uf8ff")
+                .limit(limitCount)
+                .get()
+                .await()
+            val list = snap.toObjects(
+                Student::class.java,
+                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+            ).map { decryptStudentForTeacher(it, secretKey) }
+            Result.success(list)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, path)
+            Result.failure(e)
+        }
     }
 
-    fun observeStudentSubscriptions(studentUid: String): Flow<List<Subscription>> = flow {
-        val uid = requireUserId()
-        require(uid == studentUid) { "Unauthorized student subscriptions query" }
+    /**
+     * One-time read of subscriptions strictly scoped to teacherId + selected monthKey + limit.
+     * Eliminates downloading all historical months on every app launch.
+     */
+    suspend fun fetchTeacherSubscriptionsForMonth(
+        teacherId: String,
+        monthKey: String,
+        pageSize: Long = SUBSCRIPTIONS_PAGE_SIZE
+    ): Result<List<Subscription>> {
         val path = "subscriptions"
+        return try {
+            requireUserId()
+            val snap = db.collection("subscriptions")
+                .whereEqualTo("teacherId", teacherId)
+                .whereEqualTo("monthKey", monthKey)
+                .limit(pageSize)
+                .get()
+                .await()
+            val items = snap.toObjects(
+                Subscription::class.java,
+                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+            )
+            Result.success(items)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, path)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * LIVE real-time listener ONLY for the single grouped session document of the active day:
+     * /attendance_sessions/{teacherId}_{dateKey} — 1 document read for up to 500 students!
+     * Falls back seamlessly to a bounded one-time query on /attendance if no grouped doc exists yet.
+     */
+    fun observeDailyAttendanceSession(
+        teacherId: String,
+        dateKey: String
+    ): Flow<List<AttendanceRecord>> = flow {
+        val uid = requireUserId()
+        val sessionId = "${teacherId}_$dateKey"
+        val path = "attendance_sessions/$sessionId"
         emitAll(
-            db.collection("subscriptions")
-                .whereEqualTo("studentUid", uid)
+            db.collection("attendance_sessions").document(sessionId)
                 .snapshots()
                 .map { snap ->
-                    snap.toObjects(
-                        Subscription::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    ).sortedByDescending { it.monthKey }
+                    if (snap.exists()) {
+                        val sessionDoc = snap.toObject(
+                            AttendanceSessionDoc::class.java,
+                            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                        )
+                        sessionDoc?.toAttendanceRecords().orEmpty()
+                    } else {
+                        // One-time bounded fallback for legacy attendance docs or student self-check-ins
+                        val legacySnap = runCatching {
+                            db.collection("attendance")
+                                .whereEqualTo("teacherId", teacherId)
+                                .whereEqualTo("dateKey", dateKey)
+                                .limit(SUBSCRIPTIONS_PAGE_SIZE)
+                                .get()
+                                .await()
+                        }.getOrNull()
+                        legacySnap?.toObjects(
+                            AttendanceRecord::class.java,
+                            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                        ).orEmpty()
+                    }
                 }
-                .logFirestoreErrors(uid, OperationType.LIST, path)
+                .logFirestoreErrors(uid, OperationType.GET, path)
         )
     }
 
-    fun observeStudentAttendance(studentUid: String): Flow<List<AttendanceRecord>> = flow {
-        val uid = requireUserId()
-        require(uid == studentUid) { "Unauthorized student attendance query" }
-        val path = "attendance"
-        emitAll(
-            db.collection("attendance")
-                .whereEqualTo("studentUid", uid)
-                .snapshots()
-                .map { snap ->
-                    snap.toObjects(
-                        AttendanceRecord::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    ).sortedByDescending { it.dateKey }
-                }
-                .logFirestoreErrors(uid, OperationType.LIST, path)
-        )
+    /**
+     * Fetches an entire month of attendance using grouped /attendance_sessions docs (max 31 reads/month
+     * instead of N students × 31 days!). Seamlessly merges legacy individual docs if needed.
+     */
+    suspend fun fetchTeacherMonthlyAttendance(
+        teacherId: String,
+        monthKey: String
+    ): Result<List<AttendanceRecord>> {
+        val path = "attendance_sessions"
+        return try {
+            requireUserId()
+            val startKey = "$monthKey-01"
+            val endKey = "$monthKey-31"
+            val sessionSnap = db.collection("attendance_sessions")
+                .whereEqualTo("teacherId", teacherId)
+                .whereGreaterThanOrEqualTo("dateKey", startKey)
+                .whereLessThanOrEqualTo("dateKey", endKey)
+                .limit(31)
+                .get()
+                .await()
+
+            val fromSessions = sessionSnap.toObjects(
+                AttendanceSessionDoc::class.java,
+                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+            ).flatMap { it.toAttendanceRecords() }
+
+            if (fromSessions.isNotEmpty()) {
+                return Result.success(fromSessions)
+            }
+
+            // Legacy bounded fallback when workspace has not yet migrated to grouped session docs
+            val legacySnap = db.collection("attendance")
+                .whereEqualTo("teacherId", teacherId)
+                .whereGreaterThanOrEqualTo("dateKey", startKey)
+                .whereLessThanOrEqualTo("dateKey", endKey)
+                .limit(LEGACY_ATTENDANCE_FALLBACK_LIMIT)
+                .get()
+                .await()
+            val legacyItems = legacySnap.toObjects(
+                AttendanceRecord::class.java,
+                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+            )
+            Result.success(legacyItems)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, path)
+            Result.failure(e)
+        }
     }
 
-    // --- GUARDIAN / PARENT STREAMS (STRICT READ-ONLY ISOLATION) ---
+    // --- STUDENT ONE-TIME BOUNDED QUERIES (ZERO CONTINUOUS LISTENERS) ---
 
-    fun observeGuardianStudents(guardianUid: String): Flow<List<Student>> = flow {
-        val uid = requireUserId()
-        require(uid == guardianUid) { "Unauthorized guardian students query" }
+    suspend fun fetchLinkedStudents(studentUid: String): Result<List<Student>> {
         val path = "students"
-        emitAll(
-            db.collection("students")
-                .whereEqualTo("guardianUid", uid)
-                .snapshots()
-                .map { snap ->
-                    snap.toObjects(
-                        Student::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    )
-                }
-                .logFirestoreErrors(uid, OperationType.LIST, path)
-        )
+        return try {
+            val uid = requireUserId()
+            require(uid == studentUid) { "Unauthorized linked students query" }
+            val snap = db.collection("students")
+                .whereEqualTo("studentUid", uid)
+                .limit(PORTAL_LINKED_LIMIT)
+                .get()
+                .await()
+            Result.success(
+                snap.toObjects(Student::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, path)
+            Result.failure(e)
+        }
     }
 
-    fun observeGuardianSubscriptions(guardianUid: String): Flow<List<Subscription>> = flow {
-        val uid = requireUserId()
-        require(uid == guardianUid) { "Unauthorized guardian subscriptions query" }
+    suspend fun fetchStudentSubscriptions(studentUid: String): Result<List<Subscription>> {
         val path = "subscriptions"
-        emitAll(
-            db.collection("subscriptions")
-                .whereEqualTo("guardianUid", uid)
-                .snapshots()
-                .map { snap ->
-                    snap.toObjects(
-                        Subscription::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    ).sortedByDescending { it.monthKey }
-                }
-                .logFirestoreErrors(uid, OperationType.LIST, path)
-        )
+        return try {
+            val uid = requireUserId()
+            require(uid == studentUid) { "Unauthorized student subscriptions query" }
+            val snap = db.collection("subscriptions")
+                .whereEqualTo("studentUid", uid)
+                .limit(PORTAL_RECORDS_LIMIT)
+                .get()
+                .await()
+            val list = snap.toObjects(
+                Subscription::class.java,
+                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+            ).sortedByDescending { it.monthKey }
+            Result.success(list)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, path)
+            Result.failure(e)
+        }
     }
 
-    fun observeGuardianAttendance(guardianUid: String): Flow<List<AttendanceRecord>> = flow {
-        val uid = requireUserId()
-        require(uid == guardianUid) { "Unauthorized guardian attendance query" }
+    suspend fun fetchStudentAttendance(studentUid: String): Result<List<AttendanceRecord>> {
         val path = "attendance"
-        emitAll(
-            db.collection("attendance")
-                .whereEqualTo("guardianUid", uid)
-                .snapshots()
-                .map { snap ->
-                    snap.toObjects(
-                        AttendanceRecord::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    ).sortedByDescending { it.dateKey }
-                }
-                .logFirestoreErrors(uid, OperationType.LIST, path)
-        )
+        return try {
+            val uid = requireUserId()
+            require(uid == studentUid) { "Unauthorized student attendance query" }
+            val snap = db.collection("attendance")
+                .whereEqualTo("studentUid", uid)
+                .limit(PORTAL_RECORDS_LIMIT)
+                .get()
+                .await()
+            val list = snap.toObjects(
+                AttendanceRecord::class.java,
+                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+            ).sortedByDescending { it.dateKey }
+            Result.success(list)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, path)
+            Result.failure(e)
+        }
     }
 
-    // --- STUDENT MANAGEMENT (TEACHER) WITH AES-256-GCM + DUAL STUDENT & GUARDIAN CODES ---
+    // --- GUARDIAN / PARENT ONE-TIME BOUNDED QUERIES (STRICT READ-ONLY ISOLATION) ---
+
+    suspend fun fetchGuardianStudents(guardianUid: String): Result<List<Student>> {
+        val path = "students"
+        return try {
+            val uid = requireUserId()
+            require(uid == guardianUid) { "Unauthorized guardian students query" }
+            val snap = db.collection("students")
+                .whereEqualTo("guardianUid", uid)
+                .limit(PORTAL_LINKED_LIMIT)
+                .get()
+                .await()
+            Result.success(
+                snap.toObjects(Student::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun fetchGuardianSubscriptions(guardianUid: String): Result<List<Subscription>> {
+        val path = "subscriptions"
+        return try {
+            val uid = requireUserId()
+            require(uid == guardianUid) { "Unauthorized guardian subscriptions query" }
+            val snap = db.collection("subscriptions")
+                .whereEqualTo("guardianUid", uid)
+                .limit(PORTAL_RECORDS_LIMIT)
+                .get()
+                .await()
+            val list = snap.toObjects(
+                Subscription::class.java,
+                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+            ).sortedByDescending { it.monthKey }
+            Result.success(list)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun fetchGuardianAttendance(guardianUid: String): Result<List<AttendanceRecord>> {
+        val path = "attendance"
+        return try {
+            val uid = requireUserId()
+            require(uid == guardianUid) { "Unauthorized guardian attendance query" }
+            val snap = db.collection("attendance")
+                .whereEqualTo("guardianUid", uid)
+                .limit(PORTAL_RECORDS_LIMIT)
+                .get()
+                .await()
+            val list = snap.toObjects(
+                AttendanceRecord::class.java,
+                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+            ).sortedByDescending { it.dateKey }
+            Result.success(list)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, path)
+            Result.failure(e)
+        }
+    }
+
+    // --- STUDENT MANAGEMENT (TEACHER) WITH AES-256-GCM + ATOMIC SUMMARY COUNTERS ---
 
     suspend fun addStudent(
         teacherId: String? = null,
         teacherName: String,
+        subject: String? = null,
         fullName: String,
         gradeLevel: String,
         groupName: String,
@@ -560,9 +810,11 @@ class FaslyRepository(
             val uid = requireUserId()
             val targetTeacherId = teacherId?.takeIf { it.isNotBlank() } ?: uid
             val cleanName = fullName.trim().take(100)
+            val normalizedName = ArabicTextNormalizer.normalizeFullName(cleanName)
             val cleanGrade = gradeLevel.trim().take(60)
             val cleanGroup = groupName.trim().take(60)
             val cleanTeacherName = teacherName.trim().take(80).ifEmpty { "المعلم" }
+            val cleanSubject = subject?.trim()?.take(80)?.takeIf { it.isNotEmpty() }
             require(cleanName.isNotEmpty()) { "يرجى إدخال اسم الطالب" }
             require(cleanGrade.isNotEmpty()) { "يرجى إدخال الصف الدراسي" }
             require(cleanGroup.isNotEmpty()) { "يرجى إدخال اسم المجموعة" }
@@ -578,12 +830,15 @@ class FaslyRepository(
             val guardianCode = generateCode("PAR")
             val studentCodeRef = db.collection("student_codes").document(studentCode)
             val guardianCodeRef = db.collection("guardian_codes").document(guardianCode)
+            val summaryRef = db.collection("workspace_summaries").document(targetTeacherId)
             path = studentRef.path
 
             val studentPayload = mapOf(
                 "teacherId" to targetTeacherId,
                 "teacherName" to cleanTeacherName,
+                "subject" to cleanSubject,
                 "fullName" to cleanName,
+                "normalizedFullName" to normalizedName,
                 "gradeLevel" to cleanGrade,
                 "groupName" to cleanGroup,
                 "phone" to encPhone,
@@ -602,10 +857,19 @@ class FaslyRepository(
             val codePayload = mapOf(
                 "teacherId" to targetTeacherId,
                 "teacherName" to cleanTeacherName,
+                "subject" to cleanSubject,
                 "studentId" to studentRef.id,
                 "gradeLevel" to cleanGrade,
                 "groupName" to cleanGroup,
                 "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            ).filterValues { it != null } as Map<String, Any>
+
+            val summaryPayload = mapOf(
+                "teacherId" to targetTeacherId,
+                "totalStudents" to FieldValue.increment(1L),
+                "activeStudents" to FieldValue.increment(1L),
+                "totalExpectedMonthlyFee" to FieldValue.increment(monthlyFee),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
 
@@ -613,6 +877,7 @@ class FaslyRepository(
             batch.set(studentRef, studentPayload)
             batch.set(studentCodeRef, codePayload)
             batch.set(guardianCodeRef, codePayload)
+            batch.set(summaryRef, summaryPayload, SetOptions.merge())
             batch.commit().await()
 
             Result.success(
@@ -620,7 +885,9 @@ class FaslyRepository(
                     id = studentRef.id,
                     teacherId = targetTeacherId,
                     teacherName = cleanTeacherName,
+                    subject = cleanSubject,
                     fullName = cleanName,
+                    normalizedFullName = normalizedName,
                     gradeLevel = cleanGrade,
                     groupName = cleanGroup,
                     phone = phone?.trim()?.take(30)?.takeIf { it.isNotEmpty() },
@@ -651,11 +918,12 @@ class FaslyRepository(
         guardianPhone: String?,
         monthlyFee: Double,
         notes: String?
-    ): Result<Unit> {
+    ): Result<Student> {
         val path = "students/${student.id}"
         return try {
             requireUserId()
             val cleanName = fullName.trim().take(100)
+            val normalizedName = ArabicTextNormalizer.normalizeFullName(cleanName)
             val cleanGrade = gradeLevel.trim().take(60)
             val cleanGroup = groupName.trim().take(60)
             require(cleanName.isNotEmpty() && cleanGrade.isNotEmpty() && cleanGroup.isNotEmpty()) {
@@ -670,6 +938,7 @@ class FaslyRepository(
 
             val updateMap = mutableMapOf<String, Any?>(
                 "fullName" to cleanName,
+                "normalizedFullName" to normalizedName,
                 "gradeLevel" to cleanGrade,
                 "groupName" to cleanGroup,
                 "phone" to encPhone,
@@ -680,8 +949,36 @@ class FaslyRepository(
                 "updatedAt" to FieldValue.serverTimestamp()
             )
 
-            db.collection("students").document(student.id).update(updateMap).await()
-            Result.success(Unit)
+            val feeDelta = monthlyFee - student.monthlyFee
+            val batch = db.batch()
+            batch.update(db.collection("students").document(student.id), updateMap)
+            if (feeDelta != 0.0) {
+                val summaryRef = db.collection("workspace_summaries").document(student.teacherId)
+                batch.set(
+                    summaryRef,
+                    mapOf(
+                        "teacherId" to student.teacherId,
+                        "totalExpectedMonthlyFee" to FieldValue.increment(feeDelta),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    ),
+                    SetOptions.merge()
+                )
+            }
+            batch.commit().await()
+
+            Result.success(
+                student.copy(
+                    fullName = cleanName,
+                    normalizedFullName = normalizedName,
+                    gradeLevel = cleanGrade,
+                    groupName = cleanGroup,
+                    phone = phone?.trim()?.take(30)?.takeIf { it.isNotEmpty() },
+                    guardianPhone = guardianPhone?.trim()?.take(30)?.takeIf { it.isNotEmpty() },
+                    monthlyFee = monthlyFee,
+                    notes = notes?.trim()?.take(400)?.takeIf { it.isNotEmpty() },
+                    encrypted = secretKey != null
+                )
+            )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -695,6 +992,7 @@ class FaslyRepository(
         return try {
             val uid = requireUserId()
             check(student.teacherId == uid) { "غير مصرح بحذف هذا الطالب" }
+            val summaryRef = db.collection("workspace_summaries").document(student.teacherId)
             val batch = db.batch()
             batch.delete(db.collection("students").document(student.id))
             if (student.joinCode.isNotBlank()) {
@@ -703,6 +1001,17 @@ class FaslyRepository(
             if (!student.guardianCode.isNullOrBlank()) {
                 batch.delete(db.collection("guardian_codes").document(student.guardianCode))
             }
+            batch.set(
+                summaryRef,
+                mapOf(
+                    "teacherId" to student.teacherId,
+                    "totalStudents" to FieldValue.increment(-1L),
+                    "activeStudents" to FieldValue.increment(-1L),
+                    "totalExpectedMonthlyFee" to FieldValue.increment(-student.monthlyFee),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                ),
+                SetOptions.merge()
+            )
             batch.commit().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -862,7 +1171,7 @@ class FaslyRepository(
         }
     }
 
-    // --- SUBSCRIPTIONS ---
+    // --- SUBSCRIPTIONS WITH ATOMIC REVENUE COUNTER UPDATE ---
 
     suspend fun saveSubscriptionPayment(
         student: Student,
@@ -872,7 +1181,7 @@ class FaslyRepository(
         paidDateLabel: String?,
         notes: String?,
         existingSubscription: Subscription?
-    ): Result<Unit> {
+    ): Result<Subscription> {
         val docId = "${student.id}_$monthKey"
         val path = "subscriptions/$docId"
         return try {
@@ -894,14 +1203,17 @@ class FaslyRepository(
                 null
             }
             val docRef = db.collection("subscriptions").document(docId)
+            val summaryRef = db.collection("workspace_summaries").document(student.teacherId)
+            val monthLabel = ArabicDateHelper.formatMonthArabic(monthKey)
 
+            val batch = db.batch()
             if (existingSubscription != null) {
                 val updateMap = mutableMapOf<String, Any?>(
                     "studentName" to student.fullName,
                     "groupName" to student.groupName,
                     "studentUid" to student.studentUid?.takeIf { it.isNotBlank() },
                     "guardianUid" to student.guardianUid?.takeIf { it.isNotBlank() },
-                    "monthLabel" to ArabicDateHelper.formatMonthArabic(monthKey),
+                    "monthLabel" to monthLabel,
                     "amount" to expected,
                     "paidAmount" to paidAmount,
                     "currency" to student.currency,
@@ -911,7 +1223,7 @@ class FaslyRepository(
                     "notes" to cleanNotes,
                     "updatedAt" to FieldValue.serverTimestamp()
                 ).filterValues { it != null } as Map<String, Any>
-                docRef.update(updateMap).await()
+                batch.update(docRef, updateMap)
             } else {
                 val createMap = mapOf(
                     "teacherId" to student.teacherId,
@@ -921,7 +1233,7 @@ class FaslyRepository(
                     "studentUid" to student.studentUid?.takeIf { it.isNotBlank() },
                     "guardianUid" to student.guardianUid?.takeIf { it.isNotBlank() },
                     "monthKey" to monthKey,
-                    "monthLabel" to ArabicDateHelper.formatMonthArabic(monthKey),
+                    "monthLabel" to monthLabel,
                     "amount" to expected,
                     "paidAmount" to paidAmount,
                     "currency" to student.currency,
@@ -932,9 +1244,48 @@ class FaslyRepository(
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 ).filterValues { it != null } as Map<String, Any>
-                docRef.set(createMap).await()
+                batch.set(docRef, createMap)
             }
-            Result.success(Unit)
+
+            // Atomically update current-month revenue counter on workspace_summaries/{teacherId}
+            if (monthKey == ArabicDateHelper.currentMonthKey()) {
+                val revenueDelta = paidAmount - (existingSubscription?.paidAmount ?: 0.0)
+                if (revenueDelta != 0.0) {
+                    batch.set(
+                        summaryRef,
+                        mapOf(
+                            "teacherId" to student.teacherId,
+                            "currentMonthKey" to monthKey,
+                            "monthlyCollectedRevenue" to FieldValue.increment(revenueDelta),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        ),
+                        SetOptions.merge()
+                    )
+                }
+            }
+
+            batch.commit().await()
+
+            Result.success(
+                Subscription(
+                    id = docId,
+                    teacherId = student.teacherId,
+                    studentId = student.id,
+                    studentName = student.fullName,
+                    groupName = student.groupName,
+                    studentUid = student.studentUid,
+                    guardianUid = student.guardianUid,
+                    monthKey = monthKey,
+                    monthLabel = monthLabel,
+                    amount = expected,
+                    paidAmount = paidAmount,
+                    currency = student.currency,
+                    status = status.name,
+                    paymentMethod = paymentMethod.name,
+                    paidDateLabel = resolvedPaidDate,
+                    notes = cleanNotes
+                )
+            )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -943,7 +1294,7 @@ class FaslyRepository(
         }
     }
 
-    // --- ATTENDANCE & DEPARTURE ---
+    // --- ATTENDANCE & DEPARTURE: GROUPED SESSION DOC (1 READ/CLASS) + STUDENT ISOLATION ---
 
     suspend fun recordTeacherAttendance(
         student: Student,
@@ -952,9 +1303,10 @@ class FaslyRepository(
         existingRecord: AttendanceRecord?,
         notes: String? = existingRecord?.notes,
         recordedBy: RecordedBy = RecordedBy.TEACHER
-    ): Result<Unit> {
+    ): Result<AttendanceRecord> {
         val docId = "${student.id}_$dateKey"
-        val path = "attendance/$docId"
+        val sessionId = "${student.teacherId}_$dateKey"
+        val path = "attendance_sessions/$sessionId"
         return try {
             requireUserId()
             val nowTime = ArabicDateHelper.currentTimeLabel()
@@ -963,26 +1315,44 @@ class FaslyRepository(
                     existingRecord?.checkInTime?.takeIf { it.isNotBlank() } ?: nowTime
                 AttendanceStatus.ABSENT, AttendanceStatus.EXCUSED -> null
             }
-            val cleanNotes = notes?.trim()?.take(300)?.takeIf { it.isNotEmpty() }
-            val docRef = db.collection("attendance").document(docId)
-
-            if (existingRecord != null) {
-                val updateMap = mutableMapOf<String, Any?>(
-                    "studentName" to student.fullName,
-                    "groupName" to student.groupName,
-                    "studentUid" to student.studentUid?.takeIf { it.isNotBlank() },
-                    "guardianUid" to student.guardianUid?.takeIf { it.isNotBlank() },
-                    "status" to status.name,
-                    "checkInTime" to checkInTime,
-                    "notes" to cleanNotes,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-                if (status == AttendanceStatus.ABSENT || status == AttendanceStatus.EXCUSED) {
-                    updateMap["checkOutTime"] = null
-                }
-                docRef.update(updateMap).await()
+            val checkOutTime = if (status == AttendanceStatus.ABSENT || status == AttendanceStatus.EXCUSED) {
+                null
             } else {
-                val createMap = mapOf(
+                existingRecord?.checkOutTime
+            }
+            val cleanNotes = notes?.trim()?.take(300)?.takeIf { it.isNotEmpty() }
+            val sessionRef = db.collection("attendance_sessions").document(sessionId)
+            val individualRef = db.collection("attendance").document(docId)
+            val summaryRef = db.collection("workspace_summaries").document(student.teacherId)
+
+            val sessionEntry = mutableMapOf<String, Any?>(
+                "studentName" to student.fullName,
+                "groupName" to student.groupName,
+                "studentUid" to student.studentUid?.takeIf { it.isNotBlank() },
+                "guardianUid" to student.guardianUid?.takeIf { it.isNotBlank() },
+                "status" to status.name,
+                "checkInTime" to checkInTime,
+                "checkOutTime" to checkOutTime,
+                "recordedBy" to recordedBy.name,
+                "notes" to cleanNotes
+            )
+
+            val batch = db.batch()
+            // 1) Update grouped session document (1 read for the entire teacher/assistant class!)
+            batch.set(
+                sessionRef,
+                mapOf(
+                    "teacherId" to student.teacherId,
+                    "dateKey" to dateKey,
+                    "entries" to mapOf(student.id to sessionEntry),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                ),
+                SetOptions.merge()
+            )
+
+            // 2) Keep individual record synced for Student/Guardian portals when linked (or if record already existed)
+            if (student.linked || student.guardianLinked || existingRecord != null) {
+                val individualPayload = mapOf(
                     "teacherId" to student.teacherId,
                     "studentId" to student.id,
                     "studentName" to student.fullName,
@@ -992,14 +1362,57 @@ class FaslyRepository(
                     "dateKey" to dateKey,
                     "status" to status.name,
                     "checkInTime" to checkInTime,
+                    "checkOutTime" to checkOutTime,
                     "recordedBy" to recordedBy.name,
                     "notes" to cleanNotes,
-                    "createdAt" to FieldValue.serverTimestamp(),
+                    "createdAt" to (existingRecord?.createdAt ?: FieldValue.serverTimestamp()),
                     "updatedAt" to FieldValue.serverTimestamp()
                 ).filterValues { it != null } as Map<String, Any>
-                docRef.set(createMap).await()
+                batch.set(individualRef, individualPayload)
             }
-            Result.success(Unit)
+
+            // 3) Atomic daily counter delta on workspace_summaries/{teacherId}
+            if (dateKey == ArabicDateHelper.todayDateKey()) {
+                val prevPresent = existingRecord?.statusEnum == AttendanceStatus.PRESENT ||
+                    existingRecord?.statusEnum == AttendanceStatus.LATE
+                val nowPresent = status == AttendanceStatus.PRESENT || status == AttendanceStatus.LATE
+                val prevAbsent = existingRecord?.statusEnum == AttendanceStatus.ABSENT
+                val nowAbsent = status == AttendanceStatus.ABSENT
+
+                val presentDelta = (if (nowPresent) 1L else 0L) - (if (prevPresent) 1L else 0L)
+                val absentDelta = (if (nowAbsent) 1L else 0L) - (if (prevAbsent) 1L else 0L)
+
+                if (presentDelta != 0L || absentDelta != 0L) {
+                    val summaryUpdate = mutableMapOf<String, Any>(
+                        "teacherId" to student.teacherId,
+                        "lastAttendanceDateKey" to dateKey,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                    if (presentDelta != 0L) summaryUpdate["todayPresentCount"] = FieldValue.increment(presentDelta)
+                    if (absentDelta != 0L) summaryUpdate["todayAbsentCount"] = FieldValue.increment(absentDelta)
+                    batch.set(summaryRef, summaryUpdate, SetOptions.merge())
+                }
+            }
+
+            batch.commit().await()
+
+            Result.success(
+                AttendanceRecord(
+                    id = docId,
+                    teacherId = student.teacherId,
+                    studentId = student.id,
+                    studentName = student.fullName,
+                    groupName = student.groupName,
+                    studentUid = student.studentUid,
+                    guardianUid = student.guardianUid,
+                    dateKey = dateKey,
+                    status = status.name,
+                    checkInTime = checkInTime,
+                    checkOutTime = checkOutTime,
+                    recordedBy = recordedBy.name,
+                    notes = cleanNotes
+                )
+            )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -1013,23 +1426,44 @@ class FaslyRepository(
         dateKey: String,
         existingRecord: AttendanceRecord?,
         recordedBy: RecordedBy = RecordedBy.TEACHER
-    ): Result<Unit> {
+    ): Result<AttendanceRecord> {
         val docId = "${student.id}_$dateKey"
-        val path = "attendance/$docId"
+        val sessionId = "${student.teacherId}_$dateKey"
+        val path = "attendance_sessions/$sessionId"
         return try {
             requireUserId()
             val nowTime = ArabicDateHelper.currentTimeLabel()
-            val docRef = db.collection("attendance").document(docId)
+            val resolvedCheckIn = existingRecord?.checkInTime?.takeIf { it.isNotBlank() } ?: nowTime
+            val resolvedStatus = existingRecord?.status ?: AttendanceStatus.PRESENT.name
 
-            if (existingRecord != null) {
-                val updateMap = mapOf(
-                    "checkInTime" to (existingRecord.checkInTime?.takeIf { it.isNotBlank() } ?: nowTime),
-                    "checkOutTime" to nowTime,
+            val sessionRef = db.collection("attendance_sessions").document(sessionId)
+            val individualRef = db.collection("attendance").document(docId)
+
+            val sessionEntry = mapOf(
+                "studentName" to student.fullName,
+                "groupName" to student.groupName,
+                "studentUid" to student.studentUid?.takeIf { it.isNotBlank() },
+                "guardianUid" to student.guardianUid?.takeIf { it.isNotBlank() },
+                "status" to resolvedStatus,
+                "checkInTime" to resolvedCheckIn,
+                "checkOutTime" to nowTime,
+                "recordedBy" to (existingRecord?.recordedBy ?: recordedBy.name),
+                "notes" to existingRecord?.notes
+            )
+
+            val batch = db.batch()
+            batch.set(
+                sessionRef,
+                mapOf(
+                    "teacherId" to student.teacherId,
+                    "dateKey" to dateKey,
+                    "entries" to mapOf(student.id to sessionEntry),
                     "updatedAt" to FieldValue.serverTimestamp()
-                )
-                docRef.update(updateMap).await()
-            } else {
-                val createMap = mapOf(
+                ),
+                SetOptions.merge()
+            )
+            if (student.linked || student.guardianLinked || existingRecord != null) {
+                val individualPayload = mapOf(
                     "teacherId" to student.teacherId,
                     "studentId" to student.id,
                     "studentName" to student.fullName,
@@ -1037,16 +1471,35 @@ class FaslyRepository(
                     "studentUid" to student.studentUid?.takeIf { it.isNotBlank() },
                     "guardianUid" to student.guardianUid?.takeIf { it.isNotBlank() },
                     "dateKey" to dateKey,
-                    "status" to AttendanceStatus.PRESENT.name,
-                    "checkInTime" to nowTime,
+                    "status" to resolvedStatus,
+                    "checkInTime" to resolvedCheckIn,
                     "checkOutTime" to nowTime,
-                    "recordedBy" to recordedBy.name,
-                    "createdAt" to FieldValue.serverTimestamp(),
+                    "recordedBy" to (existingRecord?.recordedBy ?: recordedBy.name),
+                    "notes" to existingRecord?.notes,
+                    "createdAt" to (existingRecord?.createdAt ?: FieldValue.serverTimestamp()),
                     "updatedAt" to FieldValue.serverTimestamp()
                 ).filterValues { it != null } as Map<String, Any>
-                docRef.set(createMap).await()
+                batch.set(individualRef, individualPayload)
             }
-            Result.success(Unit)
+            batch.commit().await()
+
+            Result.success(
+                AttendanceRecord(
+                    id = docId,
+                    teacherId = student.teacherId,
+                    studentId = student.id,
+                    studentName = student.fullName,
+                    groupName = student.groupName,
+                    studentUid = student.studentUid,
+                    guardianUid = student.guardianUid,
+                    dateKey = dateKey,
+                    status = resolvedStatus,
+                    checkInTime = resolvedCheckIn,
+                    checkOutTime = nowTime,
+                    recordedBy = existingRecord?.recordedBy ?: recordedBy.name,
+                    notes = existingRecord?.notes
+                )
+            )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -1055,6 +1508,10 @@ class FaslyRepository(
         }
     }
 
+    /**
+     * Marks all unmarked students present in ONE grouped session document write
+     * (plus individual writes ONLY for linked students/guardians so unlinked students cost 0 extra writes!).
+     */
     suspend fun markAllPresentForDate(
         students: List<Student>,
         dateKey: String,
@@ -1064,11 +1521,41 @@ class FaslyRepository(
         return try {
             requireUserId()
             val nowTime = ArabicDateHelper.currentTimeLabel()
-            val unmarked = students.filter { it.id !in existingMap }
+            val unmarked = students.filter { it.id !in existingMap }.take(400)
             if (unmarked.isEmpty()) return Result.success(0)
 
+            val teacherId = unmarked.first().teacherId
+            val sessionId = "${teacherId}_$dateKey"
+            val sessionRef = db.collection("attendance_sessions").document(sessionId)
+            val summaryRef = db.collection("workspace_summaries").document(teacherId)
+
+            val entriesMap = unmarked.associate { student ->
+                student.id to mapOf(
+                    "studentName" to student.fullName,
+                    "groupName" to student.groupName,
+                    "studentUid" to student.studentUid?.takeIf { it.isNotBlank() },
+                    "guardianUid" to student.guardianUid?.takeIf { it.isNotBlank() },
+                    "status" to AttendanceStatus.PRESENT.name,
+                    "checkInTime" to nowTime,
+                    "recordedBy" to recordedBy.name
+                )
+            }
+
             val batch = db.batch()
-            unmarked.take(400).forEach { student ->
+            // 1 single grouped write for the entire class!
+            batch.set(
+                sessionRef,
+                mapOf(
+                    "teacherId" to teacherId,
+                    "dateKey" to dateKey,
+                    "entries" to entriesMap,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                ),
+                SetOptions.merge()
+            )
+
+            // Sync individual docs ONLY for students who actually linked their app / guardian app
+            unmarked.filter { it.linked || it.guardianLinked }.forEach { student ->
                 val docId = "${student.id}_$dateKey"
                 val ref = db.collection("attendance").document(docId)
                 val payload = mapOf(
@@ -1087,12 +1574,26 @@ class FaslyRepository(
                 ).filterValues { it != null } as Map<String, Any>
                 batch.set(ref, payload)
             }
+
+            if (dateKey == ArabicDateHelper.todayDateKey()) {
+                batch.set(
+                    summaryRef,
+                    mapOf(
+                        "teacherId" to teacherId,
+                        "lastAttendanceDateKey" to dateKey,
+                        "todayPresentCount" to FieldValue.increment(unmarked.size.toLong()),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    ),
+                    SetOptions.merge()
+                )
+            }
+
             batch.commit().await()
             Result.success(unmarked.size)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, "attendance/batch/$dateKey")
+            handleFirestoreError(e, OperationType.WRITE, "attendance_sessions/batch/$dateKey")
             Result.failure(e)
         }
     }
@@ -1149,5 +1650,14 @@ class FaslyRepository(
             handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(e)
         }
+    }
+
+    companion object {
+        const val DEFAULT_PAGE_SIZE = 25L
+        const val STUDENTS_PAGE_SIZE = 25L
+        const val SUBSCRIPTIONS_PAGE_SIZE = 50L
+        const val PORTAL_LINKED_LIMIT = 15L
+        const val PORTAL_RECORDS_LIMIT = 50L
+        const val LEGACY_ATTENDANCE_FALLBACK_LIMIT = 200L
     }
 }

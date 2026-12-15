@@ -158,6 +158,142 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["reporterUid", "reporterName", "reporterEmail", "reporterRole", "category", "subject", "description", "status", "createdAt", "updatedAt"]
+    },
+    "ExamResult": {
+      "title": "ExamResult",
+      "description": "Exam or quiz grade recorded by teacher/authorized assistant and visible to linked student & guardian.",
+      "type": "object",
+      "properties": {
+        "teacherId": { "type": "string" },
+        "studentId": { "type": "string" },
+        "studentName": { "type": "string" },
+        "groupName": { "type": "string" },
+        "studentUid": { "type": "string" },
+        "guardianUid": { "type": "string" },
+        "examTitle": { "type": "string" },
+        "score": { "type": "number" },
+        "maxScore": { "type": "number" },
+        "examDateLabel": { "type": "string" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["teacherId", "studentId", "studentName", "groupName", "examTitle", "score", "maxScore", "examDateLabel", "createdAt", "updatedAt"]
+    },
+    "ClassSchedule": {
+      "title": "ClassSchedule",
+      "description": "Weekly study session schedule per group scoped to teacher, assistants, and group recipients.",
+      "type": "object",
+      "properties": {
+        "teacherId": { "type": "string" },
+        "teacherName": { "type": "string" },
+        "groupName": { "type": "string" },
+        "dayOfWeek": { "type": "string", "enum": ["SAT", "SUN", "MON", "TUE", "WED", "THU", "FRI"] },
+        "startTime": { "type": "string" },
+        "endTime": { "type": "string" },
+        "location": { "type": "string" },
+        "notes": { "type": "string" },
+        "recipientUids": { "type": "array", "items": { "type": "string" } },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["teacherId", "teacherName", "groupName", "dayOfWeek", "startTime", "recipientUids", "createdAt", "updatedAt"]
+    },
+    "StudyMaterial": {
+      "title": "StudyMaterial",
+      "description": "Group-isolated study notes, homework, summaries, or validated external resource links.",
+      "type": "object",
+      "properties": {
+        "teacherId": { "type": "string" },
+        "teacherName": { "type": "string" },
+        "groupName": { "type": "string" },
+        "materialType": { "type": "string", "enum": ["NOTES_PDF", "HOMEWORK", "VIDEO", "SUMMARY", "EXAM_MODEL"] },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "resourceUrl": { "type": "string" },
+        "dueDateLabel": { "type": "string" },
+        "recipientUids": { "type": "array", "items": { "type": "string" } },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["teacherId", "teacherName", "groupName", "materialType", "title", "recipientUids", "createdAt", "updatedAt"]
+    },
+    "HomeworkSubmission": {
+      "title": "HomeworkSubmission",
+      "description": "Student homework submission with teacher/assistant grading and guardian visibility.",
+      "type": "object",
+      "properties": {
+        "teacherId": { "type": "string" },
+        "materialId": { "type": "string" },
+        "materialTitle": { "type": "string" },
+        "studentId": { "type": "string" },
+        "studentName": { "type": "string" },
+        "groupName": { "type": "string" },
+        "studentUid": { "type": "string" },
+        "guardianUid": { "type": "string" },
+        "status": { "type": "string", "enum": ["SUBMITTED", "COMPLETED", "NEEDS_REVISION"] },
+        "submissionNote": { "type": "string" },
+        "submissionUrl": { "type": "string" },
+        "teacherFeedback": { "type": "string" },
+        "score": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["teacherId", "materialId", "materialTitle", "studentId", "studentName", "groupName", "studentUid", "status", "createdAt", "updatedAt"]
+    },
+    "TeacherExpense": {
+      "title": "TeacherExpense",
+      "description": "Private teacher operating expenses for monthly net profit calculation.",
+      "type": "object",
+      "properties": {
+        "teacherId": { "type": "string" },
+        "monthKey": { "type": "string" },
+        "category": { "type": "string", "enum": ["HALL_RENT", "PRINTING", "ASSISTANT_SALARY", "EQUIPMENT", "OTHER"] },
+        "title": { "type": "string" },
+        "amount": { "type": "number" },
+        "currency": { "type": "string" },
+        "expenseDateLabel": { "type": "string" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["teacherId", "monthKey", "category", "title", "amount", "currency", "expenseDateLabel", "createdAt", "updatedAt"]
+    },
+    "WorkspaceSummary": {
+      "title": "WorkspaceSummary",
+      "description": "Lightweight denormalized per-teacher KPI counters updated atomically via FieldValue.increment for 1-read dashboard loads.",
+      "type": "object",
+      "properties": {
+        "teacherId": { "type": "string" },
+        "totalStudents": { "type": "number" },
+        "activeStudents": { "type": "number" },
+        "totalExpectedMonthlyFee": { "type": "number" },
+        "currentMonthKey": { "type": "string" },
+        "monthlyCollectedRevenue": { "type": "number" },
+        "lastAttendanceDateKey": { "type": "string" },
+        "todayPresentCount": { "type": "number" },
+        "todayAbsentCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["teacherId", "updatedAt"]
+    },
+    "AttendanceSession": {
+      "title": "AttendanceSession",
+      "description": "Grouped daily attendance session document keyed by {teacherId}_{dateKey} storing per-student statuses in a compact map (staff-only, zero student/guardian PII leakage).",
+      "type": "object",
+      "properties": {
+        "teacherId": { "type": "string" },
+        "dateKey": { "type": "string" },
+        "entries": { "type": "object" },
+        "presentCount": { "type": "number" },
+        "lateCount": { "type": "number" },
+        "absentCount": { "type": "number" },
+        "excusedCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["teacherId", "dateKey", "entries", "updatedAt"]
     }
   },
   "firestore": {
@@ -170,9 +306,16 @@
     "/student_codes/{joinCode}": { "schema": "InviteCode", "description": "Student one-time join codes." },
     "/guardian_codes/{guardianCode}": { "schema": "InviteCode", "description": "Guardian one-time join codes." },
     "/subscriptions/{subscriptionId}": { "schema": "Subscription", "description": "Monthly subscription payments." },
-    "/attendance/{attendanceId}": { "schema": "AttendanceRecord", "description": "Daily attendance & QR scan check-in/out records." },
+    "/attendance/{attendanceId}": { "schema": "AttendanceRecord", "description": "Individual student attendance records for student/guardian portal self-queries." },
+    "/attendance_sessions/{sessionId}": { "schema": "AttendanceSession", "description": "Grouped daily class attendance map (1 read per class day for teacher & QR assistants)." },
+    "/workspace_summaries/{teacherId}": { "schema": "WorkspaceSummary", "description": "Denormalized KPI counters per teacher workspace (1 read dashboard)." },
     "/group_announcements/{announcementId}": { "schema": "GroupAnnouncement", "description": "Teacher-to-group broadcast messages." },
     "/support_tickets/{ticketId}": { "schema": "SupportTicket", "description": "Support tickets with full user/teacher affiliation." },
-    "/web_portal_sessions/{uid}": { "schema": "WebPortalSession", "description": "Web portal access gate blocking STUDENT and GUARDIAN UIDs." }
+    "/web_portal_sessions/{uid}": { "schema": "WebPortalSession", "description": "Web portal access gate blocking STUDENT and GUARDIAN UIDs." },
+    "/exam_results/{resultId}": { "schema": "ExamResult", "description": "Student exam & quiz grades isolated per teacher, student, and guardian." },
+    "/class_schedules/{scheduleId}": { "schema": "ClassSchedule", "description": "Weekly study schedule per group." },
+    "/study_materials/{materialId}": { "schema": "StudyMaterial", "description": "Group-isolated study notes, homework, and validated links." },
+    "/homework_submissions/{submissionId}": { "schema": "HomeworkSubmission", "description": "Student homework submissions and teacher/assistant grading." },
+    "/teacher_expenses/{expenseId}": { "schema": "TeacherExpense", "description": "Private teacher operating expenses (strictly teacher + owner only)." }
   }
 }

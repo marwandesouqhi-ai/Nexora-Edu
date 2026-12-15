@@ -95,4 +95,148 @@ object WhatsAppShareHelper {
         appendLine()
         appendLine("افتح تطبيق فصلي (أو منصة الويب بنفس الحساب)، اختر (مساعد معلم)، وأدخل الكود أعلاه للبدء فوراً.")
     }
+
+    fun buildAbsenceAlertMessage(
+        student: Student,
+        dateKey: String,
+        teacherName: String
+    ): String = buildString {
+        val dateAr = com.example.data.ArabicDateHelper.formatDateArabic(dateKey)
+        appendLine("السلام عليكم ولي أمر الطالب ${student.fullName} 🌿")
+        appendLine("نحيطكم علماً بتسجيل *غياب* الطالب اليوم عن حصة أستاذ ${teacherName.ifBlank { student.teacherName }}.")
+        appendLine()
+        appendLine("📅 التاريخ: $dateAr")
+        appendLine("🕒 المجموعة: ${student.groupName} (${student.gradeLevel})")
+        appendLine()
+        appendLine("نرجو التواصل للاطمئنان على الطالب، كما يمكنكم متابعة السجل الكامل عبر تطبيق فصلي.")
+    }
+
+    fun buildPaymentReceiptWhatsAppMessage(
+        teacherName: String,
+        subscription: com.example.data.Subscription
+    ): String = buildString {
+        val receiptNo = "RCP-${subscription.id.takeLast(6).uppercase()}"
+        val statusAr = when (subscription.statusEnum) {
+            com.example.data.SubscriptionStatus.PAID -> "مدفوع بالكامل ✅"
+            com.example.data.SubscriptionStatus.PARTIAL -> "دفع جزئي ⏳"
+            com.example.data.SubscriptionStatus.UNPAID -> "غير مدفوع"
+        }
+        val remaining = (subscription.amount - subscription.paidAmount).coerceAtLeast(0.0)
+        appendLine("🧾 *إيصال سداد اشتراك - منصة فصلي*")
+        appendLine("أستاذ ${teacherName.ifBlank { "المعلم" }}")
+        appendLine("────────────────")
+        appendLine("🔢 رقم الإيصال: $receiptNo")
+        appendLine("👤 الطالب: ${subscription.studentName}")
+        appendLine("🕒 المجموعة: ${subscription.groupName}")
+        appendLine("📅 شهر الاشتراك: ${subscription.monthLabel}")
+        appendLine("💰 المدفوع: ${com.example.data.ArabicDateHelper.formatCurrency(subscription.paidAmount, subscription.currency)}")
+        if (remaining > 0.0) {
+            appendLine("⚠️ المتبقي: ${com.example.data.ArabicDateHelper.formatCurrency(remaining, subscription.currency)}")
+        }
+        appendLine("📌 الحالة: $statusAr")
+        appendLine("🗓️ تاريخ السداد: ${subscription.paidDateLabel ?: com.example.data.ArabicDateHelper.todayShortDate()}")
+        appendLine("────────────────")
+        appendLine("شكراً لتعاونكم معنا 🌿")
+    }
+
+    fun buildMonthlyParentReportMessage(
+        teacherName: String,
+        student: Student,
+        monthKey: String,
+        attendanceRecords: List<com.example.data.AttendanceRecord>,
+        subscription: com.example.data.Subscription?,
+        exams: List<com.example.data.ExamResult>
+    ): String = buildString {
+        val monthAr = com.example.data.ArabicDateHelper.formatMonthArabic(monthKey)
+        val monthAtt = attendanceRecords.filter { it.studentId == student.id && it.dateKey.startsWith(monthKey) }
+        val present = monthAtt.count { it.statusEnum == com.example.data.AttendanceStatus.PRESENT }
+        val late = monthAtt.count { it.statusEnum == com.example.data.AttendanceStatus.LATE }
+        val absent = monthAtt.count { it.statusEnum == com.example.data.AttendanceStatus.ABSENT }
+
+        val subText = when (subscription?.statusEnum) {
+            com.example.data.SubscriptionStatus.PAID -> "مدفوع بالكامل ✅"
+            com.example.data.SubscriptionStatus.PARTIAL ->
+                "جزئي (${com.example.data.ArabicDateHelper.formatCurrency(subscription.paidAmount, student.currency)} من ${com.example.data.ArabicDateHelper.formatCurrency(subscription.amount, student.currency)})"
+            else -> "غير مدفوع بعد (${com.example.data.ArabicDateHelper.formatCurrency(student.monthlyFee, student.currency)})"
+        }
+
+        val studentExams = exams.filter { it.studentId == student.id }
+        val avgPct = if (studentExams.isNotEmpty()) {
+            studentExams.map { it.percentage }.average().toInt()
+        } else null
+
+        appendLine("📊 *تقرير ولي الأمر الشهري - $monthAr*")
+        appendLine("فصل أستاذ ${teacherName.ifBlank { student.teacherName }} (منصة فصلي)")
+        appendLine("────────────────")
+        appendLine("👤 الطالب: ${student.fullName}")
+        appendLine("📚 الصف والمجموعة: ${student.gradeLevel} • ${student.groupName}")
+        appendLine()
+        appendLine("✅ *ملخص الحضور ($monthAr):*")
+        appendLine("• حضور: $present  |  تأخير: $late  |  غياب: $absent")
+        appendLine()
+        appendLine("💳 *الاشتراك الشهري:* $subText")
+        appendLine()
+        if (studentExams.isNotEmpty()) {
+            appendLine("📝 *نتائج الامتحانات (المتوسط: $avgPct%):*")
+            studentExams.take(5).forEach { ex ->
+                appendLine("• ${ex.examTitle}: ${ex.formattedScore()} (${ex.percentage}% - ${ex.gradeLabelArabic})")
+            }
+        } else {
+            appendLine("📝 *الامتحانات:* لا توجد درجات مسجلة بعد.")
+        }
+        appendLine("────────────────")
+        appendLine("مع خالص التمنيات بالتفوق والنجاح 🎓")
+    }
+
+    fun buildRepeatedAbsenceWarningMessage(
+        student: Student,
+        monthKey: String,
+        absenceCount: Int,
+        teacherName: String
+    ): String = buildString {
+        val monthAr = com.example.data.ArabicDateHelper.formatMonthArabic(monthKey)
+        appendLine("السلام عليكم ولي أمر الطالب ${student.fullName} 🌿")
+        appendLine("نود إحاطتكم علماً بتكرار غياب الطالب ($absenceCount مرات) خلال شهر $monthAr في مجموعة ${student.groupName} مع أستاذ ${teacherName.ifBlank { student.teacherName }}.")
+        appendLine()
+        appendLine("نحرص على انتظام الطالب حتى لا يتأثر مستواه الدراسي، ويسعدنا تواصلكم معنا للاطمئنان.")
+        appendLine("تطبيق فصلي • المتابعة المستمرة 🎓")
+    }
+
+    fun buildSubscriptionReminderMessage(
+        student: Student,
+        monthKey: String,
+        remainingAmount: Double,
+        teacherName: String
+    ): String = buildString {
+        val monthAr = com.example.data.ArabicDateHelper.formatMonthArabic(monthKey)
+        appendLine("السلام عليكم ولي أمر الطالب ${student.fullName} 🌿")
+        appendLine("تذكير لطيف بسداد اشتراك شهر $monthAr الخاص بمجموعة ${student.groupName} مع أستاذ ${teacherName.ifBlank { student.teacherName }}.")
+        appendLine()
+        appendLine("💰 المبلغ المستحق: ${com.example.data.ArabicDateHelper.formatCurrency(remainingAmount, student.currency)}")
+        appendLine()
+        appendLine("شاكرين لكم حسن تعاونكم الدائم 🤍")
+    }
+
+    fun buildTopStudentCongratsMessage(
+        student: Student,
+        rank: Int,
+        points: Int,
+        tierLabel: String,
+        teacherName: String
+    ): String = buildString {
+        val medal = when (rank) {
+            1 -> "🥇 المركز الأول"
+            2 -> "🥈 المركز الثاني"
+            3 -> "🥉 المركز الثالث"
+            else -> "⭐ المركز #$rank"
+        }
+        appendLine("مبارك لولي أمر الطالب المتميز ${student.fullName} 🎉")
+        appendLine("يسعد أستاذ ${teacherName.ifBlank { student.teacherName }} تهنئتكم بتفوق الطالب وحصوله على *$medal* في لوحة شرف مجموعة ${student.groupName}!")
+        appendLine()
+        appendLine("🏆 إجمالي النقاط: $points نقطة")
+        appendLine("🎖️ الوسام: $tierLabel")
+        appendLine()
+        appendLine("فخورون بالتزامه وتفوقه ونتمنى له دوام النجاح والتألق 🎓")
+    }
 }
+

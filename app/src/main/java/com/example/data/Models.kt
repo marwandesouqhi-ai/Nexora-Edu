@@ -210,13 +210,37 @@ data class StaffAccess(
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
 
+object ArabicTextNormalizer {
+    private val diacriticsRegex = Regex("[\\u0610-\\u061A\\u064B-\\u065F\\u0670\\u06D6-\\u06ED\\u0640]")
+    private val whitespaceRegex = Regex("\\s+")
+
+    fun normalizeFullName(raw: String?): String {
+        if (raw.isNullOrBlank()) return ""
+        return raw.trim()
+            .replace(diacriticsRegex, "")
+            .replace('أ', 'ا')
+            .replace('إ', 'ا')
+            .replace('آ', 'ا')
+            .replace('ٱ', 'ا')
+            .replace('ة', 'ه')
+            .replace('ى', 'ي')
+            .replace('ؤ', 'و')
+            .replace('ئ', 'ي')
+            .replace(whitespaceRegex, " ")
+            .lowercase(Locale.ROOT)
+            .take(120)
+    }
+}
+
 @Keep
 @IgnoreExtraProperties
 data class Student(
     @DocumentId val id: String = "",
     val teacherId: String = "",
     val teacherName: String = "",
+    val subject: String? = null,
     val fullName: String = "",
+    val normalizedFullName: String? = null,
     val gradeLevel: String = "",
     val groupName: String = "",
     val phone: String? = null,
@@ -249,6 +273,7 @@ data class StudentCode(
     @DocumentId val id: String = "",
     val teacherId: String = "",
     val teacherName: String = "",
+    val subject: String? = null,
     val studentId: String = "",
     val gradeLevel: String = "",
     val groupName: String = "",
@@ -358,6 +383,89 @@ data class SupportTicket(
     val statusEnum: SupportStatus
         get() = SupportStatus.fromRaw(status)
 }
+
+/**
+ * Lightweight denormalized summary document at /workspace_summaries/{teacherId}
+ * maintained atomically via FieldValue.increment(...) to load Dashboard KPIs in 1 single read.
+ */
+@Keep
+@IgnoreExtraProperties
+data class WorkspaceSummary(
+    @DocumentId val id: String = "",
+    val teacherId: String = "",
+    val totalStudents: Long = 0L,
+    val activeStudents: Long = 0L,
+    val totalExpectedMonthlyFee: Double = 0.0,
+    val currentMonthKey: String? = null,
+    val monthlyCollectedRevenue: Double = 0.0,
+    val lastAttendanceDateKey: String? = null,
+    val todayPresentCount: Long = 0L,
+    val todayAbsentCount: Long = 0L,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+/**
+ * Grouped daily attendance document at /attendance_sessions/{teacherId}_{dateKey}
+ * storing all students' statuses for that day in a single map (entries: studentId -> fields),
+ * reducing N daily reads to 1 single read for the teacher/assistant live attendance sheet.
+ */
+@Keep
+@IgnoreExtraProperties
+data class AttendanceSessionDoc(
+    @DocumentId val id: String = "",
+    val teacherId: String = "",
+    val dateKey: String = "",
+    val presentCount: Long = 0L,
+    val lateCount: Long = 0L,
+    val absentCount: Long = 0L,
+    val excusedCount: Long = 0L,
+    val entries: Map<String, Map<String, Any?>> = emptyMap(),
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun toAttendanceRecords(): List<AttendanceRecord> {
+        return entries.map { (studentId, raw) ->
+            AttendanceRecord(
+                id = "${studentId}_$dateKey",
+                teacherId = teacherId,
+                studentId = studentId,
+                studentName = (raw["studentName"] as? String).orEmpty(),
+                groupName = (raw["groupName"] as? String).orEmpty(),
+                studentUid = raw["studentUid"] as? String,
+                guardianUid = raw["guardianUid"] as? String,
+                dateKey = dateKey,
+                status = (raw["status"] as? String) ?: AttendanceStatus.PRESENT.name,
+                checkInTime = raw["checkInTime"] as? String,
+                checkOutTime = raw["checkOutTime"] as? String,
+                recordedBy = (raw["recordedBy"] as? String) ?: RecordedBy.TEACHER.name,
+                notes = raw["notes"] as? String,
+                createdAt = createdAt,
+                updatedAt = updatedAt
+            )
+        }
+    }
+}
+
+/**
+ * Server-side aggregate results (getCountFromServer + sum()) for Dashboard KPIs
+ * without downloading full student/subscription collections.
+ */
+data class WorkspaceAggregates(
+    val totalStudentsCount: Long = 0L,
+    val activeStudentsCount: Long = 0L,
+    val monthlyCollectedSum: Double = 0.0,
+    val monthlyPaidCount: Long = 0L
+)
+
+/**
+ * Cursor-based pagination wrapper using Firestore DocumentSnapshot cursor.
+ */
+data class PagedResult<T>(
+    val items: List<T>,
+    val lastSnapshot: com.google.firebase.firestore.DocumentSnapshot?,
+    val hasMore: Boolean
+)
 
 object ArabicDateHelper {
     private val arabicMonths = listOf(
