@@ -243,7 +243,7 @@ service cloud.firestore {
              isWorkspacePlanActive(ws) &&
              next == wsCount(ws, 'studentsCount') + 1 &&
              (!('planMaxStudents' in ws)
-               ? next <= 50
+               ? next <= 100
                : (ws.planMaxStudents == null || next <= ws.planMaxStudents)) &&
              (ws.get('planId', null) != 'starter' || studentId in usageAfter(tId).get('students', []));
     }

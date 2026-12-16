@@ -51,7 +51,7 @@ NexoraEDU (نيكسورا إديو) هو التطبيق المتكامل لإد�
 • تشفير أرقام الهواتف، ومساحة معزولة لكل مدرس.
 • لا نبيع بياناتك ولا نعرض إعلانات.
 
-الباقات: Starter مجانية حتى 50 طالباً، وباقات Pro وPlus وCenter للأعداد الأكبر والمساعدين.
+الباقات: Starter تجربة مجانية لمدة 15 يوماً حتى 100 طالب بحدود استخدام يومية، وباقات Pro وPlus وCenter للأعداد الأكبر والمساعدين.
 
 سياسة الخصوصية: https://nexora-edu-app.web.app/privacy
 ```
@@ -102,7 +102,7 @@ NexoraEDU is the all-in-one app for private tutors and educational centers. Save
 • Phone numbers are encrypted; each teacher's data is isolated.
 • We never sell your data and show no ads.
 
-Plans: a free Starter plan up to 50 students, plus Pro, Plus and Center plans for larger classes and more assistants.
+Plans: a free 15-day Starter trial up to 100 students with daily usage limits, plus Pro, Plus and Center plans for larger classes and more assistants.
 
 Privacy Policy: https://nexora-edu-app.web.app/privacy
 ```

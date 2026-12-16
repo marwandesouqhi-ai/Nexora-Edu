@@ -19,8 +19,8 @@ const usage = (o) => ({ teacherId: 'T1', day: today, updatedAt: serverTimestamp(
 let env;
 const as = (u) => env.authenticatedContext(u).firestore(DB);
 const seed = (fn) => env.withSecurityRulesDisabled(async (c) => fn(c.firestore(DB)));
-const starter = (o) => ({ name: 'Starter', tier: 'TRIAL', price: 0, durationDays: 15, maxStudents: 30, maxAssistants: 0, active: true, ...o });
-const ws = (o) => ({ createdByUid: 'T1', ownerUid: 'T1', teacherName: 'a', subject: 'x', workspaceCode: 'TCH-ABCDE', status: 'ACTIVE', planId: 'starter', planName: 'S', planMaxStudents: 30, planMaxAssistants: 0, planFeatures: allOn, planExpiresAt: inDays(15), subscriptionStatus: 'active_free', createdAt: t, updatedAt: t, ...o });
+const starter = (o) => ({ name: 'Starter', tier: 'TRIAL', price: 0, durationDays: 15, maxStudents: 100, maxAssistants: 0, active: true, ...o });
+const ws = (o) => ({ createdByUid: 'T1', ownerUid: 'T1', teacherName: 'a', subject: 'x', workspaceCode: 'TCH-ABCDE', status: 'ACTIVE', planId: 'starter', planName: 'S', planMaxStudents: 100, planMaxAssistants: 0, planFeatures: allOn, planExpiresAt: inDays(15), subscriptionStatus: 'active_free', createdAt: t, updatedAt: t, ...o });
 const signup = (o) => setDoc(doc(as('T1'), 'teacher_workspaces', 'TCH-ABCDE'), ws(o));
 
 before(async () => {

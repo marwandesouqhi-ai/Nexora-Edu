@@ -1416,7 +1416,7 @@ export function resolvePlanFeatures(
   const maxStu = source?.planMaxStudents ?? source?.maxStudents;
   if (maxStu === null || (typeof maxStu === 'number' && maxStu >= 5000)) return CENTER_FEATURES;
   if (typeof maxStu === 'number' && maxStu >= 1000) return PLUS_FEATURES;
-  if (typeof maxStu === 'number' && maxStu > 50) return PRO_FEATURES;
+  if (typeof maxStu === 'number' && maxStu > 100) return PRO_FEATURES;
   return BASIC_FEATURES;
 }
 
@@ -1433,7 +1433,7 @@ export const DEFAULT_PLANS: {
   description: string;
   dailyLimits?: PlatformPlan['dailyLimits'];
 }[] = [
-  { id: 'starter', name: 'Starter (مجانية)', tier: 'TRIAL', price: 0, durationDays: 15, maxStudents: 30, maxAssistants: 1, features: STARTER_FEATURES, dailyLimits: { students: 10, attendance: 60, payments: 30, examResults: 60 }, description: 'تجربة 15 يوم بكل المميزات · حتى 30 طالب · مساعد واحد · حدود استخدام يومية' },
+  { id: 'starter', name: 'Starter (مجانية)', tier: 'TRIAL', price: 0, durationDays: 15, maxStudents: 100, maxAssistants: 1, features: STARTER_FEATURES, dailyLimits: { students: 10, attendance: 60, payments: 30, examResults: 60 }, description: 'تجربة 15 يوم بكل المميزات · حتى 100 طالب · مساعد واحد · حدود استخدام يومية' },
   { id: 'pro-monthly', name: 'Pro (الأساسية) — شهري', tier: 'PREMIUM', price: 275, durationDays: 30, maxStudents: 300, maxAssistants: 2, features: PRO_FEATURES, description: 'حتى 300 طالب · مساعدان · حضور QR وتنبيهات واتساب وتقارير مالية' },
   { id: 'pro-yearly', name: 'Pro (الأساسية) — سنوي', tier: 'ANNUAL', price: 2750, durationDays: 365, maxStudents: 300, maxAssistants: 2, features: PRO_FEATURES, description: 'حتى 300 طالب · مساعدان · حضور QR وتنبيهات واتساب وتقارير مالية' },
   { id: 'plus-monthly', name: 'Plus (المتقدمة) — شهري', tier: 'PREMIUM', price: 550, durationDays: 30, maxStudents: 1000, maxAssistants: 5, features: PLUS_FEATURES, description: 'حتى 1000 طالب · 5 مساعدين · QR وNFC وامتحانات ودرجات وتقارير مالية' },
@@ -1467,7 +1467,7 @@ export async function seedDefaultPlans(): Promise<void> {
 // --- PLAN LIMITS ---
 
 /** Limits applied to any workspace that has no plan limits stored yet. */
-export const STARTER_LIMITS = { maxStudents: 50, maxAssistants: 0 } as const;
+export const STARTER_LIMITS = { maxStudents: 100, maxAssistants: 0 } as const;
 
 /** undefined (field absent) -> fallback; null -> unlimited; number -> that number. */
 export function resolveLimit(value: number | null | undefined, fallback: number): number {
@@ -1660,7 +1660,7 @@ export async function approvePlanRequest(params: {
         month: 'long',
         day: 'numeric',
       }),
-      maxStudents: plan.maxStudents === null ? 'غير محدود' : String(plan.maxStudents ?? 50),
+      maxStudents: plan.maxStudents === null ? 'غير محدود' : String(plan.maxStudents ?? STARTER_LIMITS.maxStudents),
       maxAssistants: plan.maxAssistants === null ? 'غير محدود' : String(plan.maxAssistants ?? 0),
     }).catch(() => undefined);
   }
