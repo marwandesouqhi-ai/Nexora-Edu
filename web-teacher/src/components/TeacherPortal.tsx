@@ -2319,14 +2319,14 @@ function AssistantsSection({
                   setTempPassword(e.target.value);
                   setFormError(null);
                 }}
-                placeholder="6 أحرف على الأقل"
+                placeholder={'‏6 أحرف على الأقل'}
                 className="w-full pe-10 ps-3 py-2 rounded-xl border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#1B2836] text-base sm:text-xs text-left outline-none focus:border-[#10B981] focus-visible:ring-2 focus-visible:ring-[#10B981]/50"
               />
               <button
                 type="button"
                 onClick={() => setShowPw((v) => !v)}
                 aria-label={showPw ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'}
-                className="absolute end-1.5 top-1/2 -translate-y-1/2 min-w-9 min-h-9 flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-700 dark:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 cursor-pointer"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 min-w-9 min-h-9 flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-700 dark:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 cursor-pointer"
                 title={showPw ? 'إخفاء' : 'إظهار'}
               >
                 {showPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
