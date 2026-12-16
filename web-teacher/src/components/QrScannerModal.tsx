@@ -112,6 +112,7 @@ export function QrScannerModal({
           </div>
           <button
             onClick={onClose}
+            aria-label="إغلاق الماسح"
             className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-[#1B2836] text-slate-500"
           >
             <X className="w-5 h-5" />
@@ -146,7 +147,7 @@ export function QrScannerModal({
               type="text"
               value={manualInput}
               onChange={(e) => setManualInput(e.target.value)}
-              placeholder="أو الصق نص FASLY_QR|v1|..."
+              placeholder="أو الصق كود البطاقة هنا"
               className="flex-1 px-3 py-2 rounded-xl border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#1B2836] text-xs text-slate-900 dark:text-white"
             />
             <button

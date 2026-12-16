@@ -1,3 +1,4 @@
+import { withTitle } from './utils';
 import { portalLink } from './portalApi';
 
 /** Arabic WhatsApp templates sent from the teacher / assistant portals via wa.me. */
@@ -17,7 +18,7 @@ export function dateKeyLabel(dateKey: string): string {
 }
 
 export function absenceMessage(p: { studentName: string; dateKey: string; subject?: string | null; teacherName: string; code: string }): string {
-  return `السلام عليكم ولي أمر الطالب ${p.studentName}، نحيطكم علماً بغياب الطالب اليوم ${dateKeyLabel(p.dateKey)} في مادة ${p.subject || 'الدرس'} مع أ. ${p.teacherName}. لمتابعة التقرير الكامل: ${portalLink(p.code)}`;
+  return `السلام عليكم ولي أمر الطالب ${p.studentName}، نحيطكم علماً بغياب الطالب اليوم ${dateKeyLabel(p.dateKey)} في مادة ${p.subject || 'الدرس'} مع ${withTitle(p.teacherName)}. لمتابعة التقرير الكامل: ${portalLink(p.code)}`;
 }
 
 export function paymentReceiptMessage(p: { studentName: string; monthKey: string; code: string }): string {

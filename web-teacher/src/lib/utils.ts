@@ -31,6 +31,14 @@ export function normalizeArabicName(input: string): string {
     .replace(/\s+/g, ' ');
 }
 
+/** "أ. <name>", unless the name already carries its own title. */
+export function withTitle(name?: string | null): string {
+  const clean = (name || '').trim();
+  return /^(?:[أا]\s*[./]|[دم]\s*[./]|مستر|مس\s|ميس\s|الأستاذ|الاستاذ|سنتر|مركز|(?:mr|mrs|ms|dr)\b)/i.test(clean)
+    ? clean
+    : `أ. ${clean}`;
+}
+
 export function generateCode(prefix: 'TCH' | 'AST' | 'STU' | 'PAR'): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   // 32 symbols, so a byte maps onto them without bias
@@ -160,7 +168,7 @@ export async function downloadStudentQrCardPng(student: Student): Promise<void> 
   ctx.fillText('NexoraEDU • بطاقة الطالب', canvas.width / 2, 56);
   ctx.font = '600 18px Cairo, sans-serif';
   ctx.fillStyle = '#D1FAE5';
-  ctx.fillText(`أ. ${student.teacherName}`, canvas.width / 2, 92);
+  ctx.fillText(withTitle(student.teacherName), canvas.width / 2, 92);
 
   // White QR container
   ctx.fillStyle = '#FFFFFF';

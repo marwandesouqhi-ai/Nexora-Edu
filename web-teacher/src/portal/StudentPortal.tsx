@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { withTitle } from '../lib/utils';
 import {
   CalendarDays,
   CheckCircle2,
@@ -403,7 +404,7 @@ function Dashboard({ card }: { card: PortalCard }) {
         <div className="grid grid-cols-2 gap-2 text-xs">
           <div className="rounded-xl bg-white/15 px-3 py-2">
             <div className="text-white/70 text-[10px]">المدرس</div>
-            <div className="font-bold">أ. {card.teacherName}{card.subject ? ` — ${card.subject}` : ''}</div>
+            <div className="font-bold">{withTitle(card.teacherName)}{card.subject ? ` — ${card.subject}` : ''}</div>
           </div>
           <div className="rounded-xl bg-white/15 px-3 py-2">
             <div className="text-white/70 text-[10px]">المجموعة</div>

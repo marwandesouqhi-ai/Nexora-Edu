@@ -120,9 +120,19 @@ export async function fetchWorkspaceSummary(teacherId: string): Promise<Workspac
   return snap.data() as WorkspaceSummary;
 }
 
+/** Students of a workspace, excluding soft-deleted ones (older docs have no isDeleted field). */
+async function countActiveStudents(teacherId: string): Promise<number> {
+  const mine = where('teacherId', '==', teacherId);
+  const [all, deleted] = await Promise.all([
+    getCountFromServer(query(collection(db, 'students'), mine)),
+    getCountFromServer(query(collection(db, 'students'), mine, where('isDeleted', '==', true))),
+  ]);
+  return Math.max(0, all.data().count - deleted.data().count);
+}
+
 export async function fetchWorkspaceAggregates(teacherId: string, monthKey: string) {
-  const [countSnap, aggSnap] = await Promise.all([
-    getCountFromServer(query(collection(db, 'students'), where('teacherId', '==', teacherId))),
+  const [activeCount, aggSnap] = await Promise.all([
+    countActiveStudents(teacherId),
     getAggregateFromServer(
       query(
         collection(db, 'subscriptions'),
@@ -133,7 +143,7 @@ export async function fetchWorkspaceAggregates(teacherId: string, monthKey: stri
     ),
   ]);
   return {
-    totalStudentsCount: countSnap.data().count,
+    totalStudentsCount: activeCount,
     monthlyCollectedSum: Number(aggSnap.data().totalPaid || 0),
   };
 }
@@ -203,18 +213,26 @@ export async function searchStudentsPrefix(
 ): Promise<Student[]> {
   const clean = prefix.trim();
   if (clean.length < 2) return [];
-  const q = query(
-    collection(db, 'students'),
-    where('teacherId', '==', teacherId),
-    orderBy('fullName'),
-    where('fullName', '>=', clean),
-    where('fullName', '<=', `${clean}\uf8ff`),
-    limit(25)
-  );
-  const snap = await getDocs(q);
+  const byPrefix = (field: 'fullName' | 'normalizedFullName', value: string) =>
+    getDocs(
+      query(
+        collection(db, 'students'),
+        where('teacherId', '==', teacherId),
+        orderBy(field),
+        where(field, '>=', value),
+        where(field, '<=', `${value}\uf8ff`),
+        limit(25)
+      )
+    );
+  const [exact, folded] = await Promise.all([
+    byPrefix('fullName', clean),
+    // needs its own composite index; fall back to the exact match until it is deployed
+    byPrefix('normalizedFullName', normalizeArabicName(clean)).catch(() => null),
+  ]);
+  const docs = new Map([...exact.docs, ...(folded?.docs ?? [])].map((d) => [d.id, d]));
   return (
     await Promise.all(
-      snap.docs.map(async (d) => {
+      [...docs.values()].map(async (d) => {
         const data = d.data() as Omit<Student, 'id'>;
         if (data.isDeleted === true) return null;
         return {
@@ -1144,8 +1162,9 @@ export function tsToDate(v: unknown): Date | null {
 
 export async function fetchOwnerOverview() {
   const monthKeys = lastMonthKeys(6);
-  const [studentsCount, teachersCount, assistantsCount, ...collected] = await Promise.all([
+  const [studentsCount, deletedCount, teachersCount, assistantsCount, ...collected] = await Promise.all([
     getCountFromServer(collection(db, 'students')),
+    getCountFromServer(query(collection(db, 'students'), where('isDeleted', '==', true))),
     getCountFromServer(query(collection(db, 'users'), where('accountMode', '==', 'TEACHER'))),
     getCountFromServer(query(collection(db, 'users'), where('accountMode', '==', 'ASSISTANT'))),
     ...monthKeys.map((k) =>
@@ -1156,7 +1175,7 @@ export async function fetchOwnerOverview() {
     ),
   ]);
   return {
-    totalStudents: studentsCount.data().count,
+    totalStudents: Math.max(0, studentsCount.data().count - deletedCount.data().count),
     teacherAccounts: teachersCount.data().count,
     assistantAccounts: assistantsCount.data().count,
     studentCollectedByMonth: Object.fromEntries(
@@ -1181,10 +1200,7 @@ export async function fetchStudentCountsByTeacher(
 ): Promise<Record<string, number>> {
   const entries = await Promise.all(
     ownerUids.map(async (uid) => {
-      const snap = await getCountFromServer(
-        query(collection(db, 'students'), where('teacherId', '==', uid))
-      );
-      return [uid, snap.data().count] as const;
+      return [uid, await countActiveStudents(uid)] as const;
     })
   );
   return Object.fromEntries(entries);
@@ -1465,7 +1481,7 @@ export async function fetchPlanUsage(teacherId: string, viewerIsAssistant = fals
       () => null
     ),
     getDoc(doc(db, 'workspace_summaries', teacherId)).catch(() => null),
-    getCountFromServer(query(collection(db, 'students'), where('teacherId', '==', teacherId))),
+    countActiveStudents(teacherId),
     viewerIsAssistant
       ? Promise.resolve(null)
       : getCountFromServer(
@@ -1483,7 +1499,7 @@ export async function fetchPlanUsage(teacherId: string, viewerIsAssistant = fals
   const activeStudents =
     typeof summaryActive === 'number' && summaryActive >= 0
       ? summaryActive
-      : studentsCount.data().count;
+      : studentsCount;
   const pendingInvites = invitesSnap ? invitesSnap.docs.filter((d) => !d.data().claimedByUid).length : 0;
   const assistants = staffCount || invitesSnap ? (staffCount?.data().count ?? 0) + pendingInvites : null;
   const expiresAt = tsToDate(ws?.subscriptionExpiresAt ?? ws?.planExpiresAt);

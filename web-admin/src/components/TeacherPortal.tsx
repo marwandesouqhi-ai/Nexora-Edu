@@ -76,6 +76,8 @@ import {
   updateStaffPermissions,
 } from '../lib/firestoreApi';
 import {
+  normalizeArabicName,
+  withTitle,
   currentMonthKey,
   downloadStudentQrCardPng,
   exportXlsx,
@@ -364,11 +366,12 @@ export function TeacherPortal({
     return allLoadedStudents.filter((s) => {
       if (selectedGroup !== 'الكل' && s.groupName !== selectedGroup) return false;
       if (debouncedSearch) {
-        const q = debouncedSearch.toLowerCase();
+        const fold = (v: string) => normalizeArabicName(v).toLowerCase();
+        const q = fold(debouncedSearch);
         return (
-          s.fullName.toLowerCase().includes(q) ||
+          fold(s.fullName).includes(q) ||
           s.joinCode.toLowerCase().includes(q) ||
-          s.groupName.toLowerCase().includes(q)
+          fold(s.groupName).includes(q)
         );
       }
       return true;
@@ -660,7 +663,7 @@ export function TeacherPortal({
       <div className="flex-1 flex flex-col min-w-0 overflow-y-auto overflow-x-hidden">
         {isOwnerInspecting && onExitInspection ? (
           <div className="no-print bg-amber-100 dark:bg-[#3B2B0C] text-amber-900 dark:text-amber-200 px-5 py-2.5 flex items-center justify-between text-xs font-bold border-b border-amber-300 dark:border-amber-800">
-            <span>وضع الدعم الفني للمالك — تشاهد الآن مساحة: أ. {workspaceTeacherName}</span>
+            <span>وضع الدعم الفني للمالك — تشاهد الآن مساحة: {withTitle(workspaceTeacherName)}</span>
             <button
               onClick={onExitInspection}
               className="px-3 py-1 rounded-lg bg-amber-900 text-white flex items-center gap-1"
@@ -727,7 +730,7 @@ export function TeacherPortal({
               {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
             <div className="hidden lg:flex flex-col text-end ps-2 border-s border-slate-200 dark:border-[#243447]">
-              <span className="text-xs font-black">أ. {workspaceTeacherName}</span>
+              <span className="text-xs font-black">{withTitle(workspaceTeacherName)}</span>
               <span className="text-[10px] text-slate-500 dark:text-slate-400">{workspaceSubject || 'منصة NexoraEDU'}</span>
             </div>
           </div>
@@ -750,7 +753,7 @@ export function TeacherPortal({
             <div className="p-4 rounded-2xl bg-gradient-to-l from-[#10B981]/15 to-[#06B6D4]/10 border border-[#10B981]/30 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <div className="font-black text-sm text-slate-900 dark:text-white">
-                  مرحباً بك في NexoraEDU، أ. {workspaceTeacherName}!
+                  مرحباً بك في NexoraEDU، {withTitle(workspaceTeacherName)}!
                 </div>
                 <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
                   تم تفعيل مساحتك المجانية (Starter) بنجاح — يمكنك الآن إضافة طلابك وإدارة الحضور والاشتراكات حتى 50 طالب مجاناً.
@@ -981,7 +984,7 @@ export function TeacherPortal({
                                 if (requireFeature('whatsappAlerts', 'رسائل وتنبيهات واتساب السريعة', 'إرسال الأكواد والتنبيهات وإيصالات الدفع بضغطة زر عبر واتساب متاح في باقة Pro وما فوق.', 'Pro')) {
                                   openWhatsApp(
                                     stu.guardianPhone || stu.phone,
-                                    `أهلاً بك في NexoraEDU مع أ. ${workspaceTeacherName}\nالطالب: ${stu.fullName}\nكود الطالب: ${stu.joinCode}\nكود ولي الأمر: ${stu.guardianCode || '-'}\nرابط بوت تليجرام: https://t.me/${TELEGRAM_BOT_USERNAME}?start=${stu.joinCode}`
+                                    `أهلاً بك في NexoraEDU مع ${withTitle(workspaceTeacherName)}\nالطالب: ${stu.fullName}\nكود الطالب: ${stu.joinCode}\nكود ولي الأمر: ${stu.guardianCode || '-'}\nرابط بوت تليجرام: https://t.me/${TELEGRAM_BOT_USERNAME}?start=${stu.joinCode}`
                                   );
                                 }
                               }}
@@ -1561,7 +1564,7 @@ export function TeacherPortal({
                       <div className="flex items-center gap-3">
                         <img src="/icon-192.png" alt="" className="w-9 h-9 rounded-xl" />
                         <div>
-                          <div className="font-black text-sm">أ. {workspaceTeacherName}</div>
+                          <div className="font-black text-sm">{withTitle(workspaceTeacherName)}</div>
                           <div className="text-[11px] text-slate-500">{workspaceSubject || 'منصة NexoraEDU'}</div>
                         </div>
                       </div>
@@ -2323,19 +2326,36 @@ function AcademicsSection({
   const [examTitle, setExamTitle] = useState('');
   const [score, setScore] = useState('');
   const [maxScore, setMaxScore] = useState('100');
+  const [examError, setExamError] = useState('');
 
   const handleAddExam = async (e: React.FormEvent) => {
     e.preventDefault();
     const stu = students.find((s) => s.id === studentId);
     if (!stu || !examTitle.trim() || !score) return;
-    await createExamResult({
-      teacherId,
-      student: stu,
-      examTitle,
-      score: Number(score),
-      maxScore: Number(maxScore) || 100,
-      examDateLabel: todayDateKey(),
-    });
+    const max = Number(maxScore) || 100;
+    const value = Number(score);
+    if (max <= 0) {
+      setExamError('الدرجة النهائية يجب أن تكون أكبر من صفر.');
+      return;
+    }
+    if (!(value >= 0 && value <= max)) {
+      setExamError(`الدرجة يجب أن تكون بين 0 و ${max}.`);
+      return;
+    }
+    setExamError('');
+    try {
+      await createExamResult({
+        teacherId,
+        student: stu,
+        examTitle,
+        score: value,
+        maxScore: max,
+        examDateLabel: todayDateKey(),
+      });
+    } catch {
+      setExamError('تعذر رصد الدرجة، تأكد من البيانات وحاول مرة أخرى.');
+      return;
+    }
     setExamTitle('');
     setScore('');
     onRefresh();
@@ -2400,6 +2420,11 @@ function AcademicsSection({
                 className="w-1/2 px-3 py-2 rounded-xl border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#1B2836] text-xs"
               />
             </div>
+            {examError ? (
+              <p role="alert" className="text-xs font-bold text-red-600 dark:text-red-400">
+                {examError}
+              </p>
+            ) : null}
             <button className="w-full py-2 rounded-xl bg-[#10B981] text-white text-xs font-bold">
               رصد الدرجة
             </button>
@@ -2446,6 +2471,9 @@ function AcademicsSection({
 
       <div className="p-5 rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] space-y-2.5">
         <h3 className="font-bold text-sm">جدول الحصص ({schedules.length})</h3>
+        {schedules.length === 0 ? (
+          <p className="text-xs text-slate-400">لا توجد حصص مسجلة في الجدول بعد.</p>
+        ) : null}
         {schedules.map((sc) => (
           <div key={sc.id} className="p-3 rounded-xl bg-slate-50 dark:bg-[#1B2836] text-xs">
             <div className="font-bold">{sc.groupName}</div>
@@ -2461,6 +2489,9 @@ function AcademicsSection({
           <BookOpen className="w-4 h-4 text-[#10B981]" />
           <span>المذكرات والواجبات ({materials.length})</span>
         </h3>
+        {materials.length === 0 ? (
+          <p className="text-xs text-slate-400">لا توجد مذكرات أو واجبات بعد.</p>
+        ) : null}
         {materials.map((m) => (
           <div key={m.id} className="p-3 rounded-xl bg-slate-50 dark:bg-[#1B2836] text-xs">
             <div className="font-bold">{m.title}</div>
@@ -2473,6 +2504,14 @@ function AcademicsSection({
     </div>
   );
 }
+
+const EXPENSE_LABELS: Record<TeacherExpense['category'], string> = {
+  HALL_RENT: 'إيجار قاعة / سنتر',
+  PRINTING: 'طباعة وملازم',
+  ASSISTANT_SALARY: 'رواتب المساعدين',
+  EQUIPMENT: 'أدوات ومعدات',
+  OTHER: 'أخرى',
+};
 
 function FinanceSection({
   teacherId,
@@ -2532,11 +2571,11 @@ function FinanceSection({
             onChange={(e) => setCategory(e.target.value as TeacherExpense['category'])}
             className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#1B2836] text-xs"
           >
-            <option value="HALL_RENT">إيجار قاعة / سنتر</option>
-            <option value="PRINTING">طباعة وملازم</option>
-            <option value="ASSISTANT_SALARY">رواتب المساعدين</option>
-            <option value="EQUIPMENT">أدوات ومعدات</option>
-            <option value="OTHER">أخرى</option>
+            {Object.entries(EXPENSE_LABELS).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
           </select>
           <input
             type="text"
@@ -2566,7 +2605,7 @@ function FinanceSection({
               <div>
                 <div className="font-bold text-sm">{ex.title}</div>
                 <div className="text-slate-400">
-                  {ex.category} • {ex.expenseDateLabel}
+                  {EXPENSE_LABELS[ex.category] ?? ex.category} • {ex.expenseDateLabel}
                 </div>
               </div>
               <div className="flex items-center gap-3">
