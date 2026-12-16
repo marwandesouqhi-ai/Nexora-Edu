@@ -19,15 +19,17 @@ after(async () => env && env.cleanup());
 
 test('H1 self-signup with premium planFeatures is denied', async () => {
   await env.clearFirestore();
+  await seed((f) => f.doc('platform_plans/starter').set({ name: 'S', active: true, durationDays: 15, maxStudents: 30, maxAssistants: 0 }));
   const d = as('T9');
-  await assertFails(setDoc(doc(d, 'teacher_workspaces', 'TCH-ZZZZZ'), ws({ createdByUid: 'T9', ownerUid: 'T9', workspaceCode: 'TCH-ZZZZZ', planMaxAssistants: 0, planFeatures: { examsModule: true, financialReports: true } })));
+  await assertFails(setDoc(doc(d, 'teacher_workspaces', 'TCH-ZZZZZ'), ws({ createdByUid: 'T9', ownerUid: 'T9', workspaceCode: 'TCH-ZZZZZ', planMaxStudents: 30, planMaxAssistants: 0, planExpiresAt: new Date(Date.now() + 14 * 86_400_000), planFeatures: { examsModule: true, financialReports: true } })));
 });
 
 test('H1b honest self-signup still works', async () => {
   await env.clearFirestore();
+  await seed((f) => f.doc('platform_plans/starter').set({ name: 'S', active: true, durationDays: 15, maxStudents: 30, maxAssistants: 0 }));
   const d = as('T9');
   const off = { whatsappAlerts: false, qrAttendance: false, nfcAttendance: false, examsModule: false, financialReports: false, multiTeacher: false };
-  await assertSucceeds(setDoc(doc(d, 'teacher_workspaces', 'TCH-ZZZZZ'), ws({ createdByUid: 'T9', ownerUid: 'T9', workspaceCode: 'TCH-ZZZZZ', planMaxAssistants: 0, planFeatures: off })));
+  await assertSucceeds(setDoc(doc(d, 'teacher_workspaces', 'TCH-ZZZZZ'), ws({ createdByUid: 'T9', ownerUid: 'T9', workspaceCode: 'TCH-ZZZZZ', planMaxStudents: 30, planMaxAssistants: 0, planExpiresAt: new Date(Date.now() + 14 * 86_400_000), planFeatures: off })));
 });
 
 test('H2 borrowing another teacher paid workspace is denied', async () => {
@@ -79,11 +81,12 @@ test('S2 a teacher cannot hop to a second self-made workspace', async () => {
 
 test('S2 honest signup writes profile and workspace together; a foreign code is denied', async () => {
   await env.clearFirestore();
+  await seed((f) => f.doc('platform_plans/starter').set({ name: 'S', active: true, durationDays: 15, maxStudents: 30, maxAssistants: 0 }));
   const d = as('T9');
   const user = { userId: 'T9', displayName: 'a', accountMode: 'TEACHER', webPortalAllowed: true, workspaceCode: 'TCH-ZZZZZ', createdAt: now(), updatedAt: now() };
   const b = writeBatch(d);
   b.set(doc(d, 'users', 'T9'), user);
-  b.set(doc(d, 'teacher_workspaces', 'TCH-ZZZZZ'), ws({ createdByUid: 'T9', ownerUid: 'T9', workspaceCode: 'TCH-ZZZZZ', planMaxAssistants: 0 }));
+  b.set(doc(d, 'teacher_workspaces', 'TCH-ZZZZZ'), ws({ createdByUid: 'T9', ownerUid: 'T9', workspaceCode: 'TCH-ZZZZZ', planMaxStudents: 30, planMaxAssistants: 0, planExpiresAt: new Date(Date.now() + 14 * 86_400_000) }));
   await assertSucceeds(b.commit());
   await assertFails(setDoc(doc(as('T8'), 'users', 'T8'), { ...user, userId: 'T8' }));
 });

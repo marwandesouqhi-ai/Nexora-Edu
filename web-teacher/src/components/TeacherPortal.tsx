@@ -910,14 +910,33 @@ export function TeacherPortal({
                 : undefined
             }
           />
-          {showWelcome ? (
+          {!isOwnerInspecting && planUsage.usage?.trialExpired ? (
+            <div role="alert" className="p-4 rounded-2xl bg-amber-100 dark:bg-[#3B2B0C] border border-amber-300 dark:border-amber-800 text-amber-900 dark:text-amber-200 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="font-black text-sm">انتهت الفترة التجريبية — الحساب للقراءة فقط</div>
+                <p className="text-xs mt-0.5">
+                  {isAssistant
+                    ? 'يمكنك الاطلاع على البيانات فقط. يرجى التواصل مع المعلم لترقية الباقة.'
+                    : 'بياناتك محفوظة ويمكنك الاطلاع عليها، لكن لا يمكن الإضافة أو التعديل حتى ترقية الباقة.'}
+                </p>
+              </div>
+              {!isAssistant ? (
+                <button type="button" onClick={() => setTab('myplan')} className="px-3 py-1.5 rounded-xl bg-amber-900 text-white text-xs font-bold">
+                  ترقية الباقة
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+          {showWelcome && !planUsage.usage?.trialExpired ? (
             <div className="p-4 rounded-2xl bg-gradient-to-l from-[#10B981]/15 to-[#06B6D4]/10 border border-[#10B981]/30 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <div className="font-black text-sm text-slate-900 dark:text-white">
                   مرحباً بك في NexoraEDU، {withTitle(workspaceTeacherName)}!
                 </div>
                 <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
-                  تم تفعيل مساحتك المجانية (Starter) بنجاح — يمكنك الآن إضافة طلابك وإدارة الحضور والاشتراكات حتى 50 طالب مجاناً.
+                  تم تفعيل مساحتك المجانية (Starter) بنجاح — يمكنك الآن إضافة طلابك وإدارة الحضور والاشتراكات
+                  {planUsage.usage && Number.isFinite(planUsage.usage.maxStudents) ? ` حتى ${planUsage.usage.maxStudents} طالب` : ''}
+                  {planUsage.usage?.expiresAt ? ` مجاناً حتى ${planUsage.usage.expiresAt.toLocaleDateString('ar-EG')}` : ' مجاناً'}.
                 </p>
               </div>
               <button

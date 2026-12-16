@@ -9,9 +9,18 @@ import {
   updateProfile,
   type User,
 } from 'firebase/auth';
-import { doc, getDoc, onSnapshot, serverTimestamp, setDoc, writeBatch } from 'firebase/firestore';
+import {
+  doc,
+  getDoc,
+  onSnapshot,
+  serverTimestamp,
+  setDoc,
+  writeBatch,
+  getDocFromServer,
+  Timestamp,
+} from 'firebase/firestore';
 import { auth, db, PORTAL } from '../lib/firebase';
-import { STARTER_FEATURES, STARTER_LIMITS } from '../lib/firestoreApi';
+import { STARTER_FEATURES } from '../lib/firestoreApi';
 import { sendTeacherWelcomeEmail } from '../services/emailService';
 import { logFirestoreFailure, logSecurityEvent } from '../lib/securityLog';
 import { generateCode } from '../lib/utils';
@@ -278,22 +287,24 @@ export function useAuthPortal(): AuthPortalState {
       const displayName = input.fullName.trim();
       await updateProfile(cred.user, { displayName }).catch(() => undefined);
 
-      // Load Starter plan metadata from Firestore (falls back to built-in Starter defaults)
-      let starterName = 'Starter (مجانية)';
-      // firestore.rules pin the self-signup limits to exactly STARTER_LIMITS, so never read them from the plan doc.
-      const maxStudents: number = STARTER_LIMITS.maxStudents;
-      const maxAssistants: number = STARTER_LIMITS.maxAssistants;
+      // Trial limits and length come from the admin-managed Starter plan; firestore.rules verify them.
+      let plan;
+      try {
+        plan = (await getDocFromServer(doc(db, 'platform_plans', 'starter'))).data();
+      } catch {
+        plan = undefined;
+      }
+      if (!plan) {
+        throw new Error('تعذر تحميل باقة التجربة المجانية. حاول مرة أخرى أو تواصل مع الدعم.');
+      }
+      const starterName = (plan.name as string) || 'Starter (مجانية)';
+      const maxStudents = plan.maxStudents as number | null;
+      const maxAssistants = plan.maxAssistants as number | null;
       // firestore.rules require every self-signup feature to be off, so never read them from the plan doc.
       const features = STARTER_FEATURES;
-      try {
-        const planSnap = await getDoc(doc(db, 'platform_plans', 'starter'));
-        if (planSnap.exists()) {
-          const pd = planSnap.data();
-          starterName = (pd.name as string) || starterName;
-        }
-      } catch {
-        /* use Starter defaults */
-      }
+      // Date the trial from the server-issued token, not from the device clock.
+      const { issuedAtTime } = await cred.user.getIdTokenResult(true);
+      const planExpiresAt = Timestamp.fromMillis(Date.parse(issuedAtTime) + plan.durationDays * 86_400_000);
 
       const workspaceCode = generateCode('TCH');
       const batch = writeBatch(db);
@@ -324,6 +335,7 @@ export function useAuthPortal(): AuthPortalState {
         planName: starterName,
         planMaxStudents: maxStudents,
         planMaxAssistants: maxAssistants,
+        planExpiresAt,
         planFeatures: features,
         subscriptionStatus: 'active_free',
         studentsCount: 0,

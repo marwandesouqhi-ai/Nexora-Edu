@@ -1501,7 +1501,7 @@ export const DEFAULT_PLANS: {
   features: PlanFeatures;
   description: string;
 }[] = [
-  { id: 'starter', name: 'Starter (مجانية)', tier: 'TRIAL', price: 0, durationDays: 3650, maxStudents: 50, maxAssistants: 0, features: STARTER_FEATURES, description: 'حتى 50 طالب · بدون مساعدين · حضور واشتراكات أساسية' },
+  { id: 'starter', name: 'Starter (مجانية)', tier: 'TRIAL', price: 0, durationDays: 15, maxStudents: 30, maxAssistants: 0, features: STARTER_FEATURES, description: 'تجربة 15 يوم · حتى 30 طالب · بدون مساعدين · حضور واشتراكات أساسية' },
   { id: 'pro-monthly', name: 'Pro (الأساسية) — شهري', tier: 'PREMIUM', price: 275, durationDays: 30, maxStudents: 300, maxAssistants: 2, features: PRO_FEATURES, description: 'حتى 300 طالب · مساعدان · حضور QR وتنبيهات واتساب وتقارير مالية' },
   { id: 'pro-yearly', name: 'Pro (الأساسية) — سنوي', tier: 'ANNUAL', price: 2750, durationDays: 365, maxStudents: 300, maxAssistants: 2, features: PRO_FEATURES, description: 'حتى 300 طالب · مساعدان · حضور QR وتنبيهات واتساب وتقارير مالية' },
   { id: 'plus-monthly', name: 'Plus (المتقدمة) — شهري', tier: 'PREMIUM', price: 550, durationDays: 30, maxStudents: 1000, maxAssistants: 5, features: PLUS_FEATURES, description: 'حتى 1000 طالب · 5 مساعدين · QR وNFC وامتحانات ودرجات وتقارير مالية' },
@@ -1551,6 +1551,7 @@ export interface PlanUsage {
   features: PlanFeatures;
   customFeatureOverrides: Record<string, boolean>;
   subscriptionStatus: string;
+  trialExpired?: boolean;
   expiresAt: Date | null;
   students: number;
   /** Active assistants + pending invites. null when the viewer may not read them. */
@@ -1590,7 +1591,11 @@ export async function fetchPlanUsage(teacherId: string, viewerIsAssistant = fals
     ws?.subscriptionStatus === 'expired' ||
     ws?.status === 'SUSPENDED';
 
-  if (isExpired) {
+  // An expired free trial keeps its own limits; firestore.rules make it read-only.
+  const trialEnd = tsToDate(ws?.planExpiresAt);
+  const trialExpired = ws?.planId === 'starter' && !!trialEnd && trialEnd.getTime() <= Date.now();
+
+  if (isExpired && !trialExpired) {
     return {
       planId: 'starter',
       planName: ws?.planName ? `${ws.planName} (منتهية — Starter)` : 'Starter (مجانية)',
@@ -1614,6 +1619,7 @@ export async function fetchPlanUsage(teacherId: string, viewerIsAssistant = fals
     customFeatureOverrides: ws?.customFeatureOverrides ?? {},
     subscriptionStatus: ws?.subscriptionStatus || (ws?.planId && ws.planId !== 'starter' ? 'active' : 'active_free'),
     expiresAt,
+    trialExpired: trialExpired && ws?.status !== 'SUSPENDED',
     students: activeStudents,
     assistants,
   };
