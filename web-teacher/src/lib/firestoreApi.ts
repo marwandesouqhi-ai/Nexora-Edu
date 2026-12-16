@@ -35,6 +35,7 @@ import {
   type DocumentSnapshot,
 } from 'firebase/firestore';
 import { auth, db, firebaseConfig, FIRESTORE_DATABASE_ID } from './firebase';
+import { addDailyUsage } from './dailyLimits';
 import { sendAssistantInviteEmail, sendPlanUpgradedEmail } from '../services/emailService';
 import { logFirestoreFailure, withAudit } from './securityLog';
 import {
@@ -92,6 +93,7 @@ async function findTeacherWorkspaceDoc(teacherId: string): Promise<{
   workspaceCode: string;
   studentsCount: number;
   assistantsCount: number;
+  planId: string | null;
 } | null> {
   const snap = await getDocs(
     query(collection(db, 'teacher_workspaces'), where('ownerUid', '==', teacherId), limit(1))
@@ -101,6 +103,7 @@ async function findTeacherWorkspaceDoc(teacherId: string): Promise<{
   const data = d.data();
   return {
     workspaceCode: d.id,
+    planId: typeof data.planId === 'string' ? data.planId : null,
     studentsCount:
       typeof data.studentsCount === 'number' && data.studentsCount >= 0 ? data.studentsCount : 0,
     assistantsCount:
@@ -318,6 +321,8 @@ export async function createOrUpdateStudent(params: {
     const stuRef = doc(collection(db, 'students'));
     const joinCode = generateCode('STU');
     const guardianCode = generateCode('PAR');
+
+    await addDailyUsage(batch, { teacherId, planId: ws?.planId, kind: 'students', id: stuRef.id });
 
     batch.set(stuRef, {
       teacherId,
@@ -543,6 +548,16 @@ export async function recordAttendanceEntry(params: {
   } catch {
     /* fallback to existingSession entry */
   }
+  if (!attExists || !prevEntry) {
+    const ws = await findTeacherWorkspaceDoc(teacherId);
+    await addDailyUsage(batch, {
+      teacherId,
+      planId: ws?.planId,
+      kind: 'attendance',
+      id: student.id,
+      dateKey,
+    });
+  }
   batch.set(
     attRef,
     {
@@ -623,6 +638,10 @@ export async function saveSubscriptionPayment(params: {
   const delta = paidAmount - prevPaid;
 
   const batch = writeBatch(db);
+  if (!existing || delta > 0) {
+    const ws = await findTeacherWorkspaceDoc(teacherId);
+    await addDailyUsage(batch, { teacherId, planId: ws?.planId, kind: 'payments', id: subId });
+  }
   batch.set(
     doc(db, 'subscriptions', subId),
     {
@@ -1016,14 +1035,22 @@ export async function createExamResult(params: {
   notes?: string;
 }): Promise<void> {
   const examRef = doc(collection(db, 'exam_results'));
+  const ws = await findTeacherWorkspaceDoc(params.teacherId);
+  const batch = writeBatch(db);
+  await addDailyUsage(batch, {
+    teacherId: params.teacherId,
+    planId: ws?.planId,
+    kind: 'exams',
+    id: examRef.id,
+  });
   await withAudit(
     {
       action: 'تسجيل درجة امتحان',
       targetResource: 'exam_results',
       extraDetails: `الطالب: ${params.student.fullName} — الامتحان: ${params.examTitle.trim()}`,
     },
-    () =>
-      setDoc(examRef, {
+    () => {
+      batch.set(examRef, {
         teacherId: params.teacherId,
         studentId: params.student.id,
         studentName: params.student.fullName,
@@ -1037,7 +1064,9 @@ export async function createExamResult(params: {
         notes: params.notes?.trim() || null,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
-      })
+      });
+      return batch.commit();
+    }
   );
   await patchPortalCard(params.student, {
     [`exams.${examRef.id}`]: {
@@ -1313,6 +1342,7 @@ export async function savePlan(params: {
   maxStudents?: number | null;
   maxAssistants?: number | null;
   features?: PlanFeatures | null;
+  dailyLimits?: PlatformPlan['dailyLimits'];
   description?: string;
   active: boolean;
 }): Promise<void> {
@@ -1326,6 +1356,7 @@ export async function savePlan(params: {
     maxStudents: params.maxStudents ?? null,
     maxAssistants: params.maxAssistants ?? null,
     features: params.features ?? resolvePlanFeatures({ tier: params.tier, maxStudents: params.maxStudents, maxAssistants: params.maxAssistants }),
+    ...(params.dailyLimits ? { dailyLimits: params.dailyLimits } : {}),
     description: params.description?.trim() || null,
     active: params.active,
     updatedAt: serverTimestamp(),
@@ -1418,13 +1449,24 @@ export async function deletePlatformPayment(paymentId: string): Promise<void> {
   });
 }
 
-export const STARTER_FEATURES: PlanFeatures = {
+/** No paid features: the fallback for unknown, expired or suspended plans. */
+export const BASIC_FEATURES: PlanFeatures = {
   whatsappAlerts: false,
   qrAttendance: false,
   nfcAttendance: false,
   examsModule: false,
   financialReports: false,
   multiTeacher: false,
+};
+
+/** The free trial has every feature; firestore.rules limits its daily usage instead. */
+export const STARTER_FEATURES: PlanFeatures = {
+  whatsappAlerts: true,
+  qrAttendance: true,
+  nfcAttendance: true,
+  examsModule: true,
+  financialReports: true,
+  multiTeacher: true,
 };
 
 export const PRO_FEATURES: PlanFeatures = {
@@ -1486,7 +1528,7 @@ export function resolvePlanFeatures(
   if (maxStu === null || (typeof maxStu === 'number' && maxStu >= 5000)) return CENTER_FEATURES;
   if (typeof maxStu === 'number' && maxStu >= 1000) return PLUS_FEATURES;
   if (typeof maxStu === 'number' && maxStu > 50) return PRO_FEATURES;
-  return STARTER_FEATURES;
+  return BASIC_FEATURES;
 }
 
 /** NexoraEDU's official plan catalogue (EGP). Idempotent: fixed ids, safe to re-run. */
@@ -1500,8 +1542,9 @@ export const DEFAULT_PLANS: {
   maxAssistants: number;
   features: PlanFeatures;
   description: string;
+  dailyLimits?: PlatformPlan['dailyLimits'];
 }[] = [
-  { id: 'starter', name: 'Starter (مجانية)', tier: 'TRIAL', price: 0, durationDays: 15, maxStudents: 30, maxAssistants: 0, features: STARTER_FEATURES, description: 'تجربة 15 يوم · حتى 30 طالب · بدون مساعدين · حضور واشتراكات أساسية' },
+  { id: 'starter', name: 'Starter (مجانية)', tier: 'TRIAL', price: 0, durationDays: 15, maxStudents: 30, maxAssistants: 1, features: STARTER_FEATURES, dailyLimits: { students: 10, attendance: 60, payments: 30, examResults: 60 }, description: 'تجربة 15 يوم بكل المميزات · حتى 30 طالب · مساعد واحد · حدود استخدام يومية' },
   { id: 'pro-monthly', name: 'Pro (الأساسية) — شهري', tier: 'PREMIUM', price: 275, durationDays: 30, maxStudents: 300, maxAssistants: 2, features: PRO_FEATURES, description: 'حتى 300 طالب · مساعدان · حضور QR وتنبيهات واتساب وتقارير مالية' },
   { id: 'pro-yearly', name: 'Pro (الأساسية) — سنوي', tier: 'ANNUAL', price: 2750, durationDays: 365, maxStudents: 300, maxAssistants: 2, features: PRO_FEATURES, description: 'حتى 300 طالب · مساعدان · حضور QR وتنبيهات واتساب وتقارير مالية' },
   { id: 'plus-monthly', name: 'Plus (المتقدمة) — شهري', tier: 'PREMIUM', price: 550, durationDays: 30, maxStudents: 1000, maxAssistants: 5, features: PLUS_FEATURES, description: 'حتى 1000 طالب · 5 مساعدين · QR وNFC وامتحانات ودرجات وتقارير مالية' },
@@ -1522,6 +1565,7 @@ export async function seedDefaultPlans(): Promise<void> {
       maxStudents: p.maxStudents,
       maxAssistants: p.maxAssistants,
       features: p.features,
+      ...(p.dailyLimits ? { dailyLimits: p.dailyLimits } : {}),
       description: p.description,
       active: true,
       createdAt: serverTimestamp(),
@@ -1601,7 +1645,7 @@ export async function fetchPlanUsage(teacherId: string, viewerIsAssistant = fals
       planName: ws?.planName ? `${ws.planName} (منتهية — Starter)` : 'Starter (مجانية)',
       maxStudents: STARTER_LIMITS.maxStudents,
       maxAssistants: STARTER_LIMITS.maxAssistants,
-      features: STARTER_FEATURES,
+      features: BASIC_FEATURES,
       customFeatureOverrides: {},
       subscriptionStatus: ws?.status === 'SUSPENDED' ? 'suspended' : 'expired',
       expiresAt,

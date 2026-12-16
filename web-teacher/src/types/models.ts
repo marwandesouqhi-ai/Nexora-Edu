@@ -98,6 +98,8 @@ export interface PlatformPlan {
   maxStudents?: number | null;
   maxAssistants?: number | null;
   features?: PlanFeatures | null;
+  /** Per-day usage caps, enforced for the free trial (starter) only. */
+  dailyLimits?: { students: number; attendance: number; payments: number; examResults: number } | null;
   description?: string | null;
   active: boolean;
   createdAt?: unknown;

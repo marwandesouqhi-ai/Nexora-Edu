@@ -3,7 +3,7 @@ const { test, before, after, beforeEach } = require('node:test');
 const fs = require('node:fs');
 const path = require('node:path');
 const { initializeTestEnvironment, assertFails, assertSucceeds } = require('@firebase/rules-unit-testing');
-const { doc, getDoc, writeBatch, setDoc, updateDoc, deleteDoc } = require('firebase/firestore');
+const { doc, getDoc, writeBatch, setDoc, updateDoc, deleteDoc, arrayUnion, serverTimestamp } = require('firebase/firestore');
 
 const DB = 'ai-studio-android-0f4a4d9e-9e81-4fe3-aa3f-f5b62e722633';
 const DAY = 86_400_000;
@@ -11,11 +11,16 @@ const t = new Date(Date.now() - 5000);
 const now = () => new Date(Date.now() - 500);
 const inDays = (d) => new Date(Date.now() + d * DAY - 1000);
 const off = { whatsappAlerts: false, qrAttendance: false, nfcAttendance: false, examsModule: false, financialReports: false, multiTeacher: false };
+const allOn = Object.fromEntries(Object.keys(off).map((k) => [k, true]));
+const cairo = (d = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+const today = cairo();
+const usageRef = (d) => doc(d, 'daily_usage', 'T1');
+const usage = (o) => ({ teacherId: 'T1', day: today, updatedAt: serverTimestamp(), ...o });
 let env;
 const as = (u) => env.authenticatedContext(u).firestore(DB);
 const seed = (fn) => env.withSecurityRulesDisabled(async (c) => fn(c.firestore(DB)));
 const starter = (o) => ({ name: 'Starter', tier: 'TRIAL', price: 0, durationDays: 15, maxStudents: 30, maxAssistants: 0, active: true, ...o });
-const ws = (o) => ({ createdByUid: 'T1', ownerUid: 'T1', teacherName: 'a', subject: 'x', workspaceCode: 'TCH-ABCDE', status: 'ACTIVE', planId: 'starter', planName: 'S', planMaxStudents: 30, planMaxAssistants: 0, planFeatures: off, planExpiresAt: inDays(15), subscriptionStatus: 'active_free', createdAt: t, updatedAt: t, ...o });
+const ws = (o) => ({ createdByUid: 'T1', ownerUid: 'T1', teacherName: 'a', subject: 'x', workspaceCode: 'TCH-ABCDE', status: 'ACTIVE', planId: 'starter', planName: 'S', planMaxStudents: 30, planMaxAssistants: 0, planFeatures: allOn, planExpiresAt: inDays(15), subscriptionStatus: 'active_free', createdAt: t, updatedAt: t, ...o });
 const signup = (o) => setDoc(doc(as('T1'), 'teacher_workspaces', 'TCH-ABCDE'), ws(o));
 
 before(async () => {
@@ -47,6 +52,14 @@ test('signup follows an admin change to the Starter plan', async () => {
   await assertSucceeds(signup({ planMaxStudents: 40, planExpiresAt: inDays(7) }));
 });
 
+test('the trial is signed up with every feature, not a partial or missing set', async () => {
+  await assertFails(signup({ planFeatures: off }));
+  await assertFails(signup({ planFeatures: { examsModule: true } }));
+  await assertFails(signup({ planFeatures: { ...allOn, extra: true } }));
+  const { planFeatures, ...none } = ws();
+  await assertFails(setDoc(doc(as('T1'), 'teacher_workspaces', 'TCH-ABCDE'), none));
+});
+
 test('signup is denied when the Starter plan is missing or inactive', async () => {
   await seed((f) => f.doc('platform_plans/starter').set(starter({ active: false })));
   await assertFails(signup({}));
@@ -56,13 +69,26 @@ test('signup is denied when the Starter plan is missing or inactive', async () =
 
 const student = (id, o) => ({ teacherId: 'T1', teacherName: 'a', fullName: id, gradeLevel: 'g', groupName: 'g', monthlyFee: 100, currency: 'EGP', joinCode: 'STU-AAAAA', status: 'ACTIVE', createdAt: t, updatedAt: t, ...o });
 const attendance = () => ({ teacherId: 'T1', studentId: 'S1', studentName: 'S1', groupName: 'g', dateKey: '2026-12-16', status: 'PRESENT', recordedBy: 'TEACHER', createdAt: now(), updatedAt: now() });
-const addStudent = () => {
+const addStudent = (id = 'S2', count = 2, { counted = true } = {}) => {
   const d = as('T1');
   const b = writeBatch(d);
-  b.set(doc(d, 'students', 'S2'), student('S2', { createdAt: now(), updatedAt: now() }));
-  b.update(doc(d, 'teacher_workspaces', 'TCH-ABCDE'), { studentsCount: 2, updatedAt: now() });
+  if (counted) b.set(usageRef(d), usage({ students: arrayUnion(id) }), { merge: true });
+  b.set(doc(d, 'students', id), student(id, { createdAt: now(), updatedAt: now() }));
+  b.update(doc(d, 'teacher_workspaces', 'TCH-ABCDE'), { studentsCount: count, updatedAt: now() });
   return b.commit();
 };
+const attend = (sid, { counted = true, sheet = false, data = {} } = {}) => {
+  const d = as('T1');
+  const b = writeBatch(d);
+  if (counted) b.set(usageRef(d), usage({ attendance: { '2026-12-16': arrayUnion(sid) } }), { merge: true });
+  b.set(doc(d, 'attendance', `${sid}_2026-12-16`), { ...attendance(), studentId: sid, studentName: sid, ...data });
+  if (sheet) b.set(doc(d, 'attendance_sessions', 'T1_2026-12-16'), { teacherId: 'T1', dateKey: '2026-12-16', entries: { [sid]: { status: 'PRESENT' } }, updatedAt: now() }, { merge: true });
+  return b.commit();
+};
+const limits = (o) => seed((f) => f.doc('platform_plans/starter').set(starter({ dailyLimits: { students: 2, attendance: 2, payments: 1, examResults: 1, ...o } })));
+const students = (...ids) => seed(async (f) => {
+  for (const id of ids) await f.doc(`students/${id}`).set(student(id));
+});
 const workspaceWith = (o) => seed(async (f) => {
   await f.doc('users/T1').set({ userId: 'T1', displayName: 'a', accountMode: 'TEACHER', workspaceCode: 'TCH-ABCDE', createdAt: t, updatedAt: t });
   await f.doc('teacher_workspaces/TCH-ABCDE').set(ws({ studentsCount: 1, ...o }));
@@ -72,7 +98,7 @@ const workspaceWith = (o) => seed(async (f) => {
 test('a running trial can write', async () => {
   await workspaceWith({});
   await assertSucceeds(addStudent());
-  await assertSucceeds(setDoc(doc(as('T1'), 'attendance', 'S1_2026-12-16'), attendance()));
+  await assertSucceeds(attend('S1', { sheet: true }));
 });
 
 test('an expired trial can read and ask for support but cannot change data', async () => {
@@ -91,4 +117,124 @@ test('an expired trial can read and ask for support but cannot change data', asy
 test('an expired paid plan is not turned read-only by the trial rule', async () => {
   await workspaceWith({ planId: 'pro-monthly', planExpiresAt: inDays(-1) });
   await assertSucceeds(setDoc(doc(as('T1'), 'attendance', 'S1_2026-12-16'), attendance()));
+});
+
+test('trial writes must be listed in today usage', async () => {
+  await workspaceWith({});
+  await assertFails(addStudent('S2', 2, { counted: false }));
+  await assertFails(attend('S1', { counted: false }));
+  await assertFails(attend('S1', { counted: false, data: { recordedBy: 'STUDENT' } }));
+  await assertFails(setDoc(doc(as('T1'), 'attendance_sessions', 'T1_2026-12-16'), { teacherId: 'T1', dateKey: '2026-12-16', entries: { S1: {} }, updatedAt: now() }));
+});
+
+test('daily student and attendance limits are enforced and follow the plan', async () => {
+  await limits();
+  await workspaceWith({});
+  await assertSucceeds(addStudent('S2', 2));
+  await assertSucceeds(addStudent('S3', 3));
+  await assertFails(addStudent('S4', 4));
+  await assertSucceeds(attend('S1', { sheet: true }));
+  await assertSucceeds(attend('S2', { sheet: true }));
+  await assertFails(attend('S3', { sheet: true }));
+  await assertFails(setDoc(doc(as('T1'), 'attendance_sessions', 'T1_2026-12-16'), { teacherId: 'T1', dateKey: '2026-12-16', entries: { S3: {} }, updatedAt: now() }, { merge: true }));
+  // editing an already counted entry is free
+  await assertSucceeds(setDoc(doc(as('T1'), 'attendance_sessions', 'T1_2026-12-16'), { entries: { S1: { status: 'LATE' } }, updatedAt: now() }, { merge: true }));
+  await limits({ students: 3 });
+  await assertSucceeds(addStudent('S4', 4));
+});
+
+test('default limits apply when the plan has none', async () => {
+  await workspaceWith({});
+  const d = as('T1');
+  const ids = (n) => Array.from({ length: n }, (_, i) => `p${i}`);
+  await assertFails(setDoc(usageRef(d), usage({ students: ids(11) })));
+  await assertSucceeds(setDoc(usageRef(d), usage({ students: ids(10) })));
+});
+
+test('the daily counter cannot be reset, shrunk, deleted or moved to another day', async () => {
+  await limits();
+  await workspaceWith({});
+  await assertSucceeds(addStudent('S2', 2));
+  await assertSucceeds(attend('S1'));
+  const d = as('T1');
+  await assertFails(deleteDoc(usageRef(d)));
+  await assertFails(setDoc(usageRef(d), usage({})));
+  await assertFails(setDoc(usageRef(d), usage({ students: ['x'], attendance: { '2026-12-16': ['S1'] } })));
+  await assertFails(setDoc(usageRef(d), usage({ students: ['S2'] })));
+  await assertFails(setDoc(usageRef(d), usage({ students: ['S2'], attendance: { '2026-12-16': [] } })));
+  for (const offset of [-2, -1, 1, 2]) {
+    const day = cairo(new Date(Date.now() + offset * DAY));
+    await assertFails(setDoc(usageRef(d), usage({ day, students: ['S9'] })));
+  }
+  await assertFails(setDoc(doc(d, 'daily_usage', 'T1-other'), usage({ students: [] })));
+  await assertFails(setDoc(usageRef(as('T2')), usage({})));
+  await assertFails(getDoc(usageRef(as('T2'))));
+});
+
+test('a new day starts from zero', async () => {
+  await limits();
+  await workspaceWith({});
+  await seed((f) => f.doc('daily_usage/T1').set({ teacherId: 'T1', day: '2020-01-01', students: ['a', 'b'], updatedAt: t }));
+  const d = as('T1');
+  await assertFails(setDoc(usageRef(d), usage({ students: ['a', 'b', 'c'] })));
+  await assertSucceeds(setDoc(usageRef(d), usage({ students: ['c'] })));
+});
+
+test('payments and exam grades are limited per day', async () => {
+  await limits();
+  await workspaceWith({});
+  await students('S2');
+  const pay = (sid, paid, { counted = true } = {}) => {
+    const d = as('T1');
+    const b = writeBatch(d);
+    const id = `${sid}_2026-12`;
+    if (counted) b.set(usageRef(d), usage({ payments: arrayUnion(id) }), { merge: true });
+    b.set(doc(d, 'subscriptions', id), { teacherId: 'T1', studentId: sid, studentName: sid, groupName: 'g', monthKey: '2026-12', monthLabel: 'm', amount: 100, paidAmount: paid, currency: 'EGP', status: 'PARTIAL', paymentMethod: 'CASH', createdAt: t, updatedAt: now() });
+    return b.commit();
+  };
+  await assertFails(pay('S1', 10, { counted: false }));
+  await assertSucceeds(pay('S1', 10));
+  await assertFails(pay('S2', 10));
+  await assertSucceeds(pay('S1', 20));
+  const exam = (id) => {
+    const d = as('T1');
+    const b = writeBatch(d);
+    b.set(usageRef(d), usage({ exams: arrayUnion(id) }), { merge: true });
+    b.set(doc(d, 'exam_results', id), { teacherId: 'T1', studentId: 'S1', studentName: 'S1', groupName: 'g', examTitle: 'e', score: 5, maxScore: 10, examDateLabel: '2026-12-16', createdAt: now(), updatedAt: now() });
+    return b.commit();
+  };
+  await assertSucceeds(exam('E1'));
+  await assertFails(exam('E2'));
+});
+
+test('paid plans have no daily limits', async () => {
+  await limits({ students: 0, attendance: 0 });
+  await workspaceWith({ planId: 'pro-monthly' });
+  await assertSucceeds(addStudent('S2', 2, { counted: false }));
+  await assertSucceeds(attend('S1', { counted: false, sheet: true }));
+});
+
+test('an assistant works within the same daily limits', async () => {
+  await limits({ students: 1, attendance: 1 });
+  await workspaceWith({ planMaxAssistants: 1 });
+  await seed((f) => f.doc('staff_access/A1').set({ assistantUid: 'A1', teacherId: 'T1', active: true, canManageStudents: true, canScanQr: true, canManageSubscriptions: true }));
+  const d = as('A1');
+  const add = (id, count) => {
+    const b = writeBatch(d);
+    b.set(usageRef(d), usage({ students: arrayUnion(id) }), { merge: true });
+    b.set(doc(d, 'students', id), student(id, { createdAt: now(), updatedAt: now() }));
+    b.update(doc(d, 'teacher_workspaces', 'TCH-ABCDE'), { studentsCount: count, updatedAt: now() });
+    return b.commit();
+  };
+  const mark = (sid) => {
+    const b = writeBatch(d);
+    b.set(usageRef(d), usage({ attendance: { '2026-12-16': arrayUnion(sid) } }), { merge: true });
+    b.set(doc(d, 'attendance', `${sid}_2026-12-16`), { ...attendance(), studentId: sid, studentName: sid, recordedBy: 'ASSISTANT' });
+    b.set(doc(d, 'attendance_sessions', 'T1_2026-12-16'), { teacherId: 'T1', dateKey: '2026-12-16', entries: { [sid]: { status: 'PRESENT' } }, updatedAt: now() }, { merge: true });
+    return b.commit();
+  };
+  await assertSucceeds(add('S2', 2));
+  await assertFails(add('S3', 3));
+  await assertSucceeds(mark('S1'));
+  await assertFails(mark('S2'));
 });

@@ -87,6 +87,7 @@ import {
   todayDateKey,
   type ParsedFaslyQr,
 } from '../lib/utils';
+import { DailyLimitError } from '../lib/dailyLimits';
 import type {
   AttendanceSessionDoc,
   AttendanceStatus,
@@ -1427,19 +1428,23 @@ export function TeacherPortal({
                   const sub = subsByStudentId.get(stu.id);
                   const setStatus = async (status: AttendanceStatus) => {
                     if (!canScanQr) return;
-                    await recordAttendanceEntry({
-                      teacherId: workspaceTeacherId,
-                      student: stu,
-                      dateKey,
-                      status,
-                      recordedByUid: profile.userId,
-                      recordedByRole: isOwnerInspecting
-                        ? 'PLATFORM_OWNER'
-                        : isAssistant
-                        ? 'ASSISTANT'
-                        : 'TEACHER',
-                      existingSession: attendanceSession,
-                    });
+                    try {
+                      await recordAttendanceEntry({
+                        teacherId: workspaceTeacherId,
+                        student: stu,
+                        dateKey,
+                        status,
+                        recordedByUid: profile.userId,
+                        recordedByRole: isOwnerInspecting
+                          ? 'PLATFORM_OWNER'
+                          : isAssistant
+                          ? 'ASSISTANT'
+                          : 'TEACHER',
+                        existingSession: attendanceSession,
+                      });
+                    } catch (e) {
+                      showToast(e instanceof DailyLimitError ? e.message : 'تعذر تسجيل الحضور');
+                    }
                   };
                   return (
                     <div
@@ -2710,8 +2715,8 @@ function AcademicsSection({
         maxScore: max,
         examDateLabel: todayDateKey(),
       });
-    } catch {
-      setExamError('تعذر رصد الدرجة، تأكد من البيانات وحاول مرة أخرى.');
+    } catch (e) {
+      setExamError(e instanceof DailyLimitError ? e.message : 'تعذر رصد الدرجة، تأكد من البيانات وحاول مرة أخرى.');
       return;
     }
     setExamTitle('');
