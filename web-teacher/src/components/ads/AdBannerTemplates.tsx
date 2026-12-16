@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import {
   Armchair,
   BookOpen,
@@ -242,31 +243,66 @@ export function AdBannerVisual({
   >;
   compact?: boolean;
 }) {
-  if (ad.bannerMode === 'image' && ad.imageUrl) {
+  const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [ad.imageUrl]);
+
+  if (ad.bannerMode === 'image' && ad.imageUrl && !imgFailed) {
+    if (compact) {
+      return (
+        <div
+          dir="rtl"
+          className="relative h-14 w-28 shrink-0 overflow-hidden rounded-xl border border-slate-200 dark:border-[#243447] bg-[#0D1318]"
+        >
+          <img
+            src={ad.imageUrl}
+            alt={ad.headline}
+            loading="lazy"
+            decoding="async"
+            onError={() => setImgFailed(true)}
+            className="w-full h-full object-cover"
+          />
+        </div>
+      );
+    }
+
     return (
-      <div
-        dir="rtl"
-        className={`relative w-full overflow-hidden rounded-2xl border border-slate-200 dark:border-[#243447] bg-[#0D1318] ${
-          compact ? 'h-14 w-28' : 'aspect-[16/6] min-h-[120px] max-h-[210px]'
-        }`}
-      >
-        <img
-          src={ad.imageUrl}
-          alt={ad.headline}
-          className="w-full h-full object-cover"
-        />
-        {!compact ? (
-          <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/40 to-transparent p-3.5 flex items-end justify-between gap-3">
-            <div className="min-w-0">
-              <div className="text-[10px] text-emerald-300 font-bold">{ad.sponsorName}</div>
-              <div className="text-xs sm:text-sm font-black text-white truncate">{ad.headline}</div>
+      <div className="@container w-full max-w-full min-w-0">
+        <div
+          dir="rtl"
+          className="relative w-full overflow-hidden rounded-2xl border border-slate-200 dark:border-[#243447] bg-[#0D1318] shadow-md isolate [transform:translateZ(0)]"
+        >
+          <div className="relative w-full h-[144px] @sm:h-[168px] @lg:h-[196px] overflow-hidden bg-[#0D1318] flex items-center justify-center">
+            <img
+              src={ad.imageUrl}
+              alt=""
+              aria-hidden="true"
+              className="pointer-events-none select-none absolute inset-0 w-full h-full object-cover scale-110 blur-2xl opacity-45"
+            />
+            <img
+              src={ad.imageUrl}
+              alt={ad.headline}
+              loading="lazy"
+              decoding="async"
+              onError={() => setImgFailed(true)}
+              className="relative z-10 w-full h-full object-contain"
+            />
+          </div>
+          <div className="relative z-10 border-t border-white/10 bg-[#0D1318]/95 px-3.5 py-2.5 @md:px-4 @md:py-3 flex flex-col @md:flex-row @md:items-center justify-between gap-2.5 min-w-0">
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <div className="text-[10px] text-emerald-300 font-bold truncate">{ad.sponsorName}</div>
+              <div className="text-xs @md:text-sm font-black text-white leading-snug line-clamp-2 @md:line-clamp-1 break-words [overflow-wrap:anywhere]">
+                {ad.headline}
+              </div>
             </div>
-            <span className="shrink-0 px-3 py-1.5 rounded-xl bg-[#10B981] text-white text-[11px] font-bold flex items-center gap-1">
+            <span className="w-full @md:w-auto justify-center shrink-0 min-h-[36px] px-3.5 py-1.5 rounded-xl bg-[#10B981] text-white text-xs font-black inline-flex items-center gap-1.5 shadow-sm">
               <span>{ad.ctaText}</span>
-              <ExternalLink className="w-3 h-3" />
+              <ExternalLink className="w-3.5 h-3.5 shrink-0" />
             </span>
           </div>
-        ) : null}
+        </div>
       </div>
     );
   }
@@ -279,11 +315,11 @@ export function AdBannerVisual({
     return (
       <div
         dir="rtl"
-        className={`h-14 w-28 rounded-xl border ${theme.bg} p-2 flex flex-col justify-between overflow-hidden`}
+        className={`h-14 w-28 shrink-0 rounded-xl border ${theme.bg} p-2 flex flex-col justify-between overflow-hidden`}
       >
-        <div className="flex items-center justify-between">
-          <Icon className="w-3.5 h-3.5 text-[#2DD4BF]" />
-          <span className="text-[8px] text-slate-300 truncate">{preset.categoryLabel}</span>
+        <div className="flex items-center justify-between gap-1 min-w-0">
+          <Icon className="w-3.5 h-3.5 shrink-0 text-[#2DD4BF]" />
+          <span className="text-[8px] text-slate-300 truncate min-w-0">{preset.categoryLabel}</span>
         </div>
         <div className="text-[9px] font-bold text-white truncate">{ad.headline}</div>
       </div>
@@ -291,42 +327,46 @@ export function AdBannerVisual({
   }
 
   return (
-    <div
-      dir="rtl"
-      className={`relative w-full overflow-hidden rounded-2xl border ${theme.bg} p-4 sm:p-5 shadow-md`}
-    >
-      {/* Decorative subtle vector glow */}
-      <div className="pointer-events-none absolute -left-10 -top-10 w-36 h-36 rounded-full bg-[#10B981]/15 blur-2xl" />
-      <div className="pointer-events-none absolute -right-8 -bottom-10 w-32 h-32 rounded-full bg-[#06B6D4]/15 blur-2xl" />
+    <div className="@container w-full max-w-full min-w-0">
+      <div
+        dir="rtl"
+        className={`relative w-full overflow-hidden rounded-2xl border ${theme.bg} p-3.5 @md:p-5 shadow-md isolate [transform:translateZ(0)]`}
+      >
+        {/* Decorative subtle vector glow */}
+        <div className="pointer-events-none absolute -end-10 -top-10 w-36 h-36 rounded-full bg-[#10B981]/15 blur-2xl" />
+        <div className="pointer-events-none absolute -start-8 -bottom-10 w-32 h-32 rounded-full bg-[#06B6D4]/15 blur-2xl" />
 
-      <div className="relative flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-start sm:items-center gap-3.5 min-w-0">
-          <div className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 ${theme.iconBg}`}>
-            <Icon className="w-6 h-6" />
-          </div>
-          <div className="min-w-0 space-y-1">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${theme.badge}`}>
-                {preset.categoryLabel}
-              </span>
-              <span className="text-[11px] text-slate-400 font-semibold">{ad.sponsorName}</span>
+        <div className="relative flex flex-col @md:flex-row @md:items-center justify-between gap-3 @md:gap-4 min-w-0">
+          <div className="flex items-start @md:items-center gap-3 @md:gap-3.5 min-w-0 flex-1">
+            <div className={`w-10 h-10 @md:w-12 @md:h-12 rounded-xl @md:rounded-2xl flex items-center justify-center shrink-0 ${theme.iconBg}`}>
+              <Icon className="w-5 h-5 @md:w-6 @md:h-6" />
             </div>
-            <div className="font-black text-sm sm:text-base text-white leading-snug">
-              {ad.headline}
+            <div className="min-w-0 flex-1 space-y-1">
+              <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${theme.badge}`}>
+                  {preset.categoryLabel}
+                </span>
+                <span className="text-[11px] text-slate-300 font-semibold break-words">{ad.sponsorName}</span>
+              </div>
+              <div className="font-black text-sm @md:text-base text-white leading-snug break-words [overflow-wrap:anywhere] line-clamp-2">
+                {ad.headline}
+              </div>
+              {ad.subheadline ? (
+                <div className="text-[11px] @md:text-xs text-slate-300 leading-relaxed break-words [overflow-wrap:anywhere] line-clamp-2">
+                  {ad.subheadline}
+                </div>
+              ) : null}
             </div>
-            {ad.subheadline ? (
-              <div className="text-[11px] text-slate-300 leading-relaxed">{ad.subheadline}</div>
-            ) : null}
           </div>
-        </div>
 
-        <div className="shrink-0 flex sm:flex-col items-center sm:items-end justify-between gap-2">
-          <span
-            className={`px-4 py-2 rounded-xl text-xs font-black inline-flex items-center gap-1.5 shadow-sm transition ${theme.cta}`}
-          >
-            <span>{ad.ctaText}</span>
-            <ExternalLink className="w-3.5 h-3.5" />
-          </span>
+          <div className="shrink-0 w-full @md:w-auto flex items-center justify-end">
+            <span
+              className={`w-full @md:w-auto justify-center min-h-[40px] px-4 py-2 rounded-xl text-xs font-black inline-flex items-center gap-1.5 shadow-sm transition ${theme.cta}`}
+            >
+              <span>{ad.ctaText}</span>
+              <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+            </span>
+          </div>
         </div>
       </div>
     </div>

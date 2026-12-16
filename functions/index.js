@@ -3,11 +3,13 @@ const { initializeApp } = require('firebase-admin/app');
 const { getFirestore, FieldValue } = require('firebase-admin/firestore');
 const { onDocumentWritten, onDocumentCreated } = require('firebase-functions/v2/firestore');
 const { setGlobalOptions } = require('firebase-functions/v2');
-const { onCall, HttpsError } = require('firebase-functions/v2/https');
+const { onCall, onRequest, HttpsError } = require('firebase-functions/v2/https');
 const { defineString } = require('firebase-functions/params');
 const U = require('./usage');
 const P = require('./portal');
 const B = require('./broadcast');
+const T = require('./telegramBot');
+const A = require('./adminTelegramBot');
 
 const DATABASE_ID = 'ai-studio-android-0f4a4d9e-9e81-4fe3-aa3f-f5b62e722633';
 const REGION = 'europe-west2'; // same location as the Firestore database
@@ -20,11 +22,32 @@ const db = getFirestore(DATABASE_ID);
 
 const opts = (document) => ({ document, database: DATABASE_ID, region: REGION });
 
+async function bumpTelemetry(teacherId, extra = {}) {
+  if (!teacherId || typeof teacherId !== 'string') return;
+  try {
+    await db.collection('workspace_summaries').doc(teacherId).set(
+      {
+        teacherId,
+        functionsCount: FieldValue.increment(1),
+        ...extra,
+        updatedAt: FieldValue.serverTimestamp(),
+      },
+      { merge: true }
+    );
+  } catch {
+    // Best-effort telemetry must never fail the primary trigger
+  }
+}
+
 /** Owner broadcast -> Web Push to teachers / assistants (works even when the web app is closed). */
 exports.broadcastOnMessageCreated = onDocumentCreated(
   { document: 'broadcast_messages/{messageId}', database: DATABASE_ID, region: REGION, timeoutSeconds: 300 },
   async (event) => {
     await B.handleBroadcast(db, event.data);
+    const d = event.data?.data?.();
+    if (d?.audience?.type === 'teacher' && d?.audience?.teacherUid) {
+      await bumpTelemetry(d.audience.teacherUid);
+    }
   }
 );
 
@@ -33,6 +56,7 @@ exports.portalOnStudentWritten = onDocumentWritten(opts('students/{studentId}'),
   const before = event.data?.before?.exists ? event.data.before.data() : null;
   const after = event.data?.after?.exists ? event.data.after.data() : null;
   await P.syncStudent(db, event.params.studentId, before, after);
+  await bumpTelemetry((after || before)?.teacherId);
 });
 
 /** Attendance written by Android or web. */
@@ -43,6 +67,7 @@ exports.portalOnAttendanceWritten = onDocumentWritten(opts('attendance/{id}'), a
   if (!ref) return;
   const key = `attendance.${ref.dateKey}`;
   await P.patchStudentCards(db, ref.studentId, { [key]: after ? P.attEntry(after) : FieldValue.delete() });
+  await bumpTelemetry(ref.teacherId);
 });
 
 /** Monthly subscription payment written by Android or web. */
@@ -53,6 +78,7 @@ exports.portalOnSubscriptionWritten = onDocumentWritten(opts('subscriptions/{id}
   if (!ref) return;
   const key = `subs.${ref.monthKey}`;
   await P.patchStudentCards(db, ref.studentId, { [key]: after ? P.subEntry(after) : FieldValue.delete() });
+  await bumpTelemetry(ref.teacherId);
 });
 
 /** Exam grade written by Android or web. */
@@ -63,13 +89,36 @@ exports.portalOnExamWritten = onDocumentWritten(opts('exam_results/{id}'), async
   if (!ref) return;
   const key = `exams.${event.params.id}`;
   await P.patchStudentCards(db, ref.studentId, { [key]: after ? P.examEntry(after) : FieldValue.delete() });
+  await bumpTelemetry(ref.teacherId);
 });
 
+const ALLOWED_ADMIN_ORIGINS = [
+  'https://nexora-edu-admin.web.app',
+  'https://nexora-edu-admin.firebaseapp.com',
+  'http://localhost:5174',
+  'http://127.0.0.1:5174',
+];
+const usageHitsByUid = new Map();
+
+function checkUsageRateLimit(uid) {
+  const now = Date.now();
+  const windowMs = 60_000;
+  const maxRequests = 10;
+  const recent = (usageHitsByUid.get(uid) || []).filter((t) => now - t < windowMs);
+  if (recent.length >= maxRequests) return false;
+  recent.push(now);
+  usageHitsByUid.set(uid, recent);
+  return true;
+}
+
 /** Owner-only: Firestore usage (Cloud Monitoring) + cost estimate / real bill (BigQuery export, if configured). */
-exports.platformUsage = onCall({ region: REGION, timeoutSeconds: 60 }, async (request) => {
+exports.platformUsage = onCall({ region: REGION, timeoutSeconds: 60, cors: ALLOWED_ADMIN_ORIGINS }, async (request) => {
   const uid = request.auth?.uid;
   if (!uid) {
     throw new HttpsError('permission-denied', 'owner only');
+  }
+  if (!checkUsageRateLimit(uid)) {
+    throw new HttpsError('resource-exhausted', 'rate limit exceeded');
   }
   const [ownerSnap, userSnap, teamSnap] = await Promise.all([
     db.collection('platform_owners').doc(uid).get(),
@@ -99,3 +148,113 @@ exports.platformUsage = onCall({ region: REGION, timeoutSeconds: 60 }, async (re
     throw new HttpsError(status === 403 || status === 401 ? 'permission-denied' : 'internal', String(msg).slice(0, 300));
   }
 });
+
+/** Student & Parent Telegram Bot webhook: verifies Name + Phone against Firestore and returns student code & portal link. */
+exports.telegramWebhook = onRequest(
+  {
+    region: REGION,
+    maxInstances: 20,
+    secrets: ['TELEGRAM_BOT_TOKEN', 'TELEGRAM_WEBHOOK_SECRET'],
+  },
+  async (req, res) => {
+    if (req.method !== 'POST') {
+      res.status(405).send('Method Not Allowed');
+      return;
+    }
+    const expectedSecret = (process.env.TELEGRAM_WEBHOOK_SECRET || '').trim();
+    const receivedSecret = String(req.headers['x-telegram-bot-api-secret-token'] || '');
+    if (!T.verifyWebhookSecret(receivedSecret, expectedSecret)) {
+      res.status(403).send('Forbidden');
+      return;
+    }
+    const botToken = (process.env.TELEGRAM_BOT_TOKEN || '').trim();
+    if (!botToken) {
+      res.status(500).send('Bot not configured');
+      return;
+    }
+    try {
+      const handler = T.createBotHandler({ db, botToken });
+      await handler.handleUpdate(req.body);
+    } catch (err) {
+      console.error('telegramWebhook error:', err?.message || 'unknown');
+    }
+    res.status(200).json({ ok: true });
+  }
+);
+
+const adminAlertOpts = (document) => ({
+  document,
+  database: DATABASE_ID,
+  region: REGION,
+  secrets: ['ADMIN_TELEGRAM_BOT_TOKEN', 'ADMIN_TELEGRAM_CHAT_ID'],
+});
+
+const getAdminConfig = () => ({
+  botToken: (process.env.ADMIN_TELEGRAM_BOT_TOKEN || '').trim(),
+  allowedChatIds: A.parseAllowedChatIds(process.env.ADMIN_TELEGRAM_CHAT_ID || ''),
+});
+
+exports.adminAlertOnPlanRequest = onDocumentCreated(adminAlertOpts('plan_requests/{requestId}'), async (event) => {
+  try {
+    await A.notifyPlanRequest(event.data?.data?.(), getAdminConfig());
+  } catch (err) {
+    console.error('adminAlertOnPlanRequest error:', err?.message || 'unknown');
+  }
+});
+
+exports.adminAlertOnSupportTicket = onDocumentCreated(adminAlertOpts('support_tickets/{ticketId}'), async (event) => {
+  try {
+    await A.notifySupportTicket(event.data?.data?.(), getAdminConfig());
+  } catch (err) {
+    console.error('adminAlertOnSupportTicket error:', err?.message || 'unknown');
+  }
+});
+
+exports.adminAlertOnSecurityLog = onDocumentCreated(adminAlertOpts('security_logs/{logId}'), async (event) => {
+  try {
+    await A.notifySecurityLog(event.data?.data?.(), getAdminConfig());
+  } catch (err) {
+    console.error('adminAlertOnSecurityLog error:', err?.message || 'unknown');
+  }
+});
+
+exports.adminAlertOnNewTeacher = onDocumentCreated(adminAlertOpts('teacher_workspaces/{workspaceCode}'), async (event) => {
+  try {
+    await A.notifyNewTeacher(event.data?.data?.(), getAdminConfig());
+  } catch (err) {
+    console.error('adminAlertOnNewTeacher error:', err?.message || 'unknown');
+  }
+});
+
+/** Super Admin Telegram Bot webhook: locked to ADMIN_TELEGRAM_CHAT_ID allowlist + ADMIN_TELEGRAM_WEBHOOK_SECRET. */
+exports.adminTelegramWebhook = onRequest(
+  {
+    region: REGION,
+    maxInstances: 10,
+    secrets: ['ADMIN_TELEGRAM_BOT_TOKEN', 'ADMIN_TELEGRAM_CHAT_ID', 'ADMIN_TELEGRAM_WEBHOOK_SECRET'],
+  },
+  async (req, res) => {
+    if (req.method !== 'POST') {
+      res.status(405).send('Method Not Allowed');
+      return;
+    }
+    const expectedSecret = (process.env.ADMIN_TELEGRAM_WEBHOOK_SECRET || '').trim();
+    const receivedSecret = String(req.headers['x-telegram-bot-api-secret-token'] || '');
+    if (!T.verifyWebhookSecret(receivedSecret, expectedSecret)) {
+      res.status(403).send('Forbidden');
+      return;
+    }
+    const { botToken, allowedChatIds } = getAdminConfig();
+    if (!botToken || allowedChatIds.size === 0) {
+      res.status(500).send('Admin bot not configured');
+      return;
+    }
+    try {
+      const handler = A.createAdminBotHandler({ db, botToken, allowedChatIds });
+      await handler.handleUpdate(req.body);
+    } catch (err) {
+      console.error('adminTelegramWebhook error:', err?.message || 'unknown');
+    }
+    res.status(200).json({ ok: true });
+  }
+);

@@ -23,7 +23,6 @@ export interface PageProps {
   search: string;
   go: (page: AdminPage, search?: string) => void;
   notify: (message: string, tone?: 'ok' | 'err') => void;
-  openCreateWorkspace: () => void;
   openPayment: (workspaceCode?: string) => void;
   openInvoice: (payment: PlatformPayment) => void;
   openPlan: (plan?: PlatformPlan) => void;

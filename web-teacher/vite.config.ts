@@ -189,6 +189,7 @@ export default defineConfig({
   plugins: [react(), tailwindcss(), nexoraPwaPrecachePlugin()],
   build: {
     outDir: 'dist',
+    sourcemap: false,
     rollupOptions: {
       output: {
         manualChunks: {

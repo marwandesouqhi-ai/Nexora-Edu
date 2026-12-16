@@ -28,7 +28,7 @@ const EMPTY_PERMS: AdminPermissions = {
 
 const PERM_LABELS: { key: AdminPermissionKey; label: string; hint: string }[] = [
   { key: 'canViewOverview', label: 'لوحة التحكم الرئيسية', hint: 'عرض الإحصائيات والملخص العام للمنصة' },
-  { key: 'canManageTeachers', label: 'إدارة المدرسين والسناتر', hint: 'إضافة مدرسين، تفعيل/إيقاف، وتعديل الميزات الخاصة' },
+  { key: 'canManageTeachers', label: 'إدارة المدرسين والسناتر', hint: 'عرض بيانات المدرسين، تصدير شيت Excel، تفعيل/إيقاف، وتعديل الميزات الخاصة' },
   { key: 'canManageBilling', label: 'الباقات والمدفوعات وطلبات الترقية', hint: 'مراجعة الإيصالات، قبول/رفض الترقية، وتعديل الخطط' },
   { key: 'canViewStudents', label: 'قاعدة الطلاب الإجمالية', hint: 'استعراض قائمة الطلاب المجمّعة عبر المنصة' },
   { key: 'canManageAds', label: 'إدارة الإعلانات', hint: 'إنشاء وتعديل وإيقاف إعلانات المنصة' },
@@ -237,7 +237,7 @@ export function TeamPage({ ownerUid, notify }: PageProps) {
       ) : null}
 
       {createdCard ? (
-        <div className="p-5 rounded-3xl bg-[#ECFDF5] dark:bg-[#10B981]/10 border border-[#10B981]/40 space-y-2">
+        <div className="p-5 rounded-2xl bg-[#ECFDF5] dark:bg-[#10B981]/10 border border-[#10B981]/40 space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="font-black text-sm text-[#047857] dark:text-[#34D399]">
               تم إنشاء حساب: {createdCard.displayName}

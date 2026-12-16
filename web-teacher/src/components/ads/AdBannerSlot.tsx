@@ -16,6 +16,7 @@ export function AdBannerSlot({
   const [ads, setAds] = useState<PlatformAd[]>([]);
   const [index, setIndex] = useState(0);
   const [loaded, setLoaded] = useState(false);
+  const [paused, setPaused] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -39,20 +40,24 @@ export function AdBannerSlot({
     };
   }, [placement]);
 
-  // Rotate if multiple active ads exist
+  // Rotate if multiple active ads exist (pauses on hover/focus)
   useEffect(() => {
-    if (ads.length <= 1) return;
+    if (ads.length <= 1 || paused) return;
     const id = setInterval(() => {
       setIndex((i) => (i + 1) % ads.length);
     }, 12000);
     return () => clearInterval(id);
-  }, [ads.length]);
+  }, [ads.length, paused]);
 
   const activeAd: PlatformAd | null = loaded ? (ads[index] ?? HOUSE_AD_FALLBACK) : null;
 
   // Count impression only when visible in viewport (deduplicated per session)
   useEffect(() => {
     if (!activeAd || !containerRef.current) return;
+    if (typeof IntersectionObserver === 'undefined') {
+      void trackAdImpression(activeAd.id);
+      return;
+    }
     const el = containerRef.current;
     const observer = new IntersectionObserver(
       (entries) => {
@@ -67,46 +72,70 @@ export function AdBannerSlot({
     return () => observer.disconnect();
   }, [activeAd?.id]);
 
+  if (!loaded) {
+    return (
+      <div dir="rtl" className="no-print w-full max-w-full space-y-1.5" aria-hidden="true">
+        <div className="h-3.5 w-16 rounded bg-slate-200 dark:bg-[#1B2836] animate-pulse" />
+        <div className="h-[116px] sm:h-[108px] w-full rounded-2xl bg-slate-200/70 dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] animate-pulse" />
+      </div>
+    );
+  }
+
   if (!activeAd) return null;
 
-  const handleOpen = () => {
-    void trackAdClick(activeAd.id);
-    const safeTarget = safeHttpsUrl(activeAd.targetUrl);
-    if (safeTarget) {
-      window.open(safeTarget, '_blank', 'noopener,noreferrer');
-    }
-  };
+  const safeTarget = safeHttpsUrl(activeAd.targetUrl);
 
   return (
-    <div ref={containerRef} dir="rtl" className="no-print space-y-1.5">
-      <div className="flex items-center justify-between px-1">
+    <div
+      ref={containerRef}
+      dir="rtl"
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
+      onFocus={() => setPaused(true)}
+      onBlur={() => setPaused(false)}
+      className="no-print w-full max-w-full min-w-0 space-y-1.5"
+    >
+      <div className="flex items-center justify-between gap-2 px-1">
         <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500">
           إعلان ممول
         </span>
         {ads.length > 1 ? (
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-0.5">
             {ads.map((a, i) => (
               <button
                 key={a.id}
                 type="button"
                 aria-label={`إعلان ${i + 1}`}
+                aria-current={i === index ? 'true' : undefined}
                 onClick={() => setIndex(i)}
-                className={`h-1.5 rounded-full transition-all ${
-                  i === index ? 'w-4 bg-[#10B981]' : 'w-1.5 bg-slate-300 dark:bg-slate-600'
-                }`}
-              />
+                className="p-1.5 flex items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]"
+              >
+                <span
+                  className={`h-1.5 rounded-full transition-all ${
+                    i === index ? 'w-4 bg-[#10B981]' : 'w-1.5 bg-slate-300 dark:bg-slate-600'
+                  }`}
+                />
+              </button>
             ))}
           </div>
         ) : null}
       </div>
 
-      <button
-        type="button"
-        onClick={handleOpen}
-        className="w-full text-right block cursor-pointer focus:outline-none"
-      >
-        <AdBannerVisual ad={activeAd} />
-      </button>
+      {safeTarget ? (
+        <a
+          href={safeTarget}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={() => void trackAdClick(activeAd.id)}
+          className="block w-full max-w-full min-w-0 text-start rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981] focus-visible:ring-offset-2 dark:focus-visible:ring-offset-[#0D1318]"
+        >
+          <AdBannerVisual ad={activeAd} />
+        </a>
+      ) : (
+        <div className="w-full max-w-full min-w-0">
+          <AdBannerVisual ad={activeAd} />
+        </div>
+      )}
     </div>
   );
 }

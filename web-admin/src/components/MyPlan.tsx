@@ -135,6 +135,11 @@ export function MyPlanSection({
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           {visible.map((p) => {
             const pf = resolvePlanFeatures(p);
+            const hasDiscount = Boolean(p.originalPrice && p.originalPrice > p.price);
+            const discountPct = hasDiscount
+              ? Math.round(((p.originalPrice! - p.price) / p.originalPrice!) * 100)
+              : 0;
+            const savedAmount = hasDiscount ? p.originalPrice! - p.price : 0;
             const badges = [
               pf.qrAttendance ? 'حضور QR' : null,
               pf.whatsappAlerts ? 'تنبيهات واتساب' : null,
@@ -151,10 +156,34 @@ export function MyPlanSection({
                   selected?.id === p.id ? 'border-[#10B981] bg-[#10B981]/5' : 'border-slate-200 dark:border-[#243447]'
                 }`}
               >
+                {hasDiscount || p.offerLabel ? (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="px-2.5 py-0.5 rounded-full bg-gradient-to-l from-amber-500 to-orange-500 text-white text-[10px] font-black shadow-xs">
+                      🔥 {p.offerLabel || `خصم ${discountPct.toLocaleString('ar-EG')}%`}
+                    </span>
+                    {p.offerLabel && hasDiscount ? (
+                      <span className="px-2 py-0.5 rounded-full bg-[#ECFDF5] dark:bg-[#0B352A] text-[#047857] dark:text-[#34D399] text-[10px] font-black">
+                        وفر {discountPct.toLocaleString('ar-EG')}%
+                      </span>
+                    ) : null}
+                  </div>
+                ) : null}
                 <div className="font-black text-sm">{p.name}</div>
-                <div className="text-2xl font-black text-[#10B981]">
-                  {p.price.toLocaleString('ar-EG')} <span className="text-xs text-slate-500">{p.currency}</span>
+                <div className="flex flex-wrap items-baseline gap-2">
+                  <div className="text-2xl font-black text-[#10B981]">
+                    {p.price.toLocaleString('ar-EG')} <span className="text-xs text-slate-500">{p.currency}</span>
+                  </div>
+                  {hasDiscount ? (
+                    <span className="text-xs font-bold text-slate-400 dark:text-slate-500 line-through">
+                      بدلاً من {p.originalPrice!.toLocaleString('ar-EG')} {p.currency}
+                    </span>
+                  ) : null}
                 </div>
+                {savedAmount > 0 ? (
+                  <div className="inline-block px-2 py-0.5 rounded-lg bg-[#ECFDF5] dark:bg-[#0B352A] text-[#047857] dark:text-[#34D399] text-[10px] font-extrabold">
+                    توفير {savedAmount.toLocaleString('ar-EG')} {p.currency}
+                  </div>
+                ) : null}
                 <div className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
                   الطلاب: {p.maxStudents != null ? p.maxStudents.toLocaleString('ar-EG') : 'بلا حد'} • المساعدون:{' '}
                   {p.maxAssistants != null ? p.maxAssistants.toLocaleString('ar-EG') : 'بلا حد'}
@@ -180,8 +209,15 @@ export function MyPlanSection({
 
       {selected ? (
         <div className={`${card} space-y-4`}>
-          <h3 className="font-bold text-sm">
-            الدفع: {selected.name} — {selected.price.toLocaleString('ar-EG')} {selected.currency}
+          <h3 className="font-bold text-sm flex flex-wrap items-center gap-2">
+            <span>
+              الدفع: {selected.name} — {selected.price.toLocaleString('ar-EG')} {selected.currency}
+            </span>
+            {selected.originalPrice && selected.originalPrice > selected.price ? (
+              <span className="text-xs text-slate-400 dark:text-slate-500 line-through font-bold">
+                بدلاً من {selected.originalPrice.toLocaleString('ar-EG')} {selected.currency}
+              </span>
+            ) : null}
           </h3>
           <div className="grid md:grid-cols-2 gap-3 text-xs">
             {s.instapay ? (

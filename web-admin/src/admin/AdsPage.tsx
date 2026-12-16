@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { compressImage, compressionNote } from '../lib/imageCompress';
+import { compressImage, compressionNote } from '../lib/imageCompressor';
 import {
   Eye,
   Image as ImageIcon,
@@ -216,7 +216,7 @@ function AdEditorModal({
               </button>
             </div>
           </div>
-          <div className={previewDevice === 'mobile' ? 'max-w-[320px] mx-auto' : 'w-full'}>
+          <div className={previewDevice === 'mobile' ? 'max-w-[360px] mx-auto w-full' : 'w-full'}>
             <AdBannerVisual
               ad={{
                 bannerMode,
@@ -271,7 +271,7 @@ function AdEditorModal({
                   const f = e.target.files?.[0];
                   if (!f) return;
                   try {
-                    const r = await compressImage(f, { maxChars: 290_000, maxSide: 1400 });
+                    const r = await compressImage(f, 'adBanner');
                     setImageUrl(r.dataUrl);
                     setImgNote(compressionNote(r));
                     setErr(null);

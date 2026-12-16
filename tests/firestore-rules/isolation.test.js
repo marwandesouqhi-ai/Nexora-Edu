@@ -48,6 +48,8 @@ before(async () => {
     await staff('AFULL', true, { canScanQr: true, canManageStudents: true, canManageSubscriptions: true, canSendGroupMessages: true });
     await staff('AOFF', false, { canScanQr: true, canManageStudents: true, canManageSubscriptions: true });
     await staff('ASCAN', true, { canScanQr: true });
+    await d.collection('students').doc('S1').set({ teacherId: 'T1' }, { merge: true });
+    await d.collection('student_codes').doc('STU-S1').set({ teacherId: 'T1', studentId: 'S1' });
     await d.collection('portal_cards').doc(HASH).set({ teacherId: 'T1', studentId: 'S1', studentCode: 'STU-S1', studentName: 'ط', updatedAt: t });
     await d.collection('platform_payments').doc('P1').set({ invoiceNo: 'INV', workspaceCode: 'W', teacherName: 'م', amount: 1, method: 'CASH', createdAt: t });
     await d.collection('plan_requests').doc('R1').set({ teacherId: 'T1', workspaceCode: 'W', teacherName: 'م', planId: 'p', planName: 'P', amount: 1, currency: 'ج.م', method: 'INSTAPAY', reference: 'r', status: 'PENDING', createdAt: t, updatedAt: t });

@@ -47,9 +47,9 @@ export function generateCode(prefix: 'TCH' | 'AST' | 'STU' | 'PAR'): string {
   return `${prefix}-${out}`;
 }
 
-export function buildStudentQrPayload(student: Student): string {
-  const uidPart = student.studentUid && student.studentUid.trim() ? student.studentUid.trim() : 'PENDING';
-  return `FASLY_QR|v1|sid=${student.id}|tid=${student.teacherId}|uid=${uidPart}|code=${student.joinCode}`;
+/** Internal ids only: a phone camera learns nothing usable, and only a signed-in workspace can resolve them. */
+export function buildStudentQrPayload(student: Pick<Student, 'id' | 'teacherId'>): string {
+  return `FASLY_QR|v1|sid=${student.id}|tid=${student.teacherId}`;
 }
 
 export interface ParsedFaslyQr {
@@ -104,6 +104,14 @@ export function safeHttpsUrl(raw: string | null | undefined): string | null {
   }
 }
 
+/** Prevents Excel/CSV formula injection when cells start with =, +, -, @, tab, or CR. */
+export function sanitizeSpreadsheetCell(value: string | number | null | undefined): string | number {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : 0;
+  const str = String(value ?? '');
+  if (/^[\t\r\n ]*[=+\-@]/.test(str)) return `'${str}`;
+  return str;
+}
+
 export async function exportXlsx(
   filename: string,
   headers: string[],
@@ -113,8 +121,8 @@ export async function exportXlsx(
   const ExcelJS = (await import('exceljs')).default;
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet(sheetName.slice(0, 31), { views: [{ rightToLeft: true, state: 'frozen', ySplit: 1 }] });
-  ws.addRow(headers);
-  rows.forEach((r) => ws.addRow(r.map((v) => (typeof v === 'number' ? v : String(v ?? '')))));
+  ws.addRow(headers.map(sanitizeSpreadsheetCell));
+  rows.forEach((r) => ws.addRow(r.map(sanitizeSpreadsheetCell)));
   const head = ws.getRow(1);
   head.font = { bold: true, color: { argb: 'FFFFFFFF' } };
   head.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF10B981' } };
@@ -137,67 +145,73 @@ export async function exportXlsx(
   URL.revokeObjectURL(link.href);
 }
 
-export async function downloadStudentQrCardPng(student: Student): Promise<void> {
-  const payload = buildStudentQrPayload(student);
-  const qrDataUrl = await QRCode.toDataURL(payload, {
-    width: 360,
-    margin: 2,
+export type StudentCardData = Pick<Student, 'id' | 'teacherId' | 'joinCode' | 'fullName' | 'teacherName' | 'gradeLevel' | 'groupName'> & {
+  subject?: string;
+};
+
+/** The printable / downloadable student card, as a PNG data URL. */
+export async function renderStudentCardPng(student: StudentCardData): Promise<string> {
+  const qrDataUrl = await QRCode.toDataURL(buildStudentQrPayload(student), {
+    width: 560,
+    margin: 1,
     color: { dark: '#0F172A', light: '#FFFFFF' },
   });
-
-  const canvas = document.createElement('canvas');
-  canvas.width = 560;
-  canvas.height = 700;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-
-  // NexoraEDU Dark Card Background
-  ctx.fillStyle = '#0F172A';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-  // Top Emerald Banner
-  const grad = ctx.createLinearGradient(0, 0, canvas.width, 130);
-  grad.addColorStop(0, '#10B981');
-  grad.addColorStop(1, '#059669');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, canvas.width, 120);
-
-  ctx.fillStyle = '#FFFFFF';
-  ctx.textAlign = 'center';
-  ctx.font = 'bold 30px Cairo, sans-serif';
-  ctx.fillText('NexoraEDU • بطاقة الطالب', canvas.width / 2, 56);
-  ctx.font = '600 18px Cairo, sans-serif';
-  ctx.fillStyle = '#D1FAE5';
-  ctx.fillText(withTitle(student.teacherName), canvas.width / 2, 92);
-
-  // White QR container
-  ctx.fillStyle = '#FFFFFF';
-  ctx.beginPath();
-  ctx.roundRect(100, 155, 360, 360, 24);
-  ctx.fill();
-
+  await document.fonts?.ready;
   const img = new Image();
-  await new Promise<void>((resolve) => {
+  await new Promise<void>((resolve, reject) => {
     img.onload = () => resolve();
+    img.onerror = () => reject(new Error('qr'));
     img.src = qrDataUrl;
   });
-  ctx.drawImage(img, 115, 170, 330, 330);
 
-  // Student info
-  ctx.fillStyle = '#F8FAFC';
-  ctx.font = 'bold 26px Cairo, sans-serif';
-  ctx.fillText(student.fullName, canvas.width / 2, 565);
+  const W = 720;
+  const H = 1080;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('canvas');
+  const box = (x: number, y: number, w: number, h: number, r: number, fill: string | CanvasGradient) => {
+    ctx.fillStyle = fill;
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, r);
+    ctx.fill();
+  };
+  const text = (value: string, y: number, size: number, color: string, weight = 700) => {
+    ctx.fillStyle = color;
+    ctx.font = `${weight} ${size}px Cairo, sans-serif`;
+    ctx.fillText(value, W / 2, y, W - 100);
+  };
 
-  ctx.fillStyle = '#34D399';
-  ctx.font = 'bold 20px Cairo, sans-serif';
-  ctx.fillText(`${student.gradeLevel} • ${student.groupName}`, canvas.width / 2, 605);
+  ctx.direction = 'rtl';
+  ctx.textAlign = 'center';
+  box(0, 0, W, H, 0, '#F1F5F9');
+  box(24, 24, W - 48, H - 48, 40, '#FFFFFF');
+  const grad = ctx.createLinearGradient(24, 24, W - 24, 250);
+  grad.addColorStop(0, '#10B981');
+  grad.addColorStop(1, '#06B6D4');
+  box(24, 24, W - 48, 230, 40, grad);
+  text('NexoraEDU', 105, 46, '#FFFFFF', 900);
+  text('بطاقة حضور الطالب', 155, 26, '#ECFDF5');
+  text(`${withTitle(student.teacherName)}${student.subject ? ` — ${student.subject}` : ''}`, 212, 28, '#FFFFFF');
 
-  ctx.fillStyle = '#94A3B8';
-  ctx.font = 'bold 22px monospace';
-  ctx.fillText(`كود الطالب: ${student.joinCode}`, canvas.width / 2, 650);
+  text(student.fullName, 335, 44, '#0F172A', 900);
+  text(`${student.gradeLevel} • ${student.groupName}`, 388, 27, '#059669');
 
+  box(130, 425, 460, 460, 28, '#10B981');
+  box(136, 431, 448, 448, 24, '#FFFFFF');
+  ctx.drawImage(img, 160, 455, 400, 400);
+
+  text('اعرض الرمز للمدرس أو المساعد في الحصة', 940, 24, '#64748B');
+  box(190, 970, 340, 56, 28, '#F1F5F9');
+  ctx.direction = 'ltr';
+  text(student.joinCode, 1008, 28, '#334155');
+  return canvas.toDataURL('image/png');
+}
+
+export async function downloadStudentQrCardPng(student: StudentCardData): Promise<void> {
   const link = document.createElement('a');
   link.download = `NexoraEDU_QR_${student.joinCode}.png`;
-  link.href = canvas.toDataURL('image/png');
+  link.href = await renderStudentCardPng(student);
   link.click();
 }

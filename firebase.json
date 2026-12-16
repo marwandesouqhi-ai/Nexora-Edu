@@ -6,6 +6,9 @@
       "indexes": "firestore.indexes.json"
     }
   ],
+  "storage": {
+    "rules": "storage.rules"
+  },
   "emulators": {
     "auth": {
       "host": "127.0.0.1",
@@ -35,7 +38,27 @@
             { "key": "X-Frame-Options", "value": "DENY" },
             { "key": "X-Content-Type-Options", "value": "nosniff" },
             { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
-            { "key": "Permissions-Policy", "value": "geolocation=(), microphone=(), camera=(self)" }
+            { "key": "Permissions-Policy", "value": "geolocation=(), microphone=(), camera=(self)" },
+            { "key": "Strict-Transport-Security", "value": "max-age=31536000; includeSubDomains" },
+            { "key": "Content-Security-Policy", "value": "default-src 'self'; script-src 'self' 'unsafe-inline' https://apis.google.com https://www.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https://nexora-edu-app.web.app https://nexora-edu-admin.web.app https://*.googleapis.com https://*.firebaseio.com https://*.cloudfunctions.net https://*.a.run.app https://fcmregistrations.googleapis.com https://firebaseinstallations.googleapis.com wss://*.firebaseio.com; worker-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'" }
+          ]
+        },
+        {
+          "source": "/",
+          "headers": [
+            { "key": "Cache-Control", "value": "no-cache" }
+          ]
+        },
+        {
+          "source": "/index.html",
+          "headers": [
+            { "key": "Cache-Control", "value": "no-cache" }
+          ]
+        },
+        {
+          "source": "/favicon*",
+          "headers": [
+            { "key": "Access-Control-Allow-Origin", "value": "https://nexora-edu-admin.web.app" }
           ]
         }
       ],
@@ -61,7 +84,21 @@
             { "key": "X-Frame-Options", "value": "DENY" },
             { "key": "X-Content-Type-Options", "value": "nosniff" },
             { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
-            { "key": "Permissions-Policy", "value": "geolocation=(), microphone=(), camera=(self)" }
+            { "key": "Permissions-Policy", "value": "geolocation=(), microphone=(), camera=(self)" },
+            { "key": "Strict-Transport-Security", "value": "max-age=31536000; includeSubDomains" },
+            { "key": "Content-Security-Policy", "value": "default-src 'self'; script-src 'self' 'unsafe-inline' https://apis.google.com https://www.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https://nexora-edu-app.web.app https://nexora-edu-admin.web.app https://*.googleapis.com https://*.firebaseio.com https://*.cloudfunctions.net https://*.a.run.app https://fcmregistrations.googleapis.com https://firebaseinstallations.googleapis.com wss://*.firebaseio.com; worker-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'" }
+          ]
+        },
+        {
+          "source": "/",
+          "headers": [
+            { "key": "Cache-Control", "value": "no-cache" }
+          ]
+        },
+        {
+          "source": "/index.html",
+          "headers": [
+            { "key": "Cache-Control", "value": "no-cache" }
           ]
         }
       ],
