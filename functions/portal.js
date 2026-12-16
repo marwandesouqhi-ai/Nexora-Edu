@@ -1,0 +1,155 @@
+'use strict';
+/**
+ * Portal-card sync logic (pure, takes a Firestore instance so it can be unit-tested on the emulator).
+ *
+ * MUST stay byte-compatible with web/src/lib/portalApi.ts:
+ *   proofId = SHA-256("nexora-portal:" + CODE + ":" + last10Digits(phone)) as lowercase hex
+ *   phones are AES-256-GCM "enc:v1:<ivB64>:<ctB64>" (WebCrypto layout: ciphertext || 16-byte tag)
+ */
+const nodeCrypto = require('node:crypto');
+const { FieldValue } = require('firebase-admin/firestore');
+
+const ENC_PREFIX = 'enc:v1:';
+const AR_DIGITS = '٠١٢٣٤٥٦٧٨٩';
+const FA_DIGITS = '۰۱۲۳۴۵۶۷۸۹';
+const DAY_AR = { SAT: 'السبت', SUN: 'الأحد', MON: 'الاثنين', TUE: 'الثلاثاء', WED: 'الأربعاء', THU: 'الخميس', FRI: 'الجمعة' };
+
+function normalizePhone(raw) {
+  if (!raw || typeof raw !== 'string') return null;
+  const digits = raw
+    .replace(/[٠-٩]/g, (d) => String(AR_DIGITS.indexOf(d)))
+    .replace(/[۰-۹]/g, (d) => String(FA_DIGITS.indexOf(d)))
+    .replace(/\D/g, '');
+  return digits.length >= 10 ? digits.slice(-10) : null;
+}
+
+function proofId(code, phone) {
+  const p = normalizePhone(phone);
+  if (!p || !code) return null;
+  return nodeCrypto.createHash('sha256').update(`nexora-portal:${String(code).trim().toUpperCase()}:${p}`).digest('hex');
+}
+
+function decrypt(value, keyBuf) {
+  if (!value || typeof value !== 'string') return null;
+  if (!value.startsWith(ENC_PREFIX)) return value;
+  if (!keyBuf) return null;
+  try {
+    const [ivB64, ctB64] = value.slice(ENC_PREFIX.length).split(':');
+    const iv = Buffer.from(ivB64, 'base64');
+    const all = Buffer.from(ctB64, 'base64');
+    const tag = all.subarray(all.length - 16);
+    const ct = all.subarray(0, all.length - 16);
+    const d = nodeCrypto.createDecipheriv('aes-256-gcm', keyBuf, iv);
+    d.setAuthTag(tag);
+    return Buffer.concat([d.update(ct), d.final()]).toString('utf8');
+  } catch {
+    return null;
+  }
+}
+
+async function workspaceKey(db, teacherId) {
+  const snap = await db.collection('workspace_keys').doc(teacherId).get();
+  if (!snap.exists) return null;
+  const buf = Buffer.from(String(snap.data().keyMaterial || '').trim(), 'base64');
+  return buf.length === 32 ? buf : null;
+}
+
+/** All portal proof ids a student is reachable under (student phone + guardian phone). */
+async function proofIdsFor(db, student) {
+  const key = student.encrypted || String(student.phone || '').startsWith(ENC_PREFIX) || String(student.guardianPhone || '').startsWith(ENC_PREFIX)
+    ? await workspaceKey(db, student.teacherId)
+    : null;
+  const ids = [student.phone, student.guardianPhone]
+    .map((p) => decrypt(p, key))
+    .map((p) => proofId(student.joinCode, p))
+    .filter(Boolean);
+  return Array.from(new Set(ids));
+}
+
+async function buildCard(db, studentId, student) {
+  const tid = student.teacherId;
+  const [subsSnap, examsSnap, attSnap, schedSnap] = await Promise.all([
+    db.collection('subscriptions').where('teacherId', '==', tid).where('studentId', '==', studentId).orderBy('monthKey', 'desc').limit(24).get(),
+    db.collection('exam_results').where('teacherId', '==', tid).where('studentId', '==', studentId).orderBy('createdAt', 'desc').limit(50).get(),
+    db.collection('attendance').where('teacherId', '==', tid).where('studentId', '==', studentId).orderBy('dateKey', 'desc').limit(120).get(),
+    db.collection('class_schedules').where('teacherId', '==', tid).limit(50).get(),
+  ]);
+
+  const subs = {};
+  subsSnap.forEach((d) => { const s = d.data(); subs[s.monthKey] = subEntry(s); });
+  const attendance = {};
+  attSnap.forEach((d) => { const a = d.data(); attendance[a.dateKey] = attEntry(a); });
+  const exams = {};
+  examsSnap.forEach((d) => { exams[d.id] = examEntry(d.data()); });
+  const schedule = schedSnap.docs
+    .map((d) => d.data())
+    .filter((s) => s.groupName === student.groupName)
+    .map((s) => `${DAY_AR[s.dayOfWeek] || s.dayOfWeek} ${s.startTime}${s.location ? ` — ${s.location}` : ''}`);
+
+  return {
+    teacherId: tid,
+    studentId,
+    studentCode: student.joinCode,
+    studentName: student.fullName,
+    teacherName: student.teacherName || '',
+    subject: student.subject || '',
+    groupName: student.groupName || '',
+    gradeLevel: student.gradeLevel || '',
+    monthlyFee: Number(student.monthlyFee) || 0,
+    currency: student.currency || 'ج.م',
+    schedule,
+    subs,
+    attendance,
+    exams,
+    updatedAt: FieldValue.serverTimestamp(),
+  };
+}
+
+const subEntry = (s) => ({ amount: Number(s.amount) || 0, paid: Number(s.paidAmount) || 0, status: s.status, paidDate: s.paidDateLabel ?? null });
+const attEntry = (a) => ({ status: a.status, checkIn: a.checkInTime ?? null, checkOut: a.checkOutTime ?? null });
+const examEntry = (e) => ({ title: e.examTitle, score: Number(e.score) || 0, max: Number(e.maxScore) || 100, date: e.examDateLabel ?? '' });
+
+const STUDENT_FIELDS = ['fullName', 'groupName', 'gradeLevel', 'phone', 'guardianPhone', 'monthlyFee', 'teacherName', 'subject', 'joinCode', 'currency'];
+const sameStudent = (a, b) => STUDENT_FIELDS.every((f) => (a?.[f] ?? null) === (b?.[f] ?? null));
+
+/** Student created / edited / deleted → (re)build its cards, drop cards of removed phone numbers. */
+async function syncStudent(db, studentId, before, after) {
+  const live = after && after.isDeleted !== true ? after : null; // soft delete = delete
+  if (before && live && before.isDeleted !== true && sameStudent(before, live)) return { skipped: true };
+  const oldIds = before ? await proofIdsFor(db, before) : [];
+  const newIds = live ? await proofIdsFor(db, live) : [];
+  const stale = oldIds.filter((id) => !newIds.includes(id));
+  await Promise.all(stale.map((id) => db.collection('portal_cards').doc(id).delete()));
+  if (live && newIds.length) {
+    const card = await buildCard(db, studentId, live);
+    await Promise.all(newIds.map((id) => db.collection('portal_cards').doc(id).set(card)));
+  }
+  return { written: newIds.length, deleted: stale.length };
+}
+
+/** A child record (attendance / payment / exam) changed → patch (or lazily create) the student's cards. */
+async function patchStudentCards(db, studentId, patch) {
+  const snap = await db.collection('students').doc(studentId).get();
+  if (!snap.exists || snap.data().isDeleted === true) return { written: 0 };
+  const student = snap.data();
+  const ids = await proofIdsFor(db, student);
+  let full = null;
+  for (const id of ids) {
+    const ref = db.collection('portal_cards').doc(id);
+    try {
+      await ref.update({ ...patch, updatedAt: FieldValue.serverTimestamp() });
+    } catch (e) {
+      if (e && (e.code === 5 || /NOT_FOUND/.test(String(e.message)))) {
+        full = full || (await buildCard(db, studentId, student));
+        await ref.set(full);
+      } else {
+        throw e;
+      }
+    }
+  }
+  return { written: ids.length };
+}
+
+module.exports = {
+  normalizePhone, proofId, decrypt, proofIdsFor, buildCard, syncStudent, patchStudentCards, subEntry, attEntry, examEntry, sameStudent,
+};

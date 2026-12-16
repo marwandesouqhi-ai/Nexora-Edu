@@ -1,0 +1,96 @@
+// Run: firebase emulators:exec --only firestore "node --test functions/test"
+const { test, before } = require('node:test');
+const assert = require('node:assert');
+const nodeCrypto = require('node:crypto');
+const { initializeApp } = require('firebase-admin/app');
+const { getFirestore } = require('firebase-admin/firestore');
+const P = require('../portal');
+
+const DB_ID = 'ai-studio-android-0f4a4d9e-9e81-4fe3-aa3f-f5b62e722633';
+let db;
+before(() => {
+  if (!process.env.FIRESTORE_EMULATOR_HOST) throw new Error('Run inside the Firestore emulator');
+  initializeApp({ projectId: 'gen-lang-client-0125290990' });
+  db = getFirestore(DB_ID);
+});
+
+const sha = (s) => nodeCrypto.createHash('sha256').update(s).digest('hex');
+const student = (o = {}) => ({ teacherId: 'T1', teacherName: 'أ. أحمد', subject: 'فيزياء', fullName: 'علي', gradeLevel: '3ث', groupName: 'أ', phone: '0100 000 0001', guardianPhone: '٠١٢٠٠٠٠٠٠٠٢', monthlyFee: 100, currency: 'ج.م', joinCode: 'STU-ABCDE', ...o });
+
+test('hash is SHA-256("nexora-portal:CODE:last10") and folds Arabic digits', () => {
+  assert.equal(P.proofId('stu-abcde', '01000000001'), sha('nexora-portal:STU-ABCDE:1000000001'));
+  assert.equal(P.proofId('STU-ABCDE', '٠١٢٠٠٠٠٠٠٠٢'), sha('nexora-portal:STU-ABCDE:1200000002'));
+  assert.equal(P.proofId('STU-ABCDE', '123'), null);
+});
+
+test('student create builds cards for student + guardian; phone change swaps hash', async () => {
+  const s1 = student();
+  await db.collection('students').doc('S1').set(s1);
+  await db.collection('subscriptions').add({ teacherId: 'T1', studentId: 'S1', monthKey: '2026-12', amount: 100, paidAmount: 100, status: 'PAID', paidDateLabel: '2026-12-01' });
+  await db.collection('class_schedules').add({ teacherId: 'T1', groupName: 'أ', dayOfWeek: 'SAT', startTime: '16:00', location: 'قاعة 1' });
+  await P.syncStudent(db, 'S1', null, s1);
+  const hStu = P.proofId('STU-ABCDE', s1.phone), hPar = P.proofId('STU-ABCDE', s1.guardianPhone);
+  const c = (await db.collection('portal_cards').doc(hStu).get()).data();
+  assert.equal(c.studentName, 'علي');
+  assert.equal(c.subs['2026-12'].paid, 100);
+  assert.deepEqual(c.schedule, ['السبت 16:00 — قاعة 1']);
+  assert.ok((await db.collection('portal_cards').doc(hPar).get()).exists);
+
+  const s2 = { ...s1, phone: '01555555555' };
+  await db.collection('students').doc('S1').set(s2);
+  await P.syncStudent(db, 'S1', s1, s2);
+  assert.equal((await db.collection('portal_cards').doc(hStu).get()).exists, false, 'old hash deleted');
+  assert.ok((await db.collection('portal_cards').doc(P.proofId('STU-ABCDE', s2.phone)).get()).exists, 'new hash created');
+  assert.ok((await db.collection('portal_cards').doc(hPar).get()).exists, 'guardian card untouched');
+});
+
+test('child patches update the card; delete removes the entry; missing card is rebuilt', async () => {
+  const h = P.proofId('STU-ABCDE', '01555555555');
+  await P.patchStudentCards(db, 'S1', { 'attendance.2026-12-15': P.attEntry({ status: 'ABSENT' }) });
+  let c = (await db.collection('portal_cards').doc(h).get()).data();
+  assert.equal(c.attendance['2026-12-15'].status, 'ABSENT');
+  await P.patchStudentCards(db, 'S1', { 'exams.E1': P.examEntry({ examTitle: 'نصف الترم', score: 45, maxScore: 50, examDateLabel: '2026-12-10' }) });
+  c = (await db.collection('portal_cards').doc(h).get()).data();
+  assert.equal(c.exams.E1.score, 45);
+  await P.patchStudentCards(db, 'S1', { 'attendance.2026-12-15': require('firebase-admin/firestore').FieldValue.delete() });
+  c = (await db.collection('portal_cards').doc(h).get()).data();
+  assert.equal(c.attendance['2026-12-15'], undefined);
+  await db.collection('portal_cards').doc(h).delete();
+  await P.patchStudentCards(db, 'S1', { 'subs.2027-01': P.subEntry({ amount: 100, paidAmount: 0, status: 'UNPAID' }) });
+  assert.ok((await db.collection('portal_cards').doc(h).get()).exists, 'lazily rebuilt');
+});
+
+test('encrypted phones are decrypted with the workspace key (WebCrypto-compatible)', async () => {
+  const key = nodeCrypto.randomBytes(32);
+  await db.collection('workspace_keys').doc('T9').set({ keyMaterial: key.toString('base64') });
+  const ck = await globalThis.crypto.subtle.importKey('raw', key, 'AES-GCM', false, ['encrypt']);
+  const iv = nodeCrypto.randomBytes(12);
+  const ct = Buffer.from(await globalThis.crypto.subtle.encrypt({ name: 'AES-GCM', iv, tagLength: 128 }, ck, new TextEncoder().encode('01099999999')));
+  const enc = `enc:v1:${iv.toString('base64')}:${ct.toString('base64')}`;
+  const s = student({ teacherId: 'T9', phone: enc, guardianPhone: null, encrypted: true, joinCode: 'STU-ZZZZZ' });
+  const ids = await P.proofIdsFor(db, s);
+  assert.deepEqual(ids, [P.proofId('STU-ZZZZZ', '01099999999')]);
+});
+
+test('student delete removes cards; no-op edits are skipped', async () => {
+  const s2 = student({ phone: '01555555555' });
+  assert.deepEqual(await P.syncStudent(db, 'S1', s2, { ...s2 }), { skipped: true });
+  await P.syncStudent(db, 'S1', s2, null);
+  assert.equal((await db.collection('portal_cards').doc(P.proofId('STU-ABCDE', '01555555555')).get()).exists, false);
+  assert.equal((await db.collection('portal_cards').doc(P.proofId('STU-ABCDE', student().guardianPhone)).get()).exists, false);
+});
+
+test('soft delete removes the cards and a later child event does not bring them back', async () => {
+  const s = student({ joinCode: 'STU-SOFTD' });
+  const ref = db.collection('students').doc('S7');
+  await ref.set(s);
+  await P.syncStudent(db, 'S7', null, s);
+  const h = P.proofId('STU-SOFTD', s.phone);
+  assert.ok((await db.collection('portal_cards').doc(h).get()).exists);
+
+  const gone = { ...s, isDeleted: true };
+  await ref.set(gone);
+  await P.syncStudent(db, 'S7', s, gone);
+  await P.patchStudentCards(db, 'S7', { 'attendance.2026-12-15': P.attEntry({ status: 'ABSENT' }) });
+  assert.equal((await db.collection('portal_cards').doc(h).get()).exists, false);
+});

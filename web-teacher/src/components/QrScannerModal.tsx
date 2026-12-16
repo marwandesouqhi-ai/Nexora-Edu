@@ -1,0 +1,165 @@
+import { useEffect, useRef, useState } from 'react';
+import { Html5Qrcode } from 'html5-qrcode';
+import { Camera, X, CheckCircle2, AlertTriangle } from 'lucide-react';
+import { parseFaslyQrPayload, type ParsedFaslyQr } from '../lib/utils';
+
+interface QrScannerModalProps {
+  workspaceTeacherId: string;
+  onScanSuccess: (parsed: ParsedFaslyQr) => Promise<string>;
+  onClose: () => void;
+}
+
+export function QrScannerModal({
+  workspaceTeacherId,
+  onScanSuccess,
+  onClose,
+}: QrScannerModalProps) {
+  const [manualInput, setManualInput] = useState('');
+  const [statusMsg, setStatusMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const scannerRef = useRef<Html5Qrcode | null>(null);
+  const lastCodeRef = useRef<string>('');
+
+  const handleDecoded = async (rawText: string) => {
+    if (busy || rawText === lastCodeRef.current) return;
+    lastCodeRef.current = rawText;
+    setTimeout(() => {
+      lastCodeRef.current = '';
+    }, 2500);
+
+    const parsed = parseFaslyQrPayload(rawText);
+    if (!parsed) {
+      setStatusMsg({ type: 'err', text: 'صيغة QR غير صالحة لتطبيق NexoraEDU' });
+      return;
+    }
+    if (parsed.teacherId !== workspaceTeacherId) {
+      setStatusMsg({
+        type: 'err',
+        text: 'مرفوض: هذا الطالب يتبع لمساحة معلم آخر (عزل تام للمساحات)',
+      });
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const msg = await onScanSuccess(parsed);
+      setStatusMsg({ type: 'ok', text: msg });
+    } catch (e) {
+      setStatusMsg({
+        type: 'err',
+        text: e instanceof Error ? e.message : 'تعذر تسجيل الحضور',
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // the camera callback is registered once, so it must reach the latest handler through a ref
+  const decodeRef = useRef(handleDecoded);
+  decodeRef.current = handleDecoded;
+
+  useEffect(() => {
+    let cancelled = false;
+    let started = false;
+    const scanner = new Html5Qrcode('nexora-qr-reader');
+    scannerRef.current = scanner;
+
+    scanner
+      .start(
+        { facingMode: 'environment' },
+        { fps: 10, qrbox: { width: 220, height: 220 } },
+        (decodedText) => {
+          void decodeRef.current(decodedText);
+        },
+        () => {}
+      )
+      .then(() => {
+        started = true;
+        if (cancelled) {
+          scanner
+            .stop()
+            .then(() => scanner.clear())
+            .catch(() => {});
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setStatusMsg({
+            type: 'err',
+            text: 'تعذر فتح الكاميرا — يمكنك لصق كود QR يدوياً بالأسفل.',
+          });
+        }
+      });
+
+    return () => {
+      cancelled = true;
+      if (started && scanner.isScanning) {
+        scanner
+          .stop()
+          .then(() => scanner.clear())
+          .catch(() => {});
+      }
+    };
+  }, []);
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+      <div className="w-full max-w-md bg-white dark:bg-[#131D27] rounded-3xl border border-slate-200 dark:border-[#243447] overflow-hidden shadow-2xl">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 dark:border-[#243447]">
+          <div className="flex items-center gap-2 font-bold text-slate-900 dark:text-white">
+            <Camera className="w-5 h-5 text-[#10B981]" />
+            <span>ماسح QR للحضور والانصراف</span>
+          </div>
+          <button
+            onClick={onClose}
+            aria-label="إغلاق الماسح"
+            className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-[#1B2836] text-slate-500"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <div className="p-5 space-y-4">
+          <div
+            id="nexora-qr-reader"
+            className="w-full rounded-2xl overflow-hidden bg-slate-900 min-h-[240px]"
+          />
+
+          {statusMsg ? (
+            <div
+              className={`p-3 rounded-xl text-xs font-bold flex items-center gap-2 ${
+                statusMsg.type === 'ok'
+                  ? 'bg-emerald-50 dark:bg-[#0B352A] text-emerald-700 dark:text-emerald-300'
+                  : 'bg-red-50 dark:bg-[#3D161E] text-red-700 dark:text-red-300'
+              }`}
+            >
+              {statusMsg.type === 'ok' ? (
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+              ) : (
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+              )}
+              <span>{statusMsg.text}</span>
+            </div>
+          ) : null}
+
+          <div className="flex gap-2">
+            <input
+              type="text"
+              value={manualInput}
+              onChange={(e) => setManualInput(e.target.value)}
+              placeholder="أو الصق كود البطاقة هنا"
+              className="flex-1 px-3 py-2 rounded-xl border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#1B2836] text-xs text-slate-900 dark:text-white"
+            />
+            <button
+              onClick={() => handleDecoded(manualInput)}
+              disabled={!manualInput.trim() || busy}
+              className="px-4 py-2 rounded-xl bg-[#10B981] text-white text-xs font-bold disabled:opacity-50"
+            >
+              تحقق
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

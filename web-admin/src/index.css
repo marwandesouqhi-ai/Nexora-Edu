@@ -1,0 +1,29 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* NexoraEDU brand palette (component classes use the same hex values) */
+:root {
+  --nx-primary: #10B981;
+  --nx-primary-strong: #059669;
+  --nx-accent: #06B6D4;
+  --nx-dark-bg: #0D1318;
+}
+
+@layer base {
+  html {
+    overflow-x: clip;
+    scrollbar-gutter: stable;
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    font-family: 'Cairo', system-ui, -apple-system, sans-serif;
+    overflow-x: clip;
+  }
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+}

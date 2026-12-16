@@ -1,0 +1,242 @@
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+  orderBy,
+} from 'firebase/firestore';
+import { db, PORTAL } from './firebase';
+import type { Student } from '../types/models';
+
+/**
+ * Student / parent portal read-model.
+ *
+ * Existing student data requires an authenticated teacher/assistant (and phones are AES-encrypted),
+ * so the portal cannot query `students` directly. Instead the teacher client publishes a small,
+ * PII-free snapshot to `portal_cards/{proofId}` where
+ *   proofId = SHA-256("nexora-portal:" + studentCode + ":" + last10DigitsOfPhone).
+ * Rules allow only a single `get` on that id (never `list`), so a card can only be opened by someone
+ * who knows BOTH the student code and a registered phone number.
+ */
+
+export interface PortalSub {
+  amount: number;
+  paid: number;
+  status: 'PAID' | 'PARTIAL' | 'UNPAID';
+  paidDate?: string | null;
+}
+export interface PortalAttendance {
+  status: string;
+  checkIn?: string | null;
+  checkOut?: string | null;
+}
+export interface PortalExam {
+  title: string;
+  score: number;
+  max: number;
+  date: string;
+}
+export interface PortalCard {
+  teacherId: string;
+  studentId: string;
+  studentCode: string;
+  studentName: string;
+  teacherName?: string;
+  subject?: string;
+  groupName?: string;
+  gradeLevel?: string;
+  monthlyFee?: number;
+  currency?: string;
+  schedule?: string[];
+  subs?: Record<string, PortalSub>;
+  attendance?: Record<string, PortalAttendance>;
+  exams?: Record<string, PortalExam>;
+  updatedAt?: { toDate?: () => Date } | null;
+}
+
+const AR_DIGITS = '٠١٢٣٤٥٦٧٨٩';
+const FA_DIGITS = '۰۱۲۳۴۵۶۷۸۹';
+
+/** Digits only, Arabic/Persian digits folded, last 10 digits (drops +20 / 0). null if too short. */
+export function normalizePhone(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const digits = raw
+    .replace(/[٠-٩]/g, (d) => String(AR_DIGITS.indexOf(d)))
+    .replace(/[۰-۹]/g, (d) => String(FA_DIGITS.indexOf(d)))
+    .replace(/\D/g, '');
+  return digits.length >= 10 ? digits.slice(-10) : null;
+}
+
+export async function proofId(code: string, phone: string): Promise<string | null> {
+  const p = normalizePhone(phone);
+  if (!p) return null;
+  const data = new TextEncoder().encode(`nexora-portal:${code.trim().toUpperCase()}:${p}`);
+  const buf = await crypto.subtle.digest('SHA-256', data);
+  return Array.from(new Uint8Array(buf))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+async function proofIdsFor(student: Pick<Student, 'joinCode' | 'phone' | 'guardianPhone'>): Promise<string[]> {
+  const ids = await Promise.all(
+    [student.phone, student.guardianPhone].map((p) => (p ? proofId(student.joinCode, p) : Promise.resolve(null)))
+  );
+  return Array.from(new Set(ids.filter((x): x is string => Boolean(x))));
+}
+
+export function portalLink(code: string): string {
+  const origin =
+    PORTAL === 'admin'
+      ? window.location.origin.replace('nexora-edu-admin', 'nexora-edu-app')
+      : window.location.origin;
+  return `${origin}/portal?c=${encodeURIComponent(code)}`;
+}
+
+export async function fetchPortalCard(id: string): Promise<PortalCard | null> {
+  const snap = await getDoc(doc(db, 'portal_cards', id));
+  return snap.exists() ? (snap.data() as PortalCard) : null;
+}
+
+const DAY_AR: Record<string, string> = {
+  SAT: 'السبت',
+  SUN: 'الأحد',
+  MON: 'الاثنين',
+  TUE: 'الثلاثاء',
+  WED: 'الأربعاء',
+  THU: 'الخميس',
+  FRI: 'الجمعة',
+};
+
+/**
+ * Build (or refresh) the student's portal card(s). Returns how many cards were written
+ * (0 = the student has no usable phone number, so no link can be issued).
+ * Sections the caller may not read are left untouched (merge write).
+ */
+export async function publishPortalCard(student: Student): Promise<number> {
+  const ids = await proofIdsFor(student);
+  if (ids.length === 0) return 0;
+  const tid = student.teacherId;
+
+  const [subsSnap, examsSnap, attSnap, schedSnap] = await Promise.all([
+    getDocs(
+      query(collection(db, 'subscriptions'), where('teacherId', '==', tid), where('studentId', '==', student.id), orderBy('monthKey', 'desc'), limit(24))
+    ).catch(() => null),
+    getDocs(
+      query(collection(db, 'exam_results'), where('teacherId', '==', tid), where('studentId', '==', student.id), orderBy('createdAt', 'desc'), limit(50))
+    ).catch(() => null),
+    getDocs(
+      query(collection(db, 'attendance'), where('teacherId', '==', tid), where('studentId', '==', student.id), orderBy('dateKey', 'desc'), limit(120))
+    ).catch(() => null),
+    getDocs(query(collection(db, 'class_schedules'), where('teacherId', '==', tid), limit(50))).catch(() => null),
+  ]);
+
+  const data: Record<string, unknown> = {
+    teacherId: tid,
+    studentId: student.id,
+    studentCode: student.joinCode,
+    studentName: student.fullName,
+    teacherName: student.teacherName,
+    subject: student.subject ?? '',
+    groupName: student.groupName,
+    gradeLevel: student.gradeLevel,
+    monthlyFee: student.monthlyFee,
+    currency: student.currency || 'ج.م',
+    updatedAt: serverTimestamp(),
+  };
+
+  if (schedSnap) {
+    data.schedule = schedSnap.docs
+      .map((d) => d.data())
+      .filter((s) => s.groupName === student.groupName)
+      .map((s) => `${DAY_AR[s.dayOfWeek as string] ?? s.dayOfWeek} ${s.startTime}${s.location ? ` — ${s.location}` : ''}`);
+  }
+  if (subsSnap) {
+    const subs: Record<string, PortalSub> = {};
+    subsSnap.docs.forEach((d) => {
+      const s = d.data();
+      subs[s.monthKey as string] = {
+        amount: Number(s.amount) || 0,
+        paid: Number(s.paidAmount) || 0,
+        status: s.status,
+        paidDate: s.paidDateLabel ?? null,
+      };
+    });
+    data.subs = subs;
+  }
+  if (attSnap) {
+    const attendance: Record<string, PortalAttendance> = {};
+    attSnap.docs.forEach((d) => {
+      const a = d.data();
+      attendance[a.dateKey as string] = {
+        status: a.status,
+        checkIn: a.checkInTime ?? null,
+        checkOut: a.checkOutTime ?? null,
+      };
+    });
+    data.attendance = attendance;
+  }
+  if (examsSnap) {
+    const exams: Record<string, PortalExam> = {};
+    examsSnap.docs.forEach((d) => {
+      const e = d.data();
+      exams[d.id] = {
+        title: e.examTitle,
+        score: Number(e.score) || 0,
+        max: Number(e.maxScore) || 100,
+        date: e.examDateLabel ?? '',
+      };
+    });
+    data.exams = exams;
+  }
+
+  await Promise.all(ids.map((id) => setDoc(doc(db, 'portal_cards', id), data, { merge: true })));
+  return ids.length;
+}
+
+/** Incremental best-effort update (dot-paths) of existing cards. Never throws. */
+export async function patchPortalCard(
+  student: Pick<Student, 'joinCode' | 'phone' | 'guardianPhone'>,
+  patch: Record<string, unknown>
+): Promise<void> {
+  try {
+    const ids = await proofIdsFor(student);
+    await Promise.all(
+      ids.map((id) =>
+        updateDoc(doc(db, 'portal_cards', id), { ...patch, updatedAt: serverTimestamp() }).catch(() => undefined)
+      )
+    );
+  } catch {
+    /* portal sync must never break the main write */
+  }
+}
+
+/** Remove cards that were issued under phone numbers the student no longer has. */
+export async function dropStalePortalCards(
+  before: Pick<Student, 'joinCode' | 'phone' | 'guardianPhone'>,
+  after: Pick<Student, 'joinCode' | 'phone' | 'guardianPhone'>
+): Promise<void> {
+  try {
+    const [oldIds, newIds] = await Promise.all([proofIdsFor(before), proofIdsFor(after)]);
+    await Promise.all(
+      oldIds.filter((id) => !newIds.includes(id)).map((id) => deleteDoc(doc(db, 'portal_cards', id)).catch(() => undefined))
+    );
+  } catch {
+    /* ignore */
+  }
+}
+
+export async function removePortalCards(student: Pick<Student, 'joinCode' | 'phone' | 'guardianPhone'>): Promise<void> {
+  try {
+    const ids = await proofIdsFor(student);
+    await Promise.all(ids.map((id) => deleteDoc(doc(db, 'portal_cards', id)).catch(() => undefined)));
+  } catch {
+    /* ignore */
+  }
+}

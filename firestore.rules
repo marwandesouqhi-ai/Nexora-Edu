@@ -28,11 +28,72 @@ service cloud.firestore {
       return ts is timestamp && ts <= request.time;
     }
 
-    // Bootstrapped Platform Owner verified by both email AND email_verified == true
+    // Platform Owner verified via Console/Admin-managed /platform_owners/{uid} OR existing verified PLATFORM_OWNER user doc
     function isPlatformOwner() {
+      let uPath = /databases/$(database)/documents/users/$(request.auth.uid);
       return isSignedIn() &&
-             request.auth.token.email == 'marwandesouqhi@gmail.com' &&
-             request.auth.token.email_verified == true;
+             (exists(/databases/$(database)/documents/platform_owners/$(request.auth.uid)) ||
+              (request.auth.token.email_verified == true &&
+               exists(uPath) &&
+               get(uPath).data.accountMode == 'PLATFORM_OWNER'));
+    }
+
+    function isActiveAdminMember(uid) {
+      let path = /databases/$(database)/documents/admin_team/$(uid);
+      return isSignedIn() &&
+             exists(path) &&
+             get(path).data.active == true;
+    }
+
+    function _adminTeamHasPerm(d, perm) {
+      return d.active == true &&
+             d.permissions is map &&
+             perm in d.permissions &&
+             d.permissions[perm] == true;
+    }
+
+    function _adminTeamHas2(d, p1, p2) {
+      return d.active == true &&
+             d.permissions is map &&
+             ((p1 in d.permissions && d.permissions[p1] == true) ||
+              (p2 in d.permissions && d.permissions[p2] == true));
+    }
+
+    function adminHasPerm(perm) {
+      return isSignedIn() &&
+             exists(/databases/$(database)/documents/admin_team/$(request.auth.uid)) &&
+             _adminTeamHasPerm(get(/databases/$(database)/documents/admin_team/$(request.auth.uid)).data, perm);
+    }
+
+    function isOwnerOrPerm(perm) {
+      return isPlatformOwner() || adminHasPerm(perm);
+    }
+
+    function adminCanManageTeacherOrBilling() {
+      let p = /databases/$(database)/documents/admin_team/$(request.auth.uid);
+      return isSignedIn() &&
+             exists(p) &&
+             _adminTeamHas2(
+               get(p).data,
+               'canManageTeachers',
+               'canManageBilling'
+             );
+    }
+
+    function adminCanReadWorkspaces() {
+      let path = /databases/$(database)/documents/admin_team/$(request.auth.uid);
+      return isSignedIn() &&
+             exists(path) &&
+             get(path).data.active == true &&
+             get(path).data.permissions is map &&
+             (get(path).data.permissions.get('canManageTeachers', false) == true ||
+              get(path).data.permissions.get('canManageBilling', false) == true ||
+              get(path).data.permissions.get('canViewOverview', false) == true ||
+              get(path).data.permissions.get('canViewReports', false) == true ||
+              get(path).data.permissions.get('canViewStatus', false) == true ||
+              get(path).data.permissions.get('canSendBroadcasts', false) == true ||
+              get(path).data.permissions.get('canManageSupport', false) == true ||
+              get(path).data.permissions.get('canViewStudents', false) == true);
     }
 
     // Active Assistant RBAC helpers (path uses ONLY request.auth.uid, safe for list & get)
@@ -55,8 +116,13 @@ service cloud.firestore {
       return isActiveAssistantOf(tId) && staffData().canScanQr == true;
     }
 
+    function _staffHasPerm(s, tId, perm) {
+      return s.active == true && s.teacherId == tId && s[perm] == true;
+    }
+
     function assistantCanManageStudents(tId) {
-      return isActiveAssistantOf(tId) && staffData().canManageStudents == true;
+      let p = /databases/$(database)/documents/staff_access/$(request.auth.uid);
+      return isSignedIn() && exists(p) && _staffHasPerm(get(p).data, tId, 'canManageStudents');
     }
 
     function assistantCanManageSubscriptions(tId) {
@@ -67,23 +133,79 @@ service cloud.firestore {
       return isActiveAssistantOf(tId) && staffData().canSendGroupMessages == true;
     }
 
+    // Teacher Workspace Plan, Feature Flags & Quota Helpers
+    function hasTeacherWorkspace(tId) {
+      return exists(/databases/$(database)/documents/users/$(tId)) &&
+             'workspaceCode' in get(/databases/$(database)/documents/users/$(tId)).data &&
+             get(/databases/$(database)/documents/users/$(tId)).data.workspaceCode is string &&
+             exists(/databases/$(database)/documents/teacher_workspaces/$(get(/databases/$(database)/documents/users/$(tId)).data.workspaceCode)) &&
+             get(/databases/$(database)/documents/teacher_workspaces/$(get(/databases/$(database)/documents/users/$(tId)).data.workspaceCode)).data.get('ownerUid', null) == tId;
+    }
+
+    function teacherWorkspaceCode(tId) {
+      return get(/databases/$(database)/documents/users/$(tId)).data.workspaceCode;
+    }
+
+    function teacherWs(tId) {
+      return get(/databases/$(database)/documents/teacher_workspaces/$(teacherWorkspaceCode(tId))).data;
+    }
+
+    function teacherWsAfter(tId) {
+      return getAfter(/databases/$(database)/documents/teacher_workspaces/$(teacherWorkspaceCode(tId))).data;
+    }
+
+    function wsCount(ws, field) {
+      return (field in ws && ws[field] is number && ws[field] >= 0) ? ws[field] : 0;
+    }
+
+    function isAllOffFeatures(f) {
+      return f is map &&
+        f.keys().hasOnly(['whatsappAlerts','qrAttendance','nfcAttendance','examsModule','financialReports','multiTeacher']) &&
+        f.values().hasOnly([false]);
+    }
+
+    function isWorkspacePlanActive(ws) {
+      return ws.status == 'ACTIVE' &&
+             (!('subscriptionStatus' in ws) || ws.subscriptionStatus in ['active', 'active_free']) &&
+             (!('planExpiresAt' in ws) || ws.planExpiresAt == null || ws.planExpiresAt > request.time) &&
+             (!('subscriptionExpiresAt' in ws) || ws.subscriptionExpiresAt == null || ws.subscriptionExpiresAt > request.time);
+    }
+
+    function workspaceHasFeature(ws, featureKey) {
+      return isWorkspacePlanActive(ws) &&
+             (('customFeatureOverrides' in ws &&
+               ws.customFeatureOverrides is map &&
+               featureKey in ws.customFeatureOverrides &&
+               ws.customFeatureOverrides[featureKey] is bool)
+               ? ws.customFeatureOverrides[featureKey]
+               : ('planFeatures' in ws &&
+                  ws.planFeatures is map &&
+                  featureKey in ws.planFeatures &&
+                  ws.planFeatures[featureKey] == true));
+    }
+
     // --- ENTITY VALIDATION BLUEPRINTS ---
     function isValidUserProfile(data) {
       return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
              data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
              (data.accountMode in ['TEACHER', 'ASSISTANT', 'STUDENT', 'GUARDIAN'] ||
-              (data.accountMode == 'PLATFORM_OWNER' && isPlatformOwner())) &&
+              (data.accountMode == 'PLATFORM_OWNER' && isPlatformOwner()) ||
+              (data.accountMode == 'ADMIN_STAFF' && (isPlatformOwner() || isActiveAdminMember(data.userId)))) &&
              // Strict Web Portal Policy: STUDENT & GUARDIAN MUST have webPortalAllowed == false
              (!('webPortalAllowed' in data) ||
               (data.webPortalAllowed is bool &&
                ((data.accountMode in ['STUDENT', 'GUARDIAN'] && data.webPortalAllowed == false) ||
-                (data.accountMode in ['PLATFORM_OWNER', 'TEACHER', 'ASSISTANT'] && data.webPortalAllowed == true)))) &&
+                (data.accountMode in ['PLATFORM_OWNER', 'ADMIN_STAFF', 'TEACHER', 'ASSISTANT'] && data.webPortalAllowed == true)))) &&
              (!('subject' in data) || data.subject == null || (data.subject is string && data.subject.size() <= 80)) &&
+             (!('email' in data) || data.email == null || (data.email is string && data.email.size() <= 160)) &&
+             (!('educationalStage' in data) || data.educationalStage == null || (data.educationalStage is string && data.educationalStage.size() <= 80)) &&
              (!('phone' in data) || data.phone == null || (data.phone is string && data.phone.size() <= 30)) &&
              (!('workspaceCode' in data) || data.workspaceCode == null || (data.workspaceCode is string && data.workspaceCode.size() <= 24)) &&
              (!('assignedTeacherId' in data) || data.assignedTeacherId == null || (data.assignedTeacherId is string && data.assignedTeacherId.size() <= 128)) &&
              (!('assignedTeacherName' in data) || data.assignedTeacherName == null || (data.assignedTeacherName is string && data.assignedTeacherName.size() <= 80)) &&
              (!('assistantCode' in data) || data.assistantCode == null || (data.assistantCode is string && data.assistantCode.size() <= 24)) &&
+             (!('mustChangePassword' in data) || data.mustChangePassword == null || data.mustChangePassword is bool) &&
+             (!('username' in data) || data.username == null || (data.username is string && data.username.size() <= 60)) &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
     }
@@ -92,10 +214,14 @@ service cloud.firestore {
       return data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
              data.teacherName is string && data.teacherName.size() >= 1 && data.teacherName.size() <= 80 &&
              data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 80 &&
+             (!('educationalStage' in data) || data.educationalStage == null || (data.educationalStage is string && data.educationalStage.size() <= 80)) &&
              (!('teacherPhone' in data) || data.teacherPhone == null || (data.teacherPhone is string && data.teacherPhone.size() <= 30)) &&
              data.workspaceCode is string && data.workspaceCode.size() >= 4 && data.workspaceCode.size() <= 20 && data.workspaceCode.matches('^[A-Z0-9\\-]+$') &&
              data.status in ['ACTIVE', 'SUSPENDED'] &&
              (!('ownerUid' in data) || data.ownerUid == null || (data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128)) &&
+             (!('studentsCount' in data) || (data.studentsCount is int && data.studentsCount >= 0 && data.studentsCount <= 1000000)) &&
+             (!('assistantsCount' in data) || (data.assistantsCount is int && data.assistantsCount >= 0 && data.assistantsCount <= 10000)) &&
+             (!('lastCounterEventId' in data) || data.lastCounterEventId == null || (data.lastCounterEventId is string && data.lastCounterEventId.size() <= 128)) &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
     }
@@ -113,6 +239,8 @@ service cloud.firestore {
              data.teacherName is string && data.teacherName.size() >= 1 && data.teacherName.size() <= 80 &&
              data.assistantName is string && data.assistantName.size() >= 1 && data.assistantName.size() <= 80 &&
              (!('assistantPhone' in data) || data.assistantPhone == null || (data.assistantPhone is string && data.assistantPhone.size() <= 30)) &&
+             (!('assistantEmail' in data) || data.assistantEmail == null || (data.assistantEmail is string && data.assistantEmail.size() <= 120)) &&
+             (!('assistantUsername' in data) || data.assistantUsername == null || (data.assistantUsername is string && data.assistantUsername.size() <= 60)) &&
              data.assistantCode is string && data.assistantCode.size() >= 4 && data.assistantCode.size() <= 20 && data.assistantCode.matches('^[A-Z0-9\\-]+$') &&
              data.canScanQr is bool &&
              data.canManageStudents is bool &&
@@ -129,6 +257,8 @@ service cloud.firestore {
              data.teacherName is string && data.teacherName.size() >= 1 && data.teacherName.size() <= 80 &&
              data.assistantName is string && data.assistantName.size() >= 1 && data.assistantName.size() <= 80 &&
              (!('assistantPhone' in data) || data.assistantPhone == null || (data.assistantPhone is string && data.assistantPhone.size() <= 30)) &&
+             (!('assistantEmail' in data) || data.assistantEmail == null || (data.assistantEmail is string && data.assistantEmail.size() <= 120)) &&
+             (!('assistantUsername' in data) || data.assistantUsername == null || (data.assistantUsername is string && data.assistantUsername.size() <= 60)) &&
              data.assistantCode is string && data.assistantCode.size() >= 4 && data.assistantCode.size() <= 20 && data.assistantCode.matches('^[A-Z0-9\\-]+$') &&
              data.active is bool &&
              data.canScanQr is bool &&
@@ -143,6 +273,7 @@ service cloud.firestore {
       return data.teacherId is string && data.teacherId.size() >= 1 && data.teacherId.size() <= 128 &&
              data.teacherName is string && data.teacherName.size() >= 1 && data.teacherName.size() <= 80 &&
              (!('subject' in data) || data.subject == null || (data.subject is string && data.subject.size() <= 80)) &&
+             (!('email' in data) || data.email == null || (data.email is string && data.email.size() <= 160)) &&
              data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 100 &&
              (!('normalizedFullName' in data) || data.normalizedFullName == null || (data.normalizedFullName is string && data.normalizedFullName.size() <= 120)) &&
              data.gradeLevel is string && data.gradeLevel.size() >= 1 && data.gradeLevel.size() <= 60 &&
@@ -166,6 +297,7 @@ service cloud.firestore {
       return data.teacherId is string && data.teacherId.size() >= 1 && data.teacherId.size() <= 128 &&
              data.teacherName is string && data.teacherName.size() >= 1 && data.teacherName.size() <= 80 &&
              (!('subject' in data) || data.subject == null || (data.subject is string && data.subject.size() <= 80)) &&
+             (!('email' in data) || data.email == null || (data.email is string && data.email.size() <= 160)) &&
              data.studentId is string && isValidId(data.studentId) &&
              data.gradeLevel is string && data.gradeLevel.size() >= 1 && data.gradeLevel.size() <= 60 &&
              data.groupName is string && data.groupName.size() >= 1 && data.groupName.size() <= 60 &&
@@ -345,28 +477,68 @@ service cloud.firestore {
              isValidTimestamp(data.updatedAt);
     }
 
+    // --- 0. PLATFORM OWNERS & ADMIN TEAM REGISTRY ---
+    match /platform_owners/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && request.auth.uid == uid;
+      allow list, create, update, delete: if false;
+    }
+
+    match /admin_team/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isPlatformOwner());
+      allow list, delete: if isPlatformOwner();
+      allow create, update: if isPlatformOwner() &&
+                               isValidId(uid) &&
+                               incoming().uid == uid &&
+                               incoming().displayName is string && incoming().displayName.size() >= 1 && incoming().displayName.size() <= 80 &&
+                               incoming().email is string && incoming().email.size() >= 5 && incoming().email.size() <= 160 &&
+                               incoming().roleTitle is string && incoming().roleTitle.size() >= 1 && incoming().roleTitle.size() <= 60 &&
+                               incoming().active is bool &&
+                               incoming().permissions is map &&
+                               incoming().createdBy == request.auth.uid &&
+                               incoming().keys().hasAll(['uid', 'displayName', 'email', 'roleTitle', 'active', 'permissions', 'createdBy', 'createdAt', 'updatedAt']) &&
+                               incoming().keys().hasOnly(['uid', 'displayName', 'email', 'roleTitle', 'active', 'permissions', 'createdBy', 'createdAt', 'updatedAt']) &&
+                               isValidTimestamp(incoming().createdAt) &&
+                               isValidTimestamp(incoming().updatedAt);
+    }
+
     // --- 1. USERS COLLECTION ---
     match /users/{userId} {
-      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isPlatformOwner());
-      allow list: if isPlatformOwner();
+      allow get: if isSignedIn() && isValidId(userId) &&
+                    (request.auth.uid == userId ||
+                     isPlatformOwner() ||
+                     adminHasPerm('canManageBilling') ||
+                     adminHasPerm('canManageTeachers') ||
+                     adminHasPerm('canViewOverview') ||
+                     adminHasPerm('canViewReports'));
+      allow list: if isPlatformOwner() || adminHasPerm('canViewOverview') || adminHasPerm('canViewReports');
 
       allow create: if isSignedIn() &&
                        isValidId(userId) &&
-                       request.auth.uid == userId &&
-                       incoming().userId == request.auth.uid &&
+                       ((request.auth.uid == userId && incoming().userId == request.auth.uid) ||
+                        (isPlatformOwner() && incoming().accountMode == 'ADMIN_STAFF' && incoming().userId == userId)) &&
                        incoming().keys().hasAll(['userId', 'displayName', 'accountMode', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'displayName', 'accountMode', 'webPortalAllowed', 'subject', 'phone', 'workspaceCode', 'assignedTeacherId', 'assignedTeacherName', 'assistantCode', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'accountMode', 'webPortalAllowed', 'subject', 'educationalStage', 'phone', 'workspaceCode', 'assignedTeacherId', 'assignedTeacherName', 'assistantCode', 'mustChangePassword', 'username', 'createdAt', 'updatedAt']) &&
+                       (incoming().get('workspaceCode', null) == null || isPlatformOwner() ||
+                        getAfter(/databases/$(database)/documents/teacher_workspaces/$(incoming().workspaceCode)).data.get('ownerUid', null) == request.auth.uid) &&
                        isValidUserProfile(incoming());
 
       allow update: if isSignedIn() &&
                        isValidId(userId) &&
                        isValidUserProfile(incoming()) &&
                        (request.auth.uid == userId || isPlatformOwner()) &&
+                       (isPlatformOwner() ||
+                        (incoming().accountMode == existing().accountMode &&
+                         (!('webPortalAllowed' in existing()) || incoming().webPortalAllowed == existing().webPortalAllowed))) &&
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'accountMode', 'webPortalAllowed', 'subject', 'phone', 'workspaceCode', 'assignedTeacherId', 'assignedTeacherName', 'assistantCode', 'updatedAt']);
+                       (incoming().get('workspaceCode', null) == existing().get('workspaceCode', null) || isPlatformOwner() ||
+                        (incoming().get('workspaceCode', null) is string &&
+                         get(/databases/$(database)/documents/teacher_workspaces/$(incoming().workspaceCode)).data.get('ownerUid', null) == request.auth.uid &&
+                         (existing().get('workspaceCode', null) == null ||
+                          get(/databases/$(database)/documents/teacher_workspaces/$(incoming().workspaceCode)).data.get('createdByUid', null) != request.auth.uid))) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'accountMode', 'webPortalAllowed', 'subject', 'educationalStage', 'phone', 'workspaceCode', 'assignedTeacherId', 'assignedTeacherName', 'assistantCode', 'mustChangePassword', 'username', 'updatedAt']);
 
-      allow delete: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isPlatformOwner());
+      allow delete: if isPlatformOwner();
     }
 
     // --- 1B. WEB PORTAL ACCESS GATE (BLOCKS STUDENT & GUARDIAN UIDS FROM WEB) ---
@@ -375,41 +547,132 @@ service cloud.firestore {
                                     isValidId(uid) &&
                                     request.auth.uid == uid &&
                                     exists(/databases/$(database)/documents/users/$(uid)) &&
-                                    get(/databases/$(database)/documents/users/$(uid)).data.accountMode in ['PLATFORM_OWNER', 'TEACHER', 'ASSISTANT'] &&
+                                    get(/databases/$(database)/documents/users/$(uid)).data.accountMode in ['PLATFORM_OWNER', 'ADMIN_STAFF', 'TEACHER', 'ASSISTANT'] &&
                                     get(/databases/$(database)/documents/users/$(uid)).data.webPortalAllowed == true;
       allow list, delete: if false;
     }
 
     // --- 2. PLATFORM OWNER -> TEACHER WORKSPACES ---
+    function _validSoftDeleteStu(stu, owner, stuPath) {
+      return stu.teacherId == owner &&
+             stu.get('isDeleted', false) != true &&
+             getAfter(stuPath).data.isDeleted == true;
+    }
+
+    function isStudentSoftDeleteEvent(owner, eventId) {
+      let stuPath = /databases/$(database)/documents/students/$(eventId);
+      return exists(stuPath) && _validSoftDeleteStu(get(stuPath).data, owner, stuPath);
+    }
+
+    function _validStaffRelease(s, owner, staffPath) {
+      return s.teacherId == owner &&
+             s.active == true &&
+             getAfter(staffPath).data.active == false;
+    }
+
+    function isAssistantReleaseEvent(owner, eventId) {
+      let codePath = /databases/$(database)/documents/assistant_codes/$(eventId);
+      let staffPath = /databases/$(database)/documents/staff_access/$(eventId);
+      return (exists(codePath) &&
+              get(codePath).data.teacherId == owner &&
+              get(codePath).data.get('claimedByUid', null) == null &&
+              !existsAfter(codePath)) ||
+             (exists(staffPath) &&
+              _validStaffRelease(get(staffPath).data, owner, staffPath));
+    }
+
+    function isValidWsCounter(inc, ext, changed) {
+      let isStu = 'studentsCount' in changed;
+      let field = isStu ? 'studentsCount' : 'assistantsCount';
+      let maxVal = isStu ? 1000000 : 10000;
+      let next = inc[field];
+      let raw = ext.get(field, 0);
+      let prev = (raw is number && raw >= 0) ? raw : 0;
+      let owner = ext.get('ownerUid', null);
+      return field in changed &&
+             field in inc &&
+             changed.hasOnly([field, 'lastCounterEventId', 'updatedAt']) &&
+             owner != null &&
+             next is int && next >= 0 && next <= maxVal &&
+             (owner == request.auth.uid || (isStu && assistantCanManageStudents(owner))) &&
+             ((!('lastCounterEventId' in changed) && next == prev + 1) ||
+              ('lastCounterEventId' in changed &&
+               'lastCounterEventId' in inc &&
+               'updatedAt' in changed &&
+               next == prev - 1 &&
+               isValidId(inc.lastCounterEventId) &&
+               (isStu
+                 ? isStudentSoftDeleteEvent(owner, inc.lastCounterEventId)
+                 : isAssistantReleaseEvent(owner, inc.lastCounterEventId))));
+    }
+
+    function isValidWsAdmin(inc) {
+      return inc.teacherName is string && inc.teacherName.size() >= 1 && inc.teacherName.size() <= 80 &&
+             inc.subject is string && inc.subject.size() >= 1 && inc.subject.size() <= 80 &&
+             inc.status in ['ACTIVE', 'SUSPENDED'] &&
+             (!('educationalStage' in inc) || inc.educationalStage == null || (inc.educationalStage is string && inc.educationalStage.size() <= 80)) &&
+             (!('teacherPhone' in inc) || inc.teacherPhone == null || (inc.teacherPhone is string && inc.teacherPhone.size() <= 30)) &&
+             (!('studentsCount' in inc) || (inc.studentsCount is int && inc.studentsCount >= 0 && inc.studentsCount <= 1000000)) &&
+             (!('assistantsCount' in inc) || (inc.assistantsCount is int && inc.assistantsCount >= 0 && inc.assistantsCount <= 10000)) &&
+             (!('lastCounterEventId' in inc) || inc.lastCounterEventId == null || (inc.lastCounterEventId is string && inc.lastCounterEventId.size() <= 128));
+    }
+
+    function canUpdateTeacherWorkspace(workspaceCode) {
+      let inc = request.resource.data;
+      let ext = resource.data;
+      let changed = inc.diff(ext).affectedKeys();
+      return isSignedIn() &&
+             isValidId(workspaceCode) &&
+             isValidTimestamp(inc.updatedAt) &&
+             ((changed.hasOnly(['ownerUid', 'updatedAt']) &&
+               ext.status == 'ACTIVE' &&
+               !('ownerUid' in ext) &&
+               'ownerUid' in inc &&
+               inc.ownerUid == request.auth.uid &&
+               inc.ownerUid.size() >= 1 &&
+               inc.ownerUid.size() <= 128) ||
+              isValidWsCounter(inc, ext, changed) ||
+              (changed.hasOnly(['teacherName', 'subject', 'educationalStage', 'teacherPhone', 'status', 'planId', 'planName', 'planStartedAt', 'planExpiresAt', 'subscriptionExpiresAt', 'planMaxStudents', 'planMaxAssistants', 'planFeatures', 'customFeatureOverrides', 'subscriptionStatus', 'studentsCount', 'assistantsCount', 'lastCounterEventId', 'updatedAt']) &&
+               (isPlatformOwner() || adminCanManageTeacherOrBilling()) &&
+               isValidWsAdmin(inc)));
+    }
+
     match /teacher_workspaces/{workspaceCode} {
       allow get: if isSignedIn() && isValidId(workspaceCode);
       allow list: if isPlatformOwner() ||
-                     (isSignedIn() && 'ownerUid' in existing() && existing().ownerUid == request.auth.uid);
+                     adminCanReadWorkspaces() ||
+                     (isSignedIn() && 'ownerUid' in existing() &&
+                      (existing().ownerUid == request.auth.uid ||
+                       (existing().ownerUid != null && isActiveAssistantOf(existing().ownerUid))));
 
-      allow create: if isPlatformOwner() &&
+      allow create: if (isOwnerOrPerm('canManageTeachers') &&
                        isValidId(workspaceCode) &&
                        incoming().createdByUid == request.auth.uid &&
                        incoming().workspaceCode == workspaceCode &&
                        !('ownerUid' in incoming()) &&
                        incoming().keys().hasAll(['createdByUid', 'teacherName', 'subject', 'workspaceCode', 'status', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['createdByUid', 'teacherName', 'subject', 'teacherPhone', 'workspaceCode', 'status', 'createdAt', 'updatedAt']) &&
-                       isValidTeacherWorkspace(incoming());
-
-      allow update: if isSignedIn() &&
+                       incoming().keys().hasOnly(['createdByUid', 'teacherName', 'subject', 'educationalStage', 'teacherPhone', 'workspaceCode', 'status', 'planId', 'planName', 'planMaxStudents', 'planMaxAssistants', 'planFeatures', 'subscriptionStatus', 'studentsCount', 'assistantsCount', 'createdAt', 'updatedAt']) &&
+                       (!('studentsCount' in incoming()) || incoming().studentsCount == 0) &&
+                       (!('assistantsCount' in incoming()) || incoming().assistantsCount == 0) &&
+                       isValidTeacherWorkspace(incoming())) ||
+                      (isSignedIn() &&
                        isValidId(workspaceCode) &&
-                       isValidTeacherWorkspace(incoming()) &&
-                       incoming().createdByUid == existing().createdByUid &&
-                       incoming().workspaceCode == existing().workspaceCode &&
-                       incoming().createdAt == existing().createdAt &&
-                       (
-                         (isPlatformOwner() &&
-                          incoming().diff(existing()).affectedKeys().hasOnly(['teacherName', 'subject', 'teacherPhone', 'status', 'updatedAt'])) ||
-                         (existing().status == 'ACTIVE' &&
-                          !('ownerUid' in existing()) &&
-                          'ownerUid' in incoming() &&
-                          incoming().ownerUid == request.auth.uid &&
-                          incoming().diff(existing()).affectedKeys().hasOnly(['ownerUid', 'updatedAt']))
-                       );
+                       incoming().createdByUid == request.auth.uid &&
+                       incoming().ownerUid == request.auth.uid &&
+                       incoming().workspaceCode == workspaceCode &&
+                       incoming().status == 'ACTIVE' &&
+                       incoming().planId == 'starter' &&
+                       incoming().planMaxStudents == 50 &&
+                       incoming().planMaxAssistants == 0 &&
+                       incoming().subscriptionStatus == 'active_free' &&
+                       (!('planFeatures' in incoming()) || isAllOffFeatures(incoming().planFeatures)) &&
+                       incoming().keys().hasAll(['createdByUid', 'ownerUid', 'teacherName', 'subject', 'workspaceCode', 'status', 'planId', 'planName', 'planMaxStudents', 'planMaxAssistants', 'subscriptionStatus', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['createdByUid', 'ownerUid', 'teacherName', 'subject', 'educationalStage', 'teacherPhone', 'workspaceCode', 'status', 'planId', 'planName', 'planMaxStudents', 'planMaxAssistants', 'planFeatures', 'subscriptionStatus', 'studentsCount', 'assistantsCount', 'createdAt', 'updatedAt']) &&
+                       (!('studentsCount' in incoming()) || incoming().studentsCount == 0) &&
+                       (!('assistantsCount' in incoming()) || incoming().assistantsCount == 0) &&
+                       isValidTeacherWorkspace(incoming()));
+
+      allow update: if canUpdateTeacherWorkspace(workspaceCode);
 
       allow delete: if isPlatformOwner() && isValidId(workspaceCode);
     }
@@ -446,7 +709,14 @@ service cloud.firestore {
                        !('claimedByUid' in incoming()) &&
                        incoming().keys().hasAll(['teacherId', 'teacherName', 'assistantName', 'assistantCode', 'canScanQr', 'canManageStudents', 'canManageSubscriptions', 'canSendGroupMessages', 'createdAt', 'updatedAt']) &&
                        incoming().keys().hasOnly(['teacherId', 'teacherName', 'assistantName', 'assistantPhone', 'assistantCode', 'canScanQr', 'canManageStudents', 'canManageSubscriptions', 'canSendGroupMessages', 'createdAt', 'updatedAt']) &&
-                       isValidAssistantCode(incoming());
+                       isValidAssistantCode(incoming()) &&
+                       (isPlatformOwner() ||
+                        (hasTeacherWorkspace(incoming().teacherId) &&
+                         isWorkspacePlanActive(teacherWs(incoming().teacherId)) &&
+                         teacherWsAfter(incoming().teacherId).assistantsCount == wsCount(teacherWs(incoming().teacherId), 'assistantsCount') + 1 &&
+                         ('planMaxAssistants' in teacherWs(incoming().teacherId)) &&
+                         (teacherWs(incoming().teacherId).planMaxAssistants == null ||
+                          teacherWsAfter(incoming().teacherId).assistantsCount <= teacherWs(incoming().teacherId).planMaxAssistants)));
 
       allow update: if isSignedIn() &&
                        isValidId(assistantCode) &&
@@ -471,10 +741,17 @@ service cloud.firestore {
       allow get: if isSignedIn() &&
                     isValidId(assistantUid) &&
                     (isPlatformOwner() ||
+                     adminHasPerm('canManageSupport') ||
+                     adminHasPerm('canManageTeachers') ||
+                     adminHasPerm('canViewOverview') ||
                      request.auth.uid == assistantUid ||
                      existing().teacherId == request.auth.uid);
 
-      allow list: if isPlatformOwner() || (isSignedIn() && existing().teacherId == request.auth.uid);
+      allow list: if isPlatformOwner() ||
+                     adminHasPerm('canManageSupport') ||
+                     adminHasPerm('canManageTeachers') ||
+                     adminHasPerm('canViewOverview') ||
+                     (isSignedIn() && existing().teacherId == request.auth.uid);
 
       // Assistant claims invite atomically; permissions MUST match the teacher's /assistant_codes/{code}
       allow create: if isSignedIn() &&
@@ -483,7 +760,7 @@ service cloud.firestore {
                        incoming().assistantUid == request.auth.uid &&
                        incoming().active == true &&
                        incoming().keys().hasAll(['assistantUid', 'teacherId', 'teacherName', 'assistantName', 'assistantCode', 'active', 'canScanQr', 'canManageStudents', 'canManageSubscriptions', 'canSendGroupMessages', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['assistantUid', 'teacherId', 'teacherName', 'assistantName', 'assistantPhone', 'assistantCode', 'active', 'canScanQr', 'canManageStudents', 'canManageSubscriptions', 'canSendGroupMessages', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['assistantUid', 'teacherId', 'teacherName', 'assistantName', 'assistantEmail', 'assistantUsername', 'assistantPhone', 'assistantCode', 'active', 'canScanQr', 'canManageStudents', 'canManageSubscriptions', 'canSendGroupMessages', 'createdAt', 'updatedAt']) &&
                        isValidStaffAccess(incoming()) &&
                        exists(/databases/$(database)/documents/assistant_codes/$(incoming().assistantCode)) &&
                        getAfter(/databases/$(database)/documents/assistant_codes/$(incoming().assistantCode)).data.claimedByUid == request.auth.uid &&
@@ -496,12 +773,21 @@ service cloud.firestore {
       allow update: if isSignedIn() &&
                        isValidId(assistantUid) &&
                        isValidStaffAccess(incoming()) &&
-                       (existing().teacherId == request.auth.uid || isPlatformOwner()) &&
+                       (existing().teacherId == request.auth.uid || isOwnerOrPerm('canManageSupport')) &&
                        incoming().assistantUid == existing().assistantUid &&
                        incoming().teacherId == existing().teacherId &&
                        incoming().assistantCode == existing().assistantCode &&
                        incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['assistantName', 'assistantPhone', 'active', 'canScanQr', 'canManageStudents', 'canManageSubscriptions', 'canSendGroupMessages', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['assistantName', 'assistantUsername', 'assistantPhone', 'active', 'canScanQr', 'canManageStudents', 'canManageSubscriptions', 'canSendGroupMessages', 'updatedAt']) &&
+                       (isOwnerOrPerm('canManageSupport') ||
+                        existing().active == true ||
+                        incoming().active == false ||
+                        (hasTeacherWorkspace(existing().teacherId) &&
+                         isWorkspacePlanActive(teacherWs(existing().teacherId)) &&
+                         teacherWsAfter(existing().teacherId).assistantsCount == wsCount(teacherWs(existing().teacherId), 'assistantsCount') + 1 &&
+                         ('planMaxAssistants' in teacherWs(existing().teacherId)) &&
+                         (teacherWs(existing().teacherId).planMaxAssistants == null ||
+                          teacherWsAfter(existing().teacherId).assistantsCount <= teacherWs(existing().teacherId).planMaxAssistants)));
 
       allow delete: if isSignedIn() && isValidId(assistantUid) && (existing().teacherId == request.auth.uid || isPlatformOwner());
     }
@@ -511,6 +797,10 @@ service cloud.firestore {
       allow get: if isSignedIn() &&
                     isValidId(studentId) &&
                     (isPlatformOwner() ||
+                     adminHasPerm('canViewStudents') ||
+                     adminHasPerm('canManageTeachers') ||
+                     adminHasPerm('canViewOverview') ||
+                     adminHasPerm('canViewReports') ||
                      existing().teacherId == request.auth.uid ||
                      isActiveAssistantOf(existing().teacherId) ||
                      ('studentUid' in existing() && existing().studentUid == request.auth.uid) ||
@@ -518,6 +808,10 @@ service cloud.firestore {
 
       allow list: if isSignedIn() &&
                      (isPlatformOwner() ||
+                      adminHasPerm('canViewStudents') ||
+                      adminHasPerm('canManageTeachers') ||
+                      adminHasPerm('canViewOverview') ||
+                      adminHasPerm('canViewReports') ||
                       existing().teacherId == request.auth.uid ||
                       isActiveAssistantOf(existing().teacherId) ||
                       ('studentUid' in existing() && existing().studentUid == request.auth.uid) ||
@@ -532,7 +826,15 @@ service cloud.firestore {
                        !('guardianUid' in incoming()) &&
                        incoming().keys().hasAll(['teacherId', 'teacherName', 'fullName', 'gradeLevel', 'groupName', 'monthlyFee', 'currency', 'joinCode', 'status', 'createdAt', 'updatedAt']) &&
                        incoming().keys().hasOnly(['teacherId', 'teacherName', 'subject', 'fullName', 'normalizedFullName', 'gradeLevel', 'groupName', 'phone', 'guardianPhone', 'monthlyFee', 'currency', 'joinCode', 'guardianCode', 'status', 'notes', 'encrypted', 'createdAt', 'updatedAt']) &&
-                       isValidStudent(incoming());
+                       isValidStudent(incoming()) &&
+                       (isPlatformOwner() ||
+                        (hasTeacherWorkspace(incoming().teacherId) &&
+                         isWorkspacePlanActive(teacherWs(incoming().teacherId)) &&
+                         teacherWsAfter(incoming().teacherId).studentsCount == wsCount(teacherWs(incoming().teacherId), 'studentsCount') + 1 &&
+                         (!('planMaxStudents' in teacherWs(incoming().teacherId))
+                           ? teacherWsAfter(incoming().teacherId).studentsCount <= 50
+                           : (teacherWs(incoming().teacherId).planMaxStudents == null ||
+                              teacherWsAfter(incoming().teacherId).studentsCount <= teacherWs(incoming().teacherId).planMaxStudents))));
 
       allow update: if isSignedIn() &&
                        isValidId(studentId) &&
@@ -540,11 +842,12 @@ service cloud.firestore {
                        incoming().teacherId == existing().teacherId &&
                        incoming().joinCode == existing().joinCode &&
                        incoming().createdAt == existing().createdAt &&
+                       (existing().get('isDeleted', false) != true || incoming().get('isDeleted', false) == true || isPlatformOwner()) &&
                        (
                          ((existing().teacherId == request.auth.uid ||
                            assistantCanManageStudents(existing().teacherId) ||
                            isPlatformOwner()) &&
-                          incoming().diff(existing()).affectedKeys().hasOnly(['teacherName', 'subject', 'fullName', 'normalizedFullName', 'gradeLevel', 'groupName', 'phone', 'guardianPhone', 'monthlyFee', 'currency', 'guardianCode', 'status', 'notes', 'encrypted', 'updatedAt'])) ||
+                          incoming().diff(existing()).affectedKeys().hasOnly(['teacherName', 'subject', 'fullName', 'normalizedFullName', 'gradeLevel', 'groupName', 'phone', 'guardianPhone', 'monthlyFee', 'currency', 'guardianCode', 'status', 'notes', 'encrypted', 'isDeleted', 'deletedAt', 'updatedAt'])) ||
                          (!('studentUid' in existing()) &&
                           'studentUid' in incoming() &&
                           incoming().studentUid == request.auth.uid &&
@@ -640,6 +943,8 @@ service cloud.firestore {
       allow get: if isSignedIn() &&
                     isValidId(subscriptionId) &&
                     (isPlatformOwner() ||
+                     adminHasPerm('canViewOverview') ||
+                     adminHasPerm('canViewReports') ||
                      existing().teacherId == request.auth.uid ||
                      assistantCanManageSubscriptions(existing().teacherId) ||
                      ('studentUid' in existing() && existing().studentUid == request.auth.uid) ||
@@ -647,6 +952,8 @@ service cloud.firestore {
 
       allow list: if isSignedIn() &&
                      (isPlatformOwner() ||
+                      adminHasPerm('canViewOverview') ||
+                      adminHasPerm('canViewReports') ||
                       existing().teacherId == request.auth.uid ||
                       assistantCanManageSubscriptions(existing().teacherId) ||
                       ('studentUid' in existing() && existing().studentUid == request.auth.uid) ||
@@ -683,10 +990,16 @@ service cloud.firestore {
       allow get: if isSignedIn() &&
                     isValidId(attendanceId) &&
                     (isPlatformOwner() ||
-                     existing().teacherId == request.auth.uid ||
-                     assistantCanScanQr(existing().teacherId) ||
-                     ('studentUid' in existing() && existing().studentUid == request.auth.uid) ||
-                     ('guardianUid' in existing() && existing().guardianUid == request.auth.uid));
+                     (resource == null &&
+                      attendanceId.matches('^[^_]+_[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+                      exists(/databases/$(database)/documents/students/$(attendanceId.split('_')[0])) &&
+                      (get(/databases/$(database)/documents/students/$(attendanceId.split('_')[0])).data.teacherId == request.auth.uid ||
+                       assistantCanScanQr(get(/databases/$(database)/documents/students/$(attendanceId.split('_')[0])).data.teacherId))) ||
+                     (resource != null &&
+                      (existing().teacherId == request.auth.uid ||
+                       assistantCanScanQr(existing().teacherId) ||
+                       ('studentUid' in existing() && existing().studentUid == request.auth.uid) ||
+                       ('guardianUid' in existing() && existing().guardianUid == request.auth.uid))));
 
       allow list: if isSignedIn() &&
                      (isPlatformOwner() ||
@@ -784,9 +1097,17 @@ service cloud.firestore {
     match /support_tickets/{ticketId} {
       allow get: if isSignedIn() &&
                     isValidId(ticketId) &&
-                    (isPlatformOwner() || existing().reporterUid == request.auth.uid);
+                    (isPlatformOwner() ||
+                     adminHasPerm('canManageSupport') ||
+                     adminHasPerm('canViewOverview') ||
+                     adminHasPerm('canViewStatus') ||
+                     existing().reporterUid == request.auth.uid);
 
-      allow list: if isPlatformOwner() || (isSignedIn() && existing().reporterUid == request.auth.uid);
+      allow list: if isPlatformOwner() ||
+                     adminHasPerm('canManageSupport') ||
+                     adminHasPerm('canViewOverview') ||
+                     adminHasPerm('canViewStatus') ||
+                     (isSignedIn() && existing().reporterUid == request.auth.uid);
 
       allow create: if isSignedIn() &&
                        isValidId(ticketId) &&
@@ -797,7 +1118,7 @@ service cloud.firestore {
                        incoming().keys().hasOnly(['reporterUid', 'reporterName', 'reporterEmail', 'reporterRole', 'affiliatedTeacherId', 'affiliatedTeacherName', 'affiliatedStudentName', 'affiliatedGroupName', 'category', 'subject', 'description', 'status', 'createdAt', 'updatedAt']) &&
                        isValidSupportTicket(incoming());
 
-      allow update: if isPlatformOwner() &&
+      allow update: if isOwnerOrPerm('canManageSupport') &&
                        isValidId(ticketId) &&
                        isValidSupportTicket(incoming()) &&
                        incoming().reporterUid == existing().reporterUid &&
@@ -833,7 +1154,10 @@ service cloud.firestore {
                        incoming().keys().hasOnly(['teacherId', 'studentId', 'studentName', 'groupName', 'studentUid', 'guardianUid', 'examTitle', 'score', 'maxScore', 'examDateLabel', 'notes', 'createdAt', 'updatedAt']) &&
                        isValidExamResult(incoming()) &&
                        exists(/databases/$(database)/documents/students/$(incoming().studentId)) &&
-                       get(/databases/$(database)/documents/students/$(incoming().studentId)).data.teacherId == incoming().teacherId;
+                       get(/databases/$(database)/documents/students/$(incoming().studentId)).data.teacherId == incoming().teacherId &&
+                       (isPlatformOwner() ||
+                        (hasTeacherWorkspace(incoming().teacherId) &&
+                         workspaceHasFeature(teacherWs(incoming().teacherId), 'examsModule')));
 
       allow update: if isSignedIn() &&
                        isValidId(resultId) &&
@@ -997,7 +1321,10 @@ service cloud.firestore {
                        (incoming().teacherId == request.auth.uid || isPlatformOwner()) &&
                        incoming().keys().hasAll(['teacherId', 'monthKey', 'category', 'title', 'amount', 'currency', 'expenseDateLabel', 'createdAt', 'updatedAt']) &&
                        incoming().keys().hasOnly(['teacherId', 'monthKey', 'category', 'title', 'amount', 'currency', 'expenseDateLabel', 'notes', 'createdAt', 'updatedAt']) &&
-                       isValidTeacherExpense(incoming());
+                       isValidTeacherExpense(incoming()) &&
+                       (isPlatformOwner() ||
+                        (hasTeacherWorkspace(incoming().teacherId) &&
+                         workspaceHasFeature(teacherWs(incoming().teacherId), 'financialReports')));
 
       allow update: if isSignedIn() &&
                        isValidId(expenseId) &&
@@ -1005,7 +1332,7 @@ service cloud.firestore {
                        (existing().teacherId == request.auth.uid || isPlatformOwner()) &&
                        incoming().teacherId == existing().teacherId &&
                        incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['monthKey', 'category', 'title', 'amount', 'currency', 'expenseDateLabel', 'notes', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['monthKey', 'category', 'title', 'amount', 'currency', 'expenseDateLabel', 'notes', 'isDeleted', 'deletedAt', 'updatedAt']);
 
       allow delete: if isSignedIn() && isValidId(expenseId) && (existing().teacherId == request.auth.uid || isPlatformOwner());
     }
@@ -1024,20 +1351,24 @@ service cloud.firestore {
                        isValidId(teacherId) &&
                        (isPlatformOwner() ||
                         teacherId == request.auth.uid ||
-                        isActiveAssistantOf(teacherId)) &&
+                        assistantCanManageSubscriptions(teacherId) ||
+                        (assistantCanManageStudents(teacherId) &&
+                         incoming().keys().hasOnly(['teacherId', 'totalStudents', 'activeStudents', 'activeStudentsCount', 'totalExpectedMonthlyFee', 'createdAt', 'updatedAt']))) &&
                        incoming().teacherId == teacherId &&
                        incoming().keys().hasAll(['teacherId', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['teacherId', 'totalStudents', 'activeStudents', 'totalExpectedMonthlyFee', 'currentMonthKey', 'monthlyCollectedRevenue', 'lastAttendanceDateKey', 'todayPresentCount', 'todayAbsentCount', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['teacherId', 'totalStudents', 'activeStudents', 'totalExpectedMonthlyFee', 'currentMonthKey', 'monthlyCollectedRevenue', 'lastAttendanceDateKey', 'todayPresentCount', 'todayAbsentCount', 'activeStudentsCount', 'paidByMonth', 'attendancePresentByDate', 'createdAt', 'updatedAt']) &&
                        isValidWorkspaceSummary(incoming());
 
       allow update: if isSignedIn() &&
                        isValidId(teacherId) &&
                        (isPlatformOwner() ||
                         teacherId == request.auth.uid ||
-                        isActiveAssistantOf(teacherId)) &&
+                        assistantCanManageSubscriptions(teacherId) ||
+                        (assistantCanManageStudents(teacherId) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['teacherId', 'totalStudents', 'activeStudents', 'activeStudentsCount', 'totalExpectedMonthlyFee', 'updatedAt']))) &&
                        incoming().teacherId == existing().teacherId &&
                        incoming().teacherId == teacherId &&
-                       incoming().keys().hasOnly(['teacherId', 'totalStudents', 'activeStudents', 'totalExpectedMonthlyFee', 'currentMonthKey', 'monthlyCollectedRevenue', 'lastAttendanceDateKey', 'todayPresentCount', 'todayAbsentCount', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['teacherId', 'totalStudents', 'activeStudents', 'totalExpectedMonthlyFee', 'currentMonthKey', 'monthlyCollectedRevenue', 'lastAttendanceDateKey', 'todayPresentCount', 'todayAbsentCount', 'activeStudentsCount', 'paidByMonth', 'attendancePresentByDate', 'createdAt', 'updatedAt']) &&
                        isValidWorkspaceSummary(incoming());
 
       allow delete: if isSignedIn() && isValidId(teacherId) && (teacherId == request.auth.uid || isPlatformOwner());
@@ -1048,8 +1379,15 @@ service cloud.firestore {
       allow get: if isSignedIn() &&
                     isValidId(sessionId) &&
                     (isPlatformOwner() ||
-                     existing().teacherId == request.auth.uid ||
-                     assistantCanScanQr(existing().teacherId));
+                     (resource == null &&
+                      (sessionId.matches('^' + request.auth.uid + '_[0-9]{4}-[0-9]{2}-[0-9]{2}$') ||
+                       (hasStaffDoc() &&
+                        staffData().active == true &&
+                        staffData().canScanQr == true &&
+                        sessionId.matches('^' + staffData().teacherId + '_[0-9]{4}-[0-9]{2}-[0-9]{2}$')))) ||
+                     (resource != null &&
+                      (existing().teacherId == request.auth.uid ||
+                       assistantCanScanQr(existing().teacherId))));
 
       allow list: if isSignedIn() &&
                      (isPlatformOwner() ||
@@ -1082,6 +1420,282 @@ service cloud.firestore {
     // --- 18. TELEGRAM BOT STUDENT LINKS (STRICTLY SERVER-ONLY VIA FIREBASE ADMIN SDK) ---
     match /telegram_links/{telegramUserId} {
       allow read, write: if false;
+    }
+
+    // --- STUDENT / PARENT PORTAL READ-MODEL (PII-FREE SNAPSHOT) ---
+    // Doc id = SHA-256("nexora-portal:" + studentCode + ":" + last10DigitsOfPhone). Anyone may GET a card
+    // only if they can compute its id (i.e. they know the code AND a registered phone); LIST is denied, so
+    // the collection can never be enumerated. Only the owning teacher / their assistants / the owner write.
+    match /portal_cards/{proofId} {
+      function canWritePortalCard(tId) {
+        return isSignedIn() && (tId == request.auth.uid || isActiveAssistantOf(tId) || isPlatformOwner());
+      }
+      function isValidPortalCard(d) {
+        return d.keys().hasAll(['teacherId', 'studentId', 'studentCode', 'studentName', 'updatedAt']) &&
+               d.keys().hasOnly(['teacherId', 'studentId', 'studentCode', 'studentName', 'teacherName', 'subject', 'groupName', 'gradeLevel', 'monthlyFee', 'currency', 'schedule', 'subs', 'attendance', 'exams', 'updatedAt']) &&
+               d.teacherId is string && d.teacherId.size() >= 1 && d.teacherId.size() <= 128 &&
+               d.studentId is string && isValidId(d.studentId) &&
+               d.studentCode is string && d.studentCode.size() >= 4 && d.studentCode.size() <= 20 &&
+               d.studentName is string && d.studentName.size() >= 1 && d.studentName.size() <= 100 &&
+               (!('schedule' in d) || (d.schedule is list && d.schedule.size() <= 20)) &&
+               (!('subs' in d) || (d.subs is map && d.subs.size() <= 60)) &&
+               (!('attendance' in d) || (d.attendance is map && d.attendance.size() <= 800)) &&
+               (!('exams' in d) || (d.exams is map && d.exams.size() <= 200)) &&
+               isValidTimestamp(d.updatedAt);
+      }
+
+      allow get: if proofId.matches('^[a-f0-9]{64}$');
+      allow list: if false;
+
+      allow create: if proofId.matches('^[a-f0-9]{64}$') &&
+                       canWritePortalCard(incoming().teacherId) &&
+                       isValidPortalCard(incoming());
+
+      allow update: if proofId.matches('^[a-f0-9]{64}$') &&
+                       canWritePortalCard(existing().teacherId) &&
+                       incoming().teacherId == existing().teacherId &&
+                       isValidPortalCard(incoming());
+
+      allow delete: if canWritePortalCard(existing().teacherId);
+    }
+
+    // --- PLATFORM OWNER BILLING: SUBSCRIPTION PLANS (OWNER ONLY) ---
+    match /platform_plans/{planId} {
+      // Signed-in teachers may read ACTIVE plans (pricing catalogue for upgrade requests).
+      allow read: if isPlatformOwner() ||
+                     adminHasPerm('canManageBilling') ||
+                     adminHasPerm('canViewOverview') ||
+                     adminHasPerm('canViewReports') ||
+                     adminHasPerm('canSendBroadcasts') ||
+                     (isSignedIn() && existing().active == true);
+      allow create, update: if isOwnerOrPerm('canManageBilling') &&
+                               isValidId(planId) &&
+                               incoming().name is string && incoming().name.size() >= 1 && incoming().name.size() <= 80 &&
+                               incoming().price is number && incoming().price >= 0 &&
+                               incoming().durationDays is int && incoming().durationDays >= 1 && incoming().durationDays <= 3650 &&
+                               incoming().active is bool &&
+                               incoming().keys().hasOnly(['name', 'tier', 'price', 'currency', 'durationDays', 'maxStudents', 'maxAssistants', 'features', 'description', 'active', 'createdAt', 'updatedAt']);
+      allow delete: if isOwnerOrPerm('canManageBilling') && isValidId(planId);
+    }
+
+    // --- PLATFORM PAYMENT INSTRUCTIONS (owner writes, any signed-in user reads) ---
+    match /platform_settings/{docId} {
+      allow get: if isSignedIn() && docId == 'payment';
+      allow list: if false;
+      allow create, update: if isOwnerOrPerm('canManageBilling') && docId == 'payment' &&
+                               incoming().keys().hasOnly(['instapay', 'vodafoneCash', 'gatewayUrl', 'instructions', 'updatedAt']) &&
+                               (!('instapay' in incoming()) || (incoming().instapay is string && incoming().instapay.size() <= 120)) &&
+                               (!('vodafoneCash' in incoming()) || (incoming().vodafoneCash is string && incoming().vodafoneCash.size() <= 40)) &&
+                               (!('gatewayUrl' in incoming()) || (incoming().gatewayUrl is string && incoming().gatewayUrl.size() <= 300 && (incoming().gatewayUrl == '' || incoming().gatewayUrl.matches('^https://.+')))) &&
+                               (!('instructions' in incoming()) || (incoming().instructions is string && incoming().instructions.size() <= 1000));
+      allow delete: if false;
+    }
+
+    // --- TEACHER PLAN UPGRADE REQUESTS (teacher creates, owner reviews) ---
+    match /plan_requests/{requestId} {
+      allow get: if isSignedIn() && isValidId(requestId) &&
+                    (isPlatformOwner() ||
+                     adminHasPerm('canManageBilling') ||
+                     adminHasPerm('canViewOverview') ||
+                     adminHasPerm('canViewStatus') ||
+                     existing().teacherId == request.auth.uid);
+      allow list: if isPlatformOwner() ||
+                     adminHasPerm('canManageBilling') ||
+                     adminHasPerm('canViewOverview') ||
+                     adminHasPerm('canViewStatus') ||
+                     (isSignedIn() && existing().teacherId == request.auth.uid);
+      allow create: if isSignedIn() &&
+                       isValidId(requestId) &&
+                       incoming().teacherId == request.auth.uid &&
+                       incoming().status == 'PENDING' &&
+                       incoming().workspaceCode is string && incoming().workspaceCode.size() >= 1 && incoming().workspaceCode.size() <= 128 &&
+                       incoming().teacherName is string && incoming().teacherName.size() <= 80 &&
+                       (!('teacherEmail' in incoming()) || incoming().teacherEmail == null || (incoming().teacherEmail is string && incoming().teacherEmail.size() <= 160)) &&
+                       incoming().planId is string && incoming().planId.size() >= 1 && incoming().planId.size() <= 128 &&
+                       exists(/databases/$(database)/documents/platform_plans/$(incoming().planId)) &&
+                       get(/databases/$(database)/documents/platform_plans/$(incoming().planId)).data.active == true &&
+                       incoming().planName is string && incoming().planName.size() <= 120 &&
+                       incoming().planName == get(/databases/$(database)/documents/platform_plans/$(incoming().planId)).data.name &&
+                       incoming().amount is number && incoming().amount >= 0 &&
+                       incoming().amount == get(/databases/$(database)/documents/platform_plans/$(incoming().planId)).data.price &&
+                       incoming().method in ['INSTAPAY', 'VODAFONE_CASH', 'GATEWAY', 'OTHER'] &&
+                       incoming().reference is string && incoming().reference.size() <= 120 &&
+                       (!('proofImage' in incoming()) || incoming().proofImage == null ||
+                        (incoming().proofImage is string &&
+                         incoming().proofImage.size() <= 400000 &&
+                         incoming().proofImage.matches('^data:image/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$'))) &&
+                       incoming().keys().hasAll(['teacherId', 'workspaceCode', 'teacherName', 'planId', 'planName', 'amount', 'currency', 'method', 'reference', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['teacherId', 'teacherEmail', 'workspaceCode', 'teacherName', 'planId', 'planName', 'amount', 'currency', 'method', 'reference', 'proofImage', 'status', 'createdAt', 'updatedAt']);
+      allow update: if isOwnerOrPerm('canManageBilling') && isValidId(requestId) &&
+                       incoming().status in ['APPROVED', 'REJECTED'] &&
+                       existing().status == 'PENDING' &&
+                       (!('reviewNote' in incoming()) || (incoming().reviewNote is string && incoming().reviewNote.size() <= 500)) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewNote', 'reviewedAt', 'updatedAt']);
+      allow delete: if isOwnerOrPerm('canManageBilling') && isValidId(requestId);
+    }
+
+    // --- PLATFORM OWNER BILLING: PAYMENTS / INVOICES (OWNER OR BILLING ADMIN) ---
+    match /platform_payments/{paymentId} {
+      allow read: if isPlatformOwner() || adminHasPerm('canManageBilling') || adminHasPerm('canViewOverview') || adminHasPerm('canViewReports');
+      allow create: if isOwnerOrPerm('canManageBilling') &&
+                       isValidId(paymentId) &&
+                       incoming().workspaceCode is string && incoming().teacherName is string &&
+                       incoming().amount is number && incoming().amount >= 0 &&
+                       incoming().method in ['CASH', 'WALLET', 'TRANSFER'] &&
+                       incoming().keys().hasOnly(['invoiceNo', 'workspaceCode', 'teacherName', 'planId', 'planName', 'amount', 'currency', 'method', 'periodStart', 'periodEnd', 'notes', 'recordedByUid', 'createdAt']);
+      allow update: if isOwnerOrPerm('canManageBilling') &&
+                       isValidId(paymentId) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['isDeleted', 'deletedAt']) &&
+                       incoming().isDeleted == true;
+      allow delete: if isOwnerOrPerm('canManageBilling') && isValidId(paymentId);
+    }
+
+    // --- INTERNAL AD MANAGER (Super Admin or Ads Admin writes) ---
+    match /platform_ads/{adId} {
+      allow get, list: if isPlatformOwner() || adminHasPerm('canManageAds') || adminHasPerm('canViewOverview') || existing().isActive == true;
+
+      allow create: if isOwnerOrPerm('canManageAds') &&
+                       isValidId(adId) &&
+                       incoming().title is string && incoming().title.size() >= 1 && incoming().title.size() <= 120 &&
+                       incoming().sponsorName is string && incoming().sponsorName.size() >= 1 && incoming().sponsorName.size() <= 100 &&
+                       incoming().bannerMode in ['image', 'template'] &&
+                       incoming().placement in ['student_portal', 'teacher_starter', 'both'] &&
+                       incoming().isActive is bool &&
+                       incoming().impressionsCount is number && incoming().impressionsCount >= 0 &&
+                       incoming().clicksCount is number && incoming().clicksCount >= 0 &&
+                       incoming().targetUrl is string && incoming().targetUrl.size() <= 500 && incoming().targetUrl.matches('^https://.+') &&
+                       (!('imageUrl' in incoming()) || incoming().imageUrl == null || incoming().imageUrl == '' ||
+                        (incoming().imageUrl is string &&
+                         incoming().imageUrl.size() <= 350000 &&
+                         (incoming().imageUrl.matches('^https://.+') ||
+                          incoming().imageUrl.matches('^data:image/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$'))));
+
+      allow update: if (isOwnerOrPerm('canManageAds') &&
+                        isValidId(adId) &&
+                        incoming().targetUrl is string && incoming().targetUrl.size() <= 500 && incoming().targetUrl.matches('^https://.+') &&
+                        (!('imageUrl' in incoming()) || incoming().imageUrl == null || incoming().imageUrl == '' ||
+                         (incoming().imageUrl is string &&
+                          incoming().imageUrl.size() <= 350000 &&
+                          (incoming().imageUrl.matches('^https://.+') ||
+                           incoming().imageUrl.matches('^data:image/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$'))))) ||
+                       (isValidId(adId) &&
+                        existing().isActive == true &&
+                        ((incoming().diff(existing()).affectedKeys().hasOnly(['impressionsCount']) &&
+                          incoming().impressionsCount == existing().impressionsCount + 1) ||
+                         (incoming().diff(existing()).affectedKeys().hasOnly(['clicksCount']) &&
+                          incoming().clicksCount == existing().clicksCount + 1)));
+
+      allow delete: if isOwnerOrPerm('canManageAds') && isValidId(adId);
+    }
+
+    // --- SECURITY & AUDIT LOGS (Append-only client telemetry, owner or security-admin read/manage) ---
+    match /security_logs/{logId} {
+      allow get, list: if isOwnerOrPerm('canViewSecurity');
+
+      allow create: if isSignedIn() &&
+                       isValidId(logId) &&
+                       incoming().keys().hasAll(['eventType', 'severity', 'portal', 'actorUid', 'action', 'details', 'resolved', 'createdAt']) &&
+                       incoming().keys().hasOnly(['eventType', 'severity', 'portal', 'actorUid', 'actorEmail', 'actorName', 'actorRole', 'targetResource', 'action', 'details', 'errorCode', 'path', 'userAgent', 'resolved', 'createdAt']) &&
+                       incoming().eventType in ['LOGIN_FAILED', 'LOGIN_RATE_LIMITED', 'UNAUTHORIZED_ADMIN_ACCESS', 'ROLE_PORTAL_MISMATCH', 'PRIVILEGE_ESCALATION_ATTEMPT', 'PERMISSION_DENIED', 'PLAN_QUOTA_BLOCKED', 'ASSISTANT_ACTIVATION_FAILED', 'PORTAL_LOOKUP_FAILED', 'SUSPICIOUS_ROUTE', 'OPERATION_FAILED'] &&
+                       incoming().severity in ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'] &&
+                       incoming().portal in ['teacher', 'admin', 'student_portal'] &&
+                       incoming().resolved == false &&
+                       incoming().actorUid == request.auth.uid &&
+                       (!('actorEmail' in incoming()) || incoming().actorEmail == null || (incoming().actorEmail is string && incoming().actorEmail.size() <= 120)) &&
+                       (!('actorName' in incoming()) || incoming().actorName == null || (incoming().actorName is string && incoming().actorName.size() <= 80)) &&
+                       (!('actorRole' in incoming()) || incoming().actorRole == null || (incoming().actorRole is string && incoming().actorRole.size() <= 32)) &&
+                       (!('targetResource' in incoming()) || incoming().targetResource == null || (incoming().targetResource is string && incoming().targetResource.size() <= 120)) &&
+                       incoming().action is string && incoming().action.size() >= 1 && incoming().action.size() <= 120 &&
+                       incoming().details is string && incoming().details.size() >= 1 && incoming().details.size() <= 600 &&
+                       (!('errorCode' in incoming()) || incoming().errorCode == null || (incoming().errorCode is string && incoming().errorCode.size() <= 80)) &&
+                       (!('path' in incoming()) || incoming().path == null || (incoming().path is string && incoming().path.size() <= 160)) &&
+                       (!('userAgent' in incoming()) || incoming().userAgent == null || (incoming().userAgent is string && incoming().userAgent.size() <= 200)) &&
+                       isValidTimestamp(incoming().createdAt);
+
+      allow update: if isOwnerOrPerm('canViewSecurity') &&
+                       isValidId(logId) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['resolved', 'resolvedNote', 'resolvedAt']) &&
+                       incoming().resolved is bool &&
+                       (!('resolvedNote' in incoming()) || incoming().resolvedNote == null || (incoming().resolvedNote is string && incoming().resolvedNote.size() <= 400));
+
+      allow delete: if isPlatformOwner() && isValidId(logId);
+    }
+
+    // --- 22. WEB PUSH: DEVICE TOKENS + OWNER BROADCASTS (FCM) ---
+    match /push_tokens/{tokenId} {
+      allow get, delete: if isSignedIn() && isValidId(tokenId) && existing().uid == request.auth.uid;
+      allow list: if false;
+
+      allow create, update: if isSignedIn() &&
+                               isValidId(tokenId) &&
+                               tokenId.matches(request.auth.uid + '_[A-Za-z0-9]+') &&
+                               incoming().keys().hasAll(['uid', 'token', 'role', 'ownerUid', 'updatedAt']) &&
+                               incoming().keys().hasOnly(['uid', 'token', 'role', 'ownerUid', 'userAgent', 'updatedAt']) &&
+                               incoming().uid == request.auth.uid &&
+                               incoming().token is string && incoming().token.size() >= 20 && incoming().token.size() <= 1024 &&
+                               incoming().role in ['TEACHER', 'ASSISTANT'] &&
+                               incoming().ownerUid is string &&
+                               ((incoming().role == 'TEACHER' && incoming().ownerUid == request.auth.uid) ||
+                                (incoming().role == 'ASSISTANT' && isActiveAssistantOf(incoming().ownerUid))) &&
+                               (!('userAgent' in incoming()) || (incoming().userAgent is string && incoming().userAgent.size() <= 200)) &&
+                               isValidTimestamp(incoming().updatedAt);
+    }
+
+    match /broadcast_messages/{messageId} {
+      allow get, list: if isSignedIn();
+      allow create: if isOwnerOrPerm('canSendBroadcasts') &&
+                       isValidId(messageId) &&
+                       incoming().keys().hasAll(['title', 'body', 'audience', 'audienceKeys', 'status', 'createdBy', 'createdAt']) &&
+                       incoming().keys().hasOnly(['title', 'body', 'url', 'audience', 'audienceKeys', 'audienceLabel', 'status', 'createdBy', 'createdAt']) &&
+                       incoming().title is string && incoming().title.size() >= 1 && incoming().title.size() <= 80 &&
+                       incoming().body is string && incoming().body.size() >= 1 && incoming().body.size() <= 300 &&
+                       (!('url' in incoming()) || incoming().url == null || incoming().url == '' ||
+                        (incoming().url is string && incoming().url.size() <= 300 && incoming().url.matches('^(https://[^ ]+|/[^/ ][^ ]*|/)$'))) &&
+                       incoming().audience is map &&
+                       incoming().audience.type in ['all', 'teachers', 'assistants', 'teacher', 'plan'] &&
+                       incoming().audienceKeys is list && incoming().audienceKeys.size() >= 1 && incoming().audienceKeys.size() <= 3 &&
+                       (!('audienceLabel' in incoming()) || (incoming().audienceLabel is string && incoming().audienceLabel.size() <= 120)) &&
+                       incoming().status == 'PENDING' &&
+                       incoming().createdBy == request.auth.uid &&
+                       isValidTimestamp(incoming().createdAt);
+      allow update, delete: if isOwnerOrPerm('canSendBroadcasts') && isValidId(messageId);
+    }
+
+    // --- 21. TRIGGER EMAIL TEMPLATES & MAIL QUEUE (Firebase Trigger Email Extension) ---
+    match /email_templates/{templateId} {
+      allow get, list: if isPlatformOwner();
+      allow write: if false;
+    }
+
+    match /mail/{mailId} {
+      allow get, list: if isPlatformOwner();
+      allow update, delete: if false;
+
+      allow create: if isSignedIn() &&
+                       isValidId(mailId) &&
+                       incoming().keys().hasAll(['to', 'template', 'createdAt']) &&
+                       incoming().keys().hasOnly(['to', 'template', 'createdAt']) &&
+                       incoming().to is string &&
+                       incoming().to.size() >= 5 &&
+                       incoming().to.size() <= 160 &&
+                       incoming().to.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$') &&
+                       incoming().template is map &&
+                       incoming().template.keys().hasAll(['name', 'data']) &&
+                       incoming().template.keys().hasOnly(['name', 'data']) &&
+                       incoming().template.data is map &&
+                       incoming().template.data.size() >= 1 &&
+                       incoming().template.data.size() <= 10 &&
+                       isValidTimestamp(incoming().createdAt) &&
+                       ((incoming().template.name == 'teacher_welcome' &&
+                         'email' in request.auth.token &&
+                         request.auth.token.email is string &&
+                         incoming().to.lower() == request.auth.token.email.lower()) ||
+                        (incoming().template.name == 'assistant_invite' &&
+                         (isPlatformOwner() ||
+                          (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+                           get(/databases/$(database)/documents/users/$(request.auth.uid)).data.accountMode == 'TEACHER'))) ||
+                        ((incoming().template.name == 'plan_upgraded' && isOwnerOrPerm('canManageBilling')) ||
+                         (incoming().template.name == 'password_reset' && isPlatformOwner())));
     }
   }
 }
