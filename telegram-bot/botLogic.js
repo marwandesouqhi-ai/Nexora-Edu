@@ -432,6 +432,7 @@ function createBotHandler({ db, botToken }) {
         .collection("attendance")
         .where("teacherId", "==", en.teacherId)
         .where("studentId", "==", en.studentId)
+        .orderBy("dateKey", "desc")
         .limit(20)
         .get();
       records = snap.docs
@@ -481,6 +482,7 @@ function createBotHandler({ db, botToken }) {
         .collection("exam_results")
         .where("teacherId", "==", en.teacherId)
         .where("studentId", "==", en.studentId)
+        .orderBy("createdAt", "desc")
         .limit(12)
         .get();
       exams = snap.docs

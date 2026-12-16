@@ -1,0 +1,118 @@
+name: NexoraEDU CI — Security & Build
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-typecheck:
+    name: Build, Typecheck & Static Security Checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20 with npm cache
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: |
+            web-teacher/package-lock.json
+            web-admin/package-lock.json
+
+      - name: Static Security Scan — Secrets & Owner Email Check
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if grep -rniE 'OWNER_EMAIL' web-teacher/src web-admin/src firestore.rules; then
+            echo "::error::Forbidden OWNER_EMAIL identifier found in source or rules."
+            exit 1
+          fi
+
+          GMAIL_HITS=$(grep -rniE '@gmail\.com' web-teacher/src web-admin/src firestore.rules | grep -vi 'nexoraedu\.support@gmail\.com' || true)
+          if [ -n "$GMAIL_HITS" ]; then
+            echo "::error::Unexpected hardcoded @gmail.com address found:"
+            echo "$GMAIL_HITS"
+            exit 1
+          fi
+
+          if grep -rnE '(BEGIN (RSA |EC )?PRIVATE KEY|"type"[[:space:]]*:[[:space:]]*"service_account"|SERVICE_ROLE_KEY|private_key_id)' web-teacher/src web-admin/src firestore.rules; then
+            echo "::error::Potential private key or service account secret leaked in source or rules."
+            exit 1
+          fi
+
+          echo "Static secret & owner-email checks passed."
+
+      - name: Static UI Check — Disallow window.confirm and window.prompt
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if grep -rnE '(^|[^.a-zA-Z0-9_$])(window\.)?(confirm|prompt)[[:space:]]*\(' web-teacher/src web-admin/src; then
+            echo "::error::Direct browser confirm()/prompt() call detected. Use an in-app modal instead."
+            exit 1
+          fi
+
+          echo "No window.confirm or window.prompt calls found."
+
+      - name: Install dependencies (web-teacher)
+        working-directory: web-teacher
+        run: npm ci
+
+      - name: Install dependencies (web-admin)
+        working-directory: web-admin
+        run: npm ci
+
+      - name: Typecheck & Build (web-teacher)
+        working-directory: web-teacher
+        run: npm run build
+
+      - name: Typecheck & Build (web-admin)
+        working-directory: web-admin
+        run: npm run build
+
+  firestore-rules-tests:
+    name: Firestore Security Rules Audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20 with npm cache
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: tests/firestore-rules/package-lock.json
+
+      - name: Setup Java 21 (Temurin) for Firestore Emulator
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Install Firebase CLI
+        run: npm install -g firebase-tools
+
+      - name: Install rules test dependencies
+        working-directory: tests/firestore-rules
+        run: npm ci
+
+      - name: Run Firestore Security Rules Audit Suite
+        run: firebase emulators:exec --only firestore --project gen-lang-client-0125290990 "node --test tests/firestore-rules/security-audit.test.js"

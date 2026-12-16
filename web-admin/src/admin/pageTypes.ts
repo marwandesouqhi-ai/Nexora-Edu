@@ -1,0 +1,32 @@
+import type { PlatformPayment, PlatformPlan, SupportTicket, TeacherWorkspace } from '../types/models';
+import type { OwnerData } from './useOwnerData';
+
+export type AdminPage =
+  | 'overview'
+  | 'teachers'
+  | 'plans'
+  | 'payments'
+  | 'requests'
+  | 'students'
+  | 'ads'
+  | 'broadcasts'
+  | 'team'
+  | 'support'
+  | 'security'
+  | 'status'
+  | 'reports';
+
+export interface PageProps {
+  data: OwnerData;
+  ownerUid: string;
+  isDark: boolean;
+  search: string;
+  go: (page: AdminPage, search?: string) => void;
+  notify: (message: string, tone?: 'ok' | 'err') => void;
+  openCreateWorkspace: () => void;
+  openPayment: (workspaceCode?: string) => void;
+  openInvoice: (payment: PlatformPayment) => void;
+  openPlan: (plan?: PlatformPlan) => void;
+  openReply: (ticket: SupportTicket) => void;
+  inspect: (ws: TeacherWorkspace) => void;
+}

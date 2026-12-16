@@ -1,0 +1,441 @@
+export type AccountMode =
+  | 'PLATFORM_OWNER'
+  | 'ADMIN_STAFF'
+  | 'TEACHER'
+  | 'ASSISTANT'
+  | 'STUDENT'
+  | 'GUARDIAN';
+
+export interface AdminPermissions {
+  canViewOverview: boolean;
+  canManageTeachers: boolean;
+  canManageBilling: boolean;
+  canViewStudents: boolean;
+  canManageAds: boolean;
+  canSendBroadcasts: boolean;
+  canManageSupport: boolean;
+  canViewSecurity: boolean;
+  canViewStatus: boolean;
+  canViewReports: boolean;
+}
+
+export type AdminPermissionKey = keyof AdminPermissions;
+
+export interface AdminTeamMember {
+  uid: string;
+  displayName: string;
+  email: string;
+  roleTitle: string;
+  active: boolean;
+  permissions: AdminPermissions;
+  createdBy: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface PlanFeatures {
+  whatsappAlerts: boolean;
+  qrAttendance: boolean;
+  nfcAttendance: boolean;
+  examsModule: boolean;
+  financialReports: boolean;
+  multiTeacher: boolean;
+}
+
+export interface UserProfile {
+  userId: string;
+  displayName: string;
+  email?: string | null;
+  accountMode: AccountMode;
+  webPortalAllowed?: boolean;
+  subject?: string | null;
+  educationalStage?: string | null;
+  phone?: string | null;
+  workspaceCode?: string | null;
+  assignedTeacherId?: string | null;
+  assignedTeacherName?: string | null;
+  assistantCode?: string | null;
+  username?: string | null;
+  mustChangePassword?: boolean;
+}
+
+export interface TeacherWorkspace {
+  id: string;
+  createdByUid: string;
+  teacherName: string;
+  subject: string;
+  teacherPhone?: string | null;
+  educationalStage?: string | null;
+  workspaceCode: string;
+  status: 'ACTIVE' | 'SUSPENDED';
+  ownerUid?: string | null;
+  planId?: string | null;
+  planName?: string | null;
+  planStartedAt?: unknown;
+  planExpiresAt?: unknown;
+  subscriptionExpiresAt?: unknown;
+  subscriptionStatus?: 'active_free' | 'active' | 'expired' | 'suspended';
+  /** Denormalised from the plan. undefined = legacy (Starter defaults), null = unlimited. */
+  planMaxStudents?: number | null;
+  planMaxAssistants?: number | null;
+  planFeatures?: PlanFeatures | null;
+  customFeatureOverrides?: Record<string, boolean> | null;
+  studentsCount?: number;
+  assistantsCount?: number;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export type PlanTier = 'TRIAL' | 'PREMIUM' | 'ANNUAL' | 'CUSTOM';
+
+export interface PlatformPlan {
+  id: string;
+  name: string;
+  tier: PlanTier;
+  price: number;
+  currency: string;
+  durationDays: number;
+  maxStudents?: number | null;
+  maxAssistants?: number | null;
+  features?: PlanFeatures | null;
+  description?: string | null;
+  active: boolean;
+  createdAt?: unknown;
+}
+
+export interface PlatformPayment {
+  id: string;
+  invoiceNo: string;
+  workspaceCode: string;
+  teacherName: string;
+  planId: string;
+  planName: string;
+  amount: number;
+  currency: string;
+  method: PaymentMethod;
+  periodStart?: unknown;
+  periodEnd?: unknown;
+  notes?: string | null;
+  isDeleted?: boolean;
+  deletedAt?: unknown;
+  createdAt?: unknown;
+}
+
+export interface StaffAccess {
+  assistantUid: string;
+  teacherId: string;
+  teacherName: string;
+  assistantName: string;
+  assistantEmail?: string | null;
+  assistantUsername?: string | null;
+  assistantPhone?: string | null;
+  assistantCode: string;
+  active: boolean;
+  canScanQr: boolean;
+  canManageStudents: boolean;
+  canManageSubscriptions: boolean;
+  canSendGroupMessages: boolean;
+}
+
+export interface AssistantInviteCode {
+  id: string;
+  teacherId: string;
+  teacherName: string;
+  assistantName: string;
+  assistantPhone?: string | null;
+  assistantCode: string;
+  canScanQr: boolean;
+  canManageStudents: boolean;
+  canManageSubscriptions: boolean;
+  canSendGroupMessages: boolean;
+  claimedByUid?: string | null;
+}
+
+export interface Student {
+  id: string;
+  teacherId: string;
+  teacherName: string;
+  subject?: string;
+  fullName: string;
+  normalizedFullName?: string;
+  gradeLevel: string;
+  groupName: string;
+  phone?: string | null;
+  guardianPhone?: string | null;
+  monthlyFee: number;
+  currency: string;
+  joinCode: string;
+  guardianCode?: string;
+  status: 'ACTIVE' | 'INACTIVE';
+  notes?: string | null;
+  encrypted?: boolean;
+  studentUid?: string | null;
+  guardianUid?: string | null;
+  isDeleted?: boolean;
+  deletedAt?: unknown;
+}
+
+export type AttendanceStatus = 'PRESENT' | 'LATE' | 'ABSENT' | 'EXCUSED';
+
+export interface AttendanceSessionEntry {
+  studentId: string;
+  studentName: string;
+  groupName: string;
+  status: AttendanceStatus;
+  checkInMillis?: number | null;
+  checkOutMillis?: number | null;
+  checkInTime?: string | null;
+  checkOutTime?: string | null;
+  recordedViaQr?: boolean;
+  recordedByUid?: string;
+  recordedByRole?: string;
+}
+
+export interface AttendanceSessionDoc {
+  teacherId: string;
+  dateKey: string;
+  entries: Record<string, AttendanceSessionEntry>;
+}
+
+export type SubscriptionStatus = 'PAID' | 'PARTIAL' | 'UNPAID';
+export type PaymentMethod = 'CASH' | 'WALLET' | 'TRANSFER';
+
+export interface Subscription {
+  id: string;
+  teacherId: string;
+  studentId: string;
+  studentName: string;
+  groupName: string;
+  monthKey: string;
+  amount: number;
+  paidAmount: number;
+  currency: string;
+  status: SubscriptionStatus;
+  paymentMethod?: PaymentMethod;
+  paidDateLabel?: string | null;
+  notes?: string | null;
+  studentUid?: string | null;
+  guardianUid?: string | null;
+  isDeleted?: boolean;
+  deletedAt?: unknown;
+}
+
+export interface WorkspaceSummary {
+  teacherId: string;
+  activeStudentsCount?: number;
+  totalExpectedMonthlyFee?: number;
+  currentMonthKey?: string;
+  monthlyCollectedRevenue?: number;
+  paidByMonth?: Record<string, number>;
+  attendancePresentByDate?: Record<string, number>;
+}
+
+export interface GroupAnnouncement {
+  id: string;
+  teacherId: string;
+  senderUid: string;
+  senderName: string;
+  senderRole: 'TEACHER' | 'ASSISTANT' | 'PLATFORM_OWNER';
+  groupName: string;
+  gradeLevel?: string;
+  title: string;
+  body: string;
+  recipientUids: string[];
+  createdAt?: unknown;
+}
+
+export interface ExamResult {
+  id: string;
+  teacherId: string;
+  studentId: string;
+  studentName: string;
+  groupName: string;
+  studentUid?: string | null;
+  guardianUid?: string | null;
+  examTitle: string;
+  score: number;
+  maxScore: number;
+  examDateLabel: string;
+  notes?: string | null;
+}
+
+export type DayOfWeek = 'SAT' | 'SUN' | 'MON' | 'TUE' | 'WED' | 'THU' | 'FRI';
+
+export interface ClassSchedule {
+  id: string;
+  teacherId: string;
+  teacherName: string;
+  groupName: string;
+  dayOfWeek: DayOfWeek;
+  startTime: string;
+  endTime?: string | null;
+  location?: string | null;
+  notes?: string | null;
+  recipientUids: string[];
+}
+
+export type MaterialType = 'NOTES_PDF' | 'HOMEWORK' | 'VIDEO' | 'SUMMARY' | 'EXAM_MODEL';
+
+export interface StudyMaterial {
+  id: string;
+  teacherId: string;
+  teacherName: string;
+  groupName: string;
+  materialType: MaterialType;
+  title: string;
+  description?: string | null;
+  resourceUrl?: string | null;
+  dueDateLabel?: string | null;
+  recipientUids: string[];
+}
+
+export type ExpenseCategory = 'HALL_RENT' | 'PRINTING' | 'ASSISTANT_SALARY' | 'EQUIPMENT' | 'OTHER';
+
+export interface TeacherExpense {
+  id: string;
+  teacherId: string;
+  monthKey: string;
+  category: ExpenseCategory;
+  title: string;
+  amount: number;
+  currency: string;
+  expenseDateLabel: string;
+  notes?: string | null;
+  isDeleted?: boolean;
+  deletedAt?: unknown;
+}
+
+export interface SupportTicket {
+  id: string;
+  reporterUid: string;
+  reporterName: string;
+  reporterEmail: string;
+  reporterRole: AccountMode;
+  affiliatedTeacherId?: string | null;
+  affiliatedTeacherName?: string | null;
+  affiliatedStudentName?: string | null;
+  affiliatedGroupName?: string | null;
+  category: 'TECHNICAL' | 'ACCOUNT' | 'ATTENDANCE_QR' | 'SUBSCRIPTION' | 'OTHER';
+  subject: string;
+  description: string;
+  status: 'OPEN' | 'IN_PROGRESS' | 'RESOLVED';
+  ownerReply?: string | null;
+  createdAt?: unknown;
+}
+
+export type PlanRequestMethod = 'INSTAPAY' | 'VODAFONE_CASH' | 'GATEWAY' | 'OTHER';
+
+export interface PlanRequest {
+  id: string;
+  teacherId: string;
+  teacherEmail?: string | null;
+  workspaceCode: string;
+  teacherName: string;
+  planId: string;
+  planName: string;
+  amount: number;
+  currency: string;
+  method: PlanRequestMethod;
+  reference: string;
+  proofImage?: string | null;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  reviewNote?: string | null;
+  createdAt?: unknown;
+}
+
+export interface PaymentSettings {
+  instapay?: string;
+  vodafoneCash?: string;
+  gatewayUrl?: string;
+  instructions?: string;
+}
+
+export type AdBannerMode = 'image' | 'template';
+export type AdAccentTheme = 'emerald' | 'cyan' | 'amber' | 'gradient';
+export type AdPlacement = 'student_portal' | 'teacher_starter' | 'both';
+
+export interface PlatformAd {
+  id: string;
+  title: string;
+  sponsorName: string;
+  bannerMode: AdBannerMode;
+  templateId?: string | null;
+  headline: string;
+  subheadline?: string | null;
+  ctaText: string;
+  accentTheme: AdAccentTheme;
+  imageUrl?: string | null;
+  targetUrl: string;
+  placement: AdPlacement;
+  isActive: boolean;
+  startsAt?: unknown;
+  endsAt?: unknown;
+  impressionsCount: number;
+  clicksCount: number;
+  createdAt?: unknown;
+}
+
+export type SecurityLogSeverity = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+
+export type SecurityLogPortal = 'teacher' | 'admin' | 'student_portal';
+
+export type SecurityLogEventType =
+  | 'LOGIN_FAILED'
+  | 'LOGIN_RATE_LIMITED'
+  | 'UNAUTHORIZED_ADMIN_ACCESS'
+  | 'ROLE_PORTAL_MISMATCH'
+  | 'PRIVILEGE_ESCALATION_ATTEMPT'
+  | 'PERMISSION_DENIED'
+  | 'PLAN_QUOTA_BLOCKED'
+  | 'ASSISTANT_ACTIVATION_FAILED'
+  | 'PORTAL_LOOKUP_FAILED'
+  | 'SUSPICIOUS_ROUTE'
+  | 'OPERATION_FAILED';
+
+export interface SecurityLog {
+  id: string;
+  eventType: SecurityLogEventType;
+  severity: SecurityLogSeverity;
+  portal: SecurityLogPortal;
+  actorUid?: string | null;
+  actorEmail?: string | null;
+  actorName?: string | null;
+  actorRole?: string | null;
+  targetResource?: string | null;
+  action: string;
+  details: string;
+  errorCode?: string | null;
+  path?: string | null;
+  userAgent?: string | null;
+  resolved: boolean;
+  resolvedNote?: string | null;
+  resolvedAt?: unknown;
+  createdAt?: unknown;
+}
+
+export type BroadcastAudience =
+  | { type: 'all' }
+  | { type: 'teachers' }
+  | { type: 'assistants' }
+  | { type: 'teacher'; teacherUid: string }
+  | { type: 'plan'; planId: string };
+
+export type BroadcastStatus = 'PENDING' | 'SENDING' | 'SENT' | 'NO_RECIPIENTS' | 'FAILED';
+
+export interface BroadcastMessage {
+  id: string;
+  title: string;
+  body: string;
+  url?: string | null;
+  audience: BroadcastAudience;
+  audienceKeys: string[];
+  audienceLabel?: string;
+  status: BroadcastStatus;
+  recipientsCount?: number;
+  sentCount?: number;
+  failedCount?: number;
+  prunedTokens?: number;
+  createdBy: string;
+  createdAt?: unknown;
+  sentAt?: unknown;
+}

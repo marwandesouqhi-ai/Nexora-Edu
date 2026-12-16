@@ -1,0 +1,60 @@
+diff --git a/firestore.rules b/firestore.rules
+index fa3bbd3..d649c6a 100644
+--- a/firestore.rules
++++ b/firestore.rules
+@@ -138,7 +138,8 @@ service cloud.firestore {
+       return exists(/databases/$(database)/documents/users/$(tId)) &&
+              'workspaceCode' in get(/databases/$(database)/documents/users/$(tId)).data &&
+              get(/databases/$(database)/documents/users/$(tId)).data.workspaceCode is string &&
+-             exists(/databases/$(database)/documents/teacher_workspaces/$(get(/databases/$(database)/documents/users/$(tId)).data.workspaceCode));
++             exists(/databases/$(database)/documents/teacher_workspaces/$(get(/databases/$(database)/documents/users/$(tId)).data.workspaceCode)) &&
++             get(/databases/$(database)/documents/teacher_workspaces/$(get(/databases/$(database)/documents/users/$(tId)).data.workspaceCode)).data.get('ownerUid', null) == tId;
+     }
+ 
+     function teacherWorkspaceCode(tId) {
+@@ -157,6 +158,12 @@ service cloud.firestore {
+       return (field in ws && ws[field] is number && ws[field] >= 0) ? ws[field] : 0;
+     }
+ 
++    function isAllOffFeatures(f) {
++      return f is map &&
++        f.keys().hasOnly(['whatsappAlerts','qrAttendance','nfcAttendance','examsModule','financialReports','multiTeacher']) &&
++        f.values().hasOnly([false]);
++    }
++
+     function isWorkspacePlanActive(ws) {
+       return ws.status == 'ACTIVE' &&
+              (!('subscriptionStatus' in ws) || ws.subscriptionStatus in ['active', 'active_free']) &&
+@@ -524,7 +531,7 @@ service cloud.firestore {
+                        incoming().createdAt == existing().createdAt &&
+                        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'accountMode', 'webPortalAllowed', 'subject', 'educationalStage', 'phone', 'workspaceCode', 'assignedTeacherId', 'assignedTeacherName', 'assistantCode', 'mustChangePassword', 'username', 'updatedAt']);
+ 
+-      allow delete: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isPlatformOwner());
++      allow delete: if isPlatformOwner();
+     }
+ 
+     // --- 1B. WEB PORTAL ACCESS GATE (BLOCKS STUDENT & GUARDIAN UIDS FROM WEB) ---
+@@ -561,6 +568,7 @@ service cloud.firestore {
+       let staffPath = /databases/$(database)/documents/staff_access/$(eventId);
+       return (exists(codePath) &&
+               get(codePath).data.teacherId == owner &&
++              get(codePath).data.get('claimedByUid', null) == null &&
+               !existsAfter(codePath)) ||
+              (exists(staffPath) &&
+               _validStaffRelease(get(staffPath).data, owner, staffPath));
+@@ -650,6 +658,7 @@ service cloud.firestore {
+                        incoming().planMaxStudents == 50 &&
+                        incoming().planMaxAssistants == 0 &&
+                        incoming().subscriptionStatus == 'active_free' &&
++                       (!('planFeatures' in incoming()) || isAllOffFeatures(incoming().planFeatures)) &&
+                        incoming().keys().hasAll(['createdByUid', 'ownerUid', 'teacherName', 'subject', 'workspaceCode', 'status', 'planId', 'planName', 'planMaxStudents', 'planMaxAssistants', 'subscriptionStatus', 'createdAt', 'updatedAt']) &&
+                        incoming().keys().hasOnly(['createdByUid', 'ownerUid', 'teacherName', 'subject', 'educationalStage', 'teacherPhone', 'workspaceCode', 'status', 'planId', 'planName', 'planMaxStudents', 'planMaxAssistants', 'planFeatures', 'subscriptionStatus', 'studentsCount', 'assistantsCount', 'createdAt', 'updatedAt']) &&
+                        (!('studentsCount' in incoming()) || incoming().studentsCount == 0) &&
+@@ -826,6 +835,7 @@ service cloud.firestore {
+                        incoming().teacherId == existing().teacherId &&
+                        incoming().joinCode == existing().joinCode &&
+                        incoming().createdAt == existing().createdAt &&
++                       (existing().get('isDeleted', false) != true || incoming().get('isDeleted', false) == true || isPlatformOwner()) &&
+                        (
+                          ((existing().teacherId == request.auth.uid ||
+                            assistantCanManageStudents(existing().teacherId) ||

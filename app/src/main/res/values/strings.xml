@@ -24,7 +24,6 @@
     <string name="field_display_name">الاسم الكامل</string>
     <string name="field_subject_optional">المادة الدراسية (اختياري للمعلم)</string>
     <string name="field_workspace_code_optional">كود مساحة المعلم من مالك المنصة (مثال: TCH-7K2M - اختياري)</string>
-    <string name="field_assistant_code">كود المساعد من المعلم (مثال: AST-7K2M9)</string>
     <string name="btn_start_now">ابدأ الآن</string>
 
     <!-- Navigation -->

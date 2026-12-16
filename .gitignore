@@ -15,7 +15,34 @@
 .cxx
 local.properties
 .env
+.env.local
+.env.*.local
 debug.keystore
 .android-preview/
 *-debug.log
+scripts/
 
+
+
+# Dependencies and build output
+node_modules/
+dist/
+.firebase/
+.vite/
+*.tsbuildinfo
+
+# Secrets and local config (keep the examples)
+.env.*
+!.env.example
+!.env.*.example
+functions/.env*
+!functions/.env.example
+*.jks
+*.keystore
+*-firebase-adminsdk-*.json
+service-account*.json
+serviceAccount*.json
+
+# Logs and tool state
+firebase-debug*.log
+.omc/
