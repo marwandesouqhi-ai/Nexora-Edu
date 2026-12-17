@@ -63,6 +63,10 @@ test('alert senders format plan requests, support tickets, new teachers, and fil
     {
       reporterName: 'أ. سلمى',
       reporterRole: 'TEACHER',
+      reporterEmail: 'salma@example.com',
+      reporterUid: 'uid-salma-1',
+      affiliatedTeacherName: 'أ. هدى',
+      affiliatedTeacherId: 'TCH-9',
       category: 'BILLING',
       subject: 'استفسار تفعيل الباقة',
       description: 'تم التحويل من 10 دقائق',
@@ -70,6 +74,9 @@ test('alert senders format plan requests, support tickets, new teachers, and fil
     opts
   );
   assert.ok(sent.at(-1).body.text.includes('استفسار تفعيل الباقة'));
+  assert.ok(sent.at(-1).body.text.includes('salma@example.com'));
+  assert.ok(sent.at(-1).body.text.includes('uid-salma-1'));
+  assert.ok(sent.at(-1).body.text.includes('TCH-9'));
 
   await A.notifyNewTeacher(
     {
