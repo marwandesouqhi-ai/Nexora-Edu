@@ -107,6 +107,7 @@ import { InstallAndNotifyBanner } from './InstallAndNotifyBanner';
 import { AdBannerSlot } from './ads/AdBannerSlot';
 import { FEATURE_REGISTRY, isFeatureEnabled, type FeatureKey } from '../lib/featureFlags';
 import { isAtLimit, usePlanUsage } from '../hooks/usePlanUsage';
+import { userMessage } from '../lib/userMessage';
 
 type PortalTab =
   | 'dashboard'
@@ -2164,20 +2165,27 @@ function AnnouncementsSection({
   const [groupName, setGroupName] = useState('الكل');
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
+  const [sendError, setSendError] = useState<string | null>(null);
 
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim() || !body.trim()) return;
-    await sendGroupAnnouncement({
-      teacherId,
-      senderUid,
-      senderName,
-      senderRole,
-      groupName,
-      title,
-      body,
-      students,
-    });
+    setSendError(null);
+    try {
+      await sendGroupAnnouncement({
+        teacherId,
+        senderUid,
+        senderName,
+        senderRole,
+        groupName,
+        title,
+        body,
+        students,
+      });
+    } catch (err) {
+      setSendError(userMessage(err, 'تعذر إرسال الإشعار. لم يصل لأي طالب، حاول مرة أخرى.'));
+      return;
+    }
     setTitle('');
     setBody('');
     onSent();
@@ -2216,6 +2224,7 @@ function AnnouncementsSection({
           placeholder="نص الرسالة..."
           className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#1B2836] text-xs"
         />
+        {sendError ? <p className="text-xs font-bold text-red-600 dark:text-red-400">{sendError}</p> : null}
         <button className="w-full py-2.5 rounded-xl bg-[#10B981] text-white text-xs font-bold flex items-center justify-center gap-2">
           <Send className="w-4 h-4" />
           <span>إرسال فوري</span>
