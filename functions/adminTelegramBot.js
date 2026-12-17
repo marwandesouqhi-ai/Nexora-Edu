@@ -101,6 +101,11 @@ async function notifySupportTicket(data, opts) {
     '🎫 <b>تذكرة دعم فني جديدة — NexoraEDU</b>',
     '',
     `👤 <b>المرسل:</b> ${escapeHtml(data.reporterName || 'غير محدد')} (${escapeHtml(data.reporterRole || '-')})`,
+    data.reporterEmail ? `📧 <b>البريد:</b> ${escapeHtml(data.reporterEmail)}` : '',
+    data.reporterUid ? `🆔 <b>UID:</b> <code>${escapeHtml(data.reporterUid)}</code>` : '',
+    data.affiliatedTeacherName || data.affiliatedTeacherId
+      ? `👨‍🏫 <b>تابع للمعلم:</b> ${escapeHtml(data.affiliatedTeacherName || '-')}${data.affiliatedTeacherId ? ` (<code>${escapeHtml(data.affiliatedTeacherId)}</code>)` : ''}`
+      : '',
     data.category ? `📂 <b>التصنيف:</b> ${escapeHtml(data.category)}` : '',
     `📌 <b>العنوان:</b> ${escapeHtml(data.subject || 'بدون عنوان')}`,
     data.description ? `📝 <b>التفاصيل:</b>\n${escapeHtml(truncateText(data.description, 350))}` : '',
