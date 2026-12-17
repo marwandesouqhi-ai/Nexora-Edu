@@ -20,6 +20,7 @@ import type {
 } from '../types/models';
 import { fmtDate } from './derive';
 import { Field, Modal, ghostBtn, inputCls, primaryBtn } from './ui';
+import { userMessage } from '../lib/userMessage';
 
 export const METHOD_LABEL: Record<PaymentMethod, string> = {
   CASH: 'نقدي',
@@ -72,7 +73,7 @@ export function PaymentModal({
       onDone();
       onClose();
     } catch (e) {
-      setErr(e instanceof Error ? e.message : 'تعذر تسجيل الدفعة');
+      setErr(userMessage(e, 'تعذر تسجيل الدفعة'));
     } finally {
       setBusy(false);
     }
@@ -215,7 +216,7 @@ export function PlanModal({
       onDone();
       onClose();
     } catch (e) {
-      setErr(e instanceof Error ? e.message : 'تعذر الحفظ');
+      setErr(userMessage(e, 'تعذر الحفظ'));
     } finally {
       setBusy(false);
     }
@@ -454,7 +455,7 @@ export function TeacherFeaturesModal({
       onDone();
       onClose();
     } catch (e) {
-      setErr(e instanceof Error ? e.message : 'تعذر حفظ الميزات');
+      setErr(userMessage(e, 'تعذر حفظ الميزات'));
     } finally {
       setBusy(false);
     }

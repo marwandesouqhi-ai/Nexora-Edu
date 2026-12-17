@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { CheckCircle2, X } from 'lucide-react';
 import type { PaymentMethod, Student, Subscription } from '../types/models';
 import { DailyLimitError } from '../lib/dailyLimits';
+import { userMessage } from '../lib/userMessage';
 
 const fieldCls =
   'w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#1B2836] text-base sm:text-sm outline-none focus:border-[#10B981] focus-visible:ring-2 focus-visible:ring-[#10B981]/50';
@@ -61,7 +62,7 @@ export function StudentFormModal({
       });
       onClose();
     } catch (e) {
-      setErr(e instanceof Error ? e.message : 'تعذر حفظ الطالب');
+      setErr(userMessage(e, 'تعذر حفظ الطالب'));
     } finally {
       setBusy(false);
     }

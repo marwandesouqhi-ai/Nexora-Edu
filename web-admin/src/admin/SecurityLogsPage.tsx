@@ -21,6 +21,7 @@ import type {
 import { fmtNum, type PlanTone } from './derive';
 import type { PageProps } from './pageTypes';
 import { Badge, ConfirmModal, Empty, Field, Modal, StatCard, cardCls, ghostBtn, inputCls, primaryBtn } from './ui';
+import { userMessage } from '../lib/userMessage';
 
 const SEVERITY_META: Record<SecurityLogSeverity, { label: string; tone: PlanTone }> = {
   CRITICAL: { label: 'حرج', tone: 'bad' },
@@ -136,7 +137,7 @@ export function SecurityLogsPage({ data }: PageProps) {
         setSelected(null);
       }
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'تعذر تحديث حالة التنبيه');
+      setActionError(userMessage(err, 'تعذر تحديث حالة التنبيه'));
     } finally {
       setBusyId(null);
     }
@@ -152,7 +153,7 @@ export function SecurityLogsPage({ data }: PageProps) {
       await data.refresh();
       if (selected?.id === log.id) setSelected(null);
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'تعذر حذف السجل');
+      setActionError(userMessage(err, 'تعذر حذف السجل'));
     } finally {
       setBusyId(null);
     }

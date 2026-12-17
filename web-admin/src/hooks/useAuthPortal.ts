@@ -8,7 +8,7 @@ import {
 } from 'firebase/auth';
 import { doc, getDoc, onSnapshot, serverTimestamp, setDoc } from 'firebase/firestore';
 import { auth, db, PORTAL } from '../lib/firebase';
-import { logSecurityEvent } from '../lib/securityLog';
+import { logFirestoreFailure, logSecurityEvent } from '../lib/securityLog';
 import type { AdminTeamMember, StaffAccess, UserProfile } from '../types/models';
 
 export interface AuthPortalState {
@@ -260,7 +260,8 @@ export function useAuthPortal(): AuthPortalState {
           }
         },
         (err) => {
-          setAuthError(err.message);
+          logFirestoreFailure(err, { action: 'قراءة ملف المستخدم', targetResource: 'users' });
+          setAuthError('تعذر تحميل بيانات الحساب. حاول مرة أخرى لاحقاً.');
           setLoading(false);
           setInitializing(false);
         }

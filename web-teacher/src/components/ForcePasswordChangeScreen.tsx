@@ -10,6 +10,7 @@ import { Eye, EyeOff, KeyRound, LogOut, Moon, ShieldCheck, Sun } from 'lucide-re
 import { db } from '../lib/firebase';
 import { PRODUCT_NAME } from '../lib/brand';
 import type { UserProfile } from '../types/models';
+import { userMessage } from '../lib/userMessage';
 
 interface ForcePasswordChangeScreenProps {
   user: User;
@@ -80,7 +81,7 @@ export function ForcePasswordChangeScreen({
       } else if (code === 'auth/too-many-requests') {
         setFormError('محاولات كثيرة متتالية. انتظر قليلاً وحاول مرة أخرى.');
       } else {
-        setFormError(err instanceof Error ? err.message : 'تعذر تحديث كلمة المرور.');
+        setFormError(userMessage(err, 'تعذر تحديث كلمة المرور.'));
       }
     } finally {
       setBusy(false);

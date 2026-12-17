@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Download, Loader2, Upload, X } from 'lucide-react';
 import { downloadImportTemplate, parseImportFile, type ImportRow } from '../lib/studentImport';
+import { userMessage } from '../lib/userMessage';
 
 export function StudentImportModal({
   onImport,
@@ -26,7 +27,7 @@ export function StudentImportModal({
       setErrors(res.errors);
       if (!res.rows.length && !res.errors.length) setMessage('الملف لا يحتوي على طلاب.');
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : 'تعذر قراءة الملف.');
+      setMessage(userMessage(e, 'تعذر قراءة الملف.'));
     }
   };
 
@@ -36,7 +37,7 @@ export function StudentImportModal({
     try {
       setMessage(await onImport(rows, setDone));
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : 'تعذر الاستيراد.');
+      setMessage(userMessage(e, 'تعذر الاستيراد.'));
     } finally {
       setRows([]);
       setDone(null);

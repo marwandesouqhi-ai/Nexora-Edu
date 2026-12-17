@@ -11,6 +11,7 @@ import type { BroadcastAudience, BroadcastMessage, BroadcastStatus } from '../ty
 import { fmtDate, fmtNum } from './derive';
 import type { PageProps } from './pageTypes';
 import { Badge, cardCls, ConfirmModal, Empty, Field, ghostBtn, inputCls, primaryBtn } from './ui';
+import { userMessage } from '../lib/userMessage';
 
 type AudienceKind = BroadcastAudience['type'];
 
@@ -115,7 +116,7 @@ export function BroadcastsPage({ data, ownerUid, notify }: PageProps) {
       notify('تم إرسال الرسالة إلى طابور الإشعارات الفورية وصندوق الوارد');
       await refetch();
     } catch (e) {
-      const msg = e instanceof Error ? e.message : 'تعذر إرسال الإشعار';
+      const msg = userMessage(e, 'تعذر إرسال الإشعار');
       setErr(msg);
       notify(msg, 'err');
       setConfirmSend(false);
@@ -133,7 +134,7 @@ export function BroadcastsPage({ data, ownerUid, notify }: PageProps) {
       setDeleteTarget(null);
       await refetch();
     } catch (e) {
-      notify(e instanceof Error ? e.message : 'فشل الحذف', 'err');
+      notify(userMessage(e, 'فشل الحذف'), 'err');
     } finally {
       setBusy(false);
     }

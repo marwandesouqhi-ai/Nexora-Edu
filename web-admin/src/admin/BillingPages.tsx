@@ -6,6 +6,7 @@ import { METHOD_LABEL } from './modals';
 import { exportPaymentsXlsx } from './OverviewPage';
 import type { PageProps } from './pageTypes';
 import { Badge, ConfirmModal, Empty, cardCls, ghostBtn, primaryBtn } from './ui';
+import { userMessage } from '../lib/userMessage';
 
 const TIER_LABEL = { TRIAL: 'تجريبية', PREMIUM: 'بريميوم', ANNUAL: 'سنوية', CUSTOM: 'مخصصة' } as const;
 
@@ -28,7 +29,7 @@ export function PlansPage({ data, notify, openPlan }: PageProps) {
       await data.refresh();
       setDialog(null);
     } catch (e) {
-      notify(e instanceof Error ? e.message : 'تعذر تنفيذ العملية', 'err');
+      notify(userMessage(e, 'تعذر تنفيذ العملية'), 'err');
     } finally {
       setBusy(false);
     }
@@ -149,7 +150,7 @@ export function PaymentsPage({ data, notify, search, openPayment, openInvoice }:
       notify(`تمت أرشفة الدفعة ${deleteTarget.no}`);
       setDeleteTarget(null);
     } catch (e) {
-      notify(e instanceof Error ? e.message : 'تعذر حذف الدفعة', 'err');
+      notify(userMessage(e, 'تعذر حذف الدفعة'), 'err');
     } finally {
       setBusy(false);
     }

@@ -7,6 +7,7 @@ import { fmtDate, fmtNum, monthKeyOf, planState } from './derive';
 import { TeacherFeaturesModal } from './modals';
 import type { PageProps } from './pageTypes';
 import { Badge, ConfirmModal, Empty, cardCls, ghostBtn, primaryBtn } from './ui';
+import { userMessage } from '../lib/userMessage';
 
 const TEACHER_SIGNUP_URL = 'https://nexora-edu-app.web.app';
 
@@ -102,7 +103,7 @@ export function TeachersPage({ data, notify, search, openPayment, inspect }: Pag
       );
       setToggleTarget(null);
     } catch (e) {
-      notify(e instanceof Error ? e.message : 'تعذر تحديث حالة المساحة', 'err');
+      notify(userMessage(e, 'تعذر تحديث حالة المساحة'), 'err');
     } finally {
       setBusy(null);
     }

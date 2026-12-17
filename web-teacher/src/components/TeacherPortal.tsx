@@ -115,6 +115,7 @@ import { NotificationsInbox } from './NotificationsInbox';
 import { AdBannerSlot } from './ads/AdBannerSlot';
 import { FEATURE_REGISTRY, isFeatureEnabled, type FeatureKey } from '../lib/featureFlags';
 import { isAtLimit, usePlanUsage } from '../hooks/usePlanUsage';
+import { userMessage } from '../lib/userMessage';
 
 type PortalTab =
   | 'dashboard'
@@ -2433,7 +2434,7 @@ export function TeacherPortal({
               setDeleteStudentTarget(null);
               showToast('تم حذف الطالب');
             } catch (err) {
-              showToast(err instanceof Error ? err.message : 'تعذر حذف الطالب');
+              showToast(userMessage(err, 'تعذر حذف الطالب'));
             } finally {
               setDeletingStudent(false);
             }
@@ -2575,7 +2576,7 @@ function AssistantsSection({
       onChanged();
       onToast(`تم إنشاء حساب المساعد (${res.username}) بنجاح`);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'تعذر إنشاء حساب المساعد');
+      setFormError(userMessage(err, 'تعذر إنشاء حساب المساعد'));
     } finally {
       setSubmitting(false);
     }
