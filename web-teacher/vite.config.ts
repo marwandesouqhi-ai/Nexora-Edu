@@ -96,7 +96,7 @@ self.addEventListener('fetch', (event) => {
           return res;
         })
         .catch(() =>
-          caches.match('/index.html').then((cached) => cached || caches.match('/'))
+          caches.match('/index.html').then((cached) => cached || caches.match('/')).then((r) => r || Response.error())
         )
     );
     return;
@@ -112,7 +112,7 @@ self.addEventListener('fetch', (event) => {
           caches.open(CACHE_NAME).then((c) => c.put(request, clone)).catch(() => undefined);
         }
         return res;
-      });
+      }).catch(() => Response.error());
     })
   );
 });
