@@ -25,6 +25,9 @@ const EMPTY_PERMS: AdminPermissions = {
   canViewSecurity: false,
   canViewStatus: false,
   canViewReports: false,
+  canInspectWorkspaces: false,
+  canManageAutomations: false,
+  canExportData: false,
 };
 
 const PERM_LABELS: { key: AdminPermissionKey; label: string; hint: string }[] = [
@@ -38,6 +41,9 @@ const PERM_LABELS: { key: AdminPermissionKey; label: string; hint: string }[] = 
   { key: 'canViewSecurity', label: 'سجل الأمان والمحاولات', hint: 'مراقبة محاولات الاختراق وتحديد التنبيهات كمراجعة' },
   { key: 'canViewStatus', label: 'حالة النظام والاستهلاك', hint: 'متابعة صحة الخوادم وفاتورة واستهلاك Firebase' },
   { key: 'canViewReports', label: 'التقارير المالية والأرباح', hint: 'عرض تقارير الإيرادات والرسوم البيانية المالية' },
+  { key: 'canInspectWorkspaces', label: 'معاينة مساحة المدرس (للقراءة فقط)', hint: 'فتح مساحة عمل أي مدرس لمشاهدة الطلاب والحضور والمالية دون أي تعديل. تكشف بيانات الطلاب، وتحتاج مع «إدارة المدرسين» لاختيار المدرس.' },
+  { key: 'canManageAutomations', label: 'الأوتوميشن', hint: 'تشغيل وإيقاف الأوتوميشن (المراقبة، النسخ الاحتياطي، التنبيهات) وتشغيلها يدوياً' },
+  { key: 'canExportData', label: 'تصدير البيانات (Excel / طباعة)', hint: 'زر تصدير شيت المدرسين والطلاب والتقارير. إخفاء الزر فقط، أما العرض فيتحكم فيه باقي الصلاحيات.' },
 ];
 
 const PRESETS: { label: string; roleTitle: string; apply: () => AdminPermissions }[] = [
@@ -63,6 +69,7 @@ const PRESETS: { label: string; roleTitle: string; apply: () => AdminPermissions
       canSendBroadcasts: true,
       canManageSupport: true,
       canViewStatus: true,
+      canExportData: true,
     }),
   },
   {
@@ -84,6 +91,9 @@ const PRESETS: { label: string; roleTitle: string; apply: () => AdminPermissions
       canViewSecurity: true,
       canViewStatus: true,
       canViewReports: true,
+      canInspectWorkspaces: true,
+      canManageAutomations: true,
+      canExportData: true,
     }),
   },
 ];

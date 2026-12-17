@@ -29,4 +29,6 @@ export interface PageProps {
   openPlan: (plan?: PlatformPlan) => void;
   openReply: (ticket: SupportTicket) => void;
   inspect: (ws: TeacherWorkspace) => void;
+  canExport: boolean;
+  canInspect: boolean;
 }

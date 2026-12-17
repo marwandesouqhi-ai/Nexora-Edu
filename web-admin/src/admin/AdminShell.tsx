@@ -94,8 +94,9 @@ function canAccessPage(
     case 'support':
       return permissions.canManageSupport;
     case 'team':
+      return false; // owner only: granting this would let a member escalate their own access
     case 'automations':
-      return false;
+      return Boolean(permissions.canManageAutomations);
     case 'security':
       return permissions.canViewSecurity;
     case 'status':
@@ -130,6 +131,8 @@ export function AdminShell({
   onInspectWorkspace: (ws: TeacherWorkspace) => void;
 }) {
   const perms = adminMember?.permissions ?? null;
+  const canInspect = isSuperAdmin || Boolean(perms?.canInspectWorkspaces);
+  const canExport = isSuperAdmin || Boolean(perms?.canExportData);
   const visibleNav = useMemo(
     () => NAV.filter((item) => canAccessPage(item.id, isSuperAdmin, perms)),
     [isSuperAdmin, perms]
@@ -182,8 +185,10 @@ export function AdminShell({
     openPlan: (plan) => setModal({ kind: 'plan', plan }),
     openReply: (ticket) => setModal({ kind: 'reply', ticket }),
     inspect: (ws) => {
-      if (isSuperAdmin) onInspectWorkspace(ws);
+      if (canInspect) onInspectWorkspace(ws);
     },
+    canExport,
+    canInspect,
   };
 
   const close = () => setModal(null);

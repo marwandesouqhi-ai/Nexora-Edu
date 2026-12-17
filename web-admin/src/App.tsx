@@ -85,7 +85,7 @@ function AdminRoot() {
   }
 
   // Owner "inspect workspace" view: read the teacher's workspace from inside the admin app.
-  if (isSuperAdmin && inspectedWorkspace?.ownerUid) {
+  if ((isSuperAdmin || adminMember?.permissions?.canInspectWorkspaces === true) && inspectedWorkspace?.ownerUid) {
     return (
       <TeacherPortal
         profile={profile}

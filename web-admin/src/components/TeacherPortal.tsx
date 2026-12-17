@@ -639,13 +639,13 @@ export function TeacherPortal({
       <div className="flex-1 flex flex-col min-w-0 overflow-y-auto overflow-x-hidden">
         {isOwnerInspecting && onExitInspection ? (
           <div className="no-print bg-amber-100 dark:bg-[#3B2B0C] text-amber-900 dark:text-amber-200 px-5 py-2.5 flex items-center justify-between text-xs font-bold border-b border-amber-300 dark:border-amber-800">
-            <span>وضع الدعم الفني للمالك — تشاهد الآن مساحة: {withTitle(workspaceTeacherName)}</span>
+            <span>وضع المعاينة (للقراءة فقط، لا يمكن الإضافة أو التعديل أو الحذف) — مساحة: {withTitle(workspaceTeacherName)}</span>
             <button
               onClick={onExitInspection}
               className="px-3 py-1 rounded-lg bg-amber-900 text-white flex items-center gap-1"
             >
               <ArrowRight className="w-3.5 h-3.5" />
-              <span>العودة للوحة المالك</span>
+              <span>العودة للوحة الإدارة</span>
             </button>
           </div>
         ) : null}

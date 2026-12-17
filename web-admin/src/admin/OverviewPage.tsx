@@ -34,7 +34,7 @@ export function exportPaymentsXlsx(payments: PageProps['data']['payments']) {
   );
 }
 
-export function OverviewPage({ data, isDark, go, openPayment, openInvoice, inspect }: PageProps) {
+export function OverviewPage({ data, isDark, go, openPayment, openInvoice, inspect, canExport }: PageProps) {
   const { workspaces, payments, tickets, overview, studentCounts, teacherContacts } = data;
   const keys = lastKeys(6);
   const platformByMonth = revenueByMonth(payments);
@@ -70,6 +70,7 @@ export function OverviewPage({ data, isDark, go, openPayment, openInvoice, inspe
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          {canExport ? (<>
           <button className={ghostBtn} onClick={() => exportPaymentsXlsx(payments)}>
             <Download className="w-4 h-4 inline me-1.5" />
             تصدير تقرير الأرباح
@@ -81,6 +82,7 @@ export function OverviewPage({ data, isDark, go, openPayment, openInvoice, inspe
           >
             <Download className="w-4 h-4" /> تصدير شيت المدرسين (Excel)
           </button>
+          </>) : null}
         </div>
       </div>
 
