@@ -119,6 +119,8 @@ async function runMonitoring({ settings, usage, now = Date.now() }) {
         ? ['📈 <b>تنبيه استهلاك Firestore — NexoraEDU</b>', '', ...over.map((o) => `• ${escapeHtml(o)}`)].join('\n')
         : null,
     alerted: over.length > 0 && !recentlyAlerted,
+    // checked often so a breach is caught fast, but the plain status line goes out once a day
+    statusEveryMs: 24 * HOUR,
   };
 }
 
@@ -182,7 +184,9 @@ async function runOne(id, deps, { force = false, now = Date.now() } = {}) {
   const report =
     outcome.alert ||
     `${outcome.status === 'error' ? '❌' : '✅'} <b>${escapeHtml(TITLES[id])}</b>\n${escapeHtml(outcome.message || '')}`;
-  {
+  const quiet =
+    !outcome.alert && outcome.status !== 'error' && outcome.statusEveryMs && stored.lastReportAt && now - millis(stored.lastReportAt) < outcome.statusEveryMs;
+  if (!quiet) {
     try {
       const r = await deps.notify(report);
       delivered = r && r.skipped ? 'no-telegram' : r && r.sent > 0 ? 'sent' : 'failed';
@@ -198,6 +202,7 @@ async function runOne(id, deps, { force = false, now = Date.now() } = {}) {
     runCount: (Number(stored.runCount) || 0) + 1,
   };
   if (outcome.alerted) update.lastAlertAt = new Date(now);
+  if (!quiet) update.lastReportAt = new Date(now);
   if (id === 'backup') update.backupActive = settings.enabled === true && outcome.status === 'ok';
   await ref.set(update, { merge: true });
   return { skipped: false, ...update, lastRunAt: now };

@@ -114,3 +114,16 @@ test('digest builds a summary and sends it', async () => {
   assert.equal(r.lastStatus, 'ok');
   assert.match(text, /ملخص المنصة/);
 });
+
+test('monitoring: quiet within 24h, but a breach is sent at once', async () => {
+  let sent = 0;
+  const notify = async () => { sent++; return { sent: 1 }; };
+  const recent = { enabled: true, intervalHours: 1, lastReportAt: stamp(NOW - 3600_000) };
+  await A.runOne('monitoring', { db: fakeDb({ monitoring: recent }), usage: async () => ({ today: { reads: 5, writes: 5 } }), notify }, { force: true, now: NOW });
+  assert.equal(sent, 0, 'normal usage inside 24h stays silent');
+  await A.runOne('monitoring', { db: fakeDb({ monitoring: recent }), usage: async () => ({ today: { reads: 99999, writes: 5 } }), notify }, { force: true, now: NOW });
+  assert.equal(sent, 1, 'a breach is sent immediately');
+  const old = { enabled: true, intervalHours: 1, lastReportAt: stamp(NOW - 25 * 3600_000) };
+  await A.runOne('monitoring', { db: fakeDb({ monitoring: old }), usage: async () => ({ today: { reads: 5, writes: 5 } }), notify }, { force: true, now: NOW });
+  assert.equal(sent, 2, 'the daily status line goes out after 24h');
+});
