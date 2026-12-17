@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { collection, doc, onSnapshot, setDoc } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import {
@@ -10,6 +10,8 @@ import {
   Gauge,
   GitBranch,
   Hand,
+  Inbox,
+  LifeBuoy,
   List,
   Newspaper,
   Play,
@@ -24,7 +26,7 @@ import { userMessage } from '../lib/userMessage';
 import type { PageProps } from './pageTypes';
 import { Badge, cardCls, ghostBtn, inputCls, primaryBtn } from './ui';
 
-type AutoId = 'security' | 'backup' | 'monitoring' | 'digest';
+type AutoId = 'security' | 'backup' | 'monitoring' | 'digest' | 'planAlerts' | 'supportAlerts';
 type Kind = 'trigger' | 'auto' | 'external' | 'sink';
 type Icon = typeof Shield;
 
@@ -40,7 +42,7 @@ interface Settings {
 }
 
 interface Field { key: string; label: string; min: number; max: number; kind?: 'bool' }
-interface AutoDef { label: string; sub: string; about: string; icon: Icon; defaults: Settings; fields: Field[]; note?: string }
+interface AutoDef { event?: boolean; label: string; sub: string; about: string; icon: Icon; defaults: Settings; fields: Field[]; note?: string }
 
 const AUTOS: Record<AutoId, AutoDef> = {
   security: {
@@ -85,6 +87,24 @@ const AUTOS: Record<AutoId, AutoDef> = {
       { key: 'expiringWithinDays', label: 'تنبيه الباقات اللي تنتهي خلال (أيام)', min: 1, max: 90 },
     ],
   },
+  planAlerts: {
+    event: true,
+    label: 'تنبيه طلب ترقية',
+    sub: 'فوري على تليجرام',
+    about: 'أول ما مدرس يبعت طلب ترقية باقة، بتوصلك رسالة فورية على تليجرام الإدارة. إيقافه بيوقف الرسائل دي بس، والطلبات نفسها بتفضل ظاهرة في لوحة الإدارة.',
+    icon: Inbox,
+    defaults: { enabled: true, intervalHours: 24, config: {} },
+    fields: [],
+  },
+  supportAlerts: {
+    event: true,
+    label: 'تنبيه تذكرة دعم',
+    sub: 'فوري على تليجرام',
+    about: 'أول ما حد يفتح تذكرة دعم فني، بتوصلك رسالة فورية على تليجرام الإدارة. إيقافه بيوقف الرسائل دي بس، والتذاكر نفسها بتفضل ظاهرة في لوحة الإدارة.',
+    icon: LifeBuoy,
+    defaults: { enabled: true, intervalHours: 24, config: {} },
+    fields: [],
+  },
 };
 
 const REPO = 'https://github.com/marwandesouqhi-ai/Nexora-Edu/actions/workflows';
@@ -109,24 +129,25 @@ interface Node { id: string; kind: Kind; x: number; y: number; label: string; su
 const NODES: Node[] = [
   { id: 'sched', kind: 'trigger', x: 110, y: 150, label: 'الجدولة', sub: 'كل ساعة', icon: Clock },
   { id: 'manual', kind: 'trigger', x: 110, y: 350, label: 'تشغيل يدوي', sub: 'من هنا', icon: Hand },
-  { id: 'ghcron', kind: 'trigger', x: 110, y: 600, label: 'جدولة GitHub', sub: 'أسبوعي / ليلي', icon: GitBranch },
-  ...(Object.keys(AUTOS) as AutoId[]).map((id, i) => ({ id, kind: 'auto' as const, x: 450, y: 60 + i * 120, label: AUTOS[id].label, sub: AUTOS[id].sub, icon: AUTOS[id].icon })),
-  { id: 'audit', kind: 'external', x: 330, y: 560, label: EXTERNAL.audit.label, sub: EXTERNAL.audit.sub, icon: Bug },
-  { id: 'e2e', kind: 'external', x: 570, y: 560, label: EXTERNAL.e2e.label, sub: EXTERNAL.e2e.sub, icon: FlaskConical },
+  { id: 'evt', kind: 'trigger', x: 110, y: 500, label: 'حدث جديد', sub: 'طلب أو تذكرة', icon: Send },
+  { id: 'ghcron', kind: 'trigger', x: 110, y: 720, label: 'جدولة GitHub', sub: 'أسبوعي / ليلي', icon: GitBranch },
+  ...(Object.keys(AUTOS) as AutoId[]).map((id, i) => ({ id, kind: 'auto' as const, x: 450, y: 60 + i * 110, label: AUTOS[id].label, sub: AUTOS[id].sub, icon: AUTOS[id].icon })),
+  { id: 'audit', kind: 'external', x: 330, y: 720, label: EXTERNAL.audit.label, sub: EXTERNAL.audit.sub, icon: Bug },
+  { id: 'e2e', kind: 'external', x: 570, y: 720, label: EXTERNAL.e2e.label, sub: EXTERNAL.e2e.sub, icon: FlaskConical },
   { id: 'telegram', kind: 'sink', x: 860, y: 120, label: 'تليجرام الإدارة', sub: 'تنبيهات', icon: Send },
   { id: 'backups', kind: 'sink', x: 860, y: 240, label: 'نسخ Firestore', sub: 'تخزين', icon: Database },
   { id: 'log', kind: 'sink', x: 860, y: 360, label: 'سجل التشغيل', sub: 'آخر نتيجة', icon: ScrollText },
-  { id: 'github', kind: 'sink', x: 860, y: 600, label: 'تقرير GitHub', sub: 'Actions', icon: GitBranch },
+  { id: 'github', kind: 'sink', x: 860, y: 720, label: 'تقرير GitHub', sub: 'Actions', icon: GitBranch },
 ];
 const EDGES: [string, string][] = [
   ['sched', 'security'], ['sched', 'backup'], ['sched', 'monitoring'], ['sched', 'digest'],
   ['manual', 'security'], ['manual', 'backup'], ['manual', 'monitoring'], ['manual', 'digest'],
-  ['security', 'telegram'], ['monitoring', 'telegram'], ['digest', 'telegram'], ['backup', 'backups'],
+  ['security', 'telegram'], ['monitoring', 'telegram'], ['digest', 'telegram'], ['planAlerts', 'telegram'], ['supportAlerts', 'telegram'], ['evt', 'planAlerts'], ['evt', 'supportAlerts'], ['backup', 'backups'],
   ['security', 'log'], ['backup', 'log'], ['monitoring', 'log'], ['digest', 'log'],
   ['ghcron', 'audit'], ['ghcron', 'e2e'], ['audit', 'github'], ['e2e', 'github'],
 ];
 const W = 1000;
-const H = 700;
+const H = 820;
 const NW = 190;
 const NH = 66;
 const Z: Record<Kind, number> = { trigger: 26, auto: 64, external: 40, sink: 26 };
@@ -323,10 +344,10 @@ export function AutomationsPage({ notify, isDark }: PageProps) {
           const active = selected === n.id;
           const tone = isAuto(n.id) ? (get(n.id).lastStatus === 'error' ? '#EF4444' : on ? '#10B981' : '#94A3B8') : n.kind === 'external' ? '#8B5CF6' : '#06B6D4';
           return (
-            <div key={n.id}>
+            <Fragment key={n.id}>
               <div
                 aria-hidden="true"
-                style={{ position: 'absolute', left: n.x - NW / 2 + 6, top: n.y - NH / 2 + 8, width: NW, height: NH, borderRadius: 16, background: 'rgba(0,0,0,0.28)', filter: 'blur(8px)' }}
+                style={{ pointerEvents: 'none', position: 'absolute', left: n.x - NW / 2 + 6, top: n.y - NH / 2 + 8, width: NW, height: NH, borderRadius: 16, background: 'rgba(0,0,0,0.28)', filter: 'blur(8px)' }}
               />
               <button
                 type="button"
@@ -359,7 +380,7 @@ export function AutomationsPage({ notify, isDark }: PageProps) {
                   <span aria-hidden="true" className="ms-auto shrink-0 rounded-full" style={{ width: 10, height: 10, background: tone, boxShadow: on ? `0 0 10px ${tone}` : 'none' }} />
                 ) : null}
               </button>
-            </div>
+            </Fragment>
           );
         })}
       </div>
@@ -400,6 +421,7 @@ export function AutomationsPage({ notify, isDark }: PageProps) {
             </button>
           </div>
           {def.note ? <p className="text-[11.5px] rounded-xl p-3 bg-amber-50 text-amber-800 dark:bg-amber-900/20 dark:text-amber-200 leading-6">{def.note}</p> : null}
+          {def.event ? null : (
           <label className="block text-xs font-bold">
             التكرار
             <select
@@ -415,6 +437,7 @@ export function AutomationsPage({ notify, isDark }: PageProps) {
               ))}
             </select>
           </label>
+          )}
           {def.fields.map((f) =>
             f.kind === 'bool' ? (
               <label key={f.key} className="flex items-center gap-2 text-xs font-bold cursor-pointer">
@@ -440,6 +463,7 @@ export function AutomationsPage({ notify, isDark }: PageProps) {
               </label>
             )
           )}
+          {def.event ? <p className="text-xs opacity-70">{s.enabled ? 'يعمل: الرسائل بتوصل فورًا.' : 'متوقف: مفيش رسائل بتتبعت.'}</p> : (<>
           <div className={`${cardCls} p-3 space-y-1.5 text-xs`}>
             <div className="flex items-center justify-between">
               <span className="font-bold">آخر تشغيل</span>
@@ -454,6 +478,7 @@ export function AutomationsPage({ notify, isDark }: PageProps) {
             <Play className="w-4 h-4" />
             {busy === id ? 'جارٍ التشغيل…' : 'تشغيل الآن'}
           </button>
+          </>)}
         </div>
       );
     }
@@ -473,7 +498,7 @@ export function AutomationsPage({ notify, isDark }: PageProps) {
       <div className="space-y-2" dir="rtl">
         <h3 className="text-base font-extrabold">{sel?.label}</h3>
         <p className="text-xs opacity-70 leading-6">
-          {id === 'sched' ? 'دالة بتشتغل كل ساعة وتشغّل كل أوتوميشن مفعّل وجه ميعاده.' : id === 'manual' ? 'زر «تشغيل الآن» في كل أوتوميشن بيشغّله فورًا حتى لو متوقف.' : id === 'telegram' ? 'التنبيهات بتوصل لحسابات تليجرام الإدارة المربوطة.' : id === 'backups' ? 'نسخ قاعدة البيانات الاحتياطية في Firebase.' : id === 'log' ? 'آخر نتيجة لكل أوتوميشن بتتسجل في platform_automations، وبتظهر هنا.' : 'نتيجة آخر تشغيل على GitHub Actions.'}
+          {id === 'evt' ? 'طلب ترقية أو تذكرة دعم جديدة بتشغّل التنبيه فورًا بدون انتظار الجدولة.' : id === 'sched' ? 'دالة بتشتغل كل ساعة وتشغّل كل أوتوميشن مفعّل وجه ميعاده.' : id === 'manual' ? 'زر «تشغيل الآن» في كل أوتوميشن بيشغّله فورًا حتى لو متوقف.' : id === 'telegram' ? 'التنبيهات بتوصل لحسابات تليجرام الإدارة المربوطة.' : id === 'backups' ? 'نسخ قاعدة البيانات الاحتياطية في Firebase.' : id === 'log' ? 'آخر نتيجة لكل أوتوميشن بتتسجل في platform_automations، وبتظهر هنا.' : 'نتيجة آخر تشغيل على GitHub Actions.'}
         </p>
       </div>
     );
@@ -490,7 +515,7 @@ export function AutomationsPage({ notify, isDark }: PageProps) {
             <Icon className="w-5 h-5 text-[#10B981]" />
             <span className="flex-1 min-w-0">
               <span className="block text-sm font-extrabold">{def.label}</span>
-              <span className="block text-[11px] opacity-70">{s.enabled ? 'يعمل' : 'متوقف'} • {statusWord(s.lastStatus)}</span>
+              <span className="block text-[11px] opacity-70">{s.enabled ? 'يعمل' : 'متوقف'}{def.event ? '' : ` • ${statusWord(s.lastStatus)}`}</span>
             </span>
           </button>
         );

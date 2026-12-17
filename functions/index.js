@@ -185,6 +185,23 @@ exports.telegramWebhook = onRequest(
   }
 );
 
+// Owner switch for the event-driven alerts (platform_automations/{planAlerts|supportAlerts}).
+// A missing doc means ON, so behaviour is unchanged until the owner turns one off. Cached briefly to save reads.
+const alertSwitchCache = new Map();
+const alertEnabled = async (id) => {
+  const hit = alertSwitchCache.get(id);
+  if (hit && Date.now() - hit.at < 60_000) return hit.on;
+  let on = true;
+  try {
+    const snap = await db.collection('platform_automations').doc(id).get();
+    on = !(snap.exists && snap.data().enabled === false);
+  } catch {
+    on = true;
+  }
+  alertSwitchCache.set(id, { on, at: Date.now() });
+  return on;
+};
+
 const adminAlertOpts = (document) => ({
   document,
   database: DATABASE_ID,
@@ -201,6 +218,7 @@ exports.adminAlertOnPlanRequest = onDocumentCreated(adminAlertOpts('plan_request
   try {
     const d = event.data?.data?.();
     if (!d) return;
+    if (!(await alertEnabled('planAlerts'))) return;
     if (!(await allowAlert(db, 'plan', d.teacherId))) return;
     await A.notifyPlanRequest(d, getAdminConfig());
   } catch (err) {
@@ -212,6 +230,7 @@ exports.adminAlertOnSupportTicket = onDocumentCreated(adminAlertOpts('support_ti
   try {
     const d = event.data?.data?.();
     if (!d) return;
+    if (!(await alertEnabled('supportAlerts'))) return;
     if (!(await allowAlert(db, 'support', d.reporterUid))) return;
     await A.notifySupportTicket(d, getAdminConfig());
   } catch (err) {

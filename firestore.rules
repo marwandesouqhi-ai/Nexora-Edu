@@ -1710,7 +1710,7 @@ service cloud.firestore {
     match /platform_automations/{autoId} {
       allow read: if isPlatformOwner();
       allow create: if isPlatformOwner() &&
-                       autoId in ['security', 'backup', 'monitoring', 'digest'] &&
+                       autoId in ['security', 'backup', 'monitoring', 'digest', 'planAlerts', 'supportAlerts'] &&
                        incoming().keys().hasOnly(['enabled', 'intervalHours', 'config']) &&
                        incoming().keys().hasAll(['enabled', 'intervalHours', 'config']) &&
                        incoming().enabled is bool &&
