@@ -6,6 +6,7 @@ import { fmtNum } from './derive';
 import type { PageProps } from './pageTypes';
 import { Badge, cardCls, ghostBtn } from './ui';
 import UsageCard from './UsageCard';
+import { TeacherUsageMonitor } from './TeacherUsageMonitor';
 
 type Level = 'ok' | 'warn' | 'bad';
 interface Check { id: string; label: string; level: Level; detail: string; ms?: number }
@@ -27,6 +28,25 @@ const timed = async <T,>(fn: () => Promise<T>): Promise<{ ms: number; value?: T;
 };
 
 const grade = (ms: number, slow: number): Level => (ms > slow * 2 ? 'bad' : ms > slow ? 'warn' : 'ok');
+
+const probeImage = (url: string, timeoutMs = 6000): Promise<void> =>
+  new Promise((resolve, reject) => {
+    const img = new Image();
+    const timer = window.setTimeout(() => {
+      img.onload = null;
+      img.onerror = null;
+      reject(new Error('timeout'));
+    }, timeoutMs);
+    img.onload = () => {
+      window.clearTimeout(timer);
+      resolve();
+    };
+    img.onerror = () => {
+      window.clearTimeout(timer);
+      reject(new Error('load-failed'));
+    };
+    img.src = url;
+  });
 
 async function runChecks(): Promise<Check[]> {
   const out: Check[] = [];
@@ -58,10 +78,10 @@ async function runChecks(): Promise<Check[]> {
   }
 
   for (const [id, label, url] of [
-    ['host-app', 'استضافة بوابة المدرسين', 'https://nexora-edu-app.web.app/favicon.ico'],
-    ['host-admin', 'استضافة لوحة المالك', 'https://nexora-edu-admin.web.app/favicon.ico'],
+    ['host-app', 'استضافة بوابة المدرسين', 'https://nexora-edu-app.web.app/favicon-32.png'],
+    ['host-admin', 'استضافة لوحة المالك', 'https://nexora-edu-admin.web.app/favicon-32.png'],
   ] as const) {
-    const r = await timed(() => fetch(`${url}?_=${Date.now()}`, { mode: 'no-cors', cache: 'no-store' }));
+    const r = await timed(() => probeImage(`${url}?_=${Date.now()}`));
     out.push({ id, label, level: r.error ? 'bad' : grade(r.ms, 1000), detail: r.error ? 'لا استجابة' : 'تستجيب', ms: r.ms });
   }
   return out;
@@ -78,7 +98,7 @@ function Spark({ values }: { values: number[] }) {
   );
 }
 
-export function StatusPage({ data }: PageProps) {
+export function StatusPage({ data, go }: PageProps) {
   const [checks, setChecks] = useState<Check[]>([]);
   const [last, setLast] = useState<Date | null>(null);
   const [live, setLive] = useState(true);
@@ -178,6 +198,12 @@ export function StatusPage({ data }: PageProps) {
       </div>
 
       <UsageCard />
+
+      <TeacherUsageMonitor
+        workspaces={data.workspaces}
+        summaries={data.workspaceSummaries}
+        onInspectTeacher={(code) => go('teachers', code)}
+      />
 
       <div className={`${cardCls} p-5 space-y-2`}>
         <h2 className="font-black text-sm text-slate-900 dark:text-white">مراقبة متقدمة (Google Cloud)</h2>

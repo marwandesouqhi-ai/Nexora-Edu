@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { withTitle } from '../lib/utils';
+import { renderStudentCardPng, withTitle } from '../lib/utils';
 import {
   CalendarDays,
   CheckCircle2,
   ClipboardList,
   CreditCard,
+  Download,
   GraduationCap,
   Loader2,
   LogOut,
@@ -84,7 +85,9 @@ export function StudentPortal() {
   const open = async (id: string) => {
     setLoading(true);
     try {
-      const c = await fetchPortalCard(id);
+      const found = await fetchPortalCard(id);
+      const code = profiles.find((p) => p.id === id)?.code;
+      const c = found && (!code || String(found.studentCode).toUpperCase() === code.toUpperCase()) ? found : null;
       if (c) {
         setCard(c);
         setActiveId(id);
@@ -262,7 +265,9 @@ function LoginForm({
     }
     setBusy(true);
     try {
-      const c = await fetchPortalCard(id);
+      const found = await fetchPortalCard(id);
+      // The card must carry the code that was typed (another tenant cannot put this code on a card).
+      const c = found && String(found.studentCode).toUpperCase() === code.trim().toUpperCase() ? found : null;
       if (!c) {
         failCountRef.current += 1;
         void logSecurityEvent({
@@ -347,6 +352,44 @@ function LoginForm({
   );
 }
 
+/** The student's attendance card as one image they can show in class or save to the device. */
+function AttendanceQr({ card }: { card: PortalCard }) {
+  const [src, setSrc] = useState('');
+
+  useEffect(() => {
+    let live = true;
+    renderStudentCardPng({
+      id: card.studentId,
+      teacherId: card.teacherId,
+      joinCode: card.studentCode,
+      fullName: card.studentName,
+      teacherName: card.teacherName ?? '',
+      subject: card.subject,
+      gradeLevel: card.gradeLevel ?? '',
+      groupName: card.groupName ?? '',
+    })
+      .then((url) => live && setSrc(url))
+      .catch(() => live && setSrc(''));
+    return () => {
+      live = false;
+    };
+  }, [card]);
+
+  if (!src) return null;
+  return (
+    <section className={`${cardCls} flex flex-col items-center gap-3`}>
+      <img src={src} alt={`بطاقة QR للطالب ${card.studentName}`} className="w-full max-w-xs rounded-2xl" />
+      <a
+        href={src}
+        download={`NexoraEDU_QR_${card.studentCode}.png`}
+        className="w-full max-w-xs py-3 rounded-xl bg-[#10B981] text-white text-sm font-black flex items-center justify-center gap-2"
+      >
+        <Download className="w-4 h-4" /> تحميل الكارت على جهازك
+      </a>
+    </section>
+  );
+}
+
 function Dashboard({ card }: { card: PortalCard }) {
   const currency = card.currency || 'ج.م';
   const now = monthKeyNow();
@@ -422,6 +465,8 @@ function Dashboard({ card }: { card: PortalCard }) {
           </div>
         ) : null}
       </section>
+
+      <AttendanceQr card={card} />
 
       {/* Subscription */}
       <section className={`${cardCls} space-y-3`}>

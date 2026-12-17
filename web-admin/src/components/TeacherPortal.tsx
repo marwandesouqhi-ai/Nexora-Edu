@@ -96,6 +96,7 @@ import type {
   TeacherExpense,
   UserProfile,
 } from '../types/models';
+import { TeacherDashboard } from './TeacherDashboard';
 import { QrScannerModal } from './QrScannerModal';
 import { ConfirmDialog, PaymentModal, StudentFormModal } from './TeacherModals';
 import { portalLink, publishPortalCard } from '../lib/portalApi';
@@ -133,7 +134,7 @@ interface TeacherPortalProps {
   onLogout: () => void;
 }
 
-const TELEGRAM_BOT_USERNAME = import.meta.env.VITE_TELEGRAM_BOT_USERNAME || 'NexoraEduBot';
+const TELEGRAM_BOT_USERNAME = import.meta.env.VITE_TELEGRAM_BOT_USERNAME || 'Nexora_EDU_Portal_bot';
 
 export function TeacherPortal({
   profile,
@@ -502,21 +503,6 @@ export function TeacherPortal({
   const collectionPct =
     totalExpected > 0 ? Math.min(100, Math.round((totalCollected * 100) / totalExpected)) : 0;
 
-  const groupChartData = useMemo(() => {
-    return groups.slice(0, 6).map((g) => {
-      const members = allLoadedStudents.filter((s) => s.groupName === g);
-      const present = members.filter((s) => {
-        const st = attendanceSession.entries[s.id]?.status;
-        return st === 'PRESENT' || st === 'LATE';
-      }).length;
-      return {
-        name: g.length > 14 ? `${g.slice(0, 14)}…` : g,
-        present,
-        total: members.length,
-      };
-    });
-  }, [groups, allLoadedStudents, attendanceSession]);
-
   const handleLoadMoreStudents = async () => {
     if (!lastVisibleDoc) return;
     const res = await fetchStudentsPage(workspaceTeacherId, cryptoKey, lastVisibleDoc, 25);
@@ -814,75 +800,26 @@ export function TeacherPortal({
                   </div>
                 );
               })()}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                <KpiCard title="إجمالي الطلاب" value={`${totalStudentsCount} طالب`} accent="teal" />
-                <KpiCard title="حضور اليوم" value={`${attendancePct}%`} sub={`${presentTodayCount} حاضر • ${absentTodayCount} غائب`} accent="emerald" />
-                <KpiCard title="تحصيل الشهر" value={formatCurrency(totalCollected)} sub={`المتبقي: ${formatCurrency(remainingDue)}`} accent="cyan" />
-                <KpiCard title="نسبة التحصيل" value={`${collectionPct}%`} sub={`${groups.length} مجموعات نشطة`} accent="amber" />
-              </div>
-
+              <TeacherDashboard
+                teacherId={workspaceTeacherId}
+                todaySession={attendanceSession}
+                isDark={isDark}
+                canAttendance={canScanQr}
+                canFinance={canManageSubscriptions}
+                showRevenueHistory={!isAssistant}
+                allowExport={() => requireFeature('financialReports', 'التقارير المالية وتصدير البيانات', 'تصدير تقارير الاشتراكات بصيغة Excel', 'Pro')}
+                canExams={isOwnerInspecting || hasFeature('examsModule')}
+                onNavigate={(target, group) => {
+                  // the dashboard speaks about today, so open the tabs on today too
+                  if (target === 'attendance') setDateKey(todayDateKey());
+                  if (target === 'subscriptions') setMonthKey(currentMonthKey());
+                  if (group) setSelectedGroup(group);
+                  setTab(target);
+                }}
+              />
               {!isOwnerInspecting && planUsage.usage?.planId === 'starter' && !hasFeature('hideAds') ? (
                 <AdBannerSlot placement="teacher_starter" />
               ) : null}
-
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-                <div className="lg:col-span-7 p-5 rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447]">
-                  <h2 className="font-bold text-sm mb-4">حضور اليوم حسب المجموعات</h2>
-                  <div className="h-64">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={groupChartData}>
-                        <CartesianGrid strokeDasharray="3 3" stroke={isDark ? '#243447' : '#E2E8F0'} />
-                        <XAxis dataKey="name" tick={{ fontSize: 11, fill: isDark ? '#94A3B8' : '#64748B' }} />
-                        <YAxis tick={{ fontSize: 11, fill: isDark ? '#94A3B8' : '#64748B' }} />
-                        <Tooltip
-                          contentStyle={{
-                            backgroundColor: isDark ? '#131D27' : '#FFFFFF',
-                            borderColor: isDark ? '#243447' : '#E2E8F0',
-                            borderRadius: '12px',
-                            color: isDark ? '#F8FAFC' : '#0F172A',
-                            fontSize: '12px',
-                          }}
-                          labelStyle={{ color: isDark ? '#F8FAFC' : '#0F172A', fontWeight: 700 }}
-                          itemStyle={{ color: isDark ? '#E2E8F0' : '#334155' }}
-                        />
-                        <Bar dataKey="present" name="حاضر" fill="#10B981" radius={[8, 8, 0, 0]} />
-                        <Bar dataKey="total" name="إجمالي المجموعة" fill="#94A3B855" radius={[8, 8, 0, 0]} />
-                      </BarChart>
-                    </ResponsiveContainer>
-                  </div>
-                </div>
-
-                <div className="lg:col-span-5 p-5 rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] space-y-3">
-                  <h2 className="font-bold text-sm">مجموعات اليوم وإجراءات سريعة</h2>
-                  {groups.length === 0 ? (
-                    <p className="text-xs text-slate-400">أضف طلابك لتظهر المجموعات هنا.</p>
-                  ) : (
-                    groups.slice(0, 4).map((g) => {
-                      const count = allLoadedStudents.filter((s) => s.groupName === g).length;
-                      return (
-                        <div
-                          key={g}
-                          className="p-3.5 rounded-xl bg-slate-50 dark:bg-[#1B2836] border border-slate-200 dark:border-[#243447] flex items-center justify-between"
-                        >
-                          <div>
-                            <div className="font-bold text-sm">{g}</div>
-                            <div className="text-xs text-slate-400">{count} طالب</div>
-                          </div>
-                          <button
-                            onClick={() => {
-                              setSelectedGroup(g);
-                              setTab('attendance');
-                            }}
-                            className="px-3 py-1.5 rounded-lg bg-[#10B981] text-white text-xs font-bold"
-                          >
-                            تحضير
-                          </button>
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
-              </div>
             </div>
           ) : null}
 
@@ -1671,6 +1608,8 @@ export function TeacherPortal({
               qc.invalidateQueries({ queryKey: ['ws-students-p1'] }),
               qc.invalidateQueries({ queryKey: ['ws-summary'] }),
               qc.invalidateQueries({ queryKey: ['ws-agg'] }),
+              qc.invalidateQueries({ queryKey: ['dash-students'] }),
+              qc.invalidateQueries({ queryKey: ['dash-subs'] }),
               planUsage.invalidate(),
             ]);
             showToast(studentFormTarget ? 'تم تحديث بيانات الطالب' : 'تمت إضافة الطالب وتوليد الأكواد');
@@ -1710,6 +1649,8 @@ export function TeacherPortal({
               qc.invalidateQueries({ queryKey: ['ws-subs'] }),
               qc.invalidateQueries({ queryKey: ['ws-summary'] }),
               qc.invalidateQueries({ queryKey: ['ws-agg'] }),
+              qc.invalidateQueries({ queryKey: ['dash-students'] }),
+              qc.invalidateQueries({ queryKey: ['dash-subs'] }),
             ]);
             showToast('تم حفظ الدفع بنجاح');
           }}
@@ -1732,6 +1673,8 @@ export function TeacherPortal({
                 qc.invalidateQueries({ queryKey: ['ws-students-p1'] }),
                 qc.invalidateQueries({ queryKey: ['ws-summary'] }),
                 qc.invalidateQueries({ queryKey: ['ws-agg'] }),
+                qc.invalidateQueries({ queryKey: ['dash-students'] }),
+                qc.invalidateQueries({ queryKey: ['dash-subs'] }),
               ]);
               void planUsage.invalidate();
               setDeleteStudentTarget(null);

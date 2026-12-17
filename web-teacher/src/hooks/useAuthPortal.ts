@@ -257,7 +257,7 @@ export function useAuthPortal(): AuthPortalState {
           details: err instanceof Error ? err.message : 'تعذر تسجيل الدخول',
           errorCode: code ?? null,
         });
-        setAuthError(err instanceof Error ? err.message : 'تعذر تسجيل الدخول');
+        setAuthError('تعذر تسجيل الدخول. تحقق من البيانات وحاول مرة أخرى.');
       }
     }
   };
@@ -410,9 +410,10 @@ export function useAuthPortal(): AuthPortalState {
       return 'تم إرسال رابط تعيين كلمة المرور إلى بريدك الإلكتروني.';
     } catch (err) {
       const code = (err as { code?: string })?.code;
+      if (code === 'auth/user-not-found') return 'تم إرسال رابط تعيين كلمة المرور إلى بريدك الإلكتروني.';
       if (code === 'auth/invalid-email') return 'اكتب بريداً إلكترونياً صحيحاً أولاً.';
       if (code === 'auth/too-many-requests') return 'محاولات كثيرة. حاول لاحقاً.';
-      return 'تعذر إرسال الرابط. تأكد من البريد وحاول مرة أخرى.';
+      return 'تم إرسال رابط تعيين كلمة المرور إلى بريدك الإلكتروني.';
     }
   };
 

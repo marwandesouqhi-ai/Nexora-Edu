@@ -50,12 +50,15 @@ export async function addDailyUsage(
     teacherId: string;
     planId?: string | null;
     kind: DailyUsageKind;
-    id: string;
+    /** One id, or several for a bulk write. */
+    id: string | string[];
     dateKey?: string;
   }
 ): Promise<void> {
   const { teacherId, planId, kind, id, dateKey } = params;
   if (planId !== 'starter') return;
+  const ids = Array.isArray(id) ? id : [id];
+  if (ids.length === 0) return;
 
   const day = cairoDayKey();
   const ref = doc(db, 'daily_usage', teacherId);
@@ -71,11 +74,12 @@ export async function addDailyUsage(
 
   const byDate: Record<string, string[]> = usage.attendance ?? {};
   const listed: string[] = kind === 'attendance' ? byDate[dateKey!] ?? [] : usage[kind] ?? [];
-  if (listed.includes(id)) {
+  const fresh = ids.filter((x) => !listed.includes(x));
+  if (fresh.length === 0) {
     // already counted today
   } else {
     const used = kind === 'attendance' ? Object.values(byDate).flat().length : listed.length;
-    if (used >= limit) {
+    if (used + fresh.length > limit) {
       throw new DailyLimitError(
         `وصلت للحد اليومي في الباقة التجريبية: ${limit} ${KINDS[kind].label} في اليوم. حاول بكرة أو رقّي الباقة.`
       );
@@ -92,7 +96,7 @@ export async function addDailyUsage(
     {
       teacherId,
       day,
-      [kind]: kind === 'attendance' ? { [dateKey!]: arrayUnion(id) } : arrayUnion(id),
+      [kind]: kind === 'attendance' ? { [dateKey!]: arrayUnion(...ids) } : arrayUnion(...ids),
       updatedAt: serverTimestamp(),
     },
     { merge: sameDay }

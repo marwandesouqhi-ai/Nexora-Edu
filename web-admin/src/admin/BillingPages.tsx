@@ -54,34 +54,53 @@ export function PlansPage({ data, notify, openPlan }: PageProps) {
         <div className={cardCls}><Empty>لا توجد باقات. أنشئ باقة (مثلاً: تجريبية 14 يوم، بريميوم شهري، سنوية).</Empty></div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {data.plans.map((p) => (
-            <div key={p.id} className={`${cardCls} p-5 space-y-3`}>
-              <div className="flex items-center justify-between">
-                <h3 className="font-black text-slate-900 dark:text-white">{p.name}</h3>
-                <Badge tone={p.active ? 'ok' : 'muted'}>{p.active ? 'فعّالة' : 'متوقفة'}</Badge>
-              </div>
-              <div className="text-3xl font-black text-slate-900 dark:text-white">
-                {fmtNum(p.price)} <span className="text-sm font-bold text-slate-500 dark:text-slate-400">{p.currency}</span>
-              </div>
-              <div className="text-xs text-slate-500 dark:text-slate-400 space-y-1">
-                <div>النوع: {TIER_LABEL[p.tier] ?? p.tier} · المدة: {fmtNum(p.durationDays)} يوم</div>
-                <div>
-                  الطلاب: {p.maxStudents != null ? fmtNum(p.maxStudents) : 'بلا حد'} · المساعدون:{' '}
-                  {p.maxAssistants != null ? fmtNum(p.maxAssistants) : 'بلا حد'}
+          {data.plans.map((p) => {
+            const hasDiscount = Boolean(p.originalPrice && p.originalPrice > p.price);
+            const discountPct = hasDiscount
+              ? Math.round(((p.originalPrice! - p.price) / p.originalPrice!) * 100)
+              : 0;
+            return (
+              <div key={p.id} className={`${cardCls} p-5 space-y-3`}>
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="font-black text-slate-900 dark:text-white">{p.name}</h3>
+                  <Badge tone={p.active ? 'ok' : 'muted'}>{p.active ? 'فعّالة' : 'متوقفة'}</Badge>
                 </div>
-                {p.description ? <div>{p.description}</div> : null}
-                <div className="font-bold text-slate-700 dark:text-slate-200">{fmtNum(subscribersOf(p.id))} مشترك حالياً</div>
+                {hasDiscount || p.offerLabel ? (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {p.offerLabel ? <Badge tone="warn">{p.offerLabel}</Badge> : null}
+                    {hasDiscount ? <Badge tone="ok">خصم {fmtNum(discountPct)}%</Badge> : null}
+                  </div>
+                ) : null}
+                <div className="flex flex-wrap items-baseline gap-2">
+                  <div className="text-3xl font-black text-slate-900 dark:text-white">
+                    {fmtNum(p.price)} <span className="text-sm font-bold text-slate-500 dark:text-slate-400">{p.currency}</span>
+                  </div>
+                  {hasDiscount ? (
+                    <span className="text-sm font-bold text-slate-400 dark:text-slate-500 line-through">
+                      بدلاً من {fmtNum(p.originalPrice!)} {p.currency}
+                    </span>
+                  ) : null}
+                </div>
+                <div className="text-xs text-slate-500 dark:text-slate-400 space-y-1">
+                  <div>النوع: {TIER_LABEL[p.tier] ?? p.tier} · المدة: {fmtNum(p.durationDays)} يوم</div>
+                  <div>
+                    الطلاب: {p.maxStudents != null ? fmtNum(p.maxStudents) : 'بلا حد'} · المساعدون:{' '}
+                    {p.maxAssistants != null ? fmtNum(p.maxAssistants) : 'بلا حد'}
+                  </div>
+                  {p.description ? <div>{p.description}</div> : null}
+                  <div className="font-bold text-slate-700 dark:text-slate-200">{fmtNum(subscribersOf(p.id))} مشترك حالياً</div>
+                </div>
+                <div className="flex gap-2 pt-1">
+                  <button className={ghostBtn} onClick={() => openPlan(p)}>
+                    <Pencil className="w-3.5 h-3.5 inline me-1" />تعديل
+                  </button>
+                  <button className={ghostBtn} onClick={() => setDialog({ kind: 'delete', id: p.id, name: p.name })}>
+                    <Trash2 className="w-3.5 h-3.5 inline me-1" />حذف
+                  </button>
+                </div>
               </div>
-              <div className="flex gap-2 pt-1">
-                <button className={ghostBtn} onClick={() => openPlan(p)}>
-                  <Pencil className="w-3.5 h-3.5 inline me-1" />تعديل
-                </button>
-                <button className={ghostBtn} onClick={() => setDialog({ kind: 'delete', id: p.id, name: p.name })}>
-                  <Trash2 className="w-3.5 h-3.5 inline me-1" />حذف
-                </button>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
       {dialog ? (

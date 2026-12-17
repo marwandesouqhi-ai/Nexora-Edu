@@ -93,6 +93,8 @@ export interface PlatformPlan {
   name: string;
   tier: PlanTier;
   price: number;
+  originalPrice?: number | null;
+  offerLabel?: string | null;
   currency: string;
   durationDays: number;
   maxStudents?: number | null;
@@ -230,6 +232,15 @@ export interface WorkspaceSummary {
   monthlyCollectedRevenue?: number;
   paidByMonth?: Record<string, number>;
   attendancePresentByDate?: Record<string, number>;
+  groupsCount?: number;
+  examsCount?: number;
+  materialsCount?: number;
+  filesCount?: number;
+  storageBytes?: number;
+  readsCount?: number;
+  writesCount?: number;
+  functionsCount?: number;
+  updatedAt?: unknown;
 }
 
 export interface GroupAnnouncement {
@@ -342,6 +353,8 @@ export interface PlanRequest {
   proofImage?: string | null;
   status: 'PENDING' | 'APPROVED' | 'REJECTED';
   reviewNote?: string | null;
+  reviewedBy?: string | null;
+  reviewedAt?: unknown;
   createdAt?: unknown;
 }
 

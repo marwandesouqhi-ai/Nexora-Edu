@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { Printer } from 'lucide-react';
 import {
-  createTeacherWorkspace,
   recordPlatformPayment,
   replySupportTicket,
   resolvePlanFeatures,
@@ -27,57 +26,6 @@ export const METHOD_LABEL: Record<PaymentMethod, string> = {
   WALLET: 'محفظة إلكترونية',
   TRANSFER: 'تحويل بنكي',
 };
-
-export function CreateWorkspaceModal({
-  ownerUid,
-  onClose,
-  onDone,
-}: {
-  ownerUid: string;
-  onClose: () => void;
-  onDone: () => void;
-}) {
-  const [teacherName, setTeacherName] = useState('');
-  const [subject, setSubject] = useState('');
-  const [phone, setPhone] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-
-  const submit = async () => {
-    setBusy(true);
-    setErr(null);
-    try {
-      await createTeacherWorkspace({ createdByUid: ownerUid, teacherName, subject, teacherPhone: phone });
-      onDone();
-      onClose();
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : 'تعذر الإنشاء');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <Modal title="إضافة مدرس / سنتر جديد" onClose={onClose}>
-      <Field label="اسم المدرس أو السنتر">
-        <input className={inputCls} value={teacherName} onChange={(e) => setTeacherName(e.target.value)} placeholder="أ. محمد أحمد" />
-      </Field>
-      <Field label="المادة">
-        <input className={inputCls} value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="الفيزياء" />
-      </Field>
-      <Field label="رقم واتساب (اختياري)">
-        <input className={inputCls} dir="ltr" value={phone} onChange={(e) => setPhone(e.target.value)} />
-      </Field>
-      {err ? <p className="text-xs text-red-600 dark:text-red-400 font-bold">{err}</p> : null}
-      <div className="flex justify-end gap-2 pt-1">
-        <button className={ghostBtn} onClick={onClose}>إلغاء</button>
-        <button className={primaryBtn} disabled={busy || !teacherName.trim() || !subject.trim()} onClick={submit}>
-          {busy ? 'جارٍ الإنشاء...' : 'توليد كود المساحة'}
-        </button>
-      </div>
-    </Modal>
-  );
-}
 
 export function PaymentModal({
   ownerUid,
@@ -208,6 +156,8 @@ export function PlanModal({
   const [name, setName] = useState(plan?.name ?? '');
   const [tier, setTier] = useState<PlanTier>(plan?.tier ?? 'PREMIUM');
   const [price, setPrice] = useState(String(plan?.price ?? ''));
+  const [originalPrice, setOriginalPrice] = useState(plan?.originalPrice != null ? String(plan.originalPrice) : '');
+  const [offerLabel, setOfferLabel] = useState(plan?.offerLabel ?? '');
   const [days, setDays] = useState(String(plan?.durationDays ?? 30));
   const [maxStudents, setMaxStudents] = useState(plan?.maxStudents != null ? String(plan.maxStudents) : '');
   const [maxAssistants, setMaxAssistants] = useState(plan?.maxAssistants != null ? String(plan.maxAssistants) : '');
@@ -224,7 +174,19 @@ export function PlanModal({
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
+  const priceNum = Number(price) || 0;
+  const origNum = originalPrice.trim() === '' ? null : Number(originalPrice);
+  const previewDiscountPct =
+    origNum !== null && Number.isFinite(origNum) && origNum > priceNum
+      ? Math.round(((origNum - priceNum) / origNum) * 100)
+      : 0;
+  const previewSaved = origNum !== null && Number.isFinite(origNum) && origNum > priceNum ? origNum - priceNum : 0;
+
   const submit = async () => {
+    if (origNum !== null && (!Number.isFinite(origNum) || origNum <= priceNum)) {
+      setErr('السعر قبل الخصم يجب أن يكون أكبر من السعر الحالي');
+      return;
+    }
     setBusy(true);
     setErr(null);
     try {
@@ -232,7 +194,9 @@ export function PlanModal({
         id: plan?.id,
         name,
         tier,
-        price: Number(price) || 0,
+        price: priceNum,
+        originalPrice: origNum,
+        offerLabel: offerLabel.trim() || null,
         durationDays: Number(days) || 30,
         maxStudents: maxStudents === '' ? null : Number(maxStudents),
         maxAssistants: maxAssistants === '' ? null : Number(maxAssistants),
@@ -263,13 +227,41 @@ export function PlanModal({
         <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} placeholder="باقة بريميوم" />
       </Field>
       <div className="grid grid-cols-2 gap-3">
-        <Field label="السعر (ج.م)">
+        <Field label="السعر الحالي / بعد الخصم (ج.م)">
           <input className={inputCls} type="number" min={0} value={price} onChange={(e) => setPrice(e.target.value)} />
+        </Field>
+        <Field label="السعر قبل الخصم (اختياري — ج.م)">
+          <input
+            className={inputCls}
+            type="number"
+            min={0}
+            value={originalPrice}
+            onChange={(e) => setOriginalPrice(e.target.value)}
+            placeholder="مثلاً 650 (يظهر مشطوباً)"
+          />
+        </Field>
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="شارة العرض التسويقية (اختياري)">
+          <input
+            className={inputCls}
+            maxLength={40}
+            value={offerLabel}
+            onChange={(e) => setOfferLabel(e.target.value)}
+            placeholder="مثلاً: عرض الإطلاق أو الأكثر طلباً"
+          />
         </Field>
         <Field label="المدة (يوم)">
           <input className={inputCls} type="number" min={1} value={days} onChange={(e) => setDays(e.target.value)} />
         </Field>
       </div>
+      {previewSaved > 0 ? (
+        <div className="rounded-xl bg-[#ECFDF5] dark:bg-[#0B352A] border border-[#10B981]/30 px-3 py-2 text-xs font-bold text-[#047857] dark:text-[#34D399]">
+          معاينة العرض: {priceNum.toLocaleString('ar-EG')} ج.م{' '}
+          <span className="line-through opacity-75 mx-1">بدلاً من {origNum!.toLocaleString('ar-EG')} ج.م</span>
+          (خصم {previewDiscountPct}% — توفير {previewSaved.toLocaleString('ar-EG')} ج.م)
+        </div>
+      ) : null}
       <div className="grid grid-cols-2 gap-3">
         <Field label="أقصى عدد طلاب">
           <input className={inputCls} type="number" min={0} value={maxStudents} onChange={(e) => setMaxStudents(e.target.value)} placeholder="بلا حد" />

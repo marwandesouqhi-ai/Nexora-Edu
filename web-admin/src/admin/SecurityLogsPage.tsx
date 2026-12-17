@@ -397,6 +397,17 @@ export function SecurityLogsPage({ data }: PageProps) {
             </table>
           </div>
         )}
+        {data.hasMoreSecurityLogs ? (
+          <div className="p-4 border-t border-slate-100 dark:border-[#243447]">
+            <button
+              type="button"
+              onClick={() => void data.loadMoreSecurityLogs()}
+              className={`w-full ${ghostBtn}`}
+            >
+              تحميل المزيد من السجلات
+            </button>
+          </div>
+        ) : null}
       </div>
 
       {selected ? (

@@ -74,7 +74,7 @@ const addStudent = (id = 'S2', count = 2, { counted = true } = {}) => {
   const b = writeBatch(d);
   if (counted) b.set(usageRef(d), usage({ students: arrayUnion(id) }), { merge: true });
   b.set(doc(d, 'students', id), student(id, { createdAt: now(), updatedAt: now() }));
-  b.update(doc(d, 'teacher_workspaces', 'TCH-ABCDE'), { studentsCount: count, updatedAt: now() });
+  b.update(doc(d, 'teacher_workspaces', 'TCH-ABCDE'), { studentsCount: count, lastCounterEventId: id, updatedAt: now() });
   return b.commit();
 };
 const attend = (sid, { counted = true, sheet = false, data = {} } = {}) => {
@@ -223,7 +223,7 @@ test('an assistant works within the same daily limits', async () => {
     const b = writeBatch(d);
     b.set(usageRef(d), usage({ students: arrayUnion(id) }), { merge: true });
     b.set(doc(d, 'students', id), student(id, { createdAt: now(), updatedAt: now() }));
-    b.update(doc(d, 'teacher_workspaces', 'TCH-ABCDE'), { studentsCount: count, updatedAt: now() });
+    b.update(doc(d, 'teacher_workspaces', 'TCH-ABCDE'), { studentsCount: count, lastCounterEventId: id, updatedAt: now() });
     return b.commit();
   };
   const mark = (sid) => {
@@ -238,3 +238,31 @@ test('an assistant works within the same daily limits', async () => {
   await assertSucceeds(mark('S1'));
   await assertFails(mark('S2'));
 });
+
+// Edits run the most helper calls per write; they must stay under the rules' expression limit.
+for (const who of ['T1', 'A1']) {
+  test(`${who === 'T1' ? 'the teacher' : 'an assistant'} on a running trial can edit existing records and the portal card`, async () => {
+    await workspaceWith({ planMaxAssistants: 1 });
+    const card = 'a'.repeat(64);
+    const made = { createdAt: t, updatedAt: t };
+    await seed(async (f) => {
+      await f.doc('staff_access/A1').set({ assistantUid: 'A1', teacherId: 'T1', active: true, canManageStudents: true, canScanQr: true, canManageSubscriptions: true });
+      await f.doc('student_codes/STU-AAAAA').set({ teacherId: 'T1', studentId: 'S1' });
+      await f.doc('attendance/S1_2026-12-16').set({ ...attendance(), ...made });
+      await f.doc('attendance_sessions/T1_2026-12-16').set({ teacherId: 'T1', dateKey: '2026-12-16', entries: { S1: { status: 'PRESENT' } }, updatedAt: t });
+      await f.doc('subscriptions/S1_2026-12').set({ teacherId: 'T1', studentId: 'S1', studentName: 'S1', groupName: 'g', monthKey: '2026-12', monthLabel: 'm', amount: 100, paidAmount: 50, currency: 'EGP', status: 'PARTIAL', ...made });
+      await f.doc(`portal_cards/${card}`).set({ teacherId: 'T1', studentId: 'S1', studentCode: 'STU-AAAAA', studentName: 'S1', attendance: {}, subs: {}, updatedAt: t });
+    });
+    const d = as(who);
+    await assertSucceeds(updateDoc(doc(d, 'students', 'S1'), { fullName: 'n', updatedAt: now() }));
+    await assertSucceeds(updateDoc(doc(d, 'attendance', 'S1_2026-12-16'), { status: 'LATE', updatedAt: now() }));
+    await assertSucceeds(setDoc(doc(d, 'attendance_sessions', 'T1_2026-12-16'), { entries: { S1: { status: 'LATE' } }, updatedAt: now() }, { merge: true }));
+    await assertSucceeds(updateDoc(doc(d, 'subscriptions', 'S1_2026-12'), { paidAmount: 40, updatedAt: now() }));
+    await assertSucceeds(updateDoc(doc(d, 'portal_cards', card), { 'attendance.2026-12-16': { status: 'LATE' }, updatedAt: now() }));
+    await assertSucceeds(updateDoc(doc(d, 'portal_cards', card), { studentName: 'n', updatedAt: now() }));
+    const del = writeBatch(d);
+    del.update(doc(d, 'students', 'S1'), { isDeleted: true, deletedAt: now(), updatedAt: now() });
+    del.update(doc(d, 'teacher_workspaces', 'TCH-ABCDE'), { studentsCount: 0, lastCounterEventId: 'S1', updatedAt: now() });
+    await assertSucceeds(del.commit());
+  });
+}

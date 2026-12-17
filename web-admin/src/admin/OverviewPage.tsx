@@ -8,12 +8,13 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { Download, LifeBuoy, Plus, TrendingUp, UserCheck, Users } from 'lucide-react';
+import { Download, LifeBuoy, TrendingUp, UserCheck, Users } from 'lucide-react';
 import { exportXlsx } from '../lib/utils';
 import { tsToDate } from '../lib/firestoreApi';
 import { fmtDate, fmtNum, lastKeys, monthKeyOf, monthLabel, paymentDate, planState, revenueByMonth } from './derive';
 import { METHOD_LABEL } from './modals';
 import type { PageProps } from './pageTypes';
+import { exportTeachersXlsx } from './TeachersPage';
 import { Badge, Empty, StatCard, cardCls, ghostBtn, primaryBtn } from './ui';
 
 export function exportPaymentsXlsx(payments: PageProps['data']['payments']) {
@@ -33,8 +34,8 @@ export function exportPaymentsXlsx(payments: PageProps['data']['payments']) {
   );
 }
 
-export function OverviewPage({ data, isDark, go, openCreateWorkspace, openPayment, openInvoice, inspect }: PageProps) {
-  const { workspaces, payments, tickets, overview, studentCounts } = data;
+export function OverviewPage({ data, isDark, go, openPayment, openInvoice, inspect }: PageProps) {
+  const { workspaces, payments, tickets, overview, studentCounts, teacherContacts } = data;
   const keys = lastKeys(6);
   const platformByMonth = revenueByMonth(payments);
   const thisKey = keys[keys.length - 1];
@@ -68,13 +69,17 @@ export function OverviewPage({ data, isDark, go, openCreateWorkspace, openPaymen
             {monthLabel(thisKey)} {thisKey.split('-')[0]}
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button className={ghostBtn} onClick={() => exportPaymentsXlsx(payments)}>
             <Download className="w-4 h-4 inline me-1.5" />
             تصدير تقرير الأرباح
           </button>
-          <button className={primaryBtn} onClick={openCreateWorkspace}>
-            <Plus className="w-4 h-4" /> إضافة مدرس / سنتر جديد
+          <button
+            className={primaryBtn}
+            disabled={workspaces.length === 0}
+            onClick={() => exportTeachersXlsx(workspaces, teacherContacts, studentCounts)}
+          >
+            <Download className="w-4 h-4" /> تصدير شيت المدرسين (Excel)
           </button>
         </div>
       </div>

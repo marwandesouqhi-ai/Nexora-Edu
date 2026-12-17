@@ -46,3 +46,6 @@ serviceAccount*.json
 # Logs and tool state
 firebase-debug*.log
 .omc/
+
+*.pem
+*.key

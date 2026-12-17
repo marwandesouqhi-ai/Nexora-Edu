@@ -17,7 +17,9 @@ export class AppErrorBoundary extends Component<{ children: ReactNode }, State> 
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
-    console.error('AppErrorBoundary caught error:', error, info);
+    if (import.meta.env.DEV) {
+      console.error('AppErrorBoundary caught error:', error, info);
+    }
   }
 
   render() {
@@ -37,7 +39,7 @@ export class AppErrorBoundary extends Component<{ children: ReactNode }, State> 
           <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
             نعتذر عن هذا العطل المؤقت. يمكنك إعادة تحميل لوحة التحكم لاستكمال عملك بأمان.
           </p>
-          {this.state.message ? (
+          {import.meta.env.DEV && this.state.message ? (
             <div
               dir="ltr"
               className="p-2.5 rounded-xl bg-slate-50 dark:bg-[#1B2836] border border-slate-200 dark:border-[#243447] text-[11px] font-mono text-slate-500 dark:text-slate-400 break-words"

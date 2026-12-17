@@ -1,34 +1,89 @@
 import { useState } from 'react';
-import { Check, Copy, Eye, Plus, SlidersHorizontal } from 'lucide-react';
-import { toggleWorkspaceStatus } from '../lib/firestoreApi';
+import { Check, Copy, Download, Eye, Link2, SlidersHorizontal } from 'lucide-react';
+import { toggleWorkspaceStatus, tsToDate, type TeacherContactInfo } from '../lib/firestoreApi';
+import { exportXlsx } from '../lib/utils';
 import type { TeacherWorkspace } from '../types/models';
-import { fmtDate, fmtNum, planState } from './derive';
+import { fmtDate, fmtNum, monthKeyOf, planState } from './derive';
 import { TeacherFeaturesModal } from './modals';
 import type { PageProps } from './pageTypes';
 import { Badge, ConfirmModal, Empty, cardCls, ghostBtn, primaryBtn } from './ui';
 
-export function TeachersPage({ data, notify, search, openCreateWorkspace, openPayment, inspect }: PageProps) {
+const TEACHER_SIGNUP_URL = 'https://nexora-edu-app.web.app';
+
+export function exportTeachersXlsx(
+  workspaces: TeacherWorkspace[],
+  teacherContacts: Record<string, TeacherContactInfo>,
+  studentCounts: Record<string, number>
+) {
+  exportXlsx(
+    `nexora-teachers-${monthKeyOf(new Date())}.xlsx`,
+    [
+      'اسم المدرس / السنتر',
+      'البريد الإلكتروني',
+      'رقم الموبايل / واتساب',
+      'المادة الدراسية',
+      'المرحلة الدراسية',
+      'كود المساحة',
+      'الباقة الحالية',
+      'حالة الاشتراك',
+      'عدد الطلاب',
+      'عدد المساعدين',
+      'تاريخ التسجيل',
+      'ينتهي في',
+    ],
+    workspaces.map((w) => {
+      const contact = w.ownerUid ? teacherContacts[w.ownerUid] : undefined;
+      const s = planState(w);
+      return [
+        w.teacherName,
+        contact?.email || '—',
+        w.teacherPhone || contact?.phone || '—',
+        w.subject || '—',
+        w.educationalStage || contact?.educationalStage || '—',
+        w.workspaceCode,
+        w.planName ?? '—',
+        s.label,
+        w.ownerUid ? (studentCounts[w.ownerUid] ?? w.studentsCount ?? 0) : 0,
+        w.assistantsCount ?? 0,
+        fmtDate(tsToDate(w.createdAt)),
+        fmtDate(s.expiresAt),
+      ];
+    })
+  );
+}
+
+export function TeachersPage({ data, notify, search, openPayment, inspect }: PageProps) {
   const [busy, setBusy] = useState<string | null>(null);
   const [featuresTarget, setFeaturesTarget] = useState<TeacherWorkspace | null>(null);
   const [toggleTarget, setToggleTarget] = useState<TeacherWorkspace | null>(null);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const q = search.trim().toLowerCase();
-  const rows = data.workspaces.filter(
-    (w) =>
-      !q ||
+  const rows = data.workspaces.filter((w) => {
+    if (!q) return true;
+    const contact = w.ownerUid ? data.teacherContacts[w.ownerUid] : undefined;
+    const phone = (w.teacherPhone || contact?.phone || '').toLowerCase();
+    const email = (contact?.email || '').toLowerCase();
+    const stage = (w.educationalStage || contact?.educationalStage || '').toLowerCase();
+    return (
       w.teacherName.toLowerCase().includes(q) ||
       w.subject.toLowerCase().includes(q) ||
-      w.workspaceCode.toLowerCase().includes(q)
-  );
+      w.workspaceCode.toLowerCase().includes(q) ||
+      email.includes(q) ||
+      phone.includes(q) ||
+      stage.includes(q)
+    );
+  });
 
-  const copyCode = async (code: string) => {
+  const copyText = async (text: string, label: string, codeKey?: string) => {
     try {
-      await navigator.clipboard?.writeText(code);
-      setCopiedCode(code);
-      notify(`تم نسخ كود المساحة: ${code}`);
-      window.setTimeout(() => setCopiedCode((prev) => (prev === code ? null : prev)), 2000);
+      await navigator.clipboard?.writeText(text);
+      if (codeKey) {
+        setCopiedCode(codeKey);
+        window.setTimeout(() => setCopiedCode((prev) => (prev === codeKey ? null : prev)), 2000);
+      }
+      notify(label);
     } catch {
-      notify('تعذر نسخ الكود إلى الحافظة', 'err');
+      notify('تعذر النسخ إلى الحافظة', 'err');
     }
   };
 
@@ -59,19 +114,34 @@ export function TeachersPage({ data, notify, search, openCreateWorkspace, openPa
         <h1 className="text-xl font-black text-slate-900 dark:text-white">
           إدارة المدرسين والسناتر ({fmtNum(data.workspaces.length)})
         </h1>
-        <button className={primaryBtn} onClick={openCreateWorkspace}>
-          <Plus className="w-4 h-4" /> إضافة مدرس / سنتر
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            className={ghostBtn}
+            onClick={() => void copyText(TEACHER_SIGNUP_URL, 'تم نسخ رابط تسجيل المدرسين')}
+          >
+            <Link2 className="w-4 h-4 inline me-1.5" />
+            نسخ رابط تسجيل المدرسين
+          </button>
+          <button
+            className={primaryBtn}
+            disabled={rows.length === 0}
+            onClick={() => exportTeachersXlsx(rows, data.teacherContacts, data.studentCounts)}
+          >
+            <Download className="w-4 h-4" />
+            تصدير شيت المدرسين (Excel)
+          </button>
+        </div>
       </div>
 
       <div className={`${cardCls} p-5 overflow-x-auto`}>
         {rows.length === 0 ? (
-          <Empty>{q ? 'لا نتائج مطابقة للبحث.' : 'لا يوجد مدرسين بعد.'}</Empty>
+          <Empty>{q ? 'لا نتائج مطابقة للبحث.' : 'لا يوجد مدرسين مسجلين بعد.'}</Empty>
         ) : (
           <table className="w-full text-xs">
             <thead>
               <tr className="text-slate-500 dark:text-slate-400 text-right">
                 <th className="py-2 font-bold">المدرس / السنتر</th>
+                <th className="font-bold">بيانات التواصل</th>
                 <th className="font-bold">كود المساحة</th>
                 <th className="font-bold">الباقة</th>
                 <th className="font-bold">ينتهي في</th>
@@ -84,16 +154,33 @@ export function TeachersPage({ data, notify, search, openCreateWorkspace, openPa
             <tbody>
               {rows.map((w) => {
                 const s = planState(w);
+                const contact = w.ownerUid ? data.teacherContacts[w.ownerUid] : undefined;
+                const phone = w.teacherPhone || contact?.phone || '';
+                const email = contact?.email || '';
+                const stage = w.educationalStage || contact?.educationalStage || '';
                 return (
                   <tr key={w.id} className="border-t border-slate-100 dark:border-[#243447]">
                     <td className="py-3">
                       <div className="font-bold text-slate-900 dark:text-white">{w.teacherName}</div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400">{w.subject}</div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                        {w.subject}
+                        {stage ? ` · ${stage}` : ''}
+                      </div>
+                    </td>
+                    <td className="py-3 max-w-[200px]">
+                      <div dir="ltr" className="text-[11px] text-slate-700 dark:text-slate-200 truncate text-right">
+                        {email || '—'}
+                      </div>
+                      <div dir="ltr" className="text-[11px] text-slate-500 dark:text-slate-400 text-right font-mono">
+                        {phone || '—'}
+                      </div>
                     </td>
                     <td>
                       <button
                         className="inline-flex items-center gap-1 font-mono text-[11px] text-slate-700 dark:text-slate-200 hover:text-[#10B981] cursor-pointer"
-                        onClick={() => void copyCode(w.workspaceCode)}
+                        onClick={() =>
+                          void copyText(w.workspaceCode, `تم نسخ كود المساحة: ${w.workspaceCode}`, w.workspaceCode)
+                        }
                         title="نسخ الكود"
                       >
                         {w.workspaceCode}{' '}

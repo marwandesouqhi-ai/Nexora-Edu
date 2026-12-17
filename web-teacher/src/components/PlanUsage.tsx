@@ -55,6 +55,15 @@ export function FeatureLockBadge({ tier = 'Pro / Plus' }: { tier?: string }) {
   );
 }
 
+export function TierLockPill({ tier = 'Pro' }: { tier?: string }) {
+  return (
+    <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-amber-100 dark:bg-[#3B2B0C] text-amber-700 dark:text-amber-300 text-[9px] font-black leading-none shrink-0">
+      <Lock className="w-2.5 h-2.5" />
+      <span>{tier}</span>
+    </span>
+  );
+}
+
 export type UpgradeReason =
   | { kind: 'students'; max: number }
   | { kind: 'assistants'; max: number }
@@ -120,11 +129,11 @@ export function UpgradeModal({
         <div className="mx-auto w-12 h-12 rounded-2xl bg-[#10B981]/15 text-[#10B981] flex items-center justify-center">
           {isFeature ? <Lock className="w-6 h-6" /> : <Rocket className="w-6 h-6" />}
         </div>
-        {isFeature ? (
-          <div className="flex justify-center">
-            <FeatureLockBadge tier={reason.requiredTier} />
-          </div>
-        ) : null}
+        <div className="flex justify-center">
+          <FeatureLockBadge
+            tier={isFeature ? reason.requiredTier : reason.kind === 'assistants' ? 'Pro' : 'Pro / Plus'}
+          />
+        </div>
         <h3 className="font-black text-base text-slate-900 dark:text-white">
           {isFeature ? reason.title : 'حان وقت الترقية'}
         </h3>
