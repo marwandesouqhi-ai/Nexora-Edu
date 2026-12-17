@@ -1,18 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { doc, getDoc, onSnapshot, type DocumentSnapshot } from 'firebase/firestore';
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  Pie,
-  PieChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
 import {
   ArrowRight,
   BookOpen,
@@ -96,8 +84,9 @@ import type {
   TeacherExpense,
   UserProfile,
 } from '../types/models';
-import { TeacherDashboard } from './TeacherDashboard';
-import { QrScannerModal } from './QrScannerModal';
+const TeacherDashboard = lazy(() => import('./TeacherDashboard').then((m) => ({ default: m.TeacherDashboard })));
+const QrScannerModal = lazy(() => import('./QrScannerModal').then((m) => ({ default: m.QrScannerModal })));
+const CollectionPie = lazy(() => import('./CollectionPie'));
 import { ConfirmDialog, PaymentModal, StudentFormModal } from './TeacherModals';
 import { portalLink, publishPortalCard } from '../lib/portalApi';
 import { absenceMessage, examMessage, paymentReceiptMessage, paymentReminderMessage } from '../lib/whatsappTemplates';
@@ -801,6 +790,7 @@ export function TeacherPortal({
                   </div>
                 );
               })()}
+              <Suspense fallback={null}>
               <TeacherDashboard
                 teacherId={workspaceTeacherId}
                 todaySession={attendanceSession}
@@ -818,6 +808,7 @@ export function TeacherPortal({
                   setTab(target);
                 }}
               />
+              </Suspense>
               {!isOwnerInspecting && planUsage.usage?.planId === 'starter' && !hasFeature('hideAds') ? (
                 <AdBannerSlot placement="teacher_starter" />
               ) : null}
@@ -1226,33 +1217,9 @@ export function TeacherPortal({
 
                 <div className="lg:col-span-7 p-5 rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#10B981]/40 flex items-center justify-around">
                   <div className="w-40 h-40">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <PieChart>
-                        <Pie
-                          data={[
-                            { name: 'محصل', value: Math.max(1, totalCollected) },
-                            { name: 'متأخرات', value: remainingDue },
-                          ]}
-                          innerRadius={48}
-                          outerRadius={68}
-                          dataKey="value"
-                        >
-                          <Cell fill={isDark ? '#10B981' : '#10B981'} />
-                          <Cell fill={isDark ? '#3D161E' : '#FEE2E2'} />
-                        </Pie>
-                        <Tooltip
-                          contentStyle={{
-                            backgroundColor: isDark ? '#131D27' : '#FFFFFF',
-                            borderColor: isDark ? '#243447' : '#E2E8F0',
-                            borderRadius: '12px',
-                            color: isDark ? '#F8FAFC' : '#0F172A',
-                            fontSize: '12px',
-                          }}
-                          labelStyle={{ color: isDark ? '#F8FAFC' : '#0F172A', fontWeight: 700 }}
-                          itemStyle={{ color: isDark ? '#E2E8F0' : '#334155' }}
-                        />
-                      </PieChart>
-                    </ResponsiveContainer>
+                    <Suspense fallback={null}>
+                      <CollectionPie totalCollected={totalCollected} remainingDue={remainingDue} isDark={isDark} />
+                    </Suspense>
                   </div>
                   <div className="text-center">
                     <div className="text-3xl font-black text-[#10B981] dark:text-[#34D399]">
@@ -1578,11 +1545,13 @@ export function TeacherPortal({
 
       {/* Modals */}
       {showQrModal ? (
+        <Suspense fallback={null}>
         <QrScannerModal
           workspaceTeacherId={workspaceTeacherId}
           onScanSuccess={handleQrScan}
           onClose={() => setShowQrModal(false)}
         />
+        </Suspense>
       ) : null}
 
       {studentFormTarget !== undefined ? (
