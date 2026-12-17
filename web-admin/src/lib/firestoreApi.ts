@@ -73,6 +73,8 @@ import type {
   UserProfile,
   WorkspaceSummary,
 } from '../types/models';
+import { userMessage } from '../lib/userMessage';
+import { logFirestoreFailure } from './securityLog';
 
 export async function getOrCreateWorkspaceCryptoKey(teacherId: string): Promise<CryptoKey | null> {
   const keyRef = doc(db, 'workspace_keys', teacherId);
@@ -679,7 +681,7 @@ export async function sendGroupAnnouncement(params: {
 }): Promise<void> {
   const { teacherId, senderUid, senderName, senderRole, groupName, title, body, students } = params;
   // the caller only holds the pages it has loaded
-  const everyone = await fetchAllStudents(teacherId, null).catch(() => students);
+  const everyone = await fetchAllStudents(teacherId, null);
   const targetStudents =
     groupName === 'الكل' ? everyone : everyone.filter((s) => s.groupName === groupName);
   const recipientSet = new Set<string>();
@@ -877,8 +879,13 @@ export async function createAssistantAccount(params: {
         });
       }
       await rbBatch.commit();
-    } catch {
+    } catch (rollbackErr) {
       await deleteDoc(doc(db, 'assistant_codes', assistantCode)).catch(() => undefined);
+      logFirestoreFailure(rollbackErr, {
+        action: 'فشل التراجع عن عدّاد المساعدين بعد خطأ في إنشاء الحساب',
+        targetResource: 'teacher_workspaces',
+        extraDetails: `كود المساعد: ${assistantCode} — قد تكون خانة مساعد محجوزة بدون استخدام`,
+      });
     }
 
     const code = (err as { code?: string })?.code;
