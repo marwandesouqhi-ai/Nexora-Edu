@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { CheckCircle2, X } from 'lucide-react';
 import type { PaymentMethod, Student, Subscription } from '../types/models';
+import { DailyLimitError } from '../lib/dailyLimits';
 
 const fieldCls =
   'w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#1B2836] text-base sm:text-sm outline-none focus:border-[#10B981] focus-visible:ring-2 focus-visible:ring-[#10B981]/50';
@@ -207,6 +208,7 @@ export function PaymentModal({
   const [method, setMethod] = useState<PaymentMethod>(existing?.paymentMethod || 'CASH');
   const [notes, setNotes] = useState(existing?.notes || '');
   const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -221,9 +223,12 @@ export function PaymentModal({
     const num = Number(amount);
     if (Number.isNaN(num) || num < 0) return;
     setBusy(true);
+    setErr('');
     try {
       await onSave(num, method, notes);
       onClose();
+    } catch (e) {
+      setErr(e instanceof DailyLimitError ? e.message : 'تعذر حفظ الدفع');
     } finally {
       setBusy(false);
     }
@@ -290,6 +295,7 @@ export function PaymentModal({
               className={fieldCls}
             />
           </div>
+          {err ? <p role="alert" className="text-xs text-red-600 dark:text-red-400 font-bold">{err}</p> : null}
           <button
             type="submit"
             disabled={busy}

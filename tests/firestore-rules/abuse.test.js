@@ -51,7 +51,7 @@ beforeEach(async () => {
     await set('users/T1', { userId: 'T1', displayName: 'م', accountMode: 'TEACHER', workspaceCode: 'WS-1', createdAt: t, updatedAt: t });
     await set('teacher_workspaces/WS-1', {
       createdByUid: 'T1', ownerUid: 'T1', teacherName: 'م', subject: 'ر', workspaceCode: 'WS-1', status: 'ACTIVE',
-      planId: 'starter', planName: 'Starter', planMaxStudents: 3, planMaxAssistants: 1, subscriptionStatus: 'active_free',
+      planId: 'pro-monthly', planName: 'Pro', planMaxStudents: 3, planMaxAssistants: 1, subscriptionStatus: 'active_free',
       planFeatures: {}, studentsCount: 1, assistantsCount: 0, createdAt: t, updatedAt: t,
     });
     await set('students/S1', student(1, { studentUid: 'KID', guardianUid: 'MOM', createdAt: t, updatedAt: t }));
@@ -258,4 +258,27 @@ test('a used invite code or an owned workspace is not readable by strangers who 
   await assertSucceeds(as('KID').doc('student_codes/STU-USED').get());
   await assertSucceeds(as('T1').doc('student_codes/STU-USED').get());
   await assertSucceeds(as('T1').doc('teacher_workspaces/WS-1').get());
+});
+
+test('a trial teacher can save a 10-student bulk attendance chunk when it is listed in daily usage', async () => {
+  const ids = Array.from({ length: 10 }, (_, i) => `TR${i}`);
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  await env.withSecurityRulesDisabled(async (c) => {
+    const f = c.firestore(DB);
+    await f.doc('users/TRIAL').set({ role: 'TEACHER', teacherId: 'TRIAL', workspaceCode: 'WS-TRIAL' });
+    await f.doc('teacher_workspaces/WS-TRIAL').set({ ownerUid: 'TRIAL', status: 'ACTIVE', planId: 'starter', planExpiresAt: new Date(Date.now() + 86400000), studentsCount: 10, assistantsCount: 0 });
+    await f.doc('platform_plans/starter').set({ active: true, dailyLimits: { students: 10, attendance: 60, payments: 30, examResults: 60 } });
+    for (const id of ids) await f.doc(`students/${id}`).set({ teacherId: 'TRIAL', fullName: id });
+  });
+  const db = as('TRIAL');
+  const write = (withUsage) => {
+    const b = db.batch();
+    if (withUsage) b.set(db.doc('daily_usage/TRIAL'), { teacherId: 'TRIAL', day, attendance: { '2026-12-17': ids }, updatedAt: now() });
+    b.set(db.doc('attendance_sessions/TRIAL_2026-12-17'), { teacherId: 'TRIAL', dateKey: '2026-12-17', entries: Object.fromEntries(ids.map((id) => [id, { status: 'PRESENT' }])), updatedAt: now() }, { merge: true });
+    b.set(db.doc('workspace_summaries/TRIAL'), { teacherId: 'TRIAL', writesCount: 11, storageBytes: 6000, updatedAt: now() }, { merge: true });
+    for (const id of ids) b.set(db.doc(`attendance/${id}_2026-12-17`), { teacherId: 'TRIAL', studentId: id, studentName: id, groupName: 'G', dateKey: '2026-12-17', status: 'PRESENT', recordedBy: 'TEACHER', createdAt: now(), updatedAt: now() });
+    return b.commit();
+  };
+  await assertFails(write(false));
+  await assertSucceeds(write(true));
 });

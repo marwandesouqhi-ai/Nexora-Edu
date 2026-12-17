@@ -134,12 +134,15 @@ service cloud.firestore {
     }
 
     // Teacher Workspace Plan, Feature Flags & Quota Helpers
+    function ownsWorkspace(code, tId) {
+      return code is string &&
+             exists(/databases/$(database)/documents/teacher_workspaces/$(code)) &&
+             get(/databases/$(database)/documents/teacher_workspaces/$(code)).data.get('ownerUid', null) == tId;
+    }
+
     function hasTeacherWorkspace(tId) {
-      return exists(/databases/$(database)/documents/users/$(tId)) &&
-             'workspaceCode' in get(/databases/$(database)/documents/users/$(tId)).data &&
-             get(/databases/$(database)/documents/users/$(tId)).data.workspaceCode is string &&
-             exists(/databases/$(database)/documents/teacher_workspaces/$(get(/databases/$(database)/documents/users/$(tId)).data.workspaceCode)) &&
-             get(/databases/$(database)/documents/teacher_workspaces/$(get(/databases/$(database)/documents/users/$(tId)).data.workspaceCode)).data.get('ownerUid', null) == tId;
+      let userPath = /databases/$(database)/documents/users/$(tId);
+      return exists(userPath) && ownsWorkspace(get(userPath).data.get('workspaceCode', null), tId);
     }
 
     function teacherWorkspaceCode(tId) {
@@ -158,10 +161,10 @@ service cloud.firestore {
       return (field in ws && ws[field] is number && ws[field] >= 0) ? ws[field] : 0;
     }
 
-    function isAllOffFeatures(f) {
-      return f is map &&
-        f.keys().hasOnly(['whatsappAlerts','qrAttendance','nfcAttendance','examsModule','financialReports','multiTeacher']) &&
-        f.values().hasOnly([false]);
+    // The free trial has every feature; daily usage limits are what restrict it.
+    function isTrialFeatures(f) {
+      let keys = ['whatsappAlerts','qrAttendance','nfcAttendance','examsModule','financialReports','multiTeacher'];
+      return f is map && f.keys().hasAll(keys) && f.keys().hasOnly(keys) && f.values().hasOnly([true]);
     }
 
     function isWorkspacePlanActive(ws) {
@@ -169,6 +172,96 @@ service cloud.firestore {
              (!('subscriptionStatus' in ws) || ws.subscriptionStatus in ['active', 'active_free']) &&
              (!('planExpiresAt' in ws) || ws.planExpiresAt == null || ws.planExpiresAt > request.time) &&
              (!('subscriptionExpiresAt' in ws) || ws.subscriptionExpiresAt == null || ws.subscriptionExpiresAt > request.time);
+    }
+
+    // A free trial that ran out turns the workspace read-only for its teacher and assistants.
+    function isTrialExpired(tId) {
+      return hasTeacherWorkspace(tId) &&
+             teacherWs(tId).get('planId', null) == 'starter' &&
+             teacherWs(tId).get('planExpiresAt', null) != null &&
+             teacherWs(tId).planExpiresAt <= request.time;
+    }
+
+    function trialAllowsWrite(tId) {
+      return !isTrialExpired(tId) || isPlatformOwner();
+    }
+
+    // Self-signup limits and trial length come from the admin-managed Starter plan.
+    // The 5 minutes absorb clock drift between Auth (which dates the expiry) and Firestore.
+    function matchesStarterPlan(ws) {
+      let p = get(/databases/$(database)/documents/platform_plans/starter).data;
+      return p.active == true &&
+             ws.planMaxStudents == p.maxStudents &&
+             ws.planMaxAssistants == p.maxAssistants &&
+             ws.planExpiresAt is timestamp &&
+             ws.planExpiresAt > request.time &&
+             ws.planExpiresAt <= request.time + duration.value(p.durationDays, 'd') + duration.value(5, 'm');
+    }
+
+    // --- FREE TRIAL DAILY LIMITS ---
+    // Days are Cairo days. Egypt is UTC+2, and UTC+3 from the last Friday of April
+    // to the last Thursday of October.
+    function isCairoSummer() {
+      let t = request.time + duration.value(2, 'h');
+      let m = t.month();
+      let lastFri = t.day() - ((t.dayOfWeek() + 2) % 7);
+      let daysSinceThu = (t.dayOfWeek() + 3) % 7;
+      let prevThu = t.day() - (daysSinceThu == 0 ? 7 : daysSinceThu);
+      return (m > 4 && m < 10) ||
+             (m == 4 && lastFri >= 24) ||
+             (m == 10 && prevThu < 25);
+    }
+
+    function pad2(n) {
+      return n < 10 ? '0' + string(n) : string(n);
+    }
+
+    function cairoDay() {
+      let t = request.time + duration.value(isCairoSummer() ? 3 : 2, 'h');
+      return string(t.year()) + '-' + pad2(t.month()) + '-' + pad2(t.day());
+    }
+
+    function isDailyLimited(tId) {
+      return hasTeacherWorkspace(tId) &&
+             teacherWs(tId).get('planId', null) == 'starter' &&
+             !isPlatformOwner();
+    }
+
+    function usageAfter(tId) {
+      return getAfter(/databases/$(database)/documents/daily_usage/$(tId)).data;
+    }
+
+    // A limited write is allowed only if the teacher's usage document lists it after this batch.
+    // Listing something new needs a usage write, which only accepts today and stays within the limits.
+    function isCounted(tId, kind, id) {
+      return !isDailyLimited(tId) || id in usageAfter(tId).get(kind, []);
+    }
+
+    // Plan state, student cap and daily limit in one function: the rules engine allows
+    // only 1000 expressions per write, so the workspace is read once here.
+    function canAddStudent(tId, studentId) {
+      let ws = teacherWs(tId);
+      let after = teacherWsAfter(tId);
+      return hasTeacherWorkspace(tId) &&
+             isWorkspacePlanActive(ws) &&
+             after.studentsCount == wsCount(ws, 'studentsCount') + 1 &&
+             after.get('lastCounterEventId', null) == studentId &&
+             (!('planMaxStudents' in ws)
+               ? after.studentsCount <= 100
+               : (ws.planMaxStudents == null || after.studentsCount <= ws.planMaxStudents)) &&
+             (ws.get('planId', null) != 'starter' || studentId in usageAfter(tId).get('students', []));
+    }
+
+    function canRecordAttendance(tId, studentId, dateKey) {
+      return !hasTeacherWorkspace(tId) || workspaceAllowsAttendance(teacherWs(tId), tId, studentId, dateKey);
+    }
+
+    function workspaceAllowsAttendance(ws, tId, studentId, dateKey) {
+      let trial = ws.get('planId', null) == 'starter';
+      return ws.status != 'SUSPENDED' &&
+             (!trial ||
+              ((ws.get('planExpiresAt', null) == null || ws.planExpiresAt > request.time) &&
+               studentId in usageAfter(tId).get('attendance', {}).get(dateKey, [])));
     }
 
     function workspaceHasFeature(ws, featureKey) {
@@ -182,6 +275,16 @@ service cloud.firestore {
                   ws.planFeatures is map &&
                   featureKey in ws.planFeatures &&
                   ws.planFeatures[featureKey] == true));
+    }
+
+    function isValidDailyLimits(l) {
+      return l == null ||
+             (l is map &&
+              l.keys().hasOnly(['students', 'attendance', 'payments', 'examResults']) &&
+              (!('students' in l) || (l.students is int && l.students >= 0)) &&
+              (!('attendance' in l) || (l.attendance is int && l.attendance >= 0)) &&
+              (!('payments' in l) || (l.payments is int && l.payments >= 0)) &&
+              (!('examResults' in l) || (l.examResults is int && l.examResults >= 0)));
     }
 
     // Admin suspension freezes the teacher's (and their assistants') day-to-day writes.
@@ -686,12 +789,11 @@ service cloud.firestore {
                        incoming().workspaceCode == workspaceCode &&
                        incoming().status == 'ACTIVE' &&
                        incoming().planId == 'starter' &&
-                       incoming().planMaxStudents == 50 &&
-                       incoming().planMaxAssistants == 0 &&
+                       matchesStarterPlan(incoming()) &&
                        incoming().subscriptionStatus == 'active_free' &&
-                       (!('planFeatures' in incoming()) || isAllOffFeatures(incoming().planFeatures)) &&
-                       incoming().keys().hasAll(['createdByUid', 'ownerUid', 'teacherName', 'subject', 'workspaceCode', 'status', 'planId', 'planName', 'planMaxStudents', 'planMaxAssistants', 'subscriptionStatus', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['createdByUid', 'ownerUid', 'teacherName', 'subject', 'educationalStage', 'teacherPhone', 'workspaceCode', 'status', 'planId', 'planName', 'planMaxStudents', 'planMaxAssistants', 'planFeatures', 'subscriptionStatus', 'studentsCount', 'assistantsCount', 'createdAt', 'updatedAt']) &&
+                       isTrialFeatures(incoming().planFeatures) &&
+                       incoming().keys().hasAll(['createdByUid', 'ownerUid', 'teacherName', 'subject', 'workspaceCode', 'status', 'planId', 'planName', 'planMaxStudents', 'planMaxAssistants', 'planFeatures', 'planExpiresAt', 'subscriptionStatus', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['createdByUid', 'ownerUid', 'teacherName', 'subject', 'educationalStage', 'teacherPhone', 'workspaceCode', 'status', 'planId', 'planName', 'planMaxStudents', 'planMaxAssistants', 'planFeatures', 'planExpiresAt', 'subscriptionStatus', 'studentsCount', 'assistantsCount', 'createdAt', 'updatedAt']) &&
                        (!('studentsCount' in incoming()) || incoming().studentsCount == 0) &&
                        (!('assistantsCount' in incoming()) || incoming().assistantsCount == 0) &&
                        isValidTeacherWorkspace(incoming()));
@@ -758,6 +860,7 @@ service cloud.firestore {
                           incoming().claimedByUid == request.auth.uid &&
                           incoming().diff(existing()).affectedKeys().hasOnly(['claimedByUid', 'updatedAt'])) ||
                          ((existing().teacherId == request.auth.uid || isPlatformOwner()) &&
+                          trialAllowsWrite(existing().teacherId) &&
                           incoming().diff(existing()).affectedKeys().hasOnly(['assistantName', 'assistantPhone', 'canScanQr', 'canManageStudents', 'canManageSubscriptions', 'canSendGroupMessages', 'updatedAt']))
                        );
 
@@ -784,6 +887,7 @@ service cloud.firestore {
       // Assistant claims invite atomically; permissions MUST match the teacher's /assistant_codes/{code}
       allow create: if isSignedIn() &&
                        isValidId(assistantUid) &&
+                       trialAllowsWrite(incoming().teacherId) &&
                        request.auth.uid == assistantUid &&
                        incoming().assistantUid == request.auth.uid &&
                        incoming().active == true &&
@@ -807,6 +911,8 @@ service cloud.firestore {
                        incoming().teacherId == existing().teacherId &&
                        incoming().assistantCode == existing().assistantCode &&
                        incoming().createdAt == existing().createdAt &&
+                       // Revoking an assistant stays possible after the trial ends.
+                       (incoming().active == false || trialAllowsWrite(existing().teacherId)) &&
                        incoming().diff(existing()).affectedKeys().hasOnly(['assistantName', 'assistantUsername', 'assistantPhone', 'active', 'canScanQr', 'canManageStudents', 'canManageSubscriptions', 'canSendGroupMessages', 'updatedAt']) &&
                        (isOwnerOrPerm('canManageSupport') ||
                         existing().active == true ||
@@ -857,15 +963,7 @@ service cloud.firestore {
                        incoming().keys().hasAll(['teacherId', 'teacherName', 'fullName', 'gradeLevel', 'groupName', 'monthlyFee', 'currency', 'joinCode', 'status', 'createdAt', 'updatedAt']) &&
                        incoming().keys().hasOnly(['teacherId', 'teacherName', 'subject', 'fullName', 'normalizedFullName', 'gradeLevel', 'groupName', 'phone', 'guardianPhone', 'monthlyFee', 'currency', 'joinCode', 'guardianCode', 'status', 'notes', 'encrypted', 'createdAt', 'updatedAt']) &&
                        isValidStudent(incoming()) &&
-                       (isPlatformOwner() ||
-                        (hasTeacherWorkspace(incoming().teacherId) &&
-                         isWorkspacePlanActive(teacherWs(incoming().teacherId)) &&
-                         teacherWsAfter(incoming().teacherId).studentsCount == wsCount(teacherWs(incoming().teacherId), 'studentsCount') + 1 &&
-                         teacherWsAfter(incoming().teacherId).get('lastCounterEventId', null) == studentId &&
-                         (!('planMaxStudents' in teacherWs(incoming().teacherId))
-                           ? teacherWsAfter(incoming().teacherId).studentsCount <= 50
-                           : (teacherWs(incoming().teacherId).planMaxStudents == null ||
-                              teacherWsAfter(incoming().teacherId).studentsCount <= teacherWs(incoming().teacherId).planMaxStudents))));
+                       (isPlatformOwner() || canAddStudent(incoming().teacherId, studentId));
 
       allow update: if isSignedIn() &&
                        isValidId(studentId) &&
@@ -878,6 +976,7 @@ service cloud.firestore {
                          ((isPlatformOwner() ||
                            ((existing().teacherId == request.auth.uid || assistantCanManageStudents(existing().teacherId)) &&
                             isTeacherNotSuspended(existing().teacherId))) &&
+                          trialAllowsWrite(existing().teacherId) &&
                           incoming().diff(existing()).affectedKeys().hasOnly(['teacherName', 'subject', 'fullName', 'normalizedFullName', 'gradeLevel', 'groupName', 'phone', 'guardianPhone', 'monthlyFee', 'currency', 'guardianCode', 'status', 'notes', 'encrypted', 'isDeleted', 'deletedAt', 'updatedAt'])) ||
                          (!('studentUid' in existing()) &&
                           'studentUid' in incoming() &&
@@ -894,7 +993,7 @@ service cloud.firestore {
                           getAfter(/databases/$(database)/documents/guardian_codes/$(existing().guardianCode)).data.studentId == studentId)
                        );
 
-      allow delete: if isSignedIn() && isValidId(studentId) && (existing().teacherId == request.auth.uid || isPlatformOwner());
+      allow delete: if isSignedIn() && isValidId(studentId) && (existing().teacherId == request.auth.uid || isPlatformOwner()) && trialAllowsWrite(existing().teacherId);
     }
 
     // --- 5. STUDENT JOIN CODES (NON-PII) ---
@@ -907,6 +1006,7 @@ service cloud.firestore {
 
       allow create: if isSignedIn() &&
                        isValidId(joinCode) &&
+                       trialAllowsWrite(incoming().teacherId) &&
                        (incoming().teacherId == request.auth.uid ||
                         assistantCanManageStudents(incoming().teacherId) ||
                         isPlatformOwner()) &&
@@ -930,10 +1030,11 @@ service cloud.firestore {
                          ((existing().teacherId == request.auth.uid ||
                            assistantCanManageStudents(existing().teacherId) ||
                            isPlatformOwner()) &&
+                          trialAllowsWrite(existing().teacherId) &&
                           incoming().diff(existing()).affectedKeys().hasOnly(['teacherName', 'subject', 'gradeLevel', 'groupName', 'updatedAt']))
                        );
 
-      allow delete: if isSignedIn() && isValidId(joinCode) && (existing().teacherId == request.auth.uid || isPlatformOwner());
+      allow delete: if isSignedIn() && isValidId(joinCode) && (existing().teacherId == request.auth.uid || isPlatformOwner()) && trialAllowsWrite(existing().teacherId);
     }
 
     // --- 6. GUARDIAN / PARENT JOIN CODES (NON-PII) ---
@@ -946,6 +1047,7 @@ service cloud.firestore {
 
       allow create: if isSignedIn() &&
                        isValidId(guardianCode) &&
+                       trialAllowsWrite(incoming().teacherId) &&
                        (incoming().teacherId == request.auth.uid ||
                         assistantCanManageStudents(incoming().teacherId) ||
                         isPlatformOwner()) &&
@@ -969,10 +1071,11 @@ service cloud.firestore {
                          ((existing().teacherId == request.auth.uid ||
                            assistantCanManageStudents(existing().teacherId) ||
                            isPlatformOwner()) &&
+                          trialAllowsWrite(existing().teacherId) &&
                           incoming().diff(existing()).affectedKeys().hasOnly(['teacherName', 'gradeLevel', 'groupName', 'updatedAt']))
                        );
 
-      allow delete: if isSignedIn() && isValidId(guardianCode) && (existing().teacherId == request.auth.uid || isPlatformOwner());
+      allow delete: if isSignedIn() && isValidId(guardianCode) && (existing().teacherId == request.auth.uid || isPlatformOwner()) && trialAllowsWrite(existing().teacherId);
     }
 
     // --- 7. SUBSCRIPTIONS COLLECTION ---
@@ -998,17 +1101,20 @@ service cloud.firestore {
 
       allow create: if isSignedIn() &&
                        isValidId(subscriptionId) &&
+                       trialAllowsWrite(incoming().teacherId) &&
                        (incoming().teacherId == request.auth.uid ||
                         assistantCanManageSubscriptions(incoming().teacherId) ||
                         isPlatformOwner()) &&
                        incoming().keys().hasAll(['teacherId', 'studentId', 'studentName', 'groupName', 'monthKey', 'monthLabel', 'amount', 'paidAmount', 'currency', 'status', 'createdAt', 'updatedAt']) &&
                        incoming().keys().hasOnly(['teacherId', 'studentId', 'studentName', 'groupName', 'studentUid', 'guardianUid', 'monthKey', 'monthLabel', 'amount', 'paidAmount', 'currency', 'status', 'paymentMethod', 'paidDateLabel', 'notes', 'createdAt', 'updatedAt']) &&
                        isValidSubscription(incoming()) &&
+                       isCounted(incoming().teacherId, 'payments', subscriptionId) &&
                        isLiveStudentOf(incoming().studentId, incoming().teacherId) &&
                        (isPlatformOwner() || isTeacherNotSuspended(incoming().teacherId));
 
       allow update: if isSignedIn() &&
                        isValidId(subscriptionId) &&
+                       trialAllowsWrite(existing().teacherId) &&
                        isValidSubscription(incoming()) &&
                        (existing().teacherId == request.auth.uid ||
                         assistantCanManageSubscriptions(existing().teacherId) ||
@@ -1018,9 +1124,11 @@ service cloud.firestore {
                        incoming().monthKey == existing().monthKey &&
                        (isPlatformOwner() || isTeacherNotSuspended(existing().teacherId)) &&
                        incoming().createdAt == existing().createdAt &&
+                       (incoming().paidAmount <= existing().paidAmount ||
+                        isCounted(existing().teacherId, 'payments', subscriptionId)) &&
                        incoming().diff(existing()).affectedKeys().hasOnly(['studentName', 'groupName', 'studentUid', 'guardianUid', 'monthLabel', 'amount', 'paidAmount', 'currency', 'status', 'paymentMethod', 'paidDateLabel', 'notes', 'updatedAt']);
 
-      allow delete: if isSignedIn() && isValidId(subscriptionId) && (existing().teacherId == request.auth.uid || isPlatformOwner());
+      allow delete: if isSignedIn() && isValidId(subscriptionId) && (existing().teacherId == request.auth.uid || isPlatformOwner()) && trialAllowsWrite(existing().teacherId);
     }
 
     // --- 8. ATTENDANCE & QR DEPARTURE COLLECTION ---
@@ -1051,8 +1159,8 @@ service cloud.firestore {
                        incoming().keys().hasAll(['teacherId', 'studentId', 'studentName', 'groupName', 'dateKey', 'status', 'recordedBy', 'createdAt', 'updatedAt']) &&
                        incoming().keys().hasOnly(['teacherId', 'studentId', 'studentName', 'groupName', 'studentUid', 'guardianUid', 'dateKey', 'status', 'checkInTime', 'checkOutTime', 'recordedBy', 'notes', 'createdAt', 'updatedAt']) &&
                        isValidAttendance(incoming()) &&
-                       (isPlatformOwner() || isTeacherNotSuspended(incoming().teacherId)) &&
                        isLiveStudentOf(incoming().studentId, incoming().teacherId) &&
+                       (canRecordAttendance(incoming().teacherId, incoming().studentId, incoming().dateKey) || isPlatformOwner()) &&
                        (
                          ((incoming().teacherId == request.auth.uid || isPlatformOwner()) &&
                           incoming().recordedBy == 'TEACHER') ||
@@ -1062,6 +1170,7 @@ service cloud.firestore {
 
       allow update: if isSignedIn() &&
                        isValidId(attendanceId) &&
+                       trialAllowsWrite(existing().teacherId) &&
                        isValidAttendance(incoming()) &&
                        incoming().teacherId == existing().teacherId &&
                        incoming().studentId == existing().studentId &&
@@ -1073,7 +1182,7 @@ service cloud.firestore {
                          isTeacherNotSuspended(existing().teacherId))) &&
                        incoming().diff(existing()).affectedKeys().hasOnly(['studentName', 'groupName', 'studentUid', 'guardianUid', 'status', 'checkInTime', 'checkOutTime', 'notes', 'updatedAt']);
 
-      allow delete: if isSignedIn() && isValidId(attendanceId) && (existing().teacherId == request.auth.uid || isPlatformOwner());
+      allow delete: if isSignedIn() && isValidId(attendanceId) && (existing().teacherId == request.auth.uid || isPlatformOwner()) && trialAllowsWrite(existing().teacherId);
     }
 
     // --- 9. GROUP ANNOUNCEMENTS / BROADCAST MESSAGES ---
@@ -1093,6 +1202,7 @@ service cloud.firestore {
 
       allow create: if isSignedIn() &&
                        isValidId(announcementId) &&
+                       trialAllowsWrite(incoming().teacherId) &&
                        incoming().senderUid == request.auth.uid &&
                        incoming().keys().hasAll(['teacherId', 'senderUid', 'senderName', 'senderRole', 'groupName', 'title', 'body', 'recipientUids', 'createdAt', 'updatedAt']) &&
                        incoming().keys().hasOnly(['teacherId', 'senderUid', 'senderName', 'senderRole', 'groupName', 'gradeLevel', 'title', 'body', 'recipientUids', 'createdAt', 'updatedAt']) &&
@@ -1106,6 +1216,7 @@ service cloud.firestore {
 
       allow update: if isSignedIn() &&
                        isValidId(announcementId) &&
+                       trialAllowsWrite(existing().teacherId) &&
                        isValidGroupAnnouncement(incoming()) &&
                        (existing().teacherId == request.auth.uid ||
                         assistantCanSendGroupMessages(existing().teacherId) ||
@@ -1116,7 +1227,7 @@ service cloud.firestore {
                        incoming().createdAt == existing().createdAt &&
                        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'body', 'recipientUids', 'updatedAt']);
 
-      allow delete: if isSignedIn() && isValidId(announcementId) && (existing().teacherId == request.auth.uid || isPlatformOwner());
+      allow delete: if isSignedIn() && isValidId(announcementId) && (existing().teacherId == request.auth.uid || isPlatformOwner()) && trialAllowsWrite(existing().teacherId);
     }
 
     // --- 10. TECHNICAL SUPPORT TICKETS (ROUTED TO PLATFORM OWNER) ---
@@ -1173,12 +1284,14 @@ service cloud.firestore {
 
       allow create: if isSignedIn() &&
                        isValidId(resultId) &&
+                       trialAllowsWrite(incoming().teacherId) &&
                        (incoming().teacherId == request.auth.uid ||
                         assistantCanManageStudents(incoming().teacherId) ||
                         isPlatformOwner()) &&
                        incoming().keys().hasAll(['teacherId', 'studentId', 'studentName', 'groupName', 'examTitle', 'score', 'maxScore', 'examDateLabel', 'createdAt', 'updatedAt']) &&
                        incoming().keys().hasOnly(['teacherId', 'studentId', 'studentName', 'groupName', 'studentUid', 'guardianUid', 'examTitle', 'score', 'maxScore', 'examDateLabel', 'notes', 'createdAt', 'updatedAt']) &&
                        isValidExamResult(incoming()) &&
+                       isCounted(incoming().teacherId, 'exams', resultId) &&
                        isLiveStudentOf(incoming().studentId, incoming().teacherId) &&
                        (isPlatformOwner() ||
                         (hasTeacherWorkspace(incoming().teacherId) &&
@@ -1186,6 +1299,7 @@ service cloud.firestore {
 
       allow update: if isSignedIn() &&
                        isValidId(resultId) &&
+                       trialAllowsWrite(existing().teacherId) &&
                        isValidExamResult(incoming()) &&
                        (existing().teacherId == request.auth.uid ||
                         assistantCanManageStudents(existing().teacherId) ||
@@ -1198,7 +1312,7 @@ service cloud.firestore {
                         (hasTeacherWorkspace(existing().teacherId) &&
                          workspaceHasFeature(teacherWs(existing().teacherId), 'examsModule')));
 
-      allow delete: if isSignedIn() && isValidId(resultId) && (existing().teacherId == request.auth.uid || isPlatformOwner());
+      allow delete: if isSignedIn() && isValidId(resultId) && (existing().teacherId == request.auth.uid || isPlatformOwner()) && trialAllowsWrite(existing().teacherId);
     }
 
     // --- 12. WEEKLY CLASS SCHEDULES ---
@@ -1218,6 +1332,7 @@ service cloud.firestore {
 
       allow create: if isSignedIn() &&
                        isValidId(scheduleId) &&
+                       trialAllowsWrite(incoming().teacherId) &&
                        (incoming().teacherId == request.auth.uid ||
                         assistantCanManageStudents(incoming().teacherId) ||
                         isPlatformOwner()) &&
@@ -1228,6 +1343,7 @@ service cloud.firestore {
 
       allow update: if isSignedIn() &&
                        isValidId(scheduleId) &&
+                       trialAllowsWrite(existing().teacherId) &&
                        isValidClassSchedule(incoming()) &&
                        (existing().teacherId == request.auth.uid ||
                         assistantCanManageStudents(existing().teacherId) ||
@@ -1237,7 +1353,7 @@ service cloud.firestore {
                        incoming().createdAt == existing().createdAt &&
                        incoming().diff(existing()).affectedKeys().hasOnly(['groupName', 'dayOfWeek', 'startTime', 'endTime', 'location', 'notes', 'recipientUids', 'updatedAt']);
 
-      allow delete: if isSignedIn() && isValidId(scheduleId) && (existing().teacherId == request.auth.uid || isPlatformOwner());
+      allow delete: if isSignedIn() && isValidId(scheduleId) && (existing().teacherId == request.auth.uid || isPlatformOwner()) && trialAllowsWrite(existing().teacherId);
     }
 
     // --- 13. GROUP STUDY MATERIALS & HOMEWORK ---
@@ -1257,6 +1373,7 @@ service cloud.firestore {
 
       allow create: if isSignedIn() &&
                        isValidId(materialId) &&
+                       trialAllowsWrite(incoming().teacherId) &&
                        (incoming().teacherId == request.auth.uid ||
                         assistantCanManageStudents(incoming().teacherId) ||
                         assistantCanSendGroupMessages(incoming().teacherId) ||
@@ -1268,6 +1385,7 @@ service cloud.firestore {
 
       allow update: if isSignedIn() &&
                        isValidId(materialId) &&
+                       trialAllowsWrite(existing().teacherId) &&
                        isValidStudyMaterial(incoming()) &&
                        (existing().teacherId == request.auth.uid ||
                         assistantCanManageStudents(existing().teacherId) ||
@@ -1278,7 +1396,7 @@ service cloud.firestore {
                        incoming().createdAt == existing().createdAt &&
                        incoming().diff(existing()).affectedKeys().hasOnly(['groupName', 'materialType', 'title', 'description', 'resourceUrl', 'dueDateLabel', 'recipientUids', 'updatedAt']);
 
-      allow delete: if isSignedIn() && isValidId(materialId) && (existing().teacherId == request.auth.uid || isPlatformOwner());
+      allow delete: if isSignedIn() && isValidId(materialId) && (existing().teacherId == request.auth.uid || isPlatformOwner()) && trialAllowsWrite(existing().teacherId);
     }
 
     // --- 14. HOMEWORK SUBMISSIONS & GRADING ---
@@ -1300,6 +1418,7 @@ service cloud.firestore {
 
       allow create: if isSignedIn() &&
                        isValidId(submissionId) &&
+                       trialAllowsWrite(incoming().teacherId) &&
                        incoming().keys().hasAll(['teacherId', 'materialId', 'materialTitle', 'studentId', 'studentName', 'groupName', 'studentUid', 'status', 'createdAt', 'updatedAt']) &&
                        incoming().keys().hasOnly(['teacherId', 'materialId', 'materialTitle', 'studentId', 'studentName', 'groupName', 'studentUid', 'guardianUid', 'status', 'submissionNote', 'submissionUrl', 'teacherFeedback', 'score', 'createdAt', 'updatedAt']) &&
                        isValidHomeworkSubmission(incoming()) &&
@@ -1319,6 +1438,7 @@ service cloud.firestore {
 
       allow update: if isSignedIn() &&
                        isValidId(submissionId) &&
+                       trialAllowsWrite(existing().teacherId) &&
                        isValidHomeworkSubmission(incoming()) &&
                        incoming().teacherId == existing().teacherId &&
                        incoming().materialId == existing().materialId &&
@@ -1336,7 +1456,7 @@ service cloud.firestore {
                           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'teacherFeedback', 'score', 'guardianUid', 'updatedAt']))
                        );
 
-      allow delete: if isSignedIn() && isValidId(submissionId) && (existing().teacherId == request.auth.uid || isPlatformOwner());
+      allow delete: if isSignedIn() && isValidId(submissionId) && (existing().teacherId == request.auth.uid || isPlatformOwner()) && trialAllowsWrite(existing().teacherId);
     }
 
     // --- 15. TEACHER PRIVATE EXPENSES & NET PROFIT LEDGER (STRICTLY TEACHER + OWNER ONLY) ---
@@ -1350,6 +1470,7 @@ service cloud.firestore {
 
       allow create: if isSignedIn() &&
                        isValidId(expenseId) &&
+                       trialAllowsWrite(incoming().teacherId) &&
                        (incoming().teacherId == request.auth.uid || isPlatformOwner()) &&
                        incoming().keys().hasAll(['teacherId', 'monthKey', 'category', 'title', 'amount', 'currency', 'expenseDateLabel', 'createdAt', 'updatedAt']) &&
                        incoming().keys().hasOnly(['teacherId', 'monthKey', 'category', 'title', 'amount', 'currency', 'expenseDateLabel', 'notes', 'createdAt', 'updatedAt']) &&
@@ -1360,6 +1481,7 @@ service cloud.firestore {
 
       allow update: if isSignedIn() &&
                        isValidId(expenseId) &&
+                       trialAllowsWrite(existing().teacherId) &&
                        isValidTeacherExpense(incoming()) &&
                        (existing().teacherId == request.auth.uid || isPlatformOwner()) &&
                        incoming().teacherId == existing().teacherId &&
@@ -1369,7 +1491,7 @@ service cloud.firestore {
                         (hasTeacherWorkspace(existing().teacherId) &&
                          workspaceHasFeature(teacherWs(existing().teacherId), 'financialReports')));
 
-      allow delete: if isSignedIn() && isValidId(expenseId) && (existing().teacherId == request.auth.uid || isPlatformOwner());
+      allow delete: if isSignedIn() && isValidId(expenseId) && (existing().teacherId == request.auth.uid || isPlatformOwner()) && trialAllowsWrite(existing().teacherId);
     }
 
     // --- 16. DENORMALIZED WORKSPACE SUMMARY COUNTERS (1-READ DASHBOARD KPIS + TELEMETRY) ---
@@ -1388,6 +1510,7 @@ service cloud.firestore {
 
       allow create: if isSignedIn() &&
                        isValidId(teacherId) &&
+                       trialAllowsWrite(teacherId) &&
                        (isPlatformOwner() ||
                         teacherId == request.auth.uid ||
                         assistantCanManageSubscriptions(teacherId) ||
@@ -1400,6 +1523,7 @@ service cloud.firestore {
 
       allow update: if isSignedIn() &&
                        isValidId(teacherId) &&
+                       trialAllowsWrite(teacherId) &&
                        (isPlatformOwner() ||
                         teacherId == request.auth.uid ||
                         assistantCanManageSubscriptions(teacherId) ||
@@ -1410,7 +1534,7 @@ service cloud.firestore {
                        incoming().keys().hasOnly(['teacherId', 'totalStudents', 'activeStudents', 'totalExpectedMonthlyFee', 'currentMonthKey', 'monthlyCollectedRevenue', 'lastAttendanceDateKey', 'todayPresentCount', 'todayAbsentCount', 'activeStudentsCount', 'paidByMonth', 'attendancePresentByDate', 'groupsCount', 'examsCount', 'materialsCount', 'filesCount', 'storageBytes', 'readsCount', 'writesCount', 'functionsCount', 'createdAt', 'updatedAt']) &&
                        isValidWorkspaceSummary(incoming());
 
-      allow delete: if isSignedIn() && isValidId(teacherId) && (teacherId == request.auth.uid || isPlatformOwner());
+      allow delete: if isSignedIn() && isValidId(teacherId) && (teacherId == request.auth.uid || isPlatformOwner()) && trialAllowsWrite(teacherId);
     }
 
     // --- 17. GROUPED DAILY ATTENDANCE SESSIONS (1-READ CLASS ATTENDANCE SHEET — STAFF ONLY) ---
@@ -1435,6 +1559,7 @@ service cloud.firestore {
 
       allow create: if isSignedIn() &&
                        isValidId(sessionId) &&
+                       trialAllowsWrite(incoming().teacherId) &&
                        (isPlatformOwner() ||
                         incoming().teacherId == request.auth.uid ||
                         assistantCanScanQr(incoming().teacherId)) &&
@@ -1442,10 +1567,14 @@ service cloud.firestore {
                        (isPlatformOwner() || isTeacherNotSuspended(incoming().teacherId)) &&
                        incoming().keys().hasAll(['teacherId', 'dateKey', 'entries', 'updatedAt']) &&
                        incoming().keys().hasOnly(['teacherId', 'dateKey', 'entries', 'presentCount', 'lateCount', 'absentCount', 'excusedCount', 'createdAt', 'updatedAt']) &&
-                       isValidAttendanceSession(incoming());
+                       isValidAttendanceSession(incoming()) &&
+                       (!isDailyLimited(incoming().teacherId) ||
+                        incoming().entries.keys().hasOnly(
+                          usageAfter(incoming().teacherId).get('attendance', {}).get(incoming().dateKey, [])));
 
       allow update: if isSignedIn() &&
                        isValidId(sessionId) &&
+                       trialAllowsWrite(existing().teacherId) &&
                        (isPlatformOwner() ||
                         existing().teacherId == request.auth.uid ||
                         assistantCanScanQr(existing().teacherId)) &&
@@ -1453,9 +1582,13 @@ service cloud.firestore {
                        incoming().dateKey == existing().dateKey &&
                        (isPlatformOwner() || isTeacherNotSuspended(existing().teacherId)) &&
                        incoming().keys().hasOnly(['teacherId', 'dateKey', 'entries', 'presentCount', 'lateCount', 'absentCount', 'excusedCount', 'createdAt', 'updatedAt']) &&
-                       isValidAttendanceSession(incoming());
+                       isValidAttendanceSession(incoming()) &&
+                       (incoming().entries.diff(existing().entries).addedKeys().size() == 0 ||
+                        !isDailyLimited(existing().teacherId) ||
+                        incoming().entries.diff(existing().entries).addedKeys().hasOnly(
+                          usageAfter(existing().teacherId).get('attendance', {}).get(existing().dateKey, []).toSet()));
 
-      allow delete: if isSignedIn() && isValidId(sessionId) && (existing().teacherId == request.auth.uid || isPlatformOwner());
+      allow delete: if isSignedIn() && isValidId(sessionId) && (existing().teacherId == request.auth.uid || isPlatformOwner()) && trialAllowsWrite(existing().teacherId);
     }
 
     // --- 18. TELEGRAM BOT STUDENT LINKS (STRICTLY SERVER-ONLY VIA FIREBASE ADMIN SDK) ---
@@ -1479,7 +1612,7 @@ service cloud.firestore {
       }
       function canWritePortalCard(tId, keys) {
         return isPlatformOwner() ||
-               (isTeacherNotSuspended(tId) && canWriteCardFields(tId, keys));
+               (isTeacherNotSuspended(tId) && trialAllowsWrite(tId) && canWriteCardFields(tId, keys));
       }
       function canWriteCardFields(tId, keys) {
         return isCardOwner(tId) ||
@@ -1518,7 +1651,59 @@ service cloud.firestore {
                        isValidPortalCard(incoming()) &&
                        isCardForOwnStudent(incoming());
 
-      allow delete: if isCardOwner(existing().teacherId) || assistantCanManageStudents(existing().teacherId);
+      allow delete: if (isCardOwner(existing().teacherId) || assistantCanManageStudents(existing().teacherId)) &&
+                        trialAllowsWrite(existing().teacherId);
+    }
+
+    // --- FREE TRIAL DAILY USAGE (one document per teacher, holding one Cairo day) ---
+    // Every write is stamped with today. Within a day the lists only grow and cannot
+    // pass the Starter plan's limits; they start over only when the day changes.
+    match /daily_usage/{usageId} {
+      function canUseTrial(tId) {
+        return isSignedIn() && (tId == request.auth.uid || isActiveAssistantOf(tId) || isPlatformOwner());
+      }
+      function dailyLimit(key, fallback) {
+        return get(/databases/$(database)/documents/platform_plans/starter).data.get('dailyLimits', {}).get(key, fallback);
+      }
+      function grewWithin(next, prev, max) {
+        return next is list && next.hasAll(prev) && (next.size() == prev.size() || next.size() <= max);
+      }
+      // Attendance is listed per attendance date; at most 4 dates can be recorded in one day.
+      function datedSize(m, i) {
+        return m.size() > i ? m.values()[i].size() : 0;
+      }
+      function datedTotal(m) {
+        return datedSize(m, 0) + datedSize(m, 1) + datedSize(m, 2) + datedSize(m, 3);
+      }
+      function keptDate(next, prev, i) {
+        return prev.size() <= i || next.get(prev.keys()[i], []).hasAll(prev.values()[i]);
+      }
+      function isValidUsage(d, old) {
+        let prev = old.get('day', '') == d.day ? old : {};
+        let att = d.get('attendance', {});
+        let prevAtt = prev.get('attendance', {});
+        return d.keys().hasOnly(['teacherId', 'day', 'students', 'attendance', 'payments', 'exams', 'updatedAt']) &&
+               d.day == cairoDay() &&
+               usageId == d.teacherId &&
+               grewWithin(d.get('students', []), prev.get('students', []), dailyLimit('students', 10)) &&
+               grewWithin(d.get('payments', []), prev.get('payments', []), dailyLimit('payments', 30)) &&
+               grewWithin(d.get('exams', []), prev.get('exams', []), dailyLimit('examResults', 60)) &&
+               att is map && att.size() <= 4 &&
+               keptDate(att, prevAtt, 0) && keptDate(att, prevAtt, 1) &&
+               keptDate(att, prevAtt, 2) && keptDate(att, prevAtt, 3) &&
+               (datedTotal(att) == datedTotal(prevAtt) || datedTotal(att) <= dailyLimit('attendance', 60)) &&
+               isValidTimestamp(d.updatedAt);
+      }
+
+      allow get: if isValidId(usageId) && canUseTrial(usageId);
+      allow list: if false;
+      allow create: if isValidId(usageId) && canUseTrial(incoming().teacherId) &&
+                       trialAllowsWrite(incoming().teacherId) && isValidUsage(incoming(), {});
+      allow update: if isValidId(usageId) && canUseTrial(existing().teacherId) &&
+                       trialAllowsWrite(existing().teacherId) &&
+                       incoming().teacherId == existing().teacherId &&
+                       isValidUsage(incoming(), existing());
+      allow delete: if isPlatformOwner();
     }
 
     // --- PLATFORM OWNER BILLING: SUBSCRIPTION PLANS (OWNER ONLY) ---
@@ -1538,7 +1723,8 @@ service cloud.firestore {
                                (!('offerLabel' in incoming()) || incoming().offerLabel == null || (incoming().offerLabel is string && incoming().offerLabel.size() <= 40)) &&
                                incoming().durationDays is int && incoming().durationDays >= 1 && incoming().durationDays <= 3650 &&
                                incoming().active is bool &&
-                               incoming().keys().hasOnly(['name', 'tier', 'price', 'originalPrice', 'offerLabel', 'currency', 'durationDays', 'maxStudents', 'maxAssistants', 'features', 'description', 'active', 'createdAt', 'updatedAt']);
+                               incoming().keys().hasOnly(['name', 'tier', 'price', 'originalPrice', 'offerLabel', 'currency', 'durationDays', 'maxStudents', 'maxAssistants', 'features', 'description', 'active', 'dailyLimits', 'createdAt', 'updatedAt']) &&
+                               isValidDailyLimits(incoming().get('dailyLimits', null));
       allow delete: if isOwnerOrPerm('canManageBilling') && isValidId(planId);
     }
 

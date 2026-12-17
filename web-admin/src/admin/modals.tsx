@@ -162,6 +162,13 @@ export function PlanModal({
   const [maxStudents, setMaxStudents] = useState(plan?.maxStudents != null ? String(plan.maxStudents) : '');
   const [maxAssistants, setMaxAssistants] = useState(plan?.maxAssistants != null ? String(plan.maxAssistants) : '');
   const [description, setDescription] = useState(plan?.description ?? '');
+  const isTrialPlan = plan?.id === 'starter';
+  const [daily, setDaily] = useState(() => ({
+    students: String(plan?.dailyLimits?.students ?? 10),
+    attendance: String(plan?.dailyLimits?.attendance ?? 60),
+    payments: String(plan?.dailyLimits?.payments ?? 30),
+    examResults: String(plan?.dailyLimits?.examResults ?? 60),
+  }));
   const [features, setFeatures] = useState<PlanFeatures>(() => resolvePlanFeatures(plan));
   const [active, setActive] = useState(plan?.active ?? true);
   const [busy, setBusy] = useState(false);
@@ -194,6 +201,14 @@ export function PlanModal({
         maxStudents: maxStudents === '' ? null : Number(maxStudents),
         maxAssistants: maxAssistants === '' ? null : Number(maxAssistants),
         features,
+        dailyLimits: isTrialPlan
+          ? {
+              students: Math.max(0, Math.round(Number(daily.students) || 0)),
+              attendance: Math.max(0, Math.round(Number(daily.attendance) || 0)),
+              payments: Math.max(0, Math.round(Number(daily.payments) || 0)),
+              examResults: Math.max(0, Math.round(Number(daily.examResults) || 0)),
+            }
+          : undefined,
         description,
         active,
       });
@@ -255,6 +270,22 @@ export function PlanModal({
           <input className={inputCls} type="number" min={0} value={maxAssistants} onChange={(e) => setMaxAssistants(e.target.value)} placeholder="بلا حد" />
         </Field>
       </div>
+      {isTrialPlan ? (
+        <div className="grid grid-cols-2 gap-3">
+          {(
+            [
+              ['students', 'طلاب جدد / يوم'],
+              ['attendance', 'تسجيلات حضور / يوم'],
+              ['payments', 'دفعات / يوم'],
+              ['examResults', 'درجات امتحان / يوم'],
+            ] as const
+          ).map(([key, label]) => (
+            <Field key={key} label={label}>
+              <input className={inputCls} type="number" min={0} value={daily[key]} onChange={(e) => setDaily((prev) => ({ ...prev, [key]: e.target.value }))} />
+            </Field>
+          ))}
+        </div>
+      ) : null}
       <Field label="النوع">
         <select className={inputCls} value={tier} onChange={(e) => setTier(e.target.value as PlanTier)}>
           <option value="TRIAL">تجريبية</option>

@@ -148,6 +148,8 @@ test('Test 2 — Privilege Escalation: starter blocked on exam_results & teacher
       studentsCount: 1, assistantsCount: 0, createdAt: t, updatedAt: t,
     });
     await db.collection('students').doc('STU_PRO').set(makeStudentDoc('T_PRO'));
+    // the free trial only writes what its daily usage lists
+    await db.collection('daily_usage').doc('T1').set({ teacherId: 'T1', day: '2020-01-01', exams: ['EX_T1_FAIL', 'EX_T1_OVR'] });
   });
 
   const t1 = as('T1');
@@ -312,6 +314,10 @@ test('Test 5 — Quota & Expired Plan Enforcement: student #51 blocked on starte
       planMaxStudents: 50, planMaxAssistants: 0, subscriptionStatus: 'active_free',
       studentsCount: 49, assistantsCount: 0, createdAt: t, updatedAt: t,
     });
+
+    // both new students are within the daily limit, so only the total cap decides
+    await db.collection('daily_usage').doc('T1').set({ teacherId: 'T1', day: '2020-01-01', students: ['STU_51'] });
+    await db.collection('daily_usage').doc('T_OK').set({ teacherId: 'T_OK', day: '2020-01-01', students: ['STU_50'] });
 
     // Expired teacher T_EXP (planExpiresAt in the past, even though planFeatures.examsModule is true)
     await db.collection('users').doc('T_EXP').set({

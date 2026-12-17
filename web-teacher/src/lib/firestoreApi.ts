@@ -35,6 +35,7 @@ import {
   type DocumentSnapshot,
 } from 'firebase/firestore';
 import { auth, db, firebaseConfig, FIRESTORE_DATABASE_ID, attachAppCheck } from './firebase';
+import { addDailyUsage } from './dailyLimits';
 import { sendAssistantInviteEmail, sendPlanUpgradedEmail } from '../services/emailService';
 import { logFirestoreFailure, withAudit } from './securityLog';
 import { trackWorkspaceReads } from './telemetryTracker';
@@ -93,6 +94,7 @@ async function findTeacherWorkspaceDoc(teacherId: string): Promise<{
   workspaceCode: string;
   studentsCount: number;
   assistantsCount: number;
+  planId: string | null;
 } | null> {
   const snap = await getDocs(
     query(collection(db, 'teacher_workspaces'), where('ownerUid', '==', teacherId), limit(1))
@@ -102,6 +104,7 @@ async function findTeacherWorkspaceDoc(teacherId: string): Promise<{
   const data = d.data();
   return {
     workspaceCode: d.id,
+    planId: typeof data.planId === 'string' ? data.planId : null,
     studentsCount:
       typeof data.studentsCount === 'number' && data.studentsCount >= 0 ? data.studentsCount : 0,
     assistantsCount:
@@ -336,6 +339,8 @@ export async function createOrUpdateStudent(params: {
     const joinCode = generateCode('STU');
     const guardianCode = generateCode('PAR');
 
+    await addDailyUsage(batch, { teacherId, planId: ws?.planId, kind: 'students', id: stuRef.id });
+
     batch.set(stuRef, {
       teacherId,
       teacherName,
@@ -565,7 +570,22 @@ export async function recordAttendanceEntry(params: {
   // Per-student attendance doc for linked student/guardian apps.
   // firestore.rules: on CREATE `recordedBy` + `createdAt` are required; on UPDATE they must not change.
   const attRef = doc(db, 'attendance', `${student.id}_${dateKey}`);
-  const attExists = Boolean(prevEntry);
+  let attExists = Boolean(prevEntry);
+  try {
+    attExists = (await getDoc(attRef)).exists();
+  } catch {
+    /* fallback to existingSession entry */
+  }
+  if (!attExists || !prevEntry) {
+    const ws = await findTeacherWorkspaceDoc(teacherId);
+    await addDailyUsage(batch, {
+      teacherId,
+      planId: ws?.planId,
+      kind: 'attendance',
+      id: student.id,
+      dateKey,
+    });
+  }
   batch.set(
     attRef,
     {
@@ -663,9 +683,20 @@ export async function recordBulkAttendanceBatch(params: {
 
   // Security rules read each student doc, and one batch allows only 20 such reads.
   const CHUNK = 10;
+  const planId = (await findTeacherWorkspaceDoc(teacherId))?.planId;
+  // All or nothing for the trial quota: check the whole class before the first chunk is saved.
+  const unrecorded = targets.filter((s) => !existingSession.entries[s.id]).map((s) => s.id);
+  await addDailyUsage(writeBatch(db), { teacherId, planId, kind: 'attendance', id: unrecorded, dateKey });
   for (let i = 0; i < targets.length; i += CHUNK) {
     const slice = targets.slice(i, i + CHUNK);
     const batch = writeBatch(db);
+    await addDailyUsage(batch, {
+      teacherId,
+      planId,
+      kind: 'attendance',
+      id: slice.filter((stu) => !existingSession.entries[stu.id]).map((stu) => stu.id),
+      dateKey,
+    });
     batch.set(
       doc(db, 'attendance_sessions', `${teacherId}_${dateKey}`),
       {
@@ -816,6 +847,10 @@ export async function saveSubscriptionPayment(params: {
   const delta = paidAmount - prevPaid;
 
   const batch = writeBatch(db);
+  if (!existing || delta > 0) {
+    const ws = await findTeacherWorkspaceDoc(teacherId);
+    await addDailyUsage(batch, { teacherId, planId: ws?.planId, kind: 'payments', id: subId });
+  }
   batch.set(
     doc(db, 'subscriptions', subId),
     {
@@ -1272,7 +1307,14 @@ export async function createExamResult(params: {
   notes?: string;
 }): Promise<void> {
   const examRef = doc(collection(db, 'exam_results'));
+  const ws = await findTeacherWorkspaceDoc(params.teacherId);
   const batch = writeBatch(db);
+  await addDailyUsage(batch, {
+    teacherId: params.teacherId,
+    planId: ws?.planId,
+    kind: 'exams',
+    id: examRef.id,
+  });
   batch.set(examRef, {
     teacherId: params.teacherId,
     studentId: params.student.id,
@@ -1605,6 +1647,7 @@ export async function savePlan(params: {
   maxStudents?: number | null;
   maxAssistants?: number | null;
   features?: PlanFeatures | null;
+  dailyLimits?: PlatformPlan['dailyLimits'];
   description?: string;
   active: boolean;
 }): Promise<void> {
@@ -1618,6 +1661,7 @@ export async function savePlan(params: {
     maxStudents: params.maxStudents ?? null,
     maxAssistants: params.maxAssistants ?? null,
     features: params.features ?? resolvePlanFeatures({ tier: params.tier, maxStudents: params.maxStudents, maxAssistants: params.maxAssistants }),
+    ...(params.dailyLimits ? { dailyLimits: params.dailyLimits } : {}),
     description: params.description?.trim() || null,
     active: params.active,
     updatedAt: serverTimestamp(),
@@ -1710,13 +1754,24 @@ export async function deletePlatformPayment(paymentId: string): Promise<void> {
   });
 }
 
-export const STARTER_FEATURES: PlanFeatures = {
+/** No paid features: the fallback for unknown, expired or suspended plans. */
+export const BASIC_FEATURES: PlanFeatures = {
   whatsappAlerts: false,
   qrAttendance: false,
   nfcAttendance: false,
   examsModule: false,
   financialReports: false,
   multiTeacher: false,
+};
+
+/** The free trial has every feature; firestore.rules limits its daily usage instead. */
+export const STARTER_FEATURES: PlanFeatures = {
+  whatsappAlerts: true,
+  qrAttendance: true,
+  nfcAttendance: true,
+  examsModule: true,
+  financialReports: true,
+  multiTeacher: true,
 };
 
 export const PRO_FEATURES: PlanFeatures = {
@@ -1777,8 +1832,8 @@ export function resolvePlanFeatures(
   const maxStu = source?.planMaxStudents ?? source?.maxStudents;
   if (maxStu === null || (typeof maxStu === 'number' && maxStu >= 5000)) return CENTER_FEATURES;
   if (typeof maxStu === 'number' && maxStu >= 1000) return PLUS_FEATURES;
-  if (typeof maxStu === 'number' && maxStu > 50) return PRO_FEATURES;
-  return STARTER_FEATURES;
+  if (typeof maxStu === 'number' && maxStu > 100) return PRO_FEATURES;
+  return BASIC_FEATURES;
 }
 
 /** NexoraEDU's official plan catalogue (EGP). Idempotent: fixed ids, safe to re-run. */
@@ -1792,8 +1847,9 @@ export const DEFAULT_PLANS: {
   maxAssistants: number;
   features: PlanFeatures;
   description: string;
+  dailyLimits?: PlatformPlan['dailyLimits'];
 }[] = [
-  { id: 'starter', name: 'Starter (مجانية)', tier: 'TRIAL', price: 0, durationDays: 3650, maxStudents: 50, maxAssistants: 0, features: STARTER_FEATURES, description: 'حتى 50 طالب · بدون مساعدين · حضور واشتراكات أساسية' },
+  { id: 'starter', name: 'Starter (مجانية)', tier: 'TRIAL', price: 0, durationDays: 15, maxStudents: 100, maxAssistants: 1, features: STARTER_FEATURES, dailyLimits: { students: 10, attendance: 60, payments: 30, examResults: 60 }, description: 'تجربة 15 يوم بكل المميزات · حتى 100 طالب · مساعد واحد · حدود استخدام يومية' },
   { id: 'pro-monthly', name: 'Pro (الأساسية) — شهري', tier: 'PREMIUM', price: 275, durationDays: 30, maxStudents: 300, maxAssistants: 2, features: PRO_FEATURES, description: 'حتى 300 طالب · مساعدان · حضور QR وتنبيهات واتساب وتقارير مالية' },
   { id: 'pro-yearly', name: 'Pro (الأساسية) — سنوي', tier: 'ANNUAL', price: 2750, durationDays: 365, maxStudents: 300, maxAssistants: 2, features: PRO_FEATURES, description: 'حتى 300 طالب · مساعدان · حضور QR وتنبيهات واتساب وتقارير مالية' },
   { id: 'plus-monthly', name: 'Plus (المتقدمة) — شهري', tier: 'PREMIUM', price: 550, durationDays: 30, maxStudents: 1000, maxAssistants: 5, features: PLUS_FEATURES, description: 'حتى 1000 طالب · 5 مساعدين · QR وNFC وامتحانات ودرجات وتقارير مالية' },
@@ -1814,6 +1870,7 @@ export async function seedDefaultPlans(): Promise<void> {
       maxStudents: p.maxStudents,
       maxAssistants: p.maxAssistants,
       features: p.features,
+      ...(p.dailyLimits ? { dailyLimits: p.dailyLimits } : {}),
       description: p.description,
       active: true,
       createdAt: serverTimestamp(),
@@ -1826,7 +1883,7 @@ export async function seedDefaultPlans(): Promise<void> {
 // --- PLAN LIMITS ---
 
 /** Limits applied to any workspace that has no plan limits stored yet. */
-export const STARTER_LIMITS = { maxStudents: 50, maxAssistants: 0 } as const;
+export const STARTER_LIMITS = { maxStudents: 100, maxAssistants: 0 } as const;
 
 /** undefined (field absent) -> fallback; null -> unlimited; number -> that number. */
 export function resolveLimit(value: number | null | undefined, fallback: number): number {
@@ -1843,6 +1900,7 @@ export interface PlanUsage {
   features: PlanFeatures;
   customFeatureOverrides: Record<string, boolean>;
   subscriptionStatus: string;
+  trialExpired?: boolean;
   expiresAt: Date | null;
   students: number;
   /** Active assistants + pending invites. null when the viewer may not read them. */
@@ -1859,13 +1917,17 @@ export function planUsageFromWorkspace(
     ws?.subscriptionStatus === 'expired' ||
     ws?.status === 'SUSPENDED';
 
-  if (isExpired) {
+  // An expired free trial keeps its own limits; firestore.rules make it read-only.
+  const trialEnd = tsToDate(ws?.planExpiresAt);
+  const trialExpired = ws?.planId === 'starter' && !!trialEnd && trialEnd.getTime() <= Date.now();
+
+  if (isExpired && !trialExpired) {
     return {
       planId: 'starter',
       planName: ws?.planName ? `${ws.planName} (منتهية — Starter)` : 'Starter (مجانية)',
       maxStudents: STARTER_LIMITS.maxStudents,
       maxAssistants: STARTER_LIMITS.maxAssistants,
-      features: STARTER_FEATURES,
+      features: BASIC_FEATURES,
       customFeatureOverrides: {},
       subscriptionStatus: ws?.status === 'SUSPENDED' ? 'suspended' : 'expired',
       expiresAt,
@@ -1883,6 +1945,7 @@ export function planUsageFromWorkspace(
     customFeatureOverrides: ws?.customFeatureOverrides ?? {},
     subscriptionStatus: ws?.subscriptionStatus || (ws?.planId && ws.planId !== 'starter' ? 'active' : 'active_free'),
     expiresAt,
+    trialExpired: trialExpired && ws?.status !== 'SUSPENDED',
     students: counts.students,
     assistants: counts.assistants,
   };
@@ -2078,7 +2141,7 @@ export async function approvePlanRequest(params: {
         month: 'long',
         day: 'numeric',
       }),
-      maxStudents: plan.maxStudents === null ? 'غير محدود' : String(plan.maxStudents ?? 50),
+      maxStudents: plan.maxStudents === null ? 'غير محدود' : String(plan.maxStudents ?? STARTER_LIMITS.maxStudents),
       maxAssistants: plan.maxAssistants === null ? 'غير محدود' : String(plan.maxAssistants ?? 0),
     }).catch(() => undefined);
   }

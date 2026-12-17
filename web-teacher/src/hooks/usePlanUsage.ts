@@ -4,8 +4,8 @@ import { collection, limit, onSnapshot, query, where } from 'firebase/firestore'
 import { db } from '../lib/firebase';
 import {
   fetchPlanUsage,
+  BASIC_FEATURES,
   planUsageFromWorkspace,
-  STARTER_FEATURES,
   STARTER_LIMITS,
   type PlanUsage,
 } from '../lib/firestoreApi';
@@ -18,7 +18,7 @@ const FALLBACK: PlanUsage = {
   planName: 'Starter (مجانية)',
   maxStudents: STARTER_LIMITS.maxStudents,
   maxAssistants: STARTER_LIMITS.maxAssistants,
-  features: STARTER_FEATURES,
+  features: BASIC_FEATURES,
   customFeatureOverrides: {},
   subscriptionStatus: 'active_free',
   expiresAt: null,
