@@ -14,6 +14,7 @@ export type AdminPage =
   | 'support'
   | 'security'
   | 'status'
+  | 'automations'
   | 'reports';
 
 export interface PageProps {
