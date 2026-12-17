@@ -26,7 +26,7 @@ jobs:
       - name: Build both apps against the emulators
         run: |
           for d in web-teacher web-admin; do
-            (cd $d && npm ci && VITE_USE_EMULATORS=true VITE_FIREBASE_PROJECT_ID=demo-nexora npx vite build --outDir dist-e2e)
+            (cd $d && npm ci && VITE_USE_EMULATORS=true VITE_FIREBASE_PROJECT_ID=demo-nexora npx vite build)
           done
       - name: Install E2E dependencies and browser
         working-directory: tests/e2e

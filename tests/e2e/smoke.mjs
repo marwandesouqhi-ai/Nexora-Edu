@@ -1,6 +1,6 @@
 // Nightly smoke test on the Firebase emulators (never touches the real project).
 // Run inside `firebase emulators:exec --only auth,firestore --project demo-nexora`, with both apps
-// already built using VITE_USE_EMULATORS=true into dist-e2e.
+// already built using VITE_USE_EMULATORS=true into dist.
 import { spawn, spawnSync } from 'node:child_process';
 import { chromium } from 'playwright';
 import { initializeApp } from 'firebase-admin/app';
@@ -30,7 +30,7 @@ const step = async (name, fn) => {
 
 async function serve(name) {
   const [dir, port] = APPS[name];
-  const child = spawn('npx', ['vite', 'preview', '--outDir', 'dist-e2e', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], { cwd: dir, shell: true, stdio: 'ignore' });
+  const child = spawn('npx', ['vite', 'preview', '--outDir', 'dist', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], { cwd: dir, shell: true, stdio: 'ignore' });
   servers.push(child);
   for (let i = 0; i < 60; i++) {
     try { if ((await fetch(`http://127.0.0.1:${port}/`)).ok) return; } catch { /* not up yet */ }
