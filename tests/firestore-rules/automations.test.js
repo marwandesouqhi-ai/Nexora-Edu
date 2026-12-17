@@ -29,6 +29,11 @@ test('the owner can create and change a switch', async () => {
   await assertSucceeds(as('OWNER').doc('platform_automations/digest').update({ enabled: false, intervalHours: 12, config: { lookbackDays: 3 } }));
 });
 
+test('the owner can switch the event alerts', async () => {
+  await assertSucceeds(as('OWNER').doc('platform_automations/planAlerts').set({ enabled: false, intervalHours: 24, config: {} }));
+  await assertSucceeds(as('OWNER').doc('platform_automations/supportAlerts').set({ enabled: true, intervalHours: 24, config: {} }));
+});
+
 test('the owner cannot write run results or unknown automations', async () => {
   await assertFails(as('OWNER').doc('platform_automations/digest').update({ lastStatus: 'alert' }));
   await assertFails(as('OWNER').doc('platform_automations/digest').update({ lastRunAt: new Date() }));

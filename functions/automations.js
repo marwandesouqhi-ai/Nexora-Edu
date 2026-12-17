@@ -21,6 +21,8 @@ const DEFAULTS = {
   digest: { enabled: false, intervalHours: 24, config: { lookbackDays: 7, expiringWithinDays: 7 } },
 };
 const IDS = Object.keys(DEFAULTS);
+// Event-driven alerts: they only have an on/off switch and are never run by the scheduler or "run now".
+const EVENT_IDS = ['planAlerts', 'supportAlerts'];
 
 const num = (v, fallback, min = 0, max = Number.MAX_SAFE_INTEGER) => {
   const n = Number(v);
@@ -221,4 +223,4 @@ async function runDue(deps, now = Date.now()) {
   return results;
 }
 
-module.exports = { DEFAULTS, IDS, isDue, runOne, runDue, runSecurity, runBackup, runMonitoring, runDigest };
+module.exports = { DEFAULTS, IDS, EVENT_IDS, isDue, runOne, runDue, runSecurity, runBackup, runMonitoring, runDigest };
