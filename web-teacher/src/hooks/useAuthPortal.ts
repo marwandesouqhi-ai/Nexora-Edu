@@ -199,7 +199,7 @@ export function useAuthPortal(): AuthPortalState {
         },
         (err) => {
           logFirestoreFailure(err, { action: 'قراءة ملف المستخدم', targetResource: 'users' });
-          setAuthError(err.message);
+          setAuthError('تعذر تحميل بيانات الحساب. حاول مرة أخرى لاحقاً.');
           setLoading(false);
           setInitializing(false);
         }
@@ -394,7 +394,7 @@ export function useAuthPortal(): AuthPortalState {
       } else if (code === 'auth/invalid-email') {
         setAuthError('يرجى إدخال بريد إلكتروني صحيح.');
       } else {
-        setAuthError(err instanceof Error ? err.message : 'تعذر إنشاء الحساب');
+        setAuthError('تعذر إنشاء الحساب. تحقق من البيانات وحاول مرة أخرى.');
       }
       if (auth.currentUser) await signOut(auth).catch(() => undefined);
       setLoading(false);

@@ -36,6 +36,7 @@ import {
 import { fmtDate, fmtNum } from './derive';
 import type { PageProps } from './pageTypes';
 import { Badge, ConfirmModal, Empty, Field, Modal, cardCls, ghostBtn, inputCls, primaryBtn } from './ui';
+import { userMessage } from '../lib/userMessage';
 
 const PLACEMENT_LABEL: Record<AdPlacement, string> = {
   student_portal: 'بوابة الطالب',
@@ -156,7 +157,7 @@ function AdEditorModal({
       onDone();
       onClose();
     } catch (e) {
-      setErr(e instanceof Error ? e.message : 'تعذر حفظ الإعلان');
+      setErr(userMessage(e, 'تعذر حفظ الإعلان'));
     } finally {
       setBusy(false);
     }
@@ -276,7 +277,7 @@ function AdEditorModal({
                     setImgNote(compressionNote(r));
                     setErr(null);
                   } catch (error) {
-                    setErr(error instanceof Error ? error.message : 'تعذر قراءة الصورة');
+                    setErr(userMessage(error, 'تعذر قراءة الصورة'));
                   }
                 }}
               />
@@ -615,7 +616,7 @@ export function AdsPage({ data, notify, search }: PageProps) {
               notify(`تم حذف الحملة "${target.title}"`);
               setDeleteTarget(null);
             } catch (e) {
-              notify(e instanceof Error ? e.message : 'تعذر حذف الحملة', 'err');
+              notify(userMessage(e, 'تعذر حذف الحملة'), 'err');
             } finally {
               setBusyId(null);
             }

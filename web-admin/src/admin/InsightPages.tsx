@@ -7,6 +7,7 @@ import { fmtDate, fmtNum, lastKeys, monthLabel, planState, revenueByMonth } from
 import { exportPaymentsXlsx } from './OverviewPage';
 import type { PageProps } from './pageTypes';
 import { Badge, ConfirmModal, Empty, StatCard, cardCls, ghostBtn } from './ui';
+import { userMessage } from '../lib/userMessage';
 
 export function StudentsPage({ data }: PageProps) {
   const total = data.overview?.totalStudents ?? 0;
@@ -84,7 +85,7 @@ export function SupportPage({ data, notify, openReply }: PageProps) {
       notify(toggleTarget.active ? `تم إيقاف حساب المساعد ${toggleTarget.name}` : `تم تفعيل حساب المساعد ${toggleTarget.name}`);
       setToggleTarget(null);
     } catch (e) {
-      notify(e instanceof Error ? e.message : 'تعذر تحديث حالة المساعد', 'err');
+      notify(userMessage(e, 'تعذر تحديث حالة المساعد'), 'err');
     } finally {
       setBusy(false);
     }

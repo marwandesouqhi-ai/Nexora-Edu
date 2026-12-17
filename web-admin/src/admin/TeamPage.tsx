@@ -12,6 +12,7 @@ import type { AdminPermissionKey, AdminPermissions, AdminTeamMember } from '../t
 import { fmtDate } from './derive';
 import type { PageProps } from './pageTypes';
 import { Badge, cardCls, ConfirmModal, Empty, Field, ghostBtn, inputCls, Modal, primaryBtn } from './ui';
+import { userMessage } from '../lib/userMessage';
 
 const EMPTY_PERMS: AdminPermissions = {
   canViewOverview: true,
@@ -144,7 +145,7 @@ export function TeamPage({ ownerUid, notify }: PageProps) {
       notify(`تم إنشاء حساب ${res.displayName} بنجاح`);
       await refetch();
     } catch (e2) {
-      const msg = e2 instanceof Error ? e2.message : 'تعذر إنشاء الحساب';
+      const msg = userMessage(e2, 'تعذر إنشاء الحساب');
       setErr(msg);
       notify(msg, 'err');
     } finally {
@@ -170,7 +171,7 @@ export function TeamPage({ ownerUid, notify }: PageProps) {
       setEditing(null);
       await refetch();
     } catch (e) {
-      notify(e instanceof Error ? e.message : 'فشل التحديث', 'err');
+      notify(userMessage(e, 'فشل التحديث'), 'err');
     } finally {
       setBusy(false);
     }
@@ -185,7 +186,7 @@ export function TeamPage({ ownerUid, notify }: PageProps) {
       setToggleTarget(null);
       await refetch();
     } catch (e) {
-      notify(e instanceof Error ? e.message : 'فشل تغيير الحالة', 'err');
+      notify(userMessage(e, 'فشل تغيير الحالة'), 'err');
     } finally {
       setBusy(false);
     }
@@ -200,7 +201,7 @@ export function TeamPage({ ownerUid, notify }: PageProps) {
       setDeleteTarget(null);
       await refetch();
     } catch (e) {
-      notify(e instanceof Error ? e.message : 'فشل الحذف', 'err');
+      notify(userMessage(e, 'فشل الحذف'), 'err');
     } finally {
       setBusy(false);
     }

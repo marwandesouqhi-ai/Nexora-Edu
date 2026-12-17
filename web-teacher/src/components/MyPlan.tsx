@@ -14,6 +14,7 @@ import {
 } from '../lib/firestoreApi';
 import type { PlanRequest, PlanRequestMethod, PlatformPlan } from '../types/models';
 import { safeHttpsUrl } from '../lib/utils';
+import { userMessage } from '../lib/userMessage';
 
 const card = 'p-5 rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447]';
 const input =
@@ -108,7 +109,7 @@ export function MyPlanSection({
       await qc.invalidateQueries({ queryKey: ['my-plan-requests', teacherId] });
       onSubmitted();
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'تعذر إرسال الطلب');
+      setError(userMessage(e, 'تعذر إرسال الطلب'));
     } finally {
       setBusy(false);
     }
@@ -294,7 +295,7 @@ export function MyPlanSection({
                   setProofNote(compressionNote(r));
                   setError('');
                 } catch (err) {
-                  setError(err instanceof Error ? err.message : 'تعذر قراءة الصورة');
+                  setError(userMessage(err, 'تعذر قراءة الصورة'));
                 }
               }}
             />

@@ -5,6 +5,7 @@ import type { PaymentSettings, PlanRequest } from '../types/models';
 import { fmtDate, fmtNum } from './derive';
 import type { PageProps } from './pageTypes';
 import { Badge, ConfirmModal, Empty, cardCls, ghostBtn, inputCls, primaryBtn } from './ui';
+import { userMessage } from '../lib/userMessage';
 
 const METHOD: Record<PlanRequest['method'], string> = {
   INSTAPAY: 'إنستا باي',
@@ -40,7 +41,7 @@ function PaymentSettingsCard() {
               await savePaymentSettings(s);
               setMsg('تم الحفظ');
             } catch (e) {
-              setMsg(e instanceof Error ? e.message : 'تعذر الحفظ');
+              setMsg(userMessage(e, 'تعذر الحفظ'));
             }
           }}
         >
@@ -90,7 +91,7 @@ export function RequestsPage({ data, ownerUid, notify }: PageProps) {
       await data.refresh();
       setDialog(null);
     } catch (e) {
-      const msg = e instanceof Error ? e.message : 'فشل تنفيذ العملية';
+      const msg = userMessage(e, 'فشل تنفيذ العملية');
       setErr(msg);
       notify(msg, 'err');
     } finally {

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Html5Qrcode } from 'html5-qrcode';
 import { Camera, X, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { parseFaslyQrPayload, type ParsedFaslyQr } from '../lib/utils';
+import { userMessage } from '../lib/userMessage';
 
 interface QrScannerModalProps {
   workspaceTeacherId: string;
@@ -47,7 +48,7 @@ export function QrScannerModal({
     } catch (e) {
       setStatusMsg({
         type: 'err',
-        text: e instanceof Error ? e.message : 'تعذر تسجيل الحضور',
+        text: userMessage(e, 'تعذر تسجيل الحضور'),
       });
     } finally {
       setBusy(false);
