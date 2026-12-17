@@ -51,7 +51,6 @@ const AUTOS: Record<AutoId, AutoDef> = {
     defaults: { enabled: false, intervalHours: 24, config: { failedLoginsPerDay: 30, notifyWhenQuiet: false } },
     fields: [
       { key: 'failedLoginsPerDay', label: 'حد محاولات الدخول الفاشلة في اليوم', min: 1, max: 100000 },
-      { key: 'notifyWhenQuiet', label: 'أبعت رسالة حتى لو مفيش مشاكل', min: 0, max: 1, kind: 'bool' },
     ],
   },
   backup: {

@@ -51,12 +51,20 @@ test('security: failed logins over the limit raise an alert and are recorded', a
   assert.equal(db.written.security.lastDelivery, 'sent');
 });
 
-test('security: a quiet day records ok and stays silent', async () => {
+test('security: a quiet day still sends a status line', async () => {
   const db = fakeDb({ security: { enabled: true, intervalHours: 24 } }, [{ eventType: 'LOGIN_FAILED', severity: 'LOW' }]);
   let sent = 0;
   const r = await A.runOne('security', { db, notify: async () => { sent++; } }, { now: NOW });
   assert.equal(r.lastStatus, 'ok');
-  assert.equal(sent, 0);
+  assert.equal(sent, 1);
+});
+
+test('an error is reported to Telegram too', async () => {
+  const db = fakeDb({ monitoring: { enabled: true, intervalHours: 6 } });
+  const msgs = [];
+  await A.runOne('monitoring', { db, usage: async () => { throw new Error('boom'); }, notify: async (m) => { msgs.push(m); return { sent: 1 }; } }, { force: true, now: NOW });
+  assert.equal(msgs.length, 1);
+  assert.match(msgs[0], /❌/);
 });
 
 test('monitoring: alerts over the threshold, then respects the cooldown', async () => {
@@ -69,7 +77,7 @@ test('monitoring: alerts over the threshold, then respects the cooldown', async 
   assert.equal(sent, 1);
   const db2 = fakeDb({ monitoring: { enabled: true, intervalHours: 6, lastAlertAt: stamp(NOW - 3600_000) } });
   await A.runOne('monitoring', { db: db2, usage, notify }, { force: true, now: NOW });
-  assert.equal(sent, 1, 'no second alert inside the cooldown');
+  assert.equal(sent, 2, 'inside the cooldown only a plain status line is sent');
 });
 
 test('backup: turning it on creates a daily schedule once; off removes it', async () => {
