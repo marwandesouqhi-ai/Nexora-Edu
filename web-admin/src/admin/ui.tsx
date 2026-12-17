@@ -3,13 +3,13 @@ import { X } from 'lucide-react';
 import type { PlanTone } from './derive';
 
 export const cardCls =
-  'bg-white dark:bg-[#131D27] rounded-3xl border border-slate-200 dark:border-[#243447] shadow-sm';
+  'bg-white dark:bg-[#131D27] rounded-2xl border border-slate-200 dark:border-[#243447] shadow-sm';
 
 export const inputCls =
   'w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#1B2836] text-base sm:text-sm text-slate-900 dark:text-white outline-none focus:border-[#10B981] focus-visible:ring-2 focus-visible:ring-[#10B981]/40';
 
 export const primaryBtn =
-  'px-4 py-2.5 rounded-xl bg-[#10B981] hover:bg-[#059669] text-white text-xs font-bold flex items-center gap-2 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 cursor-pointer';
+  'px-4 py-2.5 rounded-xl bg-[#10B981] hover:bg-[#059669] dark:bg-gradient-to-l dark:from-[#06B6D4] dark:to-[#10B981] dark:text-[#04121A] text-white text-xs font-bold flex items-center gap-2 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 cursor-pointer';
 
 export const ghostBtn =
   'px-3.5 py-2 rounded-xl border border-slate-200 dark:border-[#243447] text-xs font-bold text-slate-700 dark:text-slate-200 hover:border-[#10B981] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 cursor-pointer';
@@ -57,7 +57,7 @@ export function Modal({
         role="dialog"
         aria-modal="true"
         onClick={(e) => e.stopPropagation()}
-        className={`my-auto h-fit w-full ${wide ? 'max-w-2xl' : 'max-w-md'} bg-white dark:bg-[#131D27] rounded-3xl p-6 border border-slate-200 dark:border-[#243447] space-y-4`}
+        className={`my-auto h-fit w-full ${wide ? 'max-w-2xl' : 'max-w-md'} bg-white dark:bg-[#131D27] rounded-2xl p-6 border border-slate-200 dark:border-[#243447] space-y-4`}
       >
         <div className="flex items-center justify-between">
           <h3 className="font-black text-base text-slate-900 dark:text-white">{title}</h3>
@@ -99,14 +99,14 @@ export function StatCard({
   iconCls?: string;
 }) {
   return (
-    <div className={`${cardCls} p-5 flex flex-col`}>
+    <div className={`${cardCls} min-w-0 p-4 sm:p-5 flex flex-col`}>
       <div className="flex items-center justify-between">
-        <span className="text-sm font-bold text-slate-600 dark:text-slate-300">{title}</span>
+        <span className="text-sm font-black text-slate-900 dark:text-white">{title}</span>
         <span className={`w-10 h-10 rounded-xl flex items-center justify-center ${iconCls}`}>{icon}</span>
       </div>
-      <div className="mt-4 text-3xl font-black text-slate-900 dark:text-white">{value}</div>
+      <div className="mt-3 text-2xl sm:text-3xl font-black break-words text-slate-900 dark:text-white">{value}</div>
       {footer ? (
-        <div className="mt-3 pt-3 border-t border-slate-100 dark:border-[#243447] text-xs text-slate-500 dark:text-slate-400">
+        <div className="mt-auto pt-3 border-t border-slate-100 dark:border-[#243447] text-xs text-slate-500 dark:text-slate-400">
           {footer}
         </div>
       ) : null}

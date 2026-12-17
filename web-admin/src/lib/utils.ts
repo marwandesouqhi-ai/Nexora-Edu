@@ -47,9 +47,9 @@ export function generateCode(prefix: 'TCH' | 'AST' | 'STU' | 'PAR'): string {
   return `${prefix}-${out}`;
 }
 
-export function buildStudentQrPayload(student: Student): string {
-  const uidPart = student.studentUid && student.studentUid.trim() ? student.studentUid.trim() : 'PENDING';
-  return `FASLY_QR|v1|sid=${student.id}|tid=${student.teacherId}|uid=${uidPart}|code=${student.joinCode}`;
+/** Internal ids only: a phone camera learns nothing usable, and only a signed-in workspace can resolve them. */
+export function buildStudentQrPayload(student: Pick<Student, 'id' | 'teacherId'>): string {
+  return `FASLY_QR|v1|sid=${student.id}|tid=${student.teacherId}`;
 }
 
 export interface ParsedFaslyQr {
@@ -104,6 +104,14 @@ export function safeHttpsUrl(raw: string | null | undefined): string | null {
   }
 }
 
+/** Prevents Excel/CSV formula injection when cells start with =, +, -, @, tab, or CR. */
+export function sanitizeSpreadsheetCell(value: string | number | null | undefined): string | number {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : 0;
+  const str = String(value ?? '');
+  if (/^[\t\r\n ]*[=+\-@]/.test(str)) return `'${str}`;
+  return str;
+}
+
 export async function exportXlsx(
   filename: string,
   headers: string[],
@@ -113,8 +121,8 @@ export async function exportXlsx(
   const ExcelJS = (await import('exceljs')).default;
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet(sheetName.slice(0, 31), { views: [{ rightToLeft: true, state: 'frozen', ySplit: 1 }] });
-  ws.addRow(headers);
-  rows.forEach((r) => ws.addRow(r.map((v) => (typeof v === 'number' ? v : String(v ?? '')))));
+  ws.addRow(headers.map(sanitizeSpreadsheetCell));
+  rows.forEach((r) => ws.addRow(r.map(sanitizeSpreadsheetCell)));
   const head = ws.getRow(1);
   head.font = { bold: true, color: { argb: 'FFFFFFFF' } };
   head.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF10B981' } };

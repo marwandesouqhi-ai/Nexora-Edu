@@ -1,0 +1,45 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Default deny safety net
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    function isAdmin() {
+      return request.auth != null && request.auth.token.admin == true;
+    }
+
+    function isCompressedImage() {
+      return request.resource != null &&
+             request.resource.size > 0 &&
+             request.resource.size < 1 * 1024 * 1024 &&
+             request.resource.contentType.matches('image/(webp|jpeg|png)');
+    }
+
+    // Payment transfer receipts: strictly owner teacher or admin only
+    match /receipts/{teacherId}/{fileName} {
+      allow read, delete: if request.auth != null && (request.auth.uid == teacherId || isAdmin());
+      allow create, update: if request.auth != null && request.auth.uid == teacherId && isCompressedImage();
+    }
+
+    // Profile avatars / center logos: strictly owner user or admin only
+    match /avatars/{userId}/{fileName} {
+      allow read, delete: if request.auth != null && (request.auth.uid == userId || isAdmin());
+      allow create, update: if request.auth != null && request.auth.uid == userId && isCompressedImage();
+    }
+
+    // Exam question images & compressed study attachments: strictly owner teacher or admin only
+    match /materials/{teacherId}/{fileName} {
+      allow read, delete: if request.auth != null && (request.auth.uid == teacherId || isAdmin());
+      allow create, update: if request.auth != null && request.auth.uid == teacherId && isCompressedImage();
+    }
+
+    // Platform internal ad banners: public read, admin-only write/delete
+    match /ads/{adId}/{fileName} {
+      allow read: if true;
+      allow create, update: if isAdmin() && isCompressedImage();
+      allow delete: if isAdmin();
+    }
+  }
+}

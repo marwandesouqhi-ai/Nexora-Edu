@@ -35,7 +35,7 @@ import type {
   TeacherWorkspace,
   UserProfile,
 } from '../types/models';
-import { CreateWorkspaceModal, InvoiceModal, PaymentModal, PlanModal, ReplyModal } from './modals';
+import { InvoiceModal, PaymentModal, PlanModal, ReplyModal } from './modals';
 import { OverviewPage } from './OverviewPage';
 import { TeachersPage } from './TeachersPage';
 import { PaymentsPage, PlansPage } from './BillingPages';
@@ -102,7 +102,6 @@ function canAccessPage(
 }
 
 type ModalState =
-  | { kind: 'create' }
   | { kind: 'payment'; workspaceCode?: string }
   | { kind: 'plan'; plan?: PlatformPlan }
   | { kind: 'invoice'; payment: PlatformPayment }
@@ -127,12 +126,12 @@ export function AdminShell({
   onInspectWorkspace: (ws: TeacherWorkspace) => void;
 }) {
   const perms = adminMember?.permissions ?? null;
-  const data = useOwnerData({ isSuperAdmin, permissions: perms });
   const visibleNav = useMemo(
     () => NAV.filter((item) => canAccessPage(item.id, isSuperAdmin, perms)),
     [isSuperAdmin, perms]
   );
   const [page, setPage] = useState<AdminPage>(() => visibleNav[0]?.id ?? 'overview');
+  const data = useOwnerData({ isSuperAdmin, permissions: perms }, page);
   const [search, setSearch] = useState('');
   const [modal, setModal] = useState<ModalState>(null);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -174,7 +173,6 @@ export function AdminShell({
     search,
     go,
     notify,
-    openCreateWorkspace: () => setModal({ kind: 'create' }),
     openPayment: (workspaceCode) => setModal({ kind: 'payment', workspaceCode }),
     openInvoice: (payment) => setModal({ kind: 'invoice', payment }),
     openPlan: (plan) => setModal({ kind: 'plan', plan }),
@@ -300,18 +298,18 @@ export function AdminShell({
           sidebarPinned ? 'lg:ms-[280px]' : 'lg:ms-[96px]'
         }`}
       >
-        <header className="no-print h-[72px] px-4 lg:px-6 flex items-center gap-3 bg-[#0B1424] text-white border-b border-white/5 sticky top-0 z-30">
+        <header className="no-print min-h-[72px] py-2 sm:py-0 px-4 lg:px-6 flex flex-wrap sm:flex-nowrap shrink-0 items-center gap-x-3 gap-y-2 bg-white dark:bg-[#131D27] text-slate-900 dark:text-white border-b border-slate-200 dark:border-[#243447] sticky top-0 z-30">
           <button
             type="button"
             aria-label="فتح القائمة"
-            className="lg:hidden min-w-11 min-h-11 flex items-center justify-center rounded-xl hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 cursor-pointer"
+            className="lg:hidden min-w-11 min-h-11 flex items-center justify-center rounded-xl hover:bg-slate-100 dark:hover:bg-[#1B2836] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 cursor-pointer"
             onClick={() => setMenuOpen((o) => !o)}
           >
             <Menu className="w-5 h-5" />
           </button>
           <AdminBrandMark size={32} className="lg:hidden shrink-0" />
-          <div className="flex-1 max-w-xl relative">
-            <Search className="w-4 h-4 absolute start-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+          <div className="order-last basis-full sm:order-none sm:basis-auto flex-1 max-w-xl relative">
+            <Search className="w-4 h-4 absolute start-3 top-1/2 -translate-y-1/2 text-slate-500 dark:text-slate-400 pointer-events-none" />
             <input
               value={search}
               onChange={(e) => {
@@ -322,7 +320,7 @@ export function AdminShell({
               }}
               placeholder="ابحث عن مدرس، سنتر، كود، أو رقم فاتورة..."
               aria-label="ابحث عن مدرس أو سنتر أو كود أو رقم فاتورة"
-              className="w-full ps-9 pe-3 py-2.5 rounded-xl bg-white/5 border border-white/10 text-base sm:text-sm placeholder:text-slate-400 outline-none focus:border-[#10B981] focus-visible:ring-2 focus-visible:ring-[#10B981]/40"
+              className="w-full ps-9 pe-3 py-2.5 rounded-xl bg-slate-50 dark:bg-[#1B2836] border border-slate-200 dark:border-[#243447] text-base sm:text-sm placeholder:text-slate-400 outline-none focus:border-[#10B981] focus-visible:ring-2 focus-visible:ring-[#10B981]/40"
             />
           </div>
           <div className="flex items-center gap-1.5 ms-auto">
@@ -331,7 +329,7 @@ export function AdminShell({
               title="تحديث البيانات"
               aria-label="تحديث البيانات"
               onClick={done}
-              className="min-w-10 min-h-10 flex items-center justify-center rounded-xl hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 cursor-pointer"
+              className="min-w-10 min-h-10 flex items-center justify-center rounded-xl hover:bg-slate-100 dark:hover:bg-[#1B2836] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 cursor-pointer"
             >
               <RefreshCw className={`w-5 h-5 ${data.fetching ? 'animate-spin' : ''}`} />
             </button>
@@ -340,7 +338,7 @@ export function AdminShell({
               title="تبديل المظهر"
               aria-label="تبديل المظهر"
               onClick={onToggleDark}
-              className="min-w-10 min-h-10 flex items-center justify-center rounded-xl hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 cursor-pointer"
+              className="min-w-10 min-h-10 flex items-center justify-center rounded-xl hover:bg-slate-100 dark:hover:bg-[#1B2836] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 cursor-pointer"
             >
               {isDark ? <Sun className="w-5 h-5 text-amber-300" /> : <Moon className="w-5 h-5" />}
             </button>
@@ -353,7 +351,7 @@ export function AdminShell({
             />
             <div className="hidden sm:block text-right mx-2">
               <div className="text-sm font-bold">{profile.displayName}</div>
-              <div className="flex items-center gap-1.5 justify-end text-[10px] text-slate-400">
+              <div className="flex items-center gap-1.5 justify-end text-[10px] text-slate-500 dark:text-slate-400">
                 <span className="relative flex w-1.5 h-1.5" title="النظام يعمل">
                   <span className="absolute inline-flex w-full h-full rounded-full bg-[#06B6D4] opacity-60 animate-ping" />
                   <span className="relative inline-flex w-1.5 h-1.5 rounded-full bg-[#06B6D4]" />
@@ -368,7 +366,7 @@ export function AdminShell({
               title="تسجيل الخروج"
               aria-label="تسجيل الخروج"
               onClick={onLogout}
-              className="min-w-10 min-h-10 flex items-center justify-center rounded-xl hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 cursor-pointer"
+              className="min-w-10 min-h-10 flex items-center justify-center rounded-xl hover:bg-slate-100 dark:hover:bg-[#1B2836] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 cursor-pointer"
             >
               <LogOut className="w-5 h-5" />
             </button>
@@ -417,9 +415,6 @@ export function AdminShell({
         </main>
       </div>
 
-      {modal?.kind === 'create' ? (
-        <CreateWorkspaceModal ownerUid={profile.userId} onClose={close} onDone={done} />
-      ) : null}
       {modal?.kind === 'payment' ? (
         <PaymentModal
           ownerUid={profile.userId}

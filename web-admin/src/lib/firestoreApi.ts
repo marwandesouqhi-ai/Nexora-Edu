@@ -33,7 +33,7 @@ import {
 } from 'firebase/firestore';
 import { setDoc, updateDoc, deleteDoc, writeBatch } from './guardedFirestore';
 import { isInspectionReadOnly } from './guardedFirestore';
-import { auth, db, firebaseConfig, FIRESTORE_DATABASE_ID } from './firebase';
+import { auth, db, firebaseConfig, FIRESTORE_DATABASE_ID, attachAppCheck } from './firebase';
 import { sendAssistantInviteEmail, sendPlanUpgradedEmail } from '../services/emailService';
 import {
   decryptIfEncrypted,
@@ -70,6 +70,7 @@ import type {
   SupportTicket,
   TeacherExpense,
   TeacherWorkspace,
+  UserProfile,
   WorkspaceSummary,
 } from '../types/models';
 
@@ -380,6 +381,7 @@ export async function createOrUpdateStudent(params: {
     if (ws) {
       batch.update(doc(db, 'teacher_workspaces', ws.workspaceCode), {
         studentsCount: increment(1),
+        lastCounterEventId: stuRef.id,
         updatedAt: serverTimestamp(),
       });
     }
@@ -749,6 +751,7 @@ export async function createAssistantInvite(params: {
   if (ws) {
     batch.update(doc(db, 'teacher_workspaces', ws.workspaceCode), {
       assistantsCount: increment(1),
+      lastCounterEventId: assistantCode,
       updatedAt: serverTimestamp(),
     });
   }
@@ -793,6 +796,7 @@ export async function createAssistantAccount(params: {
     firebaseConfig,
     `assistant-prov-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
   );
+  attachAppCheck(secondaryApp);
   const secondaryAuth = initializeAuth(secondaryApp, { persistence: inMemoryPersistence });
   const secondaryDb = initializeFirestore(secondaryApp, {}, FIRESTORE_DATABASE_ID);
   if (import.meta.env.VITE_USE_EMULATORS === 'true') {
@@ -920,6 +924,7 @@ export async function updateStaffPermissions(
           if (updates.active === true) {
             batch.update(doc(db, 'teacher_workspaces', ws.workspaceCode), {
               assistantsCount: increment(1),
+              lastCounterEventId: assistantUid,
               updatedAt: serverTimestamp(),
             });
           } else if (ws.assistantsCount > 0) {
@@ -1050,6 +1055,38 @@ export async function deleteTeacherExpense(expenseId: string): Promise<void> {
 export async function fetchAllWorkspaces(): Promise<TeacherWorkspace[]> {
   const snap = await getDocs(query(collection(db, 'teacher_workspaces'), limit(500)));
   return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<TeacherWorkspace, 'id'>) }));
+}
+
+export interface TeacherContactInfo {
+  email?: string | null;
+  phone?: string | null;
+  educationalStage?: string | null;
+}
+
+export async function fetchTeacherContactsByUid(
+  ownerUids: string[]
+): Promise<Record<string, TeacherContactInfo>> {
+  const uniqueUids = Array.from(new Set(ownerUids.map((u) => u.trim()).filter(Boolean)));
+  const entries = await Promise.all(
+    uniqueUids.map(async (uid) => {
+      try {
+        const snap = await getDoc(doc(db, 'users', uid));
+        if (!snap.exists()) return [uid, {}] as const;
+        const data = snap.data() as Partial<UserProfile>;
+        return [
+          uid,
+          {
+            email: data.email ?? null,
+            phone: data.phone ?? null,
+            educationalStage: data.educationalStage ?? null,
+          },
+        ] as const;
+      } catch {
+        return [uid, {}] as const;
+      }
+    })
+  );
+  return Object.fromEntries(entries);
 }
 
 export async function createTeacherWorkspace(params: {
@@ -1195,11 +1232,28 @@ export function lastMonthKeys(n: number): string[] {
   return out;
 }
 
+export async function fetchAllWorkspaceSummaries(): Promise<Record<string, WorkspaceSummary>> {
+  const snap = await getDocs(query(collection(db, 'workspace_summaries'), limit(500)));
+  const map: Record<string, WorkspaceSummary> = {};
+  snap.docs.forEach((d) => {
+    map[d.id] = { ...(d.data() as WorkspaceSummary), teacherId: d.id };
+  });
+  return map;
+}
+
 export async function fetchStudentCountsByTeacher(
-  ownerUids: string[]
+  ownerUids: string[],
+  workspaces: TeacherWorkspace[] = []
 ): Promise<Record<string, number>> {
+  const known = new Map<string, number>();
+  workspaces.forEach((w) => {
+    if (w.ownerUid && typeof w.studentsCount === 'number') {
+      known.set(w.ownerUid, w.studentsCount);
+    }
+  });
   const entries = await Promise.all(
     ownerUids.map(async (uid) => {
+      if (known.has(uid)) return [uid, known.get(uid)!] as const;
       return [uid, await countActiveStudents(uid)] as const;
     })
   );
@@ -1227,6 +1281,8 @@ export async function savePlan(params: {
   name: string;
   tier: PlanTier;
   price: number;
+  originalPrice?: number | null;
+  offerLabel?: string | null;
   durationDays: number;
   maxStudents?: number | null;
   maxAssistants?: number | null;
@@ -1235,10 +1291,14 @@ export async function savePlan(params: {
   active: boolean;
 }): Promise<void> {
   const ref = params.id ? doc(db, 'platform_plans', params.id) : doc(collection(db, 'platform_plans'));
+  const cleanOriginalPrice =
+    params.originalPrice != null && params.originalPrice > params.price ? params.originalPrice : null;
   const data = {
     name: params.name.trim(),
     tier: params.tier,
     price: params.price,
+    originalPrice: cleanOriginalPrice,
+    offerLabel: params.offerLabel?.trim() || null,
     currency: 'ج.م',
     durationDays: Math.round(params.durationDays),
     maxStudents: params.maxStudents ?? null,
@@ -1322,6 +1382,7 @@ export async function recordPlatformPayment(params: {
   if (approveRequestId) {
     batch.update(doc(db, 'plan_requests', approveRequestId), {
       status: 'APPROVED',
+      reviewedBy: params.ownerUid,
       reviewedAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -1592,11 +1653,26 @@ export async function createPlanRequest(params: {
   await setDoc(doc(collection(db, 'plan_requests')), data);
 }
 
+export async function fetchPlanRequestsPage(
+  lastDoc: DocumentSnapshot | null = null,
+  pageSize = 25
+): Promise<{ items: PlanRequest[]; lastVisible: DocumentSnapshot | null; hasMore: boolean }> {
+  const q = lastDoc
+    ? query(collection(db, 'plan_requests'), orderBy('createdAt', 'desc'), startAfter(lastDoc), limit(pageSize))
+    : query(collection(db, 'plan_requests'), orderBy('createdAt', 'desc'), limit(pageSize));
+  const snap = await getDocs(q);
+  return {
+    items: snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PlanRequest, 'id'>) })),
+    lastVisible: snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null,
+    hasMore: snap.docs.length === pageSize,
+  };
+}
+
 export async function fetchPlanRequests(teacherId?: string): Promise<PlanRequest[]> {
   const base = collection(db, 'plan_requests');
   const q = teacherId
-    ? query(base, where('teacherId', '==', teacherId), limit(50))
-    : query(base, orderBy('createdAt', 'desc'), limit(200));
+    ? query(base, where('teacherId', '==', teacherId), limit(25))
+    : query(base, orderBy('createdAt', 'desc'), limit(25));
   const snap = await getDocs(q);
   const rows = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PlanRequest, 'id'>) }));
   return teacherId
@@ -1645,10 +1721,15 @@ export async function approvePlanRequest(params: {
   }
 }
 
-export async function rejectPlanRequest(requestId: string, note: string): Promise<void> {
+export async function rejectPlanRequest(
+  requestId: string,
+  note: string,
+  reviewerUid?: string
+): Promise<void> {
   await updateDoc(doc(db, 'plan_requests', requestId), {
     status: 'REJECTED',
     reviewNote: note.trim().slice(0, 500),
+    ...(reviewerUid ? { reviewedBy: reviewerUid } : {}),
     reviewedAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
@@ -1787,7 +1868,22 @@ export async function trackAdClick(adId: string): Promise<void> {
 
 // --- SECURITY & AUDIT LOGS (OWNER ONLY READ/MANAGE) ---
 
-export async function fetchSecurityLogs(max = 200): Promise<SecurityLog[]> {
+export async function fetchSecurityLogsPage(
+  lastDoc: DocumentSnapshot | null = null,
+  pageSize = 25
+): Promise<{ items: SecurityLog[]; lastVisible: DocumentSnapshot | null; hasMore: boolean }> {
+  const q = lastDoc
+    ? query(collection(db, 'security_logs'), orderBy('createdAt', 'desc'), startAfter(lastDoc), limit(pageSize))
+    : query(collection(db, 'security_logs'), orderBy('createdAt', 'desc'), limit(pageSize));
+  const snap = await getDocs(q);
+  return {
+    items: snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<SecurityLog, 'id'>) })),
+    lastVisible: snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null,
+    hasMore: snap.docs.length === pageSize,
+  };
+}
+
+export async function fetchSecurityLogs(max = 25): Promise<SecurityLog[]> {
   const snap = await getDocs(
     query(collection(db, 'security_logs'), orderBy('createdAt', 'desc'), limit(max))
   );
@@ -1900,6 +1996,7 @@ export async function createAdminTeamMember(params: {
     firebaseConfig,
     `admin-team-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
   );
+  attachAppCheck(secondaryApp);
   const secondaryAuth = initializeAuth(secondaryApp, { persistence: inMemoryPersistence });
   if (import.meta.env.VITE_USE_EMULATORS === 'true') {
     connectAuthEmulator(secondaryAuth, 'http://127.0.0.1:9099', { disableWarnings: true });

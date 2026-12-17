@@ -1,3 +1,5 @@
+import type { FirebaseApp } from 'firebase/app';
+import { initializeAppCheck, ReCaptchaEnterpriseProvider } from 'firebase/app-check';
 import { initializeApp } from 'firebase/app';
 import { connectAuthEmulator, getAuth } from 'firebase/auth';
 import { getFunctions } from 'firebase/functions';
@@ -20,7 +22,7 @@ export const firebaseConfig = {
   storageBucket:
     import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || 'gen-lang-client-0125290990.firebasestorage.app',
   messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || '980653542081',
-  appId: import.meta.env.VITE_FIREBASE_APP_ID || '1:980653542081:web:0f4a4d9e9e814fe3aa3ff5b6',
+  appId: import.meta.env.VITE_FIREBASE_APP_ID || '1:980653542081:web:61b53c859f4cecddace240',
 };
 
 // The owner console and the teacher portal are two separate standalone web apps.
@@ -31,6 +33,19 @@ export type PortalKind = 'teacher' | 'admin';
 export const PORTAL: PortalKind = 'admin';
 
 export const app = initializeApp(firebaseConfig, 'nexora-admin');
+
+// App Check: proves requests come from our published sites. The reCAPTCHA key is public and
+// only works on these hosts, so local development and the emulators skip it.
+/** Every Firebase app that talks to the backend needs this, including short-lived secondary ones. */
+export function attachAppCheck(target: FirebaseApp): void {
+  if (typeof window !== 'undefined' && /^nexora-edu-(app|admin)\.(web\.app|firebaseapp\.com)$/.test(window.location.hostname)) {
+    initializeAppCheck(target, {
+      provider: new ReCaptchaEnterpriseProvider('6LdzmUkuAAAAAExLPwN_ENocA_NVXMdVtPoNRrtF'),
+      isTokenAutoRefreshEnabled: true,
+    });
+  }
+}
+attachAppCheck(app);
 export const auth = getAuth(app);
 export const functions = getFunctions(app, 'europe-west2');
 

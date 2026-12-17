@@ -146,7 +146,7 @@ export function AdminNotificationsBell({
         aria-label="الإشعارات والتنبيهات"
         aria-expanded={open}
         onClick={toggleOpen}
-        className="min-w-10 min-h-10 flex items-center justify-center rounded-xl hover:bg-white/10 relative focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 cursor-pointer"
+        className="min-w-10 min-h-10 flex items-center justify-center rounded-xl hover:bg-slate-100 dark:hover:bg-[#1B2836] relative focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 cursor-pointer"
       >
         <Bell className="w-5 h-5" />
         {unreadCount > 0 ? (

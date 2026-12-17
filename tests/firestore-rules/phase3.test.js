@@ -82,7 +82,7 @@ test('platform_settings/payment: any user reads, only owner writes', async () =>
   await assertFails(as('T1').collection('platform_settings').get());
 });
 
-const req = { teacherId: 'T1', workspaceCode: 'TCH-ABCDE', teacherName: 'أ', planId: 'pro', planName: 'Pro', amount: 275, currency: 'ج.م', method: 'INSTAPAY', reference: '123', status: 'PENDING', createdAt: t, updatedAt: t };
+const req = { teacherId: 'T1', workspaceCode: 'T1', teacherName: 'أ', planId: 'pro', planName: 'Pro', amount: 275, currency: 'ج.م', method: 'INSTAPAY', reference: '123', status: 'PENDING', createdAt: t, updatedAt: t };
 test('plan_requests lifecycle', async () => {
   await env.clearFirestore();
   await seedTeacher();

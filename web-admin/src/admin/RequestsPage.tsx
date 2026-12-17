@@ -84,7 +84,7 @@ export function RequestsPage({ data, ownerUid, notify }: PageProps) {
         await approvePlanRequest({ ownerUid, request: r, workspace, plan });
         notify(`تمت الموافقة وتفعيل باقة ${r.planName} للمعلم ${r.teacherName}`);
       } else {
-        await rejectPlanRequest(r.id, note);
+        await rejectPlanRequest(r.id, note, ownerUid);
         notify(`تم رفض طلب ترقية ${r.teacherName}`);
       }
       await data.refresh();
@@ -140,7 +140,7 @@ export function RequestsPage({ data, ownerUid, notify }: PageProps) {
                       <button className="text-[#06B6D4] font-bold" onClick={() => setProof(r.proofImage ?? null)}>عرض الإيصال</button>
                     ) : null}
                   </td>
-                  <td>{fmtDate(tsToDate(r.createdAt))}</td>
+                  <td>{fmtDate(tsToDate(r.reviewedAt ?? r.createdAt))}</td>
                   <td>
                     <Badge tone={TONE[r.status]}>{LABEL[r.status]}</Badge>
                     {r.reviewNote ? <span className="block text-[11px] text-slate-500 dark:text-slate-400">{r.reviewNote}</span> : null}
@@ -162,6 +162,17 @@ export function RequestsPage({ data, ownerUid, notify }: PageProps) {
             </tbody>
           </table>
         )}
+        {data.hasMoreRequests ? (
+          <div className="pt-4">
+            <button
+              type="button"
+              onClick={() => void data.loadMoreRequests()}
+              className={`w-full ${ghostBtn}`}
+            >
+              تحميل المزيد من طلبات الترقية
+            </button>
+          </div>
+        ) : null}
       </div>
       {proof ? (
         <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4" onClick={() => setProof(null)}>

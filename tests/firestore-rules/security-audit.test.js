@@ -194,6 +194,10 @@ test('Test 3 — Price Tampering: tampered amount or planName rejected; matching
     });
   });
 
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore(DB).collection('teacher_workspaces').doc('WS-T1').set({ ownerUid: 'T1' });
+  });
+
   const t1 = as('T1');
   const baseReq = {
     teacherId: 'T1',
@@ -328,14 +332,14 @@ test('Test 5 — Quota & Expired Plan Enforcement: student #51 blocked on starte
   const t1 = as('T1');
   const b51 = t1.batch();
   b51.set(t1.collection('students').doc('STU_51'), makeStudentDoc('T1', { joinCode: 'STU-0051', guardianCode: 'PAR-0051' }));
-  b51.update(t1.collection('teacher_workspaces').doc('WS-FULL'), { studentsCount: 51, updatedAt: past(1000) });
+  b51.update(t1.collection('teacher_workspaces').doc('WS-FULL'), { studentsCount: 51, lastCounterEventId: 'STU_51', updatedAt: past(1000) });
   await assertFails(b51.commit());
 
   // Positive control: T_OK batch-creating student #50 (49 -> 50) -> MUST succeed
   const tOk = as('T_OK');
   const b50 = tOk.batch();
   b50.set(tOk.collection('students').doc('STU_50'), makeStudentDoc('T_OK', { joinCode: 'STU-0050', guardianCode: 'PAR-0050' }));
-  b50.update(tOk.collection('teacher_workspaces').doc('WS-49'), { studentsCount: 50, updatedAt: past(1000) });
+  b50.update(tOk.collection('teacher_workspaces').doc('WS-49'), { studentsCount: 50, lastCounterEventId: 'STU_50', updatedAt: past(1000) });
   await assertSucceeds(b50.commit());
 
   // 2) T_EXP with planExpiresAt in the past tries creating exam_results or students -> MUST fail
@@ -344,7 +348,7 @@ test('Test 5 — Quota & Expired Plan Enforcement: student #51 blocked on starte
 
   const bExp = tExp.batch();
   bExp.set(tExp.collection('students').doc('STU_EXP_NEW'), makeStudentDoc('T_EXP', { joinCode: 'STU-EXP2', guardianCode: 'PAR-EXP2' }));
-  bExp.update(tExp.collection('teacher_workspaces').doc('WS-EXP'), { studentsCount: 1, updatedAt: past(1000) });
+  bExp.update(tExp.collection('teacher_workspaces').doc('WS-EXP'), { studentsCount: 1, lastCounterEventId: 'STU_EXP_NEW', updatedAt: past(1000) });
   await assertFails(bExp.commit());
 });
 
@@ -408,12 +412,29 @@ test('Test 7 — Mail Queue & Templates: strict template/recipient gating and re
       userId: 'T_MAIL', displayName: 'أ/ مروان', email: 'teacher1@nexora.test',
       accountMode: 'TEACHER', workspaceCode: 'WS-MAIL1', createdAt: t, updatedAt: t,
     });
+    await db.collection('teacher_workspaces').doc('WS-MAIL1').set({
+      createdByUid: 'OWN', ownerUid: 'T_MAIL', teacherName: 'أ/ مروان', subject: 'رياضيات',
+      workspaceCode: 'WS-MAIL1', status: 'ACTIVE', planId: 'pro-monthly', planName: 'Pro',
+      planMaxStudents: 300, planMaxAssistants: 2, subscriptionStatus: 'active',
+      planExpiresAt: future(86_400_000), createdAt: t, updatedAt: t,
+    });
+    await db.collection('users').doc('T_MAIL_FREE').set({
+      userId: 'T_MAIL_FREE', displayName: 'أ/ مجاني', email: 'free@nexora.test',
+      accountMode: 'TEACHER', workspaceCode: 'WS-MAIL-FREE', createdAt: t, updatedAt: t,
+    });
+    await db.collection('teacher_workspaces').doc('WS-MAIL-FREE').set({
+      createdByUid: 'T_MAIL_FREE', ownerUid: 'T_MAIL_FREE', teacherName: 'أ/ مجاني', subject: 'علوم',
+      workspaceCode: 'WS-MAIL-FREE', status: 'ACTIVE', planId: 'starter', planName: 'Starter',
+      planMaxStudents: 50, planMaxAssistants: 0, subscriptionStatus: 'active_free',
+      createdAt: t, updatedAt: t,
+    });
     await db.collection('email_templates').doc('teacher_welcome').set({
       subject: 'مرحباً', html: '<p>test</p>',
     });
   });
 
   const teacher = as('T_MAIL', { email: 'teacher1@nexora.test' });
+  const freeTeacher = as('T_MAIL_FREE', { email: 'free@nexora.test' });
   const own = as('OWN', { email: 'owner@nexora.test' });
 
   // Non-owner cannot read or write email_templates
@@ -421,7 +442,7 @@ test('Test 7 — Mail Queue & Templates: strict template/recipient gating and re
   await assertFails(teacher.collection('email_templates').doc('teacher_welcome').set({ subject: 'hacked', html: 'x' }));
   await assertSucceeds(own.collection('email_templates').doc('teacher_welcome').get());
 
-  // Teacher can queue teacher_welcome only to own email, and assistant_invite
+  // Teacher can queue teacher_welcome only to own email, and Pro teacher can queue assistant_invite
   await assertSucceeds(teacher.collection('mail').doc('M_WELCOME_OK').set({
     to: 'teacher1@nexora.test',
     template: { name: 'teacher_welcome', data: { teacherName: 'أ/ مروان', planName: 'Starter', maxStudents: '50', portalUrl: 'https://nexora-edu-app.web.app' } },
@@ -430,6 +451,12 @@ test('Test 7 — Mail Queue & Templates: strict template/recipient gating and re
   await assertSucceeds(teacher.collection('mail').doc('M_ASSIST_OK').set({
     to: 'assistant@nexora.test',
     template: { name: 'assistant_invite', data: { assistantName: 'سارة', teacherName: 'أ/ مروان', email: 'assistant@nexora.test', loginUrl: 'https://nexora-edu-app.web.app' } },
+    createdAt: t,
+  }));
+  // Free Starter teacher (planMaxAssistants == 0) cannot spam assistant_invite emails
+  await assertFails(freeTeacher.collection('mail').doc('M_FREE_ASSIST_FAIL').set({
+    to: 'victim@nexora.test',
+    template: { name: 'assistant_invite', data: { assistantName: 'وهمي', teacherName: 'أ/ مجاني', email: 'victim@nexora.test', loginUrl: 'https://nexora-edu-app.web.app' } },
     createdAt: t,
   }));
 
@@ -506,13 +533,28 @@ test('Test 8 — Push tokens & broadcasts: owner-only sends, self-only token reg
     status: 'PENDING', createdBy: 'OWN', createdAt: past(500), ...extra,
   });
 
-  // Only the platform owner can create / alter broadcasts; everyone signed-in can read them
+  // Only the platform owner can create / alter broadcasts; audience isolation enforced on read & list
   await assertSucceeds(own.collection('broadcast_messages').doc('B1').set(msg()));
+  await assertSucceeds(own.collection('broadcast_messages').doc('B_PRIV').set(msg({
+    title: 'رسالة خاصة لمعلم محدد',
+    audience: { type: 'teacher', teacherUid: 'T_PUSH' },
+    audienceKeys: ['teacher:T_PUSH'],
+    audienceLabel: 'معلم خاص',
+  })));
   await assertFails(teacher.collection('broadcast_messages').doc('B2').set(msg({ createdBy: 'T_PUSH' })));
   await assertFails(own.collection('broadcast_messages').doc('B3').set(msg({ status: 'SENT' })));
   await assertFails(own.collection('broadcast_messages').doc('B4').set(msg({ url: 'javascript:alert(1)' })));
   await assertFails(own.collection('broadcast_messages').doc('B5').set(msg({ audience: { type: 'hackers' } })));
   await assertSucceeds(teacher.collection('broadcast_messages').doc('B1').get());
+  await assertSucceeds(teacher.collection('broadcast_messages').doc('B_PRIV').get());
+  await assertSucceeds(assistant.collection('broadcast_messages').doc('B_PRIV').get());
+  await assertFails(as('T_OTHER').collection('broadcast_messages').doc('B_PRIV').get());
+  await assertFails(as('T_OTHER').collection('broadcast_messages').get());
+  await assertSucceeds(
+    teacher.collection('broadcast_messages')
+      .where('audienceKeys', 'array-contains-any', ['all', 'teachers', 'teacher:T_PUSH', 'plan:starter'])
+      .get()
+  );
   await assertFails(teacher.collection('broadcast_messages').doc('B1').update({ title: 'hacked' }));
   await assertFails(teacher.collection('broadcast_messages').doc('B1').delete());
 });
@@ -625,4 +667,99 @@ test('Test 9 — Admin Team RBAC: sub-admin gets only granted collections; suspe
     createdBy: 'OWN', createdAt: t, updatedAt: t,
   });
   await assertSucceeds(b.commit());
+});
+
+// ---------------------------------------------------------------------------
+// Test 10 — Update Plan Guards, reviewedBy, and workspace_summaries Telemetry
+// ---------------------------------------------------------------------------
+test('Test 10 — Backend Guards & Telemetry: Starter denied update on exams/expenses; reviewedBy enforced; telemetry list/write scoped', async () => {
+  const t = past(10_000);
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore(DB);
+    await db.collection('platform_owners').doc('OWN').set({ uid: 'OWN' });
+    await db.collection('admin_team').doc('SUB_STATUS').set({
+      uid: 'SUB_STATUS', displayName: 'مراقب النظام', email: 'status@nexora.test',
+      roleTitle: 'مراقب', active: true, createdBy: 'OWN', createdAt: t, updatedAt: t,
+      permissions: {
+        canViewOverview: false, canManageTeachers: false, canManageBilling: false,
+        canViewStudents: false, canManageAds: false, canSendBroadcasts: false,
+        canManageSupport: false, canViewSecurity: false, canViewStatus: true, canViewReports: false,
+      },
+    });
+    await db.collection('users').doc('T_START').set({
+      userId: 'T_START', displayName: 'مجاني', accountMode: 'TEACHER', workspaceCode: 'WS-START10', createdAt: t, updatedAt: t,
+    });
+    await db.collection('teacher_workspaces').doc('WS-START10').set({
+      createdByUid: 'T_START', ownerUid: 'T_START', teacherName: 'مجاني', subject: 'فيزياء',
+      workspaceCode: 'WS-START10', status: 'ACTIVE', planId: 'starter', planName: 'Starter',
+      planMaxStudents: 50, planMaxAssistants: 0, subscriptionStatus: 'active_free',
+      planFeatures: { whatsappAlerts: false, qrAttendance: false, nfcAttendance: false, examsModule: false, financialReports: false, multiTeacher: false },
+      createdAt: t, updatedAt: t,
+    });
+    await db.collection('users').doc('T_PLUS').set({
+      userId: 'T_PLUS', displayName: 'بلس', accountMode: 'TEACHER', workspaceCode: 'WS-PLUS10', createdAt: t, updatedAt: t,
+    });
+    await db.collection('teacher_workspaces').doc('WS-PLUS10').set({
+      createdByUid: 'OWN', ownerUid: 'T_PLUS', teacherName: 'بلس', subject: 'كيمياء',
+      workspaceCode: 'WS-PLUS10', status: 'ACTIVE', planId: 'plus-monthly', planName: 'Plus',
+      planMaxStudents: 300, planMaxAssistants: 2, subscriptionStatus: 'active',
+      planExpiresAt: future(86_400_000),
+      planFeatures: { whatsappAlerts: true, qrAttendance: true, nfcAttendance: true, examsModule: true, financialReports: true, multiTeacher: false },
+      createdAt: t, updatedAt: t,
+    });
+    await db.collection('students').doc('STU_S10').set(makeStudentDoc('T_START'));
+    await db.collection('students').doc('STU_P10').set(makeStudentDoc('T_PLUS'));
+    await db.collection('exam_results').doc('EX_S10').set(makeExamResultDoc('T_START', 'STU_S10'));
+    await db.collection('exam_results').doc('EX_P10').set(makeExamResultDoc('T_PLUS', 'STU_P10'));
+    await db.collection('teacher_expenses').doc('EXP_S10').set(makeExpenseDoc('T_START'));
+    await db.collection('teacher_expenses').doc('EXP_P10').set(makeExpenseDoc('T_PLUS'));
+    await db.collection('plan_requests').doc('REQ_10').set({
+      teacherId: 'T_START', workspaceCode: 'WS-START10', teacherName: 'مجاني',
+      planId: 'pro-monthly', planName: 'Pro', amount: 250, currency: 'ج.م',
+      method: 'INSTAPAY', reference: 'REF-10', status: 'PENDING', createdAt: t, updatedAt: t,
+    });
+    await db.collection('staff_access').doc('AST_QR10').set({
+      assistantUid: 'AST_QR10', teacherId: 'T_START', teacherName: 'مجاني', assistantName: 'مساعد QR',
+      assistantCode: 'AST-QR10', active: true, canScanQr: true, canManageStudents: false,
+      canManageSubscriptions: false, canSendGroupMessages: false, createdAt: t, updatedAt: t,
+    });
+    await db.collection('workspace_summaries').doc('T_START').set({
+      teacherId: 'T_START', activeStudentsCount: 1, updatedAt: t,
+    });
+  });
+
+  const tStart = as('T_START');
+  const tPlus = as('T_PLUS');
+  const own = as('OWN');
+  const subStatus = as('SUB_STATUS');
+  const qrAst = as('AST_QR10');
+  const nowPast = past(1000);
+
+  // Starter teacher denied updating exam_results or teacher_expenses; Plus teacher allowed
+  await assertFails(tStart.collection('exam_results').doc('EX_S10').update({ score: 19, updatedAt: nowPast }));
+  await assertFails(tStart.collection('teacher_expenses').doc('EXP_S10').update({ amount: 500, updatedAt: nowPast }));
+  await assertSucceeds(tPlus.collection('exam_results').doc('EX_P10').update({ score: 19, updatedAt: nowPast }));
+  await assertSucceeds(tPlus.collection('teacher_expenses').doc('EXP_P10').update({ amount: 500, updatedAt: nowPast }));
+
+  // plan_requests reviewedBy spoofing fails, matching uid succeeds
+  await assertFails(own.collection('plan_requests').doc('REQ_10').update({
+    status: 'APPROVED', reviewedBy: 'OTHER_ADMIN', reviewedAt: nowPast, updatedAt: nowPast,
+  }));
+  await assertSucceeds(own.collection('plan_requests').doc('REQ_10').update({
+    status: 'APPROVED', reviewedBy: 'OWN', reviewedAt: nowPast, updatedAt: nowPast,
+  }));
+
+  // workspace_summaries listing: Owner & canViewStatus allowed, Teacher denied
+  await assertSucceeds(own.collection('workspace_summaries').get());
+  await assertSucceeds(subStatus.collection('workspace_summaries').get());
+  await assertFails(tStart.collection('workspace_summaries').get());
+
+  // Telemetry update allowed for teacher, denied for QR-only assistant
+  await assertSucceeds(tStart.collection('workspace_summaries').doc('T_START').set({
+    teacherId: 'T_START', readsCount: 12, writesCount: 4, storageBytes: 4096,
+    groupsCount: 2, examsCount: 1, filesCount: 1, updatedAt: nowPast,
+  }, { merge: true }));
+  await assertFails(qrAst.collection('workspace_summaries').doc('T_START').set({
+    teacherId: 'T_START', readsCount: 5, updatedAt: nowPast,
+  }, { merge: true }));
 });

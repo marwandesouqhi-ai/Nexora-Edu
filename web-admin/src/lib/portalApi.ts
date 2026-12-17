@@ -194,7 +194,14 @@ export async function publishPortalCard(student: Student): Promise<number> {
     data.exams = exams;
   }
 
-  await Promise.all(ids.map((id) => setDoc(doc(db, 'portal_cards', id), data, { merge: true })));
+  // An assistant may not be allowed to write attendance / fees: fall back to the identity fields.
+  const { subs: _subs, attendance: _attendance, ...basic } = data;
+  await Promise.all(
+    ids.map((id) => {
+      const ref = doc(db, 'portal_cards', id);
+      return setDoc(ref, data, { merge: true }).catch(() => setDoc(ref, basic, { merge: true }));
+    })
+  );
   return ids.length;
 }
 

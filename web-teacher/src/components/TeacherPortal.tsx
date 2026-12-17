@@ -1,6 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Menu as MenuIcon, Pin, PinOff } from 'lucide-react';
-import { useSidebarPin } from '../hooks/useSidebarPin';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Menu as MenuIcon } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { doc, getDoc, onSnapshot, type DocumentSnapshot } from 'firebase/firestore';
 import {
@@ -57,25 +56,27 @@ import {
   createTeacherExpense,
   deleteStudentRecord,
   deleteTeacherExpense,
-  fetchAnnouncements,
+  fetchAnnouncementsPage,
   fetchAssistantsAndInvites,
-  fetchExams,
-  fetchMonthSubscriptions,
+  fetchExamsPage,
+  fetchMonthSubscriptionsPage,
   fetchSchedules,
   fetchAllStudents,
   fetchStudentsPage,
   fetchStudyMaterials,
   fetchSupportTickets,
-  fetchTeacherExpenses,
+  fetchTeacherExpensesPage,
   fetchWorkspaceAggregates,
   fetchWorkspaceSummary,
   getOrCreateWorkspaceCryptoKey,
   recordAttendanceEntry,
+  recordBulkAttendanceBatch,
   saveSubscriptionPayment,
   searchStudentsPrefix,
   sendGroupAnnouncement,
   updateStaffPermissions,
 } from '../lib/firestoreApi';
+import { installTelemetryFlushListeners, setTelemetryTeacher } from '../lib/telemetryTracker';
 import {
   normalizeArabicName,
   withTitle,
@@ -90,6 +91,8 @@ import {
 import type {
   AttendanceSessionDoc,
   AttendanceStatus,
+  ExamResult,
+  GroupAnnouncement,
   PlanFeatures,
   StaffAccess,
   Student,
@@ -97,12 +100,15 @@ import type {
   TeacherExpense,
   UserProfile,
 } from '../types/models';
+import { TeacherDashboard } from './TeacherDashboard';
 import { QrScannerModal } from './QrScannerModal';
 import { ConfirmDialog, PaymentModal, StudentFormModal } from './TeacherModals';
+import { StudentImportModal } from './StudentImportModal';
+import type { ImportRow } from '../lib/studentImport';
 import { portalLink, publishPortalCard } from '../lib/portalApi';
 import { absenceMessage, examMessage, paymentReceiptMessage, paymentReminderMessage } from '../lib/whatsappTemplates';
 import { MyPlanSection } from './MyPlan';
-import { FeatureLockBadge, PlanUsageCard, UpgradeModal, type UpgradeReason } from './PlanUsage';
+import { FeatureLockBadge, PlanUsageCard, TierLockPill, UpgradeModal, type UpgradeReason } from './PlanUsage';
 import { InstallAndNotifyBanner } from './InstallAndNotifyBanner';
 import { NotificationsInbox } from './NotificationsInbox';
 import { AdBannerSlot } from './ads/AdBannerSlot';
@@ -121,6 +127,15 @@ type PortalTab =
   | 'myplan'
   | 'support';
 
+const TOP_TABS: [PortalTab, string][] = [
+  ['dashboard', 'الرئيسية'],
+  ['students', 'المجموعات'],
+  ['attendance', 'الطلاب والتحضير'],
+  ['subscriptions', 'الاشتراكات والمالية'],
+  ['academics', 'الامتحانات والأداء'],
+  ['announcements', 'البث والواتساب'],
+];
+
 interface TeacherPortalProps {
   profile: UserProfile;
   userEmail: string;
@@ -135,7 +150,7 @@ interface TeacherPortalProps {
   onLogout: () => void;
 }
 
-const TELEGRAM_BOT_USERNAME = import.meta.env.VITE_TELEGRAM_BOT_USERNAME || 'NexoraEduBot';
+const TELEGRAM_BOT_USERNAME = import.meta.env.VITE_TELEGRAM_BOT_USERNAME || 'Nexora_EDU_Portal_bot';
 
 export function TeacherPortal({
   profile,
@@ -154,18 +169,33 @@ export function TeacherPortal({
   const [tab, setTab] = useState<PortalTab>('dashboard');
   const [moreOpen, setMoreOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [railHover, setRailHover] = useState(false);
-  const [sidebarPinned, toggleSidebarPin] = useSidebarPin();
   const [dateKey, setDateKey] = useState(todayDateKey());
   const [monthKey, setMonthKey] = useState(currentMonthKey());
   const [selectedGroup, setSelectedGroup] = useState<string>('الكل');
   const [searchText, setSearchText] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
 
-  // Cursor pagination state for students
+  // Cursor pagination state for students & sub-lists
   const [extraStudents, setExtraStudents] = useState<Student[]>([]);
   const [lastVisibleDoc, setLastVisibleDoc] = useState<DocumentSnapshot | null>(null);
   const [hasMoreStudents, setHasMoreStudents] = useState(false);
+
+  const [extraSubs, setExtraSubs] = useState<Subscription[]>([]);
+  const [subsCursor, setSubsCursor] = useState<DocumentSnapshot | null>(null);
+  const [hasMoreSubs, setHasMoreSubs] = useState(false);
+
+  const [extraAnnouncements, setExtraAnnouncements] = useState<GroupAnnouncement[]>([]);
+  const [annCursor, setAnnCursor] = useState<DocumentSnapshot | null>(null);
+  const [hasMoreAnn, setHasMoreAnn] = useState(false);
+
+  const [extraExams, setExtraExams] = useState<ExamResult[]>([]);
+  const [examsCursor, setExamsCursor] = useState<DocumentSnapshot | null>(null);
+  const [hasMoreExams, setHasMoreExams] = useState(false);
+
+  const [extraExpenses, setExtraExpenses] = useState<TeacherExpense[]>([]);
+  const [expCursor, setExpCursor] = useState<DocumentSnapshot | null>(null);
+  const [hasMoreExp, setHasMoreExp] = useState(false);
+  const [bulkBusy, setBulkBusy] = useState(false);
 
   // Modals
   const [showQrModal, setShowQrModal] = useState(false);
@@ -196,8 +226,18 @@ export function TeacherPortal({
   const canManageAssistants = !isAssistant;
   const canViewFinance = !isAssistant;
 
-  // Subscription plan limits + usage + feature flags
-  const planUsage = usePlanUsage(workspaceTeacherId, isAssistant);
+  // Subscription plan limits + usage + feature flags (instant unlock on Admin approval)
+  const planUsage = usePlanUsage(workspaceTeacherId, isAssistant, {
+    onPlanActivated: (planName) => showToast(`🎉 تمت الموافقة على الترقية! تم تفعيل باقة ${planName} فوراً`),
+  });
+
+  // Track read telemetry cleanly (1 buffered flush/min max, disabled for assistants & inspection)
+  useEffect(() => {
+    const enabled = !isAssistant && !isOwnerInspecting;
+    setTelemetryTeacher(workspaceTeacherId, enabled);
+    if (!enabled) return;
+    return installTelemetryFlushListeners(workspaceTeacherId);
+  }, [workspaceTeacherId, isAssistant, isOwnerInspecting]);
   const activeFeatures: PlanFeatures = planUsage.usage?.features ?? {
     whatsappAlerts: false,
     qrAttendance: false,
@@ -265,6 +305,62 @@ export function TeacherPortal({
     }
   };
 
+  const [showImport, setShowImport] = useState(false);
+  const [topMoreOpen, setTopMoreOpen] = useState(false);
+  const searchRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.code === 'KeyK') {
+        e.preventDefault();
+        searchRef.current?.focus();
+      }
+      if (e.key === 'Escape') setTopMoreOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const importStudents = async (rows: ImportRow[], progress: (done: number) => void) => {
+    if (!cryptoKey && !keyFetched) throw new Error('جاري تجهيز التشفير، حاول بعد ثوانٍ.');
+    const existing = await fetchAllStudents(workspaceTeacherId, cryptoKey);
+    const keyOf = (name: string, phone?: string | null) => `${normalizeArabicName(name)}|${(phone || '').replace(/\D/g, '').slice(-10)}`;
+    const seen = new Set(existing.map((s) => keyOf(s.fullName, s.guardianPhone || s.phone)));
+    const fresh = rows.filter((r) => {
+      const k = keyOf(r.fullName, r.guardianPhone || r.phone);
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+    if (!isOwnerInspecting) {
+      const u = await planUsage.fresh();
+      if (u.maxStudents != null && u.students + fresh.length > u.maxStudents) {
+        throw new Error(`باقتك تسمح بإضافة ${Math.max(0, u.maxStudents - u.students)} طالب فقط، والملف فيه ${fresh.length} جديد.`);
+      }
+    }
+    const nextGroups = new Set(groups);
+    let added = 0;
+    try {
+      for (const row of fresh) {
+        nextGroups.add(row.groupName);
+        await createOrUpdateStudent({
+          teacherId: workspaceTeacherId,
+          teacherName: workspaceTeacherName,
+          subject: workspaceSubject || undefined,
+          cryptoKey,
+          ...row,
+          nextGroupsCount: nextGroups.size,
+        });
+        progress(++added);
+      }
+    } catch {
+      throw new Error(`تمت إضافة ${added} طالب ثم توقف الاستيراد (حد الباقة أو الصلاحيات أو الاتصال).`);
+    } finally {
+      await qc.invalidateQueries();
+    }
+    const skipped = rows.length - fresh.length;
+    return `تمت إضافة ${added} طالب${skipped ? `، وتم تخطي ${skipped} مكرر` : ''}.`;
+  };
+
   const openAddStudent = async () => {
     if (!isOwnerInspecting) {
       const u = await planUsage.fresh();
@@ -295,8 +391,8 @@ export function TeacherPortal({
     staleTime: 30 * 60 * 1000,
   });
 
-  // Single-doc summary + server aggregates
-  const { data: summary } = useQuery({
+  // Single-doc summary + server aggregates (fallback only when summary doc doesn't exist yet)
+  const { data: summary, isFetched: summaryFetched } = useQuery({
     queryKey: ['ws-summary', workspaceTeacherId],
     queryFn: () => fetchWorkspaceSummary(workspaceTeacherId),
     staleTime: 2 * 60 * 1000,
@@ -305,7 +401,7 @@ export function TeacherPortal({
   const { data: aggregates } = useQuery({
     queryKey: ['ws-agg', workspaceTeacherId, monthKey],
     queryFn: () => fetchWorkspaceAggregates(workspaceTeacherId, monthKey),
-    enabled: canManageSubscriptions,
+    enabled: canManageSubscriptions && summaryFetched && !summary,
     staleTime: 2 * 60 * 1000,
   });
 
@@ -387,6 +483,8 @@ export function TeacherPortal({
   });
 
   useEffect(() => {
+    // the header QR button works from every tab and must see the current sheet
+    if (tab !== 'dashboard' && tab !== 'attendance' && !showQrModal) return;
     const unsub = onSnapshot(
       doc(db, 'attendance_sessions', `${workspaceTeacherId}_${dateKey}`),
       (snap) => {
@@ -412,14 +510,27 @@ export function TeacherPortal({
     }
     );
     return () => unsub();
-  }, [workspaceTeacherId, dateKey]);
+  }, [workspaceTeacherId, dateKey, tab, showQrModal]);
 
-  const { data: monthSubs = [], isFetching: loadingSubs } = useQuery({
+  const { data: monthSubsPage = [], isFetching: loadingSubs } = useQuery({
     queryKey: ['ws-subs', workspaceTeacherId, monthKey],
-    queryFn: () => fetchMonthSubscriptions(workspaceTeacherId, monthKey),
-    enabled: canManageSubscriptions,
+    queryFn: async () => {
+      const page = await fetchMonthSubscriptionsPage(workspaceTeacherId, monthKey, null, 25);
+      setSubsCursor(page.lastVisible);
+      setHasMoreSubs(page.hasMore);
+      setExtraSubs([]);
+      return page.items;
+    },
+    enabled: canManageSubscriptions && (tab === 'subscriptions' || tab === 'attendance'),
     staleTime: 2 * 60 * 1000,
   });
+
+  const monthSubs = useMemo(() => {
+    const map = new Map<string, Subscription>();
+    monthSubsPage.forEach((s) => map.set(s.id, s));
+    extraSubs.forEach((s) => map.set(s.id, s));
+    return Array.from(map.values());
+  }, [monthSubsPage, extraSubs]);
 
   const subsByStudentId = useMemo(() => {
     const map = new Map<string, Subscription>();
@@ -427,12 +538,25 @@ export function TeacherPortal({
     return map;
   }, [monthSubs]);
 
-  const { data: announcements = [] } = useQuery({
+  const { data: announcementsPage = [] } = useQuery({
     queryKey: ['ws-announcements', workspaceTeacherId],
-    queryFn: () => fetchAnnouncements(workspaceTeacherId),
+    queryFn: async () => {
+      const page = await fetchAnnouncementsPage(workspaceTeacherId, null, 25);
+      setAnnCursor(page.lastVisible);
+      setHasMoreAnn(page.hasMore);
+      setExtraAnnouncements([]);
+      return page.items;
+    },
     enabled: tab === 'announcements',
     staleTime: 2 * 60 * 1000,
   });
+
+  const announcements = useMemo(() => {
+    const map = new Map<string, GroupAnnouncement>();
+    announcementsPage.forEach((a) => map.set(a.id, a));
+    extraAnnouncements.forEach((a) => map.set(a.id, a));
+    return Array.from(map.values());
+  }, [announcementsPage, extraAnnouncements]);
 
   const { data: assistantsData } = useQuery({
     queryKey: ['ws-assistants', workspaceTeacherId],
@@ -441,12 +565,25 @@ export function TeacherPortal({
     staleTime: 2 * 60 * 1000,
   });
 
-  const { data: exams = [] } = useQuery({
+  const { data: examsPage = [] } = useQuery({
     queryKey: ['ws-exams', workspaceTeacherId],
-    queryFn: () => fetchExams(workspaceTeacherId),
+    queryFn: async () => {
+      const page = await fetchExamsPage(workspaceTeacherId, null, 25);
+      setExamsCursor(page.lastVisible);
+      setHasMoreExams(page.hasMore);
+      setExtraExams([]);
+      return page.items;
+    },
     enabled: tab === 'academics',
     staleTime: 2 * 60 * 1000,
   });
+
+  const exams = useMemo(() => {
+    const map = new Map<string, ExamResult>();
+    examsPage.forEach((e) => map.set(e.id, e));
+    extraExams.forEach((e) => map.set(e.id, e));
+    return Array.from(map.values());
+  }, [examsPage, extraExams]);
 
   const { data: schedules = [] } = useQuery({
     queryKey: ['ws-schedules', workspaceTeacherId],
@@ -462,12 +599,25 @@ export function TeacherPortal({
     staleTime: 2 * 60 * 1000,
   });
 
-  const { data: expenses = [] } = useQuery({
+  const { data: expensesPage = [] } = useQuery({
     queryKey: ['ws-expenses', workspaceTeacherId, monthKey],
-    queryFn: () => fetchTeacherExpenses(workspaceTeacherId, monthKey),
+    queryFn: async () => {
+      const page = await fetchTeacherExpensesPage(workspaceTeacherId, monthKey, null, 25);
+      setExpCursor(page.lastVisible);
+      setHasMoreExp(page.hasMore);
+      setExtraExpenses([]);
+      return page.items;
+    },
     enabled: tab === 'finance' && canViewFinance,
     staleTime: 2 * 60 * 1000,
   });
+
+  const expenses = useMemo(() => {
+    const map = new Map<string, TeacherExpense>();
+    expensesPage.forEach((e) => map.set(e.id, e));
+    extraExpenses.forEach((e) => map.set(e.id, e));
+    return Array.from(map.values());
+  }, [expensesPage, extraExpenses]);
 
   const { data: myTickets = [] } = useQuery({
     queryKey: ['ws-my-tickets', profile.userId],
@@ -502,21 +652,6 @@ export function TeacherPortal({
   const remainingDue = Math.max(0, totalExpected - totalCollected);
   const collectionPct =
     totalExpected > 0 ? Math.min(100, Math.round((totalCollected * 100) / totalExpected)) : 0;
-
-  const groupChartData = useMemo(() => {
-    return groups.slice(0, 6).map((g) => {
-      const members = allLoadedStudents.filter((s) => s.groupName === g);
-      const present = members.filter((s) => {
-        const st = attendanceSession.entries[s.id]?.status;
-        return st === 'PRESENT' || st === 'LATE';
-      }).length;
-      return {
-        name: g.length > 14 ? `${g.slice(0, 14)}…` : g,
-        present,
-        total: members.length,
-      };
-    });
-  }, [groups, allLoadedStudents, attendanceSession]);
 
   const handleLoadMoreStudents = async () => {
     if (!lastVisibleDoc) return;
@@ -563,14 +698,41 @@ export function TeacherPortal({
       : `تم تسجيل حضور ${stu.fullName} بنجاح`;
   };
 
-  const navItems: { id: PortalTab; label: string; icon: React.ReactNode; visible: boolean; lockedTier?: string; lockMeta?: { key: keyof PlanFeatures; title: string; desc: string; tier: string } }[] = [
+  const assistantsLocked =
+    !isOwnerInspecting &&
+    Boolean(planUsage.usage) &&
+    planUsage.usage!.maxAssistants === 0 &&
+    (planUsage.usage!.assistants ?? 0) === 0;
+
+  const navItems: {
+    id: PortalTab;
+    label: string;
+    icon: React.ReactNode;
+    visible: boolean;
+    lockedTier?: string;
+    lockedLimitKind?: 'assistants';
+    lockMeta?: { key: keyof PlanFeatures; title: string; desc: string; tier: string };
+  }[] = [
     { id: 'dashboard', label: 'لوحة التحكم', icon: <LayoutDashboard className="w-4 h-4" />, visible: true },
     { id: 'students', label: 'الطلاب والمجموعات', icon: <Users className="w-4 h-4" />, visible: true },
     { id: 'attendance', label: 'كشف الحضور السريع', icon: <UserCheck className="w-4 h-4" />, visible: true },
     { id: 'subscriptions', label: 'الاشتراكات والمدفوعات', icon: <CreditCard className="w-4 h-4" />, visible: canManageSubscriptions },
-    { id: 'assistants', label: 'إدارة المساعدين', icon: <Shield className="w-4 h-4" />, visible: canManageAssistants },
+    {
+      id: 'assistants',
+      label: 'إدارة المساعدين',
+      icon: <Shield className="w-4 h-4" />,
+      visible: canManageAssistants,
+      lockedTier: assistantsLocked ? 'Pro' : undefined,
+      lockedLimitKind: assistantsLocked ? 'assistants' : undefined,
+    },
     { id: 'announcements', label: 'رسائل المجموعات', icon: <Megaphone className="w-4 h-4" />, visible: canSendGroupMessages },
-    { id: 'academics', label: 'الامتحانات والجدول', icon: <GraduationCap className="w-4 h-4" />, visible: true },
+    {
+      id: 'academics',
+      label: 'الامتحانات والجدول',
+      icon: <GraduationCap className="w-4 h-4" />,
+      visible: true,
+      lockedTier: !isOwnerInspecting && !hasFeature('examsModule') ? 'Plus' : undefined,
+    },
     {
       id: 'finance',
       label: 'المصروفات والأرباح',
@@ -602,6 +764,11 @@ export function TeacherPortal({
   };
 
   const selectNavItem = (item: (typeof navItems)[number]) => {
+    if (item.lockedLimitKind === 'assistants') {
+      setUpgradeReason({ kind: 'assistants', max: 0 });
+      setDrawerOpen(false);
+      return;
+    }
     if (item.lockMeta && !requireFeature(item.lockMeta.key, item.lockMeta.title, item.lockMeta.desc, item.lockMeta.tier)) {
       setDrawerOpen(false);
       return;
@@ -610,7 +777,6 @@ export function TeacherPortal({
     setDrawerOpen(false);
   };
 
-  const railExpanded = sidebarPinned || railHover;
 
   /** Shared sidebar content. `expanded` = labels visible; `isDrawer` = mobile overlay (no pin button, 44px targets). */
   const renderSidebarBody = (expanded: boolean, isDrawer: boolean) => (
@@ -634,21 +800,6 @@ export function TeacherPortal({
               className="min-w-11 min-h-11 flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-[#1B2836] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 cursor-pointer"
             >
               <CloseIcon className="w-5 h-5" />
-            </button>
-          ) : expanded ? (
-            <button
-              type="button"
-              onClick={toggleSidebarPin}
-              title={sidebarPinned ? 'طي القائمة' : 'تثبيت القائمة'}
-              aria-label={sidebarPinned ? 'طي القائمة' : 'تثبيت القائمة'}
-              aria-pressed={sidebarPinned}
-              className={`min-w-9 min-h-9 flex items-center justify-center rounded-lg transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 cursor-pointer ${
-                sidebarPinned
-                  ? 'bg-[#ECFDF5] text-[#047857] dark:bg-[#10B981]/15 dark:text-[#34D399]'
-                  : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-[#1B2836]'
-              }`}
-            >
-              {sidebarPinned ? <PinOff className="w-4 h-4" /> : <Pin className="w-4 h-4" />}
             </button>
           ) : null}
         </div>
@@ -735,6 +886,42 @@ export function TeacherPortal({
   );
 
 
+  const quickActions = (
+    <>
+      {canManageStudents ? (
+        <button
+          onClick={() => void openAddStudent()}
+          className="min-h-10 px-3 py-2 rounded-xl bg-[#10B981] hover:bg-[#059669] text-white text-xs font-bold flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 cursor-pointer"
+        >
+          <Plus className="w-4 h-4" />
+          <span className="hidden sm:inline">إضافة طالب</span>
+        </button>
+      ) : null}
+      {canScanQr ? (
+        <button
+          onClick={() => {
+            if (requireFeature('qrAttendance', 'تسجيل الحضور والانصراف بالـ QR', 'مسح كود QR بالكاميرا لتسجيل حضور وانصراف الطلاب تلقائياً متاح في باقة Pro وما فوق.', 'Pro')) {
+              setShowQrModal(true);
+            }
+          }}
+          className="min-h-10 px-3 py-2 rounded-xl bg-[#ECFDF5] dark:bg-[#10B981]/15 text-[#10B981] dark:text-[#34D399] text-xs font-bold flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 cursor-pointer"
+        >
+          {hasFeature('qrAttendance') ? (
+            <>
+              <QrCode className="w-4 h-4" />
+              <span className="hidden sm:inline">مسح QR</span>
+            </>
+          ) : (
+            <>
+              <span className="hidden sm:inline">مسح QR</span>
+              <TierLockPill tier="Pro" />
+            </>
+          )}
+        </button>
+      ) : null}
+    </>
+  );
+
   // Rules already refuse writes for a suspended workspace; say so instead of letting each save fail.
   // Lifts by itself on reactivation through the workspace listener in usePlanUsage.
   if (!isOwnerInspecting && planUsage.usage?.subscriptionStatus === 'suspended') {
@@ -777,24 +964,8 @@ export function TeacherPortal({
         {renderSidebarBody(true, true)}
       </aside>
 
-      {/* Desktop expanding floating rail */}
-      <aside
-        aria-label="القائمة الرئيسية"
-        onMouseEnter={() => setRailHover(true)}
-        onMouseLeave={() => setRailHover(false)}
-        className={`no-print hidden lg:flex fixed top-3 bottom-3 start-3 z-40 flex-col justify-between rounded-2xl border border-slate-200 dark:border-[#243447] bg-white/90 dark:bg-[#131D27]/90 backdrop-blur-md shadow-lg overflow-x-hidden overflow-y-auto p-3 transition-[width] duration-200 ease-out ${
-          railExpanded ? 'w-64' : 'w-[72px]'
-        }`}
-      >
-        {renderSidebarBody(railExpanded, false)}
-      </aside>
-
       {/* Main Column */}
-      <div
-        className={`flex-1 flex flex-col min-w-0 overflow-y-auto overflow-x-hidden transition-[margin] duration-200 ${
-          sidebarPinned ? 'lg:ms-[280px]' : 'lg:ms-[96px]'
-        }`}
-      >
+      <div className="flex-1 flex flex-col min-w-0 overflow-y-auto overflow-x-hidden">
         {isOwnerInspecting && onExitInspection ? (
           <div className="no-print bg-amber-100 dark:bg-[#3B2B0C] text-amber-900 dark:text-amber-200 px-5 py-2.5 flex items-center justify-between text-xs font-bold border-b border-amber-300 dark:border-amber-800">
             <span>وضع الدعم الفني للمالك — تشاهد الآن مساحة: {withTitle(workspaceTeacherName)}</span>
@@ -809,51 +980,44 @@ export function TeacherPortal({
         ) : null}
 
         {/* Top Navbar */}
-        <header className="no-print min-h-16 py-2 flex-wrap sm:flex-nowrap shrink-0 sticky top-0 z-30 bg-white dark:bg-[#131D27] border-b border-slate-200 dark:border-[#243447] px-5 flex items-center justify-between gap-3">
-          <button
-            type="button"
-            onClick={() => setDrawerOpen(true)}
-            aria-label="فتح القائمة"
-            className="lg:hidden min-w-11 min-h-11 flex items-center justify-center rounded-xl border border-slate-200 dark:border-[#243447] text-slate-700 dark:text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 cursor-pointer"
-          >
-            <MenuIcon className="w-5 h-5" />
-          </button>
-          <img src="/icon-192.png" alt="NexoraEDU" className="lg:hidden w-8 h-8 rounded-lg shrink-0" />
-          <div className="relative order-last basis-full sm:order-none sm:basis-auto flex-1 max-w-md">
+        <header className="no-print shrink-0 sticky top-0 z-30 bg-white dark:bg-[#131D27] border-b border-slate-200 dark:border-[#243447] px-3 sm:px-5">
+          <div className="min-h-16 py-2 flex flex-wrap md:flex-nowrap items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => setDrawerOpen(true)}
+              aria-label="فتح القائمة"
+              className="lg:hidden min-w-11 min-h-11 flex items-center justify-center rounded-xl border border-slate-200 dark:border-[#243447] cursor-pointer"
+            >
+              <MenuIcon className="w-5 h-5" />
+            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              <img src="/icon-192.png" alt="NexoraEDU" className="w-9 h-9 rounded-xl" />
+              <div className="hidden xl:block leading-tight">
+                <div className="font-black text-lg text-[#10B981]">NexoraEDU</div>
+                <div className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+                  لوحة الإحصائيات المتقدمة
+                  <span className="px-1.5 rounded bg-[#10B981]/10 text-[#047857] dark:text-[#34D399] font-black">v3.2</span>
+                </div>
+              </div>
+            </div>
+          <div className="relative order-last basis-full md:order-none md:basis-auto flex-1 md:max-w-md">
             <Search className="w-4 h-4 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
+                ref={searchRef}
               type="text"
               value={searchText}
-              onChange={(e) => setSearchText(e.target.value)}
-              placeholder="ابحث عن طالب، مجموعة، أو كود STU-..."
+              onChange={(e) => {
+                  setSearchText(e.target.value);
+                  if (e.target.value && tab === 'dashboard') setTab('students');
+                }}
+              placeholder="البحث عن طالب أو مجموعة أو كود... (Ctrl+K)"
               aria-label="ابحث عن طالب أو مجموعة أو كود"
               className="w-full ps-9 pe-3 py-2 rounded-xl border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#1B2836] text-base sm:text-xs outline-none focus:border-[#10B981] focus-visible:ring-2 focus-visible:ring-[#10B981]/50"
             />
           </div>
 
-          <div className="flex items-center gap-2">
-            {canManageStudents ? (
-              <button
-                onClick={() => void openAddStudent()}
-                className="min-h-10 px-3 py-2 rounded-xl bg-[#10B981] hover:bg-[#059669] text-white text-xs font-bold flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 cursor-pointer"
-              >
-                <Plus className="w-4 h-4" />
-                <span className="hidden sm:inline">إضافة طالب</span>
-              </button>
-            ) : null}
-            {canScanQr ? (
-              <button
-                onClick={() => {
-                  if (requireFeature('qrAttendance', 'تسجيل الحضور والانصراف بالـ QR', 'مسح كود QR بالكاميرا لتسجيل حضور وانصراف الطلاب تلقائياً متاح في باقة Pro وما فوق.', 'Pro')) {
-                    setShowQrModal(true);
-                  }
-                }}
-                className="min-h-10 px-3 py-2 rounded-xl bg-[#ECFDF5] dark:bg-[#10B981]/15 text-[#10B981] dark:text-[#34D399] text-xs font-bold flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 cursor-pointer"
-              >
-                {hasFeature('qrAttendance') ? <QrCode className="w-4 h-4" /> : <Lock className="w-3.5 h-3.5 text-amber-500" />}
-                <span className="hidden sm:inline">مسح QR</span>
-              </button>
-            ) : null}
+            <div className="flex items-center gap-1.5 sm:gap-2 ms-auto md:ms-0">
+              <div className="flex items-center gap-1.5 lg:hidden">{quickActions}</div>
             {!isOwnerInspecting ? (
               <NotificationsInbox
                 uid={profile.userId}
@@ -881,10 +1045,99 @@ export function TeacherPortal({
             >
               {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
-            <div className="hidden lg:flex flex-col text-end ps-2 border-s border-slate-200 dark:border-[#243447]">
-              <span className="text-xs font-black">{withTitle(workspaceTeacherName)}</span>
-              <span className="text-[10px] text-slate-500 dark:text-slate-400">{workspaceSubject || 'منصة NexoraEDU'}</span>
+              <div className="hidden lg:flex items-center gap-2 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-[#243447]">
+                <span className="w-2 h-2 rounded-full bg-[#10B981]" />
+                <div className="flex flex-col leading-tight">
+                  <span className="text-xs font-black whitespace-nowrap">{withTitle(workspaceTeacherName)}</span>
+                  <span className="text-[10px] text-slate-500 dark:text-slate-400">{workspaceSubject || 'منصة NexoraEDU'}</span>
+                </div>
+              </div>
             </div>
+          </div>
+
+          <div className="hidden lg:flex items-center justify-between gap-3 border-t border-slate-100 dark:border-[#243447] py-2">
+            <nav aria-label="التنقل الرئيسي" className="flex flex-wrap items-center gap-1">
+              {TOP_TABS.map(([id, label]) => {
+                const item = navItems.find((n) => n.id === id);
+                if (!item?.visible) return null;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => selectNavItem(item)}
+                    aria-current={tab === id ? 'page' : undefined}
+                    className={`min-h-10 px-2.5 xl:px-3.5 rounded-xl border text-xs xl:text-sm font-bold flex items-center gap-1.5 cursor-pointer ${
+                      tab === id
+                        ? 'bg-[#ECFDF5] border-[#10B981]/30 text-[#047857] dark:bg-[#10B981]/15 dark:text-[#34D399]'
+                        : 'border-transparent text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#1B2836]'
+                    }`}
+                  >
+                    <span className="hidden xl:inline-flex">{item.icon}</span>
+                    <span>{label}</span>
+                    {item.lockedTier ? <Lock className="w-3 h-3 text-amber-500" /> : null}
+                  </button>
+                );
+              })}
+              <div className="relative">
+                <button
+                  type="button"
+                  aria-expanded={topMoreOpen}
+                  onClick={() => setTopMoreOpen((o) => !o)}
+                  className={`min-h-10 px-3 rounded-xl text-xs xl:text-sm font-bold flex items-center gap-1.5 cursor-pointer ${
+                    TOP_TABS.some(([id]) => id === tab)
+                      ? 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#1B2836]'
+                      : 'bg-[#ECFDF5] text-[#047857] dark:bg-[#10B981]/15 dark:text-[#34D399]'
+                  }`}
+                >
+                  <LayoutGrid className="w-4 h-4" />
+                  المزيد
+                </button>
+                {topMoreOpen ? (
+                  <>
+                    <div className="fixed inset-0 z-30" onClick={() => setTopMoreOpen(false)} aria-hidden="true" />
+                    <div className="absolute end-0 top-full mt-2 z-40 w-64 max-h-[70vh] overflow-y-auto p-2 rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] shadow-xl space-y-1">
+                      {navItems
+                        .filter((n) => n.visible && !TOP_TABS.some(([id]) => id === n.id))
+                        .map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => {
+                              setTopMoreOpen(false);
+                              selectNavItem(item);
+                            }}
+                            className="w-full min-h-11 px-3 rounded-xl text-sm font-bold flex items-center gap-2 hover:bg-slate-100 dark:hover:bg-[#1B2836] cursor-pointer"
+                          >
+                            {item.icon}
+                            <span>{item.label}</span>
+                            {item.lockedTier ? <Lock className="w-3.5 h-3.5 text-amber-500 ms-auto" /> : null}
+                          </button>
+                        ))}
+                      <PlanUsageCard usage={planUsage.usage} showAssistants={canManageAssistants} />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTopMoreOpen(false);
+                          setInstallGuideOpen(true);
+                        }}
+                        className="w-full min-h-11 px-3 rounded-xl text-xs font-bold text-[#0E7490] dark:text-[#22D3EE] bg-[#06B6D4]/10 cursor-pointer"
+                      >
+                        تثبيت التطبيق والإشعارات
+                      </button>
+                      <button
+                        type="button"
+                        onClick={onLogout}
+                        className="w-full min-h-11 px-3 rounded-xl text-xs font-bold text-red-600 dark:text-red-400 flex items-center gap-2 hover:bg-red-50 dark:hover:bg-[#3D161E] cursor-pointer"
+                      >
+                        <LogOut className="w-4 h-4" />
+                        تسجيل الخروج
+                      </button>
+                    </div>
+                  </>
+                ) : null}
+              </div>
+            </nav>
+            <div className="flex items-center gap-2 shrink-0">{quickActions}</div>
           </div>
         </header>
 
@@ -973,65 +1226,26 @@ export function TeacherPortal({
                   </div>
                 );
               })()}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                <KpiCard title="إجمالي الطلاب" value={`${totalStudentsCount} طالب`} accent="teal" />
-                <KpiCard title="حضور اليوم" value={`${attendancePct}%`} sub={`${presentTodayCount} حاضر • ${absentTodayCount} غائب`} accent="emerald" />
-                <KpiCard title="تحصيل الشهر" value={formatCurrency(totalCollected)} sub={`المتبقي: ${formatCurrency(remainingDue)}`} accent="cyan" />
-                <KpiCard title="نسبة التحصيل" value={`${collectionPct}%`} sub={`${groups.length} مجموعات نشطة`} accent="amber" />
-              </div>
-
+              <TeacherDashboard
+                teacherId={workspaceTeacherId}
+                todaySession={attendanceSession}
+                isDark={isDark}
+                canAttendance={canScanQr}
+                canFinance={canManageSubscriptions}
+                showRevenueHistory={!isAssistant}
+                allowExport={() => requireFeature('financialReports', 'التقارير المالية وتصدير البيانات', 'تصدير تقارير الاشتراكات بصيغة Excel', 'Pro')}
+                canExams={isOwnerInspecting || hasFeature('examsModule')}
+                onNavigate={(target, group) => {
+                  // the dashboard speaks about today, so open the tabs on today too
+                  if (target === 'attendance') setDateKey(todayDateKey());
+                  if (target === 'subscriptions') setMonthKey(currentMonthKey());
+                  if (group) setSelectedGroup(group);
+                  setTab(target);
+                }}
+              />
               {!isOwnerInspecting && planUsage.usage?.planId === 'starter' && !hasFeature('hideAds') ? (
                 <AdBannerSlot placement="teacher_starter" />
               ) : null}
-
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-                <div className="lg:col-span-7 p-5 rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447]">
-                  <h2 className="font-bold text-sm mb-4">حضور اليوم حسب المجموعات</h2>
-                  <div className="h-64">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={groupChartData}>
-                        <CartesianGrid strokeDasharray="3 3" stroke={isDark ? '#243447' : '#E2E8F0'} />
-                        <XAxis dataKey="name" tick={chartAxisTick} />
-                        <YAxis tick={chartAxisTick} />
-                        <Tooltip {...chartTooltipProps} />
-                        <Bar dataKey="present" name="حاضر" fill="#10B981" radius={[8, 8, 0, 0]} />
-                        <Bar dataKey="total" name="إجمالي المجموعة" fill="#94A3B855" radius={[8, 8, 0, 0]} />
-                      </BarChart>
-                    </ResponsiveContainer>
-                  </div>
-                </div>
-
-                <div className="lg:col-span-5 p-5 rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] space-y-3">
-                  <h2 className="font-bold text-sm">مجموعات اليوم وإجراءات سريعة</h2>
-                  {groups.length === 0 ? (
-                    <p className="text-xs text-slate-400">أضف طلابك لتظهر المجموعات هنا.</p>
-                  ) : (
-                    groups.slice(0, 4).map((g) => {
-                      const count = allLoadedStudents.filter((s) => s.groupName === g).length;
-                      return (
-                        <div
-                          key={g}
-                          className="p-3.5 rounded-xl bg-slate-50 dark:bg-[#1B2836] border border-slate-200 dark:border-[#243447] flex items-center justify-between"
-                        >
-                          <div>
-                            <div className="font-bold text-sm">{g}</div>
-                            <div className="text-xs text-slate-400">{count} طالب</div>
-                          </div>
-                          <button
-                            onClick={() => {
-                              setSelectedGroup(g);
-                              setTab('attendance');
-                            }}
-                            className="px-3 py-1.5 rounded-lg bg-[#10B981] text-white text-xs font-bold"
-                          >
-                            تحضير
-                          </button>
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
-              </div>
             </div>
           ) : null}
 
@@ -1055,13 +1269,22 @@ export function TeacherPortal({
                   ))}
                 </div>
                 {canManageStudents ? (
-                  <button
-                    onClick={() => void openAddStudent()}
-                    className="px-4 py-2 rounded-xl bg-[#10B981] text-white text-xs font-bold flex items-center gap-1.5"
-                  >
-                    <UserPlus className="w-4 h-4" />
-                    <span>إضافة طالب جديد</span>
-                  </button>
+                  <div className="flex gap-2 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={() => setShowImport(true)}
+                      className="px-4 py-2 rounded-xl border border-[#10B981] text-[#047857] dark:text-[#34D399] text-xs font-bold"
+                    >
+                      استيراد من Excel
+                    </button>
+                    <button
+                      onClick={() => void openAddStudent()}
+                      className="px-4 py-2 rounded-xl bg-[#10B981] text-white text-xs font-bold flex items-center gap-1.5"
+                    >
+                      <UserPlus className="w-4 h-4" />
+                      <span>إضافة طالب جديد</span>
+                    </button>
+                  </div>
                 ) : null}
               </div>
 
@@ -1162,31 +1385,37 @@ export function TeacherPortal({
                         }}
                         className="min-h-10 px-3 py-2 rounded-xl bg-slate-100 dark:bg-[#1B2836] font-bold flex items-center gap-1.5"
                       >
-                        {hasFeature('qrAttendance') ? <Download className="w-3.5 h-3.5" /> : <Lock className="w-3 h-3 text-amber-500" />}
+                        {hasFeature('qrAttendance') ? (
+                          <Download className="w-3.5 h-3.5" />
+                        ) : (
+                          <TierLockPill tier="Pro" />
+                        )}
                         <span>QR</span>
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => void copyPortalLinkFor(stu)}
-                        className="min-h-10 px-3 py-2 rounded-xl bg-[#06B6D4]/15 text-[#0891B2] dark:text-[#22D3EE] font-bold flex items-center gap-1.5"
-                      >
-                        <Link2 className="w-3.5 h-3.5" />
-                        <span>رابط البوابة</span>
-                      </button>
+                      {canManageStudents && (
+                        <button
+                          type="button"
+                          onClick={() => void copyPortalLinkFor(stu)}
+                          className="min-h-10 px-3 py-2 rounded-xl bg-[#06B6D4]/15 text-[#0891B2] dark:text-[#22D3EE] font-bold flex items-center gap-1.5"
+                        >
+                          <Link2 className="w-3.5 h-3.5" />
+                          <span>رابط البوابة</span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => {
                           if (requireFeature('whatsappAlerts', 'رسائل وتنبيهات واتساب السريعة', 'إرسال الأكواد والتنبيهات وإيصالات الدفع بضغطة زر عبر واتساب متاح في باقة Pro وما فوق.', 'Pro')) {
                             openWhatsApp(
                               stu.guardianPhone || stu.phone,
-                              `أهلاً بك في NexoraEDU مع ${withTitle(workspaceTeacherName)}\nالطالب: ${stu.fullName}\nكود الطالب: ${stu.joinCode}\nكود ولي الأمر: ${stu.guardianCode || '-'}\nرابط بوت تليجرام: https://t.me/${TELEGRAM_BOT_USERNAME}?start=${stu.joinCode}`
+                              `أهلاً بك في NexoraEDU مع ${withTitle(workspaceTeacherName)}\nالطالب: ${stu.fullName}\nكود الطالب: ${stu.joinCode}\nكود ولي الأمر: ${stu.guardianCode || '-'}\nرابط بوت تليجرام: https://t.me/${TELEGRAM_BOT_USERNAME}?start=${stu.joinCode}\nالبوت سيطلب الكود ثم رقم الهاتف المسجّل. لا تشارك الكود مع أحد.`
                             );
                           }
                         }}
                         className="min-h-10 px-3 py-2 rounded-xl bg-[#22C55E] text-white font-bold flex items-center gap-1.5"
                       >
-                        {!hasFeature('whatsappAlerts') ? <Lock className="w-3 h-3" /> : null}
                         <span>واتساب</span>
+                        {!hasFeature('whatsappAlerts') ? <TierLockPill tier="Pro" /> : null}
                       </button>
                       {canManageStudents ? (
                         <>
@@ -1257,30 +1486,36 @@ export function TeacherPortal({
                               className="px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-[#1B2836] font-bold flex items-center gap-1"
                               title="تحميل بطاقة QR PNG"
                             >
-                              {hasFeature('qrAttendance') ? <Download className="w-3.5 h-3.5" /> : <Lock className="w-3 h-3 text-amber-500" />}
+                              {hasFeature('qrAttendance') ? (
+                                <Download className="w-3.5 h-3.5" />
+                              ) : (
+                                <TierLockPill tier="Pro" />
+                              )}
                               <span>QR</span>
                             </button>
-                            <button
-                              onClick={() => void copyPortalLinkFor(stu)}
-                              className="px-2.5 py-1.5 rounded-lg bg-[#06B6D4]/15 text-[#0891B2] dark:text-[#22D3EE] font-bold flex items-center gap-1"
-                              title="رابط بوابة الطالب / ولي الأمر"
-                            >
-                              <Link2 className="w-3.5 h-3.5" />
-                              <span>نسخ رابط بوابة الطالب / ولي الأمر</span>
-                            </button>
+                            {canManageStudents && (
+                              <button
+                                onClick={() => void copyPortalLinkFor(stu)}
+                                className="px-2.5 py-1.5 rounded-lg bg-[#06B6D4]/15 text-[#0891B2] dark:text-[#22D3EE] font-bold flex items-center gap-1"
+                                title="رابط بوابة الطالب / ولي الأمر"
+                              >
+                                <Link2 className="w-3.5 h-3.5" />
+                                <span>نسخ رابط بوابة الطالب / ولي الأمر</span>
+                              </button>
+                            )}
                             <button
                               onClick={() => {
                                 if (requireFeature('whatsappAlerts', 'رسائل وتنبيهات واتساب السريعة', 'إرسال الأكواد والتنبيهات وإيصالات الدفع بضغطة زر عبر واتساب متاح في باقة Pro وما فوق.', 'Pro')) {
                                   openWhatsApp(
                                     stu.guardianPhone || stu.phone,
-                                    `أهلاً بك في NexoraEDU مع ${withTitle(workspaceTeacherName)}\nالطالب: ${stu.fullName}\nكود الطالب: ${stu.joinCode}\nكود ولي الأمر: ${stu.guardianCode || '-'}\nرابط بوت تليجرام: https://t.me/${TELEGRAM_BOT_USERNAME}?start=${stu.joinCode}`
+                                    `أهلاً بك في NexoraEDU مع ${withTitle(workspaceTeacherName)}\nالطالب: ${stu.fullName}\nكود الطالب: ${stu.joinCode}\nكود ولي الأمر: ${stu.guardianCode || '-'}\nرابط بوت تليجرام: https://t.me/${TELEGRAM_BOT_USERNAME}?start=${stu.joinCode}\nالبوت سيطلب الكود ثم رقم الهاتف المسجّل. لا تشارك الكود مع أحد.`
                                   );
                                 }
                               }}
                               className="px-2.5 py-1.5 rounded-lg bg-[#22C55E] text-white font-bold flex items-center gap-1"
                             >
-                              {!hasFeature('whatsappAlerts') ? <Lock className="w-3 h-3" /> : null}
                               <span>واتساب + تليجرام</span>
+                              {!hasFeature('whatsappAlerts') ? <TierLockPill tier="Pro" /> : null}
                             </button>
                             {canManageStudents ? (
                               <>
@@ -1355,7 +1590,41 @@ export function TeacherPortal({
                   </span>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  {canScanQr && filteredStudents.length > 0 ? (
+                    <button
+                      type="button"
+                      disabled={bulkBusy}
+                      onClick={async () => {
+                        setBulkBusy(true);
+                        try {
+                          const res = await recordBulkAttendanceBatch({
+                            teacherId: workspaceTeacherId,
+                            students: filteredStudents,
+                            dateKey,
+                            status: 'PRESENT',
+                            recordedByUid: profile.userId,
+                            recordedByRole: isOwnerInspecting
+                              ? 'PLATFORM_OWNER'
+                              : isAssistant
+                              ? 'ASSISTANT'
+                              : 'TEACHER',
+                            existingSession: attendanceSession,
+                          });
+                          showToast(
+                            res.updated > 0
+                              ? `تم تحضير ${res.updated} طالب دفعة واحدة (${res.skipped} مسجل مسبقاً)`
+                              : 'جميع الطلاب المعروضين مسجّل حضورهم بالفعل'
+                          );
+                        } finally {
+                          setBulkBusy(false);
+                        }
+                      }}
+                      className="px-3.5 py-2 rounded-xl bg-emerald-50 dark:bg-[#0B352A] text-emerald-700 dark:text-emerald-300 text-xs font-bold border border-emerald-200 dark:border-emerald-800/50 disabled:opacity-50 cursor-pointer"
+                    >
+                      {bulkBusy ? 'جارٍ الحفظ...' : 'حضور جماعي (الكل حاضر)'}
+                    </button>
+                  ) : null}
                   {canScanQr ? (
                     <button
                       onClick={() => {
@@ -1365,8 +1634,9 @@ export function TeacherPortal({
                       }}
                       className="px-3.5 py-2 rounded-xl bg-[#10B981] text-white text-xs font-bold flex items-center gap-1.5"
                     >
-                      {hasFeature('qrAttendance') ? <QrCode className="w-4 h-4" /> : <Lock className="w-3.5 h-3.5" />}
+                      {hasFeature('qrAttendance') ? <QrCode className="w-4 h-4" /> : null}
                       <span>قراءة QR بالكاميرا</span>
+                      {!hasFeature('qrAttendance') ? <TierLockPill tier="Pro" /> : null}
                     </button>
                   ) : null}
                   <button
@@ -1494,8 +1764,8 @@ export function TeacherPortal({
                             className="px-3 py-1.5 rounded-xl text-xs font-bold bg-[#22C55E] text-white flex items-center gap-1"
                             title="إرسال تنبيه غياب لولي الأمر عبر واتساب"
                           >
-                            {!hasFeature('whatsappAlerts') ? <Lock className="w-3 h-3" /> : null}
                             <span>تنبيه غياب واتساب</span>
+                            {!hasFeature('whatsappAlerts') ? <TierLockPill tier="Pro" /> : null}
                           </button>
                         ) : null}
                       </div>
@@ -1557,8 +1827,8 @@ export function TeacherPortal({
                       }}
                       className="flex-1 py-2 rounded-xl border border-slate-200 dark:border-[#243447] text-xs font-bold flex items-center justify-center gap-1"
                     >
-                      {!hasFeature('financialReports') ? <Lock className="w-3 h-3 text-amber-500" /> : null}
                       <span>تصدير Excel</span>
+                      {!hasFeature('financialReports') ? <TierLockPill tier="Pro" /> : null}
                     </button>
                     <button
                       onClick={() => {
@@ -1568,8 +1838,8 @@ export function TeacherPortal({
                       }}
                       className="flex-1 py-2 rounded-xl border border-slate-200 dark:border-[#243447] text-xs font-bold flex items-center justify-center gap-1"
                     >
-                      {!hasFeature('financialReports') ? <Lock className="w-3 h-3 text-amber-500" /> : null}
                       <span>طباعة / PDF</span>
+                      {!hasFeature('financialReports') ? <TierLockPill tier="Pro" /> : null}
                     </button>
                   </div>
                 </div>
@@ -1683,8 +1953,8 @@ export function TeacherPortal({
                             }}
                             className="px-3 py-2 rounded-xl bg-[#22C55E] text-white text-xs font-bold flex items-center gap-1"
                           >
-                            {!hasFeature('whatsappAlerts') ? <Lock className="w-3 h-3" /> : null}
                             <span>تذكير واتساب</span>
+                            {!hasFeature('whatsappAlerts') ? <TierLockPill tier="Pro" /> : null}
                           </button>
                         ) : (
                           <button
@@ -1698,8 +1968,8 @@ export function TeacherPortal({
                             }}
                             className="px-3 py-2 rounded-xl bg-[#22C55E] text-white text-xs font-bold flex items-center gap-1"
                           >
-                            {!hasFeature('whatsappAlerts') ? <Lock className="w-3 h-3" /> : null}
                             <span>إيصال واتساب</span>
+                            {!hasFeature('whatsappAlerts') ? <TierLockPill tier="Pro" /> : null}
                           </button>
                         )}
                         <button
@@ -1712,6 +1982,21 @@ export function TeacherPortal({
                     </div>
                   );
                 })}
+                {hasMoreSubs ? (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (!subsCursor) return;
+                      const page = await fetchMonthSubscriptionsPage(workspaceTeacherId, monthKey, subsCursor, 25);
+                      setExtraSubs((prev) => [...prev, ...page.items]);
+                      setSubsCursor(page.lastVisible);
+                      setHasMoreSubs(page.hasMore);
+                    }}
+                    className="w-full py-2.5 rounded-xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] text-xs font-bold text-[#10B981] cursor-pointer"
+                  >
+                    تحميل المزيد من سجلات الشهر
+                  </button>
+                ) : null}
               </div>
               )}
             </div>
@@ -1754,6 +2039,14 @@ export function TeacherPortal({
               groups={groups}
               students={allLoadedStudents}
               announcements={announcements}
+              hasMore={hasMoreAnn}
+              onLoadMore={async () => {
+                if (!annCursor) return;
+                const page = await fetchAnnouncementsPage(workspaceTeacherId, annCursor, 25);
+                setExtraAnnouncements((prev) => [...prev, ...page.items]);
+                setAnnCursor(page.lastVisible);
+                setHasMoreAnn(page.hasMore);
+              }}
               onSent={() => {
                 qc.invalidateQueries({ queryKey: ['ws-announcements'] });
                 showToast('تم إرسال الإعلان للطلاب وأولياء الأمور');
@@ -1772,6 +2065,14 @@ export function TeacherPortal({
               canEdit={canManageStudents}
               examsEnabled={hasFeature('examsModule')}
               whatsappEnabled={hasFeature('whatsappAlerts')}
+              hasMoreExams={hasMoreExams}
+              onLoadMoreExams={async () => {
+                if (!examsCursor) return;
+                const page = await fetchExamsPage(workspaceTeacherId, examsCursor, 25);
+                setExtraExams((prev) => [...prev, ...page.items]);
+                setExamsCursor(page.lastVisible);
+                setHasMoreExams(page.hasMore);
+              }}
               onLockedExams={() =>
                 requireFeature(
                   'examsModule',
@@ -1800,6 +2101,14 @@ export function TeacherPortal({
                 monthKey={monthKey}
                 totalCollected={totalCollected}
                 expenses={expenses}
+                hasMore={hasMoreExp}
+                onLoadMore={async () => {
+                  if (!expCursor) return;
+                  const page = await fetchTeacherExpensesPage(workspaceTeacherId, monthKey, expCursor, 25);
+                  setExtraExpenses((prev) => [...prev, ...page.items]);
+                  setExpCursor(page.lastVisible);
+                  setHasMoreExp(page.hasMore);
+                }}
                 onRefresh={() => qc.invalidateQueries({ queryKey: ['ws-expenses'] })}
               />
             ) : (
@@ -1899,6 +2208,11 @@ export function TeacherPortal({
                         <button
                           key={item.id}
                           onClick={() => {
+                            if (item.lockedLimitKind === 'assistants') {
+                              setUpgradeReason({ kind: 'assistants', max: 0 });
+                              setMoreOpen(false);
+                              return;
+                            }
                             if (
                               item.lockMeta &&
                               !requireFeature(
@@ -1920,7 +2234,9 @@ export function TeacherPortal({
                           }`}
                         >
                           {item.lockedTier ? (
-                            <Lock className="w-3.5 h-3.5 text-amber-500 absolute top-2.5 end-2.5" />
+                            <span className="absolute top-2 end-2">
+                              <TierLockPill tier={item.lockedTier} />
+                            </span>
                           ) : null}
                           <span className="[&>svg]:w-6 [&>svg]:h-6">{item.icon}</span>
                           <span className="text-center leading-tight px-1">{item.label}</span>
@@ -1984,6 +2300,8 @@ export function TeacherPortal({
         />
       ) : null}
 
+      {showImport ? <StudentImportModal onImport={importStudents} onClose={() => setShowImport(false)} /> : null}
+
       {studentFormTarget !== undefined ? (
         <StudentFormModal
           initialStudent={studentFormTarget}
@@ -1996,18 +2314,27 @@ export function TeacherPortal({
                 return;
               }
             }
-            await createOrUpdateStudent({
+            const nextGroups = new Set(groups);
+            if (data.groupName.trim()) nextGroups.add(data.groupName.trim());
+            const saved = await createOrUpdateStudent({
               teacherId: workspaceTeacherId,
               teacherName: workspaceTeacherName,
               subject: workspaceSubject || undefined,
               cryptoKey,
               existing: studentFormTarget,
               ...data,
+              nextGroupsCount: nextGroups.size,
             });
+            if (!saved) {
+              showToast('لا توجد تغييرات لحفظها');
+              return;
+            }
             await Promise.all([
               qc.invalidateQueries({ queryKey: ['ws-students-p1'] }),
               qc.invalidateQueries({ queryKey: ['ws-summary'] }),
               qc.invalidateQueries({ queryKey: ['ws-agg'] }),
+              qc.invalidateQueries({ queryKey: ['dash-students'] }),
+              qc.invalidateQueries({ queryKey: ['dash-subs'] }),
               planUsage.invalidate(),
             ]);
             showToast(studentFormTarget ? 'تم تحديث بيانات الطالب' : 'تمت إضافة الطالب وتوليد الأكواد');
@@ -2034,7 +2361,7 @@ export function TeacherPortal({
           existing={paymentTarget.sub}
           monthKey={monthKey}
           onSave={async (paidAmount, method, notes) => {
-            await saveSubscriptionPayment({
+            const saved = await saveSubscriptionPayment({
               teacherId: workspaceTeacherId,
               student: paymentTarget.student,
               monthKey,
@@ -2043,10 +2370,16 @@ export function TeacherPortal({
               notes,
               existing: paymentTarget.sub,
             });
+            if (!saved) {
+              showToast('لم تتغير بيانات الدفع');
+              return;
+            }
             await Promise.all([
               qc.invalidateQueries({ queryKey: ['ws-subs'] }),
               qc.invalidateQueries({ queryKey: ['ws-summary'] }),
               qc.invalidateQueries({ queryKey: ['ws-agg'] }),
+              qc.invalidateQueries({ queryKey: ['dash-students'] }),
+              qc.invalidateQueries({ queryKey: ['dash-subs'] }),
             ]);
             showToast('تم حفظ الدفع بنجاح');
           }}
@@ -2069,6 +2402,8 @@ export function TeacherPortal({
                 qc.invalidateQueries({ queryKey: ['ws-students-p1'] }),
                 qc.invalidateQueries({ queryKey: ['ws-summary'] }),
                 qc.invalidateQueries({ queryKey: ['ws-agg'] }),
+                qc.invalidateQueries({ queryKey: ['dash-students'] }),
+                qc.invalidateQueries({ queryKey: ['dash-subs'] }),
               ]);
               void planUsage.invalidate();
               setDeleteStudentTarget(null);
@@ -2319,14 +2654,14 @@ function AssistantsSection({
                   setTempPassword(e.target.value);
                   setFormError(null);
                 }}
-                placeholder="6 أحرف على الأقل"
+                placeholder={'‏6 أحرف على الأقل'}
                 className="w-full pe-10 ps-3 py-2 rounded-xl border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#1B2836] text-base sm:text-xs text-left outline-none focus:border-[#10B981] focus-visible:ring-2 focus-visible:ring-[#10B981]/50"
               />
               <button
                 type="button"
                 onClick={() => setShowPw((v) => !v)}
                 aria-label={showPw ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'}
-                className="absolute end-1.5 top-1/2 -translate-y-1/2 min-w-9 min-h-9 flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-700 dark:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 cursor-pointer"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 min-w-9 min-h-9 flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-700 dark:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 cursor-pointer"
                 title={showPw ? 'إخفاء' : 'إظهار'}
               >
                 {showPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -2544,6 +2879,8 @@ function AnnouncementsSection({
   groups,
   students,
   announcements,
+  hasMore,
+  onLoadMore,
   onSent,
 }: {
   teacherId: string;
@@ -2553,6 +2890,8 @@ function AnnouncementsSection({
   groups: string[];
   students: Student[];
   announcements: { id: string; groupName: string; title: string; body: string; senderName: string }[];
+  hasMore?: boolean;
+  onLoadMore?: () => void;
   onSent: () => void;
 }) {
   const [groupName, setGroupName] = useState('الكل');
@@ -2631,6 +2970,15 @@ function AnnouncementsSection({
             <p className="text-xs text-slate-600 dark:text-slate-300 mt-1">{a.body}</p>
           </div>
         ))}
+        {hasMore && onLoadMore ? (
+          <button
+            type="button"
+            onClick={onLoadMore}
+            className="w-full py-2.5 rounded-xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] text-xs font-bold text-[#10B981] cursor-pointer"
+          >
+            تحميل المزيد من الرسائل
+          </button>
+        ) : null}
       </div>
     </div>
   );
@@ -2645,6 +2993,8 @@ function AcademicsSection({
   canEdit,
   examsEnabled,
   whatsappEnabled,
+  hasMoreExams,
+  onLoadMoreExams,
   onLockedExams,
   onLockedWhatsapp,
   onRefresh,
@@ -2657,6 +3007,8 @@ function AcademicsSection({
   canEdit: boolean;
   examsEnabled: boolean;
   whatsappEnabled: boolean;
+  hasMoreExams?: boolean;
+  onLoadMoreExams?: () => void;
   onLockedExams: () => void;
   onLockedWhatsapp: () => void;
   onRefresh: () => void;
@@ -2797,14 +3149,23 @@ function AcademicsSection({
                       }}
                       className="px-2 py-1 rounded-lg bg-[#22C55E] text-white font-bold flex items-center gap-1"
                     >
-                      {!whatsappEnabled ? <Lock className="w-2.5 h-2.5" /> : null}
                       <span>واتساب</span>
+                      {!whatsappEnabled ? <TierLockPill tier="Pro" /> : null}
                     </button>
                   );
                 })()}
               </div>
             </div>
           ))}
+          {hasMoreExams && onLoadMoreExams ? (
+            <button
+              type="button"
+              onClick={onLoadMoreExams}
+              className="w-full py-2 rounded-xl border border-slate-200 dark:border-[#243447] text-xs font-bold text-[#10B981] cursor-pointer"
+            >
+              تحميل المزيد
+            </button>
+          ) : null}
         </div>
       </div>
 
@@ -2857,12 +3218,16 @@ function FinanceSection({
   monthKey,
   totalCollected,
   expenses,
+  hasMore,
+  onLoadMore,
   onRefresh,
 }: {
   teacherId: string;
   monthKey: string;
   totalCollected: number;
   expenses: TeacherExpense[];
+  hasMore?: boolean;
+  onLoadMore?: () => void;
   onRefresh: () => void;
 }) {
   const [title, setTitle] = useState('');
@@ -2960,6 +3325,15 @@ function FinanceSection({
               </div>
             </div>
           ))}
+          {hasMore && onLoadMore ? (
+            <button
+              type="button"
+              onClick={onLoadMore}
+              className="w-full py-2.5 rounded-xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] text-xs font-bold text-[#10B981] cursor-pointer"
+            >
+              تحميل المزيد من المصروفات
+            </button>
+          ) : null}
         </div>
       </div>
       {delExpense ? (
