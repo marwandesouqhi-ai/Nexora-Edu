@@ -71,6 +71,7 @@ import {
   currentMonthKey,
   downloadStudentQrCardPng,
   exportXlsx,
+  printTable,
   formatCurrency,
   openWhatsApp,
   todayDateKey,
@@ -1663,7 +1664,19 @@ export function TeacherPortal({
                     <span>Excel</span>
                   </button>
                   <button
-                    onClick={() => window.print()}
+                    onClick={async () => {
+                      const rows = await studentsForExport();
+                      const ar: Record<string, string> = { PRESENT: 'حاضر', LATE: 'متأخر', ABSENT: 'غائب', EXCUSED: 'بعذر' };
+                      printTable(
+                        'كشف الحضور والغياب',
+                        ['الطالب', 'المجموعة', 'الحالة', 'وقت الحضور', 'وقت الانصراف'],
+                        rows.map((s) => {
+                          const e = attendanceSession.entries[s.id];
+                          return [s.fullName, s.groupName, e ? ar[e.status] || e.status : 'غير مسجل', e?.checkInTime || '-', e?.checkOutTime || '-'];
+                        }),
+                        `التاريخ: ${dateKey}`
+                      );
+                    }}
                     className="px-3 py-2 rounded-xl border border-slate-200 dark:border-[#243447] text-xs font-bold flex items-center gap-1"
                   >
                     <Printer className="w-4 h-4" />
@@ -1835,9 +1848,19 @@ export function TeacherPortal({
                       {!hasFeature('financialReports') ? <TierLockPill tier="Pro" /> : null}
                     </button>
                     <button
-                      onClick={() => {
+                      onClick={async () => {
                         if (requireFeature('financialReports', 'طباعة وتصدير التقارير المالية PDF', 'تصدير وطباعة تقارير الاشتراكات متاح في باقة Pro وما فوق.', 'Pro')) {
-                          window.print();
+                          const rows = await studentsForExport();
+                          const ar: Record<string, string> = { PAID: 'مدفوع', PARTIAL: 'مدفوع جزئيًا', UNPAID: 'غير مدفوع' };
+                          printTable(
+                            'تقرير الاشتراكات',
+                            ['الطالب', 'المجموعة', 'المطلوب', 'المدفوع', 'الحالة'],
+                            rows.map((s) => {
+                              const sub = subsByStudentId.get(s.id);
+                              return [s.fullName, s.groupName, s.monthlyFee, sub?.paidAmount || 0, ar[sub?.status || 'UNPAID'] || 'غير مدفوع'];
+                            }),
+                            `الشهر: ${monthKey}`
+                          );
                         }
                       }}
                       className="flex-1 py-2 rounded-xl border border-slate-200 dark:border-[#243447] text-xs font-bold flex items-center justify-center gap-1"

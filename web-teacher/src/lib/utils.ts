@@ -112,6 +112,56 @@ export function sanitizeSpreadsheetCell(value: string | number | null | undefine
   return str;
 }
 
+const escapeHtml = (v: unknown) =>
+  String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
+
+/**
+ * Prints a data table (not the on-screen page). Renders an RTL report in a hidden iframe and opens
+ * the print dialog, so the PDF/printout holds every row regardless of scrolling or layout.
+ */
+export function printTable(title: string, headers: string[], rows: (string | number)[][], subtitle = ''): void {
+  const html = `<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>${escapeHtml(title)}</title>
+<style>
+  @page { size: A4; margin: 14mm; }
+  * { box-sizing: border-box; }
+  body { font-family: 'Cairo', 'Segoe UI', Tahoma, Arial, sans-serif; color: #0f172a; margin: 0; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  p { margin: 0 0 12px; color: #475569; font-size: 12px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td { border: 1px solid #cbd5e1; padding: 6px 8px; text-align: right; }
+  th { background: #10B981; color: #fff; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  tr { page-break-inside: avoid; }
+  thead { display: table-header-group; }
+  tbody tr:nth-child(even) td { background: #f1f5f9; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+</style></head><body>
+<h1>${escapeHtml(title)}</h1>
+<p>${escapeHtml(subtitle)}${subtitle ? ' — ' : ''}عدد الصفوف: ${rows.length}</p>
+<table><thead><tr><th>#</th>${headers.map((h) => `<th>${escapeHtml(h)}</th>`).join('')}</tr></thead>
+<tbody>${rows.map((r, i) => `<tr><td>${i + 1}</td>${r.map((c) => `<td>${escapeHtml(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>
+</body></html>`;
+  const frame = document.createElement('iframe');
+  frame.setAttribute('aria-hidden', 'true');
+  frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;';
+  document.body.appendChild(frame);
+  const doc = frame.contentWindow?.document;
+  if (!doc || !frame.contentWindow) {
+    frame.remove();
+    return;
+  }
+  doc.open();
+  doc.write(html);
+  doc.close();
+  const win = frame.contentWindow;
+  const cleanup = () => window.setTimeout(() => frame.remove(), 1000);
+  win.addEventListener('afterprint', cleanup);
+  window.setTimeout(() => {
+    win.focus();
+    win.print();
+    // Safari does not always fire afterprint; remove the frame later regardless
+    window.setTimeout(() => frame.remove(), 60_000);
+  }, 250);
+}
+
 export async function exportXlsx(
   filename: string,
   headers: string[],
