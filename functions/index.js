@@ -10,6 +10,7 @@ const P = require('./portal');
 const B = require('./broadcast');
 const T = require('./telegramBot');
 const A = require('./adminTelegramBot');
+const { allowAlert } = require('./alertThrottle');
 
 const DATABASE_ID = 'ai-studio-android-0f4a4d9e-9e81-4fe3-aa3f-f5b62e722633';
 const REGION = 'europe-west2'; // same location as the Firestore database
@@ -196,7 +197,10 @@ const getAdminConfig = () => ({
 
 exports.adminAlertOnPlanRequest = onDocumentCreated(adminAlertOpts('plan_requests/{requestId}'), async (event) => {
   try {
-    await A.notifyPlanRequest(event.data?.data?.(), getAdminConfig());
+    const d = event.data?.data?.();
+    if (!d) return;
+    if (!(await allowAlert(db, 'plan', d.teacherId))) return;
+    await A.notifyPlanRequest(d, getAdminConfig());
   } catch (err) {
     console.error('adminAlertOnPlanRequest error:', err?.message || 'unknown');
   }
@@ -204,7 +208,10 @@ exports.adminAlertOnPlanRequest = onDocumentCreated(adminAlertOpts('plan_request
 
 exports.adminAlertOnSupportTicket = onDocumentCreated(adminAlertOpts('support_tickets/{ticketId}'), async (event) => {
   try {
-    await A.notifySupportTicket(event.data?.data?.(), getAdminConfig());
+    const d = event.data?.data?.();
+    if (!d) return;
+    if (!(await allowAlert(db, 'support', d.reporterUid))) return;
+    await A.notifySupportTicket(d, getAdminConfig());
   } catch (err) {
     console.error('adminAlertOnSupportTicket error:', err?.message || 'unknown');
   }
@@ -212,7 +219,12 @@ exports.adminAlertOnSupportTicket = onDocumentCreated(adminAlertOpts('support_ti
 
 exports.adminAlertOnSecurityLog = onDocumentCreated(adminAlertOpts('security_logs/{logId}'), async (event) => {
   try {
-    await A.notifySecurityLog(event.data?.data?.(), getAdminConfig());
+    const d = event.data?.data?.();
+    if (!d) return;
+    // only these severities are sent, so only they count against the cap
+    if (d.severity !== 'HIGH' && d.severity !== 'CRITICAL') return;
+    if (!(await allowAlert(db, 'security', d.actorUid))) return;
+    await A.notifySecurityLog(d, getAdminConfig());
   } catch (err) {
     console.error('adminAlertOnSecurityLog error:', err?.message || 'unknown');
   }
@@ -220,7 +232,10 @@ exports.adminAlertOnSecurityLog = onDocumentCreated(adminAlertOpts('security_log
 
 exports.adminAlertOnNewTeacher = onDocumentCreated(adminAlertOpts('teacher_workspaces/{workspaceCode}'), async (event) => {
   try {
-    await A.notifyNewTeacher(event.data?.data?.(), getAdminConfig());
+    const d = event.data?.data?.();
+    if (!d) return;
+    if (!(await allowAlert(db, 'teacher', d.ownerUid || d.createdByUid))) return;
+    await A.notifyNewTeacher(d, getAdminConfig());
   } catch (err) {
     console.error('adminAlertOnNewTeacher error:', err?.message || 'unknown');
   }

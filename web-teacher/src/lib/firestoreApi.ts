@@ -34,7 +34,7 @@ import {
   Timestamp,
   type DocumentSnapshot,
 } from 'firebase/firestore';
-import { auth, db, firebaseConfig, FIRESTORE_DATABASE_ID } from './firebase';
+import { auth, db, firebaseConfig, FIRESTORE_DATABASE_ID, attachAppCheck } from './firebase';
 import { sendAssistantInviteEmail, sendPlanUpgradedEmail } from '../services/emailService';
 import { logFirestoreFailure, withAudit } from './securityLog';
 import { trackWorkspaceReads } from './telemetryTracker';
@@ -1062,6 +1062,7 @@ export async function createAssistantAccount(params: {
     firebaseConfig,
     `assistant-prov-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
   );
+  attachAppCheck(secondaryApp);
   const secondaryAuth = initializeAuth(secondaryApp, { persistence: inMemoryPersistence });
   const secondaryDb = initializeFirestore(secondaryApp, {}, FIRESTORE_DATABASE_ID);
   if (import.meta.env.VITE_USE_EMULATORS === 'true') {

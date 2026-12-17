@@ -244,3 +244,18 @@ test('suspended teacher cannot edit a student by linking to it first, nor rewrit
   await assertFails(d.doc('group_announcements/AN1').update({ body: 'new', updatedAt: now() }));
   await assertFails(d.doc(`portal_cards/${HASH}`).update({ studentName: 'x', updatedAt: now() }));
 });
+
+test('a used invite code or an owned workspace is not readable by strangers who learned the code', async () => {
+  await env.withSecurityRulesDisabled(async (c) => {
+    const f = c.firestore(DB);
+    await f.doc('student_codes/STU-USED').set({ teacherId: 'T1', studentId: 'S1', claimedByUid: 'KID' });
+    await f.doc('student_codes/STU-FREE').set({ teacherId: 'T1', studentId: 'S1' });
+  });
+  await assertFails(as('EVIL').doc('student_codes/STU-USED').get());
+  await assertFails(as('EVIL').doc('teacher_workspaces/WS-1').get());
+  await assertSucceeds(as('EVIL').doc('student_codes/STU-FREE').get());
+  await assertSucceeds(as('EVIL').doc('student_codes/STU-NONE').get());
+  await assertSucceeds(as('KID').doc('student_codes/STU-USED').get());
+  await assertSucceeds(as('T1').doc('student_codes/STU-USED').get());
+  await assertSucceeds(as('T1').doc('teacher_workspaces/WS-1').get());
+});

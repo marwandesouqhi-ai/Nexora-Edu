@@ -33,7 +33,7 @@ import {
 } from 'firebase/firestore';
 import { setDoc, updateDoc, deleteDoc, writeBatch } from './guardedFirestore';
 import { isInspectionReadOnly } from './guardedFirestore';
-import { auth, db, firebaseConfig, FIRESTORE_DATABASE_ID } from './firebase';
+import { auth, db, firebaseConfig, FIRESTORE_DATABASE_ID, attachAppCheck } from './firebase';
 import { sendAssistantInviteEmail, sendPlanUpgradedEmail } from '../services/emailService';
 import {
   decryptIfEncrypted,
@@ -796,6 +796,7 @@ export async function createAssistantAccount(params: {
     firebaseConfig,
     `assistant-prov-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
   );
+  attachAppCheck(secondaryApp);
   const secondaryAuth = initializeAuth(secondaryApp, { persistence: inMemoryPersistence });
   const secondaryDb = initializeFirestore(secondaryApp, {}, FIRESTORE_DATABASE_ID);
   if (import.meta.env.VITE_USE_EMULATORS === 'true') {
@@ -1995,6 +1996,7 @@ export async function createAdminTeamMember(params: {
     firebaseConfig,
     `admin-team-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
   );
+  attachAppCheck(secondaryApp);
   const secondaryAuth = initializeAuth(secondaryApp, { persistence: inMemoryPersistence });
   if (import.meta.env.VITE_USE_EMULATORS === 'true') {
     connectAuthEmulator(secondaryAuth, 'http://127.0.0.1:9099', { disableWarnings: true });

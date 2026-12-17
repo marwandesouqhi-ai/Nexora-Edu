@@ -659,7 +659,10 @@ service cloud.firestore {
     }
 
     match /teacher_workspaces/{workspaceCode} {
-      allow get: if isSignedIn() && isValidId(workspaceCode);
+      // Unclaimed (admin-created) workspaces stay readable so their teacher can claim them.
+      allow get: if isSignedIn() && isValidId(workspaceCode) &&
+                    (resource == null || !('ownerUid' in existing()) || existing().ownerUid == request.auth.uid ||
+                     isActiveAssistantOf(existing().ownerUid) || isPlatformOwner() || adminCanReadWorkspaces());
       allow list: if isPlatformOwner() ||
                      adminCanReadWorkspaces() ||
                      (isSignedIn() && 'ownerUid' in existing() &&
@@ -720,7 +723,10 @@ service cloud.firestore {
 
     // --- 3B. ASSISTANT INVITE CODES ---
     match /assistant_codes/{assistantCode} {
-      allow get: if isSignedIn() && isValidId(assistantCode);
+      // Unclaimed codes are readable so they can be redeemed; used ones only by their claimer and staff.
+      allow get: if isSignedIn() && isValidId(assistantCode) &&
+                    (resource == null || !('claimedByUid' in existing()) || existing().claimedByUid == request.auth.uid ||
+                     existing().teacherId == request.auth.uid || isActiveAssistantOf(existing().teacherId) || isPlatformOwner());
       allow list: if isPlatformOwner() || (isSignedIn() && existing().teacherId == request.auth.uid);
 
       allow create: if isSignedIn() &&
@@ -893,7 +899,10 @@ service cloud.firestore {
 
     // --- 5. STUDENT JOIN CODES (NON-PII) ---
     match /student_codes/{joinCode} {
-      allow get: if isSignedIn() && isValidId(joinCode);
+      // Unclaimed codes are readable so they can be redeemed; used ones only by their claimer and staff.
+      allow get: if isSignedIn() && isValidId(joinCode) &&
+                    (resource == null || !('claimedByUid' in existing()) || existing().claimedByUid == request.auth.uid ||
+                     existing().teacherId == request.auth.uid || isActiveAssistantOf(existing().teacherId) || isPlatformOwner());
       allow list: if isPlatformOwner() || (isSignedIn() && existing().teacherId == request.auth.uid);
 
       allow create: if isSignedIn() &&
@@ -929,7 +938,10 @@ service cloud.firestore {
 
     // --- 6. GUARDIAN / PARENT JOIN CODES (NON-PII) ---
     match /guardian_codes/{guardianCode} {
-      allow get: if isSignedIn() && isValidId(guardianCode);
+      // Unclaimed codes are readable so they can be redeemed; used ones only by their claimer and staff.
+      allow get: if isSignedIn() && isValidId(guardianCode) &&
+                    (resource == null || !('claimedByUid' in existing()) || existing().claimedByUid == request.auth.uid ||
+                     existing().teacherId == request.auth.uid || isActiveAssistantOf(existing().teacherId) || isPlatformOwner());
       allow list: if isPlatformOwner() || (isSignedIn() && existing().teacherId == request.auth.uid);
 
       allow create: if isSignedIn() &&
