@@ -19,6 +19,11 @@ export function isInspectionReadOnly(): boolean {
   return readOnly;
 }
 
+/** Call before side effects that are not Firestore writes (e.g. creating an Auth account). */
+export function assertInspectionWritable(): void {
+  assertWritable();
+}
+
 function assertWritable(): void {
   if (!readOnly) return;
   const message = 'وضع المعاينة للقراءة فقط: لم يتم حفظ أي تغيير.';

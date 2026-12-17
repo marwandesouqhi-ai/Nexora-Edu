@@ -123,7 +123,7 @@ export function PlansPage({ data, notify, openPlan }: PageProps) {
   );
 }
 
-export function PaymentsPage({ data, notify, search, openPayment, openInvoice }: PageProps) {
+export function PaymentsPage({ data, notify, search, openPayment, openInvoice, canExport }: PageProps) {
   const [month, setMonth] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; no: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -174,9 +174,11 @@ export function PaymentsPage({ data, notify, search, openPayment, openInvoice }:
               </option>
             ))}
           </select>
+          {canExport ? (
           <button className={ghostBtn} onClick={() => exportPaymentsXlsx(rows)}>
             <Download className="w-4 h-4 inline me-1.5" />تصدير Excel
           </button>
+          ) : null}
           <button className={primaryBtn} onClick={() => openPayment()}>
             <Plus className="w-4 h-4" /> تسجيل دفعة
           </button>

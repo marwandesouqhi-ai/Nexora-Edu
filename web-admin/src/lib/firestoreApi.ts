@@ -32,7 +32,7 @@ import {
   type FieldValue,
 } from 'firebase/firestore';
 import { setDoc, updateDoc, deleteDoc, writeBatch } from './guardedFirestore';
-import { isInspectionReadOnly } from './guardedFirestore';
+import { assertInspectionWritable, isInspectionReadOnly } from './guardedFirestore';
 import { auth, db, firebaseConfig, FIRESTORE_DATABASE_ID, attachAppCheck } from './firebase';
 import { sendAssistantInviteEmail, sendPlanUpgradedEmail } from '../services/emailService';
 import {
@@ -806,6 +806,7 @@ export async function createAssistantAccount(params: {
     connectFirestoreEmulator(secondaryDb, '127.0.0.1', Number(import.meta.env.VITE_FIRESTORE_EMULATOR_PORT || 8086));
   }
 
+  assertInspectionWritable();
   let createdUser: User | null = null;
   try {
     const cred = await createUserWithEmailAndPassword(secondaryAuth, email, params.tempPassword);

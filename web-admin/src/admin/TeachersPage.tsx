@@ -53,7 +53,7 @@ export function exportTeachersXlsx(
   );
 }
 
-export function TeachersPage({ data, notify, search, openPayment, inspect }: PageProps) {
+export function TeachersPage({ data, notify, search, openPayment, inspect, canExport, canInspect }: PageProps) {
   const [busy, setBusy] = useState<string | null>(null);
   const [featuresTarget, setFeaturesTarget] = useState<TeacherWorkspace | null>(null);
   const [toggleTarget, setToggleTarget] = useState<TeacherWorkspace | null>(null);
@@ -123,6 +123,7 @@ export function TeachersPage({ data, notify, search, openPayment, inspect }: Pag
             <Link2 className="w-4 h-4 inline me-1.5" />
             نسخ رابط تسجيل المدرسين
           </button>
+          {canExport ? (
           <button
             className={primaryBtn}
             disabled={rows.length === 0}
@@ -131,6 +132,7 @@ export function TeachersPage({ data, notify, search, openPayment, inspect }: Pag
             <Download className="w-4 h-4" />
             تصدير شيت المدرسين (Excel)
           </button>
+          ) : null}
         </div>
       </div>
 
@@ -209,7 +211,7 @@ export function TeachersPage({ data, notify, search, openPayment, inspect }: Pag
                         <SlidersHorizontal className="w-3.5 h-3.5 inline me-1" />الميزات الخاصة
                       </button>
                       <button className={ghostBtn} onClick={() => openPayment(w.workspaceCode)}>اشتراك / تجديد</button>
-                      {w.ownerUid ? (
+                      {w.ownerUid && canInspect ? (
                         <button className={ghostBtn} onClick={() => inspect(w)}>
                           <Eye className="w-3.5 h-3.5 inline me-1" />معاينة
                         </button>

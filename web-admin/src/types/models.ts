@@ -17,6 +17,9 @@ export interface AdminPermissions {
   canViewSecurity: boolean;
   canViewStatus: boolean;
   canViewReports: boolean;
+  canInspectWorkspaces: boolean;
+  canManageAutomations: boolean;
+  canExportData: boolean;
 }
 
 export type AdminPermissionKey = keyof AdminPermissions;

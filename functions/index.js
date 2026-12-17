@@ -318,15 +318,21 @@ exports.automationsTick = onSchedule(
   }
 );
 
-/** Owner-only: run one automation now, whether or not its switch is on. */
+/** Owner or team member with canManageAutomations: run one automation now, whether or not its switch is on. */
 exports.runAutomation = onCall(
   { region: REGION, timeoutSeconds: 120, cors: ALLOWED_ADMIN_ORIGINS, secrets: ['ADMIN_TELEGRAM_BOT_TOKEN', 'ADMIN_TELEGRAM_CHAT_ID'] },
   async (request) => {
     const uid = request.auth?.uid;
     if (!uid) throw new HttpsError('permission-denied', 'owner only');
     if (!checkUsageRateLimit(uid)) throw new HttpsError('resource-exhausted', 'rate limit exceeded');
-    const [ownerSnap, userSnap] = await Promise.all([db.collection('platform_owners').doc(uid).get(), db.collection('users').doc(uid).get()]);
-    if (!ownerSnap.exists && userSnap.data()?.accountMode !== 'PLATFORM_OWNER') throw new HttpsError('permission-denied', 'owner only');
+    const [ownerSnap, userSnap, teamSnap] = await Promise.all([
+      db.collection('platform_owners').doc(uid).get(),
+      db.collection('users').doc(uid).get(),
+      db.collection('admin_team').doc(uid).get(),
+    ]);
+    const isOwner = ownerSnap.exists || userSnap.data()?.accountMode === 'PLATFORM_OWNER';
+    const isAutomationStaff = teamSnap.exists && teamSnap.data()?.active === true && teamSnap.data()?.permissions?.canManageAutomations === true;
+    if (!isOwner && !isAutomationStaff) throw new HttpsError('permission-denied', 'owner only');
     const id = String(request.data?.id || '');
     if (!AUTO.IDS.includes(id)) throw new HttpsError('invalid-argument', 'unknown automation');
     // the backup runner applies the switch, so it must not be forced on when the switch is off

@@ -185,7 +185,7 @@ export function SupportPage({ data, notify, openReply }: PageProps) {
   );
 }
 
-export function ReportsPage({ data, isDark }: PageProps) {
+export function ReportsPage({ data, isDark, canExport }: PageProps) {
   const { payments, workspaces } = data;
   const keys = lastKeys(12);
   const byMonth = revenueByMonth(payments);
@@ -218,8 +218,10 @@ export function ReportsPage({ data, isDark }: PageProps) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-xl font-black text-slate-900 dark:text-white">التقارير المالية والأرباح</h1>
         <div className="flex flex-wrap gap-2">
+          {canExport ? (<>
           <button className={ghostBtn} onClick={exportSummary}><Download className="w-4 h-4 inline me-1.5" />ملخص شهري</button>
           <button className={ghostBtn} onClick={() => exportPaymentsXlsx(payments)}><Download className="w-4 h-4 inline me-1.5" />كل العمليات</button>
+          </>) : null}
         </div>
       </div>
 

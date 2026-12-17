@@ -122,9 +122,19 @@ async function main() {
     await a.getByRole('button', { name: 'معاينة' }).first().click();
     await a.locator('svg.recharts-surface').first().waitFor({ timeout: 20000 });
   });
+  await step('admin: teacher preview is read-only', async () => {
+    await a.getByText('للقراءة فقط', { exact: false }).first().waitFor({ timeout: 10000 });
+    const dialogs = [];
+    a.on('dialog', async (d) => { dialogs.push(d.message()); await d.accept(); });
+    await a.getByText('كشف الحضور السريع').first().click();
+    await a.waitForTimeout(1500);
+    await a.getByRole('button', { name: 'حاضر', exact: true }).first().click({ timeout: 10000 });
+    await a.waitForTimeout(1500);
+    if (!dialogs.some((m) => m.includes('للقراءة فقط'))) throw new Error('write was not blocked: ' + JSON.stringify(dialogs));
+  });
 
   await step('no browser errors', async () => {
-    const real = errors.filter((e) => !/favicon|ERR_ABORTED|Failed to load resource/.test(e));
+    const real = errors.filter((e) => !/favicon|ERR_ABORTED|Failed to load resource|وضع المعاينة للقراءة فقط/.test(e));
     if (real.length) throw new Error(real.slice(0, 3).join(' | '));
   });
   await browser.close();
