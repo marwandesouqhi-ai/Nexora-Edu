@@ -70,6 +70,8 @@ async function runSecurity({ db, settings, now = Date.now() }) {
   };
 }
 
+const TITLES = { security: 'فحص الأمان', backup: 'النسخ الاحتياطي', monitoring: 'مراقبة الاستهلاك', digest: 'الملخص الدوري' };
+
 const backupBase = (project, databaseId) =>
   `https://firestore.googleapis.com/v1/projects/${project}/databases/${databaseId}/backupSchedules`;
 
@@ -176,9 +178,13 @@ async function runOne(id, deps, { force = false, now = Date.now() } = {}) {
     outcome = { status: 'error', message: String((e && e.message) || e).slice(0, 300), alert: null };
   }
   let delivered = null;
-  if (outcome.alert) {
+  // every run reports to the admin Telegram bot: a dedicated alert when there is one, a short status line otherwise
+  const report =
+    outcome.alert ||
+    `${outcome.status === 'error' ? '❌' : '✅'} <b>${escapeHtml(TITLES[id])}</b>\n${escapeHtml(outcome.message || '')}`;
+  {
     try {
-      const r = await deps.notify(outcome.alert);
+      const r = await deps.notify(report);
       delivered = r && r.skipped ? 'no-telegram' : r && r.sent > 0 ? 'sent' : 'failed';
     } catch {
       delivered = 'failed';
