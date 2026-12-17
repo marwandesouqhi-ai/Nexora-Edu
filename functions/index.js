@@ -4,6 +4,7 @@ const { getFirestore, FieldValue } = require('firebase-admin/firestore');
 const { onDocumentWritten, onDocumentCreated } = require('firebase-functions/v2/firestore');
 const { setGlobalOptions } = require('firebase-functions/v2');
 const { onCall, onRequest, HttpsError } = require('firebase-functions/v2/https');
+const { onSchedule } = require('firebase-functions/v2/scheduler');
 const { defineString } = require('firebase-functions/params');
 const U = require('./usage');
 const P = require('./portal');
@@ -11,6 +12,7 @@ const B = require('./broadcast');
 const T = require('./telegramBot');
 const A = require('./adminTelegramBot');
 const { allowAlert } = require('./alertThrottle');
+const AUTO = require('./automations');
 
 const DATABASE_ID = 'ai-studio-android-0f4a4d9e-9e81-4fe3-aa3f-f5b62e722633';
 const REGION = 'europe-west2'; // same location as the Firestore database
@@ -271,5 +273,45 @@ exports.adminTelegramWebhook = onRequest(
       console.error('adminTelegramWebhook error:', err?.message || 'unknown');
     }
     res.status(200).json({ ok: true });
+  }
+);
+
+// ---- Owner-controlled automations (settings live in platform_automations/{id}) ----
+const autoDeps = () => {
+  const project = process.env.GCLOUD_PROJECT || process.env.GCP_PROJECT;
+  const cfg = getAdminConfig();
+  return {
+    db,
+    project,
+    databaseId: DATABASE_ID,
+    request: U.googleRequest(),
+    usage: () =>
+      U.collectUsage({ request: U.googleRequest(), project, databaseId: DATABASE_ID, billingTable: BILLING_EXPORT_TABLE.value() }),
+    notify: (htmlText) => A.broadcastToAdmins({ ...cfg, htmlText }),
+  };
+};
+
+/** Hourly: runs every automation whose switch is on and whose interval has passed. */
+exports.automationsTick = onSchedule(
+  { schedule: 'every 60 minutes', timeZone: 'Africa/Cairo', region: REGION, timeoutSeconds: 300, secrets: ['ADMIN_TELEGRAM_BOT_TOKEN', 'ADMIN_TELEGRAM_CHAT_ID'] },
+  async () => {
+    await AUTO.runDue(autoDeps());
+  }
+);
+
+/** Owner-only: run one automation now, whether or not its switch is on. */
+exports.runAutomation = onCall(
+  { region: REGION, timeoutSeconds: 120, cors: ALLOWED_ADMIN_ORIGINS, secrets: ['ADMIN_TELEGRAM_BOT_TOKEN', 'ADMIN_TELEGRAM_CHAT_ID'] },
+  async (request) => {
+    const uid = request.auth?.uid;
+    if (!uid) throw new HttpsError('permission-denied', 'owner only');
+    if (!checkUsageRateLimit(uid)) throw new HttpsError('resource-exhausted', 'rate limit exceeded');
+    const [ownerSnap, userSnap] = await Promise.all([db.collection('platform_owners').doc(uid).get(), db.collection('users').doc(uid).get()]);
+    if (!ownerSnap.exists && userSnap.data()?.accountMode !== 'PLATFORM_OWNER') throw new HttpsError('permission-denied', 'owner only');
+    const id = String(request.data?.id || '');
+    if (!AUTO.IDS.includes(id)) throw new HttpsError('invalid-argument', 'unknown automation');
+    // the backup runner applies the switch, so it must not be forced on when the switch is off
+    const result = await AUTO.runOne(id, autoDeps(), { force: true });
+    return { id, status: result.lastStatus, message: result.lastMessage, delivery: result.lastDelivery };
   }
 );

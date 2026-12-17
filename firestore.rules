@@ -1706,6 +1706,24 @@ service cloud.firestore {
       allow delete: if isPlatformOwner();
     }
 
+    // --- OWNER AUTOMATIONS: switches and settings only; run results are written by Cloud Functions ---
+    match /platform_automations/{autoId} {
+      allow read: if isPlatformOwner();
+      allow create: if isPlatformOwner() &&
+                       autoId in ['security', 'backup', 'monitoring', 'digest'] &&
+                       incoming().keys().hasOnly(['enabled', 'intervalHours', 'config']) &&
+                       incoming().keys().hasAll(['enabled', 'intervalHours', 'config']) &&
+                       incoming().enabled is bool &&
+                       incoming().intervalHours is int && incoming().intervalHours >= 1 && incoming().intervalHours <= 720 &&
+                       incoming().config is map && incoming().config.size() <= 6;
+      allow update: if isPlatformOwner() &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['enabled', 'intervalHours', 'config']) &&
+                       incoming().enabled is bool &&
+                       incoming().intervalHours is int && incoming().intervalHours >= 1 && incoming().intervalHours <= 720 &&
+                       incoming().config is map && incoming().config.size() <= 6;
+      allow delete: if false;
+    }
+
     // --- PLATFORM OWNER BILLING: SUBSCRIPTION PLANS (OWNER ONLY) ---
     match /platform_plans/{planId} {
       // Signed-in teachers may read ACTIVE plans (pricing catalogue for upgrade requests).

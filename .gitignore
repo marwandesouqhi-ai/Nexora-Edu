@@ -49,3 +49,5 @@ firebase-debug*.log
 
 *.pem
 *.key
+
+dist-e2e/

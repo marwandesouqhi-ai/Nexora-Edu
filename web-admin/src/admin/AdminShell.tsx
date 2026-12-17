@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useSidebarPin } from '../hooks/useSidebarPin';
 import { AdminBrandLogo, AdminBrandMark } from './AdminBrandLogo';
 import { AdminNotificationsBell } from './AdminNotificationsBell';
@@ -24,6 +24,7 @@ import {
   Sun,
   UserCog,
   Users,
+  Workflow,
   X,
 } from 'lucide-react';
 import type {
@@ -46,6 +47,7 @@ import { AdsPage } from './AdsPage';
 import { BroadcastsPage } from './BroadcastsPage';
 import { SecurityLogsPage } from './SecurityLogsPage';
 import { TeamPage } from './TeamPage';
+const AutomationsPage = lazy(() => import('./AutomationsPage').then((m) => ({ default: m.AutomationsPage })));
 import type { AdminPage, PageProps } from './pageTypes';
 import { AdminSkeleton } from './ui';
 import { useOwnerData } from './useOwnerData';
@@ -63,6 +65,7 @@ const NAV: { id: AdminPage; label: string; icon: typeof Home }[] = [
   { id: 'team', label: 'فريق الإدارة والصلاحيات', icon: UserCog },
   { id: 'security', label: 'سجل الأمان والمحاولات', icon: ShieldAlert },
   { id: 'status', label: 'حالة النظام', icon: Activity },
+  { id: 'automations', label: 'الأوتوميشن', icon: Workflow },
   { id: 'reports', label: 'التقارير المالية والأرباح', icon: BarChart3 },
 ];
 
@@ -91,6 +94,7 @@ function canAccessPage(
     case 'support':
       return permissions.canManageSupport;
     case 'team':
+    case 'automations':
       return false;
     case 'security':
       return permissions.canViewSecurity;
@@ -405,6 +409,10 @@ export function AdminShell({
             <BroadcastsPage {...props} />
           ) : page === 'support' ? (
             <SupportPage {...props} />
+          ) : page === 'automations' && isSuperAdmin ? (
+            <Suspense fallback={<div className="p-6 text-sm opacity-70">جارٍ التحميل…</div>}>
+              <AutomationsPage {...props} />
+            </Suspense>
           ) : page === 'team' && isSuperAdmin ? (
             <TeamPage {...props} />
           ) : page === 'security' ? (
