@@ -42,7 +42,7 @@ export function welcomeMessage(p: { studentName: string; teacherName: string; co
   if (p.forGuardian && p.guardianCode) lines.push(`كود ولي الأمر: ${p.guardianCode}`);
   lines.push(
     `رابط المتابعة: ${portalLink(p.code)}`,
-    'افتح الرابط واكتب رقم الهاتف المسجّل لدينا لتدخل البوابة (رقم الطالب أو ولي الأمر). لا تشارك الأكواد مع أحد.'
+    'افتح الرابط واكتب رقم الهاتف المسجّل لدينا لتدخل البوابة (رقم الطالب أو ولي الأمر)، وهتلاقي بطاقة الحضور QR وبياناتك جواها. لا تشارك الأكواد مع أحد.'
   );
   return lines.join('\n');
 }

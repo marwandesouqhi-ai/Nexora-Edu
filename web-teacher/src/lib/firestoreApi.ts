@@ -282,6 +282,8 @@ export async function createOrUpdateStudent(params: {
   monthlyFee: number;
   notes?: string;
   nextGroupsCount?: number;
+  /** Called once a NEW student is saved (with the generated codes), after the portal card is published. */
+  onCreated?: (student: Student) => void;
 }): Promise<boolean> {
   const {
     teacherId,
@@ -297,6 +299,7 @@ export async function createOrUpdateStudent(params: {
     monthlyFee,
     notes,
     nextGroupsCount,
+    onCreated,
   } = params;
 
   // Dirty check on edit: skip write when nothing actually changed
@@ -470,6 +473,7 @@ export async function createOrUpdateStudent(params: {
   } else if (createdStudent && (createdStudent.phone || createdStudent.guardianPhone)) {
     await publishPortalCard(createdStudent).catch(() => undefined);
   }
+  if (!existing && createdStudent) onCreated?.(createdStudent);
   return true;
 }
 

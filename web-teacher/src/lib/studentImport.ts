@@ -34,7 +34,7 @@ export async function downloadImportTemplate(): Promise<void> {
   help.getColumn(1).width = 90;
   [
     `اكتب بيانات الطلاب في ورقة "${SHEET}" بداية من الصف الثاني، طالب في كل صف.`,
-    'الإلزامي: اسم الطالب، الصف، المجموعة. باقي الأعمدة اختيارية.',
+    'الإلزامي: اسم الطالب، الصف، المجموعة، وهاتف واحد على الأقل (الطالب أو ولي الأمر). باقي الأعمدة اختيارية.',
     `الحد الأقصى ${IMPORT_MAX_ROWS} طالب في الملف، وحجمه لا يزيد عن 1 ميجابايت.`,
     'اكتب قيماً فقط: المعادلات والروابط مرفوضة. لا تغيّر عناوين الأعمدة.',
   ].forEach((line) => help.addRow([line]));
@@ -113,12 +113,15 @@ export function parseImportRow(cells: unknown[]): ImportRow {
   const feeText = toLatinDigits(cellText(cells[5])).trim();
   const monthlyFee = feeText ? Number(feeText) : 0;
   if (!Number.isFinite(monthlyFee) || monthlyFee < 0 || monthlyFee > 100000) throw new Error('المصروفات غير صالحة');
+  const phone = cleanPhone(cells[3], 'هاتف الطالب');
+  const guardianPhone = cleanPhone(cells[4], 'هاتف ولي الأمر');
+  if (!phone && !guardianPhone) throw new Error('اكتب هاتف الطالب أو ولي الأمر (واحد على الأقل) عشان يوصله الكود');
   return {
     fullName: cleanText(cells[0], 'اسم الطالب', 100, true),
     gradeLevel: cleanText(cells[1], 'الصف', 60, true),
     groupName: cleanText(cells[2], 'المجموعة', 60, true),
-    phone: cleanPhone(cells[3], 'هاتف الطالب'),
-    guardianPhone: cleanPhone(cells[4], 'هاتف ولي الأمر'),
+    phone,
+    guardianPhone,
     monthlyFee,
     notes: cleanText(cells[6], 'ملاحظات', 300, false),
   };

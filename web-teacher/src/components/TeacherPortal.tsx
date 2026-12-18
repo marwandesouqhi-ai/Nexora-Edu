@@ -96,6 +96,7 @@ const QrScannerModal = lazy(() => import('./QrScannerModal').then((m) => ({ defa
 const CollectionPie = lazy(() => import('./CollectionPie'));
 import { ConfirmDialog, PaymentModal, StudentFormModal } from './TeacherModals';
 import { StudentImportModal } from './StudentImportModal';
+import { StudentReadySheet } from './StudentReadySheet';
 import type { ImportRow } from '../lib/studentImport';
 import { portalLink, publishPortalCard } from '../lib/portalApi';
 import { absenceMessage, examMessage, welcomeMessage, paymentReceiptMessage, paymentReminderMessage } from '../lib/whatsappTemplates';
@@ -192,6 +193,8 @@ export function TeacherPortal({
   // Modals
   const [showQrModal, setShowQrModal] = useState(false);
   const [studentFormTarget, setStudentFormTarget] = useState<Student | null | undefined>(undefined);
+  const [readyStudent, setReadyStudent] = useState<Student | null>(null);
+  const [readySent, setReadySent] = useState({ guardian: false, student: false });
   const [deleteStudentTarget, setDeleteStudentTarget] = useState<Student | null>(null);
   const [deletingStudent, setDeletingStudent] = useState(false);
   const [paymentTarget, setPaymentTarget] = useState<{
@@ -279,6 +282,7 @@ export function TeacherPortal({
         forGuardian,
       })
     );
+    if (readyStudent?.id === stu.id) setReadySent((p) => ({ ...p, [forGuardian ? 'guardian' : 'student']: true }));
   };
   const copyPortalLinkFor = async (stu: Student) => {
     try {
@@ -2362,6 +2366,10 @@ export function TeacherPortal({
               existing: studentFormTarget,
               ...data,
               nextGroupsCount: nextGroups.size,
+              onCreated: (s) => {
+                setReadySent({ guardian: false, student: false });
+                setReadyStudent(s);
+              },
             });
             if (!saved) {
               showToast('لا توجد تغييرات لحفظها');
@@ -2378,6 +2386,25 @@ export function TeacherPortal({
             showToast(studentFormTarget ? 'تم تحديث بيانات الطالب' : 'تمت إضافة الطالب وتوليد الأكواد');
           }}
           onClose={() => setStudentFormTarget(undefined)}
+        />
+      ) : null}
+
+      {readyStudent ? (
+        <StudentReadySheet
+          student={readyStudent}
+          sent={readySent}
+          onSend={(forGuardian) => sendWelcome(readyStudent, forGuardian)}
+          onDownloadQr={() => {
+            if (requireFeature('qrAttendance', 'بطاقات حضور QR للطلاب', 'توليد وتحميل بطاقات QR عالية الدقة للطلاب متاح في باقة Pro وما فوق.', 'Pro')) {
+              void downloadStudentQrCardPng(readyStudent);
+            }
+          }}
+          onCopyLink={() => void copyPortalLinkFor(readyStudent)}
+          onAddAnother={() => {
+            setReadyStudent(null);
+            void openAddStudent();
+          }}
+          onClose={() => setReadyStudent(null)}
         />
       ) : null}
 

@@ -49,6 +49,10 @@ export function StudentFormModal({
       setErr('يرجى إدخال اسم الطالب والصف والمجموعة وقيمة الاشتراك بشكل صحيح');
       return;
     }
+    if (!initialStudent && !phone.trim() && !guardianPhone.trim()) {
+      setErr('اكتب رقم الطالب أو رقم ولي الأمر (واحد على الأقل) عشان يوصله الكود والرابط على واتساب');
+      return;
+    }
     setBusy(true);
     try {
       await onSave({
