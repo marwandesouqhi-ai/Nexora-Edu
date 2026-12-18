@@ -58,7 +58,7 @@ async function main() {
   watch(t, errors);
   await step('teacher: sign up', async () => {
     await t.goto('http://127.0.0.1:5183');
-    await t.getByRole('button', { name: 'حساب معلم مجاني' }).click();
+    await t.getByRole('button', { name: 'إنشاء حساب جديد' }).click();
     await t.locator('#signup-fullname').fill('مدرس الاختبار');
     await t.locator('#signup-subject').fill('فيزياء');
     await t.locator('#signup-stage').fill('الثانوية العامة');

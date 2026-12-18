@@ -51,6 +51,7 @@ import {
   fetchSchedules,
   fetchAllStudents,
   fetchStudentsPage,
+  fetchStudentByUid,
   fetchStudyMaterials,
   fetchSupportTickets,
   fetchTeacherExpensesPage,
@@ -654,15 +655,23 @@ export function TeacherPortal({
   };
 
   const handleQrScan = async (parsed: ParsedFaslyQr): Promise<string> => {
-    let stu = allLoadedStudents.find((s) => s.id === parsed.studentId);
-    if (!stu) {
+    let stu: Student | undefined | null = parsed.studentId
+      ? allLoadedStudents.find((s) => s.id === parsed.studentId)
+      : allLoadedStudents.find((s) => s.studentUid === parsed.studentUid);
+    if (!stu && parsed.studentId) {
       // not in the loaded pages; phone fields stay encrypted, which attendance does not use
       const snap = await getDoc(doc(db, 'students', parsed.studentId));
       const d = snap.data();
       if (d && d.teacherId === workspaceTeacherId && d.isDeleted !== true) stu = { ...d, id: snap.id } as Student;
+    } else if (!stu && parsed.studentUid) {
+      stu = await fetchStudentByUid(workspaceTeacherId, parsed.studentUid);
     }
     if (!stu) {
-      throw new Error('لم يتم العثور على الطالب في قائمة المساحة الحالية');
+      throw new Error(
+        parsed.studentId
+          ? 'لم يتم العثور على الطالب في قائمة المساحة الحالية'
+          : 'هذا الطالب غير مسجّل في مساحتك. أضفه أولاً أو اربط حسابه بكود الانضمام.'
+      );
     }
     const prev = attendanceSession.entries[stu.id];
     const isSecondScan = Boolean(prev?.checkInTime && !prev?.checkOutTime);

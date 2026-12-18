@@ -1,0 +1,84 @@
+{
+    "fields":  [
+                   {
+                       "name":  "teacherId",
+                       "type":  "string"
+                   },
+                   {
+                       "name":  "totalStudents",
+                       "type":  "number"
+                   },
+                   {
+                       "name":  "activeStudents",
+                       "type":  "number"
+                   },
+                   {
+                       "name":  "activeStudentsCount",
+                       "type":  "number"
+                   },
+                   {
+                       "name":  "totalExpectedMonthlyFee",
+                       "type":  "number"
+                   },
+                   {
+                       "name":  "currentMonthKey",
+                       "type":  "string"
+                   },
+                   {
+                       "name":  "monthlyCollectedRevenue",
+                       "type":  "number"
+                   },
+                   {
+                       "name":  "lastAttendanceDateKey",
+                       "type":  "string"
+                   },
+                   {
+                       "name":  "todayPresentCount",
+                       "type":  "number"
+                   },
+                   {
+                       "name":  "todayAbsentCount",
+                       "type":  "number"
+                   },
+                   {
+                       "name":  "groupsCount",
+                       "type":  "number"
+                   },
+                   {
+                       "name":  "examsCount",
+                       "type":  "number"
+                   },
+                   {
+                       "name":  "materialsCount",
+                       "type":  "number"
+                   },
+                   {
+                       "name":  "filesCount",
+                       "type":  "number"
+                   },
+                   {
+                       "name":  "storageBytes",
+                       "type":  "number"
+                   },
+                   {
+                       "name":  "readsCount",
+                       "type":  "number"
+                   },
+                   {
+                       "name":  "writesCount",
+                       "type":  "number"
+                   },
+                   {
+                       "name":  "functionsCount",
+                       "type":  "number"
+                   },
+                   {
+                       "name":  "createdAt",
+                       "type":  "timestamp"
+                   },
+                   {
+                       "name":  "updatedAt",
+                       "type":  "timestamp"
+                   }
+               ]
+}

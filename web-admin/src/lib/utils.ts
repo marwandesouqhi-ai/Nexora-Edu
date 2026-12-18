@@ -47,21 +47,32 @@ export function generateCode(prefix: 'TCH' | 'AST' | 'STU' | 'PAR'): string {
   return `${prefix}-${out}`;
 }
 
-/** Internal ids only: a phone camera learns nothing usable, and only a signed-in workspace can resolve them. */
-export function buildStudentQrPayload(student: Pick<Student, 'id' | 'teacherId'>): string {
+/**
+ * Internal ids only: a phone camera learns nothing usable, and only a signed-in workspace can resolve them.
+ * v2 carries just the student's account id, so one card works with every teacher the student studies with;
+ * a student with no account yet gets the per-teacher v1 payload.
+ */
+export function buildStudentQrPayload(
+  student: Pick<Student, 'id' | 'teacherId'> & { studentUid?: string | null }
+): string {
+  const uid = student.studentUid?.trim();
+  if (uid) return `FASLY_QR|v2|uid=${uid}`;
   return `FASLY_QR|v1|sid=${student.id}|tid=${student.teacherId}`;
 }
 
 export interface ParsedFaslyQr {
-  studentId: string;
-  teacherId: string;
+  /** v1 only: the student's record id in one specific teacher's workspace. */
+  studentId: string | null;
+  /** v1 only: that teacher. null for v2, which is valid in any workspace the student belongs to. */
+  teacherId: string | null;
   studentUid: string | null;
   joinCode: string;
 }
 
 export function parseFaslyQrPayload(raw: string): ParsedFaslyQr | null {
   const trimmed = raw.trim();
-  if (!trimmed.startsWith('FASLY_QR|v1|')) return null;
+  const version = trimmed.startsWith('FASLY_QR|v2|') ? 2 : trimmed.startsWith('FASLY_QR|v1|') ? 1 : 0;
+  if (!version) return null;
   const parts = trimmed.split('|').slice(2);
   const map: Record<string, string> = {};
   for (const p of parts) {
@@ -70,11 +81,16 @@ export function parseFaslyQrPayload(raw: string): ParsedFaslyQr | null {
       map[p.slice(0, eqIdx)] = p.slice(eqIdx + 1);
     }
   }
+  const uid = map.uid && map.uid !== 'PENDING' ? map.uid : null;
+  if (version === 2) {
+    if (!uid) return null;
+    return { studentId: null, teacherId: null, studentUid: uid, joinCode: '' };
+  }
   if (!map.sid || !map.tid) return null;
   return {
     studentId: map.sid,
     teacherId: map.tid,
-    studentUid: map.uid && map.uid !== 'PENDING' ? map.uid : null,
+    studentUid: uid,
     joinCode: map.code || '',
   };
 }
@@ -173,10 +189,8 @@ export async function downloadStudentQrCardPng(student: Student): Promise<void> 
   ctx.fillStyle = '#FFFFFF';
   ctx.textAlign = 'center';
   ctx.font = 'bold 30px Cairo, sans-serif';
-  ctx.fillText('NexoraEDU • بطاقة الطالب', canvas.width / 2, 56);
-  ctx.font = '600 18px Cairo, sans-serif';
-  ctx.fillStyle = '#D1FAE5';
-  ctx.fillText(withTitle(student.teacherName), canvas.width / 2, 92);
+  // No teacher, subject, group or join code on the card: they belong to one teacher, the card serves all.
+  ctx.fillText('NexoraEDU • بطاقة الطالب', canvas.width / 2, 72);
 
   // White QR container
   ctx.fillStyle = '#FFFFFF';
@@ -196,13 +210,15 @@ export async function downloadStudentQrCardPng(student: Student): Promise<void> 
   ctx.font = 'bold 26px Cairo, sans-serif';
   ctx.fillText(student.fullName, canvas.width / 2, 565);
 
-  ctx.fillStyle = '#34D399';
-  ctx.font = 'bold 20px Cairo, sans-serif';
-  ctx.fillText(`${student.gradeLevel} • ${student.groupName}`, canvas.width / 2, 605);
+  if (student.gradeLevel) {
+    ctx.fillStyle = '#34D399';
+    ctx.font = 'bold 20px Cairo, sans-serif';
+    ctx.fillText(student.gradeLevel, canvas.width / 2, 610);
+  }
 
   ctx.fillStyle = '#94A3B8';
-  ctx.font = 'bold 22px monospace';
-  ctx.fillText(`كود الطالب: ${student.joinCode}`, canvas.width / 2, 650);
+  ctx.font = '600 18px Cairo, sans-serif';
+  ctx.fillText('اعرض الرمز للمدرس أو المساعد في الحصة', canvas.width / 2, 660);
 
   const link = document.createElement('a');
   link.download = `NexoraEDU_QR_${student.joinCode}.png`;

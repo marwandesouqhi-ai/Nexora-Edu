@@ -32,7 +32,8 @@ export function QrScannerModal({
       setStatusMsg({ type: 'err', text: 'صيغة QR غير صالحة لتطبيق NexoraEDU' });
       return;
     }
-    if (parsed.teacherId !== workspaceTeacherId) {
+    // v2 cards carry no teacher: they are resolved inside this workspace. Only old v1 cards name a teacher.
+    if (parsed.teacherId !== null && parsed.teacherId !== workspaceTeacherId) {
       setStatusMsg({
         type: 'err',
         text: 'مرفوض: هذا الطالب يتبع لمساحة معلم آخر (عزل تام للمساحات)',

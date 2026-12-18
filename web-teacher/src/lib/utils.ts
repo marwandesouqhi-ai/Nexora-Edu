@@ -47,21 +47,34 @@ export function generateCode(prefix: 'TCH' | 'AST' | 'STU' | 'PAR'): string {
   return `${prefix}-${out}`;
 }
 
-/** Internal ids only: a phone camera learns nothing usable, and only a signed-in workspace can resolve them. */
-export function buildStudentQrPayload(student: Pick<Student, 'id' | 'teacherId'>): string {
+/**
+ * Internal ids only: a phone camera learns nothing usable, and only a signed-in workspace can resolve them.
+ *
+ * v2 carries just the student's account id, so one card works with every teacher the student studies with:
+ * each teacher looks the student up inside their own workspace. A student with no account yet has no such id
+ * and gets the per-teacher v1 payload (record id + teacher id), which only opens in that teacher's workspace.
+ */
+export function buildStudentQrPayload(
+  student: Pick<Student, 'id' | 'teacherId'> & { studentUid?: string | null }
+): string {
+  const uid = student.studentUid?.trim();
+  if (uid) return `FASLY_QR|v2|uid=${uid}`;
   return `FASLY_QR|v1|sid=${student.id}|tid=${student.teacherId}`;
 }
 
 export interface ParsedFaslyQr {
-  studentId: string;
-  teacherId: string;
+  /** v1 only: the student's record id in one specific teacher's workspace. */
+  studentId: string | null;
+  /** v1 only: that teacher. null for v2, which is valid in any workspace the student belongs to. */
+  teacherId: string | null;
   studentUid: string | null;
   joinCode: string;
 }
 
 export function parseFaslyQrPayload(raw: string): ParsedFaslyQr | null {
   const trimmed = raw.trim();
-  if (!trimmed.startsWith('FASLY_QR|v1|')) return null;
+  const version = trimmed.startsWith('FASLY_QR|v2|') ? 2 : trimmed.startsWith('FASLY_QR|v1|') ? 1 : 0;
+  if (!version) return null;
   const parts = trimmed.split('|').slice(2);
   const map: Record<string, string> = {};
   for (const p of parts) {
@@ -70,11 +83,16 @@ export function parseFaslyQrPayload(raw: string): ParsedFaslyQr | null {
       map[p.slice(0, eqIdx)] = p.slice(eqIdx + 1);
     }
   }
+  const uid = map.uid && map.uid !== 'PENDING' ? map.uid : null;
+  if (version === 2) {
+    if (!uid) return null;
+    return { studentId: null, teacherId: null, studentUid: uid, joinCode: '' };
+  }
   if (!map.sid || !map.tid) return null;
   return {
     studentId: map.sid,
     teacherId: map.tid,
-    studentUid: map.uid && map.uid !== 'PENDING' ? map.uid : null,
+    studentUid: uid,
     joinCode: map.code || '',
   };
 }
@@ -195,8 +213,9 @@ export async function exportXlsx(
   URL.revokeObjectURL(link.href);
 }
 
-export type StudentCardData = Pick<Student, 'id' | 'teacherId' | 'joinCode' | 'fullName' | 'teacherName' | 'gradeLevel' | 'groupName'> & {
-  subject?: string;
+/** What the card needs. It never shows teacher, subject, group or join code: those belong to one teacher only. */
+export type StudentCardData = Pick<Student, 'id' | 'teacherId' | 'joinCode' | 'fullName' | 'gradeLevel'> & {
+  studentUid?: string | null;
 };
 
 /** The printable / downloadable student card, as a PNG data URL. */
@@ -241,21 +260,18 @@ export async function renderStudentCardPng(student: StudentCardData): Promise<st
   grad.addColorStop(0, '#10B981');
   grad.addColorStop(1, '#06B6D4');
   box(24, 24, W - 48, 230, 40, grad);
-  text('NexoraEDU', 105, 46, '#FFFFFF', 900);
-  text('بطاقة حضور الطالب', 155, 26, '#ECFDF5');
-  text(`${withTitle(student.teacherName)}${student.subject ? ` — ${student.subject}` : ''}`, 212, 28, '#FFFFFF');
+  // No teacher or subject on the card: one student can be with several teachers and uses the same card for all.
+  text('NexoraEDU', 128, 54, '#FFFFFF', 900);
+  text('بطاقة حضور الطالب', 190, 28, '#ECFDF5');
 
   text(student.fullName, 335, 44, '#0F172A', 900);
-  text(`${student.gradeLevel} • ${student.groupName}`, 388, 27, '#059669');
+  if (student.gradeLevel) text(student.gradeLevel, 388, 27, '#059669');
 
   box(130, 425, 460, 460, 28, '#10B981');
   box(136, 431, 448, 448, 24, '#FFFFFF');
   ctx.drawImage(img, 160, 455, 400, 400);
 
-  text('اعرض الرمز للمدرس أو المساعد في الحصة', 940, 24, '#64748B');
-  box(190, 970, 340, 56, 28, '#F1F5F9');
-  ctx.direction = 'ltr';
-  text(student.joinCode, 1008, 28, '#334155');
+  text('اعرض الرمز للمدرس أو المساعد في الحصة', 965, 26, '#64748B');
   return canvas.toDataURL('image/png');
 }
 

@@ -173,7 +173,7 @@ export function AuthGateScreen({
                   : 'text-slate-700 dark:text-slate-300'
               }`}
             >
-              حساب معلم مجاني
+              إنشاء حساب جديد
             </button>
           </div>
         ) : null}

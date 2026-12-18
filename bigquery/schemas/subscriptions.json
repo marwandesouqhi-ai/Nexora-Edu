@@ -1,0 +1,56 @@
+{
+    "fields":  [
+                   {
+                       "name":  "teacherId",
+                       "type":  "string"
+                   },
+                   {
+                       "name":  "studentId",
+                       "type":  "string"
+                   },
+                   {
+                       "name":  "groupName",
+                       "type":  "string"
+                   },
+                   {
+                       "name":  "monthKey",
+                       "type":  "string"
+                   },
+                   {
+                       "name":  "monthLabel",
+                       "type":  "string"
+                   },
+                   {
+                       "name":  "amount",
+                       "type":  "number"
+                   },
+                   {
+                       "name":  "paidAmount",
+                       "type":  "number"
+                   },
+                   {
+                       "name":  "currency",
+                       "type":  "string"
+                   },
+                   {
+                       "name":  "status",
+                       "type":  "string"
+                   },
+                   {
+                       "name":  "paymentMethod",
+                       "type":  "string"
+                   },
+                   {
+                       "name":  "paidDateLabel",
+                       "type":  "string"
+                   },
+                   {
+                       "name":  "createdAt",
+                       "type":  "timestamp"
+                   },
+                   {
+                       "name":  "updatedAt",
+                       "type":  "timestamp"
+                   }
+               ]
+}

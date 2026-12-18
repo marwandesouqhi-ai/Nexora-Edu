@@ -1,0 +1,32 @@
+{
+    "fields":  [
+                   {
+                       "name":  "reporterUid",
+                       "type":  "string"
+                   },
+                   {
+                       "name":  "reporterRole",
+                       "type":  "string"
+                   },
+                   {
+                       "name":  "affiliatedTeacherId",
+                       "type":  "string"
+                   },
+                   {
+                       "name":  "category",
+                       "type":  "string"
+                   },
+                   {
+                       "name":  "status",
+                       "type":  "string"
+                   },
+                   {
+                       "name":  "createdAt",
+                       "type":  "timestamp"
+                   },
+                   {
+                       "name":  "updatedAt",
+                       "type":  "timestamp"
+                   }
+               ]
+}

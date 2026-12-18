@@ -1,0 +1,48 @@
+{
+    "fields":  [
+                   {
+                       "name":  "teacherId",
+                       "type":  "string"
+                   },
+                   {
+                       "name":  "subject",
+                       "type":  "string"
+                   },
+                   {
+                       "name":  "gradeLevel",
+                       "type":  "string"
+                   },
+                   {
+                       "name":  "groupName",
+                       "type":  "string"
+                   },
+                   {
+                       "name":  "monthlyFee",
+                       "type":  "number"
+                   },
+                   {
+                       "name":  "currency",
+                       "type":  "string"
+                   },
+                   {
+                       "name":  "status",
+                       "type":  "string"
+                   },
+                   {
+                       "name":  "isDeleted",
+                       "type":  "boolean"
+                   },
+                   {
+                       "name":  "deletedAt",
+                       "type":  "timestamp"
+                   },
+                   {
+                       "name":  "createdAt",
+                       "type":  "timestamp"
+                   },
+                   {
+                       "name":  "updatedAt",
+                       "type":  "timestamp"
+                   }
+               ]
+}

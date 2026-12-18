@@ -1628,9 +1628,10 @@ service cloud.firestore {
       }
       function isValidPortalCard(d) {
         return d.keys().hasAll(['teacherId', 'studentId', 'studentCode', 'studentName', 'updatedAt']) &&
-               d.keys().hasOnly(['teacherId', 'studentId', 'studentCode', 'studentName', 'teacherName', 'subject', 'groupName', 'gradeLevel', 'monthlyFee', 'currency', 'schedule', 'subs', 'attendance', 'exams', 'updatedAt']) &&
+               d.keys().hasOnly(['teacherId', 'studentId', 'studentCode', 'studentName', 'teacherName', 'subject', 'groupName', 'gradeLevel', 'monthlyFee', 'currency', 'schedule', 'subs', 'attendance', 'exams', 'studentUid', 'updatedAt']) &&
                d.teacherId is string && d.teacherId.size() >= 1 && d.teacherId.size() <= 128 &&
                d.studentId is string && isValidId(d.studentId) &&
+               (!('studentUid' in d) || d.studentUid == null || (d.studentUid is string && d.studentUid.size() >= 1 && d.studentUid.size() <= 128)) &&
                d.studentCode is string && d.studentCode.size() >= 4 && d.studentCode.size() <= 20 &&
                d.studentName is string && d.studentName.size() >= 1 && d.studentName.size() <= 100 &&
                (!('schedule' in d) || (d.schedule is list && d.schedule.size() <= 20)) &&
@@ -1964,6 +1965,36 @@ service cloud.firestore {
     match /email_templates/{templateId} {
       allow get, list: if isPlatformOwner();
       allow write: if false;
+    }
+
+    // --- SUPPORT INBOX (mail received at the support address; filled by Cloud Functions only) ---
+    // Reading needs canViewInbox or canReplyInbox. Replying goes through the inboxReply function, which checks
+    // canReplyInbox on the server. From the client a member may only mark a conversation read, and
+    // close / reopen it when they can reply.
+    match /inbox_threads/{threadId} {
+      function canReadInbox() {
+        return isPlatformOwner() || adminHasPerm('canViewInbox') || adminHasPerm('canReplyInbox');
+      }
+      allow get, list: if canReadInbox();
+      allow create, delete: if false;
+      allow update: if canReadInbox() &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['unread', 'status', 'updatedAt']) &&
+                       incoming().unread is bool &&
+                       incoming().status in ['open', 'closed'] &&
+                       (incoming().status == existing().status || isPlatformOwner() || adminHasPerm('canReplyInbox')) &&
+                       isValidTimestamp(incoming().updatedAt);
+
+      match /messages/{messageId} {
+        allow get, list: if isPlatformOwner() || adminHasPerm('canViewInbox') || adminHasPerm('canReplyInbox');
+        allow write: if false;
+      }
+    }
+    match /inbox_state/{docId} {
+      allow get: if isPlatformOwner() || adminHasPerm('canViewInbox') || adminHasPerm('canReplyInbox');
+      allow list, write: if false;
+    }
+    match /inbox_message_ids/{docId} {
+      allow read, write: if false;
     }
 
     match /mail/{mailId} {

@@ -224,6 +224,11 @@ test('card must match a live student and code of the teacher', async () => {
   await seedCode();
   const d = as('T1');
   await assertSucceeds(d.doc(`portal_cards/${'c'.repeat(64)}`).set(card()));
+  // the student's account id rides on the card (drives the QR that works with every teacher); it must be a short string
+  await assertSucceeds(d.doc(`portal_cards/${'f'.repeat(64)}`).set(card({ studentUid: 'KID' })));
+  await assertSucceeds(d.doc(`portal_cards/${'f'.repeat(64)}`).set(card({ studentUid: null })));
+  await assertFails(d.doc(`portal_cards/${'f'.repeat(64)}`).set(card({ studentUid: 123 })));
+  await assertFails(d.doc(`portal_cards/${'f'.repeat(64)}`).set(card({ studentUid: 'x'.repeat(129) })));
   await assertFails(d.doc(`portal_cards/${'d'.repeat(64)}`).set(card({ studentId: 'GHOST' })));
   await assertFails(d.doc(`portal_cards/${'e'.repeat(64)}`).set(card({ studentCode: 'STU-777' })));
   await assertFails(d.doc(`portal_cards/${HASH}`).update({ studentId: 'GHOST', updatedAt: now() }));

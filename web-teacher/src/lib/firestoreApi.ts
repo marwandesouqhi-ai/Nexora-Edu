@@ -196,6 +196,25 @@ export async function fetchStudentsPage(
   return { students, lastVisible, hasMore: snap.docs.length === pageSize };
 }
 
+/**
+ * The student of this workspace that belongs to a given student account (v2 QR cards). The same account can be
+ * a student of several teachers, so the lookup is always scoped to one workspace. Phones stay encrypted, which
+ * attendance does not use.
+ */
+export async function fetchStudentByUid(teacherId: string, studentUid: string): Promise<Student | null> {
+  const snap = await getDocs(
+    query(
+      collection(db, 'students'),
+      where('teacherId', '==', teacherId),
+      where('studentUid', '==', studentUid),
+      limit(5)
+    )
+  );
+  trackWorkspaceReads(teacherId, Math.max(1, snap.size));
+  const live = snap.docs.find((d) => d.data().isDeleted !== true);
+  return live ? ({ ...(live.data() as Omit<Student, 'id'>), id: live.id } as Student) : null;
+}
+
 /** Every active student, for actions that must not stop at the first page. */
 export async function fetchAllStudents(teacherId: string, cryptoKey: CryptoKey | null): Promise<Student[]> {
   const all: Student[] = [];

@@ -1,0 +1,44 @@
+{
+    "fields":  [
+                   {
+                       "name":  "teacherId",
+                       "type":  "string"
+                   },
+                   {
+                       "name":  "studentId",
+                       "type":  "string"
+                   },
+                   {
+                       "name":  "groupName",
+                       "type":  "string"
+                   },
+                   {
+                       "name":  "dateKey",
+                       "type":  "string"
+                   },
+                   {
+                       "name":  "status",
+                       "type":  "string"
+                   },
+                   {
+                       "name":  "checkInTime",
+                       "type":  "string"
+                   },
+                   {
+                       "name":  "checkOutTime",
+                       "type":  "string"
+                   },
+                   {
+                       "name":  "recordedBy",
+                       "type":  "string"
+                   },
+                   {
+                       "name":  "createdAt",
+                       "type":  "timestamp"
+                   },
+                   {
+                       "name":  "updatedAt",
+                       "type":  "timestamp"
+                   }
+               ]
+}

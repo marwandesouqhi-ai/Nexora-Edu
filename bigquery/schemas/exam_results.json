@@ -1,0 +1,40 @@
+{
+    "fields":  [
+                   {
+                       "name":  "teacherId",
+                       "type":  "string"
+                   },
+                   {
+                       "name":  "studentId",
+                       "type":  "string"
+                   },
+                   {
+                       "name":  "groupName",
+                       "type":  "string"
+                   },
+                   {
+                       "name":  "examTitle",
+                       "type":  "string"
+                   },
+                   {
+                       "name":  "score",
+                       "type":  "number"
+                   },
+                   {
+                       "name":  "maxScore",
+                       "type":  "number"
+                   },
+                   {
+                       "name":  "examDateLabel",
+                       "type":  "string"
+                   },
+                   {
+                       "name":  "createdAt",
+                       "type":  "timestamp"
+                   },
+                   {
+                       "name":  "updatedAt",
+                       "type":  "timestamp"
+                   }
+               ]
+}

@@ -1,11 +1,12 @@
 'use strict';
 const { initializeApp } = require('firebase-admin/app');
-const { getFirestore, FieldValue } = require('firebase-admin/firestore');
+const { getFirestore, FieldValue, Timestamp } = require('firebase-admin/firestore');
 const { onDocumentWritten, onDocumentCreated } = require('firebase-functions/v2/firestore');
 const { setGlobalOptions } = require('firebase-functions/v2');
 const { onCall, onRequest, HttpsError } = require('firebase-functions/v2/https');
 const { onSchedule } = require('firebase-functions/v2/scheduler');
 const { defineString } = require('firebase-functions/params');
+const INBOX = require('./inbox');
 const U = require('./usage');
 const P = require('./portal');
 const B = require('./broadcast');
@@ -340,3 +341,74 @@ exports.runAutomation = onCall(
     return { id, status: result.lastStatus, message: result.lastMessage, delivery: result.lastDelivery };
   }
 );
+
+// ---------------------------------------------------------------------------------------------
+// Support inbox (admin web). Mail sent to the support address is pulled over IMAP; replies go out
+// through the Trigger Email extension. Needs the secret SUPPORT_IMAP_PASSWORD (a Gmail App Password).
+// ---------------------------------------------------------------------------------------------
+
+/** Every 2 minutes: pull new mail from the support mailbox into inbox_threads. */
+exports.inboxSync = onSchedule(
+  { schedule: 'every 2 minutes', region: REGION, timeoutSeconds: 120, memory: '512MiB', maxInstances: 1, secrets: ['SUPPORT_IMAP_PASSWORD'] },
+  async () => {
+    const { ImapFlow } = require('imapflow');
+    const { simpleParser } = require('mailparser');
+    const pass = (process.env.SUPPORT_IMAP_PASSWORD || '').replace(/\s+/g, '');
+    if (!pass) throw new Error('SUPPORT_IMAP_PASSWORD is not set');
+    const result = await INBOX.syncMailbox({
+      db,
+      fb: { FieldValue, Timestamp },
+      createClient: () =>
+        new ImapFlow({
+          host: 'imap.gmail.com',
+          port: 993,
+          secure: true,
+          auth: { user: INBOX.SUPPORT_ADDRESS, pass },
+          logger: false,
+        }),
+      parse: (source) => simpleParser(source),
+    });
+    if (result.stored || result.failed) console.log('inboxSync', JSON.stringify(result));
+  }
+);
+
+/** Team member with canReplyInbox (or the owner): answer a support conversation from the admin web. */
+exports.inboxReply = onCall({ region: REGION, timeoutSeconds: 60, cors: ALLOWED_ADMIN_ORIGINS }, async (request) => {
+  const uid = request.auth?.uid;
+  if (!uid) throw new HttpsError('permission-denied', 'sign in first');
+  if (!checkUsageRateLimit(uid)) throw new HttpsError('resource-exhausted', 'rate limit exceeded');
+  const agent = await INBOX.inboxActor(db, uid, ['canReplyInbox']);
+  if (!agent) throw new HttpsError('permission-denied', 'no permission to reply');
+  const threadId = String(request.data?.threadId || '');
+  if (!/^[A-Za-z0-9_-]{10,64}$/.test(threadId)) throw new HttpsError('invalid-argument', 'bad thread');
+  try {
+    return await INBOX.sendReply(db, { FieldValue, Timestamp }, {
+      threadId,
+      body: request.data?.body,
+      agent,
+      closeAfter: request.data?.closeAfter === true,
+    });
+  } catch (e) {
+    if (e?.code === 'invalid-argument' || e?.code === 'not-found') throw new HttpsError(e.code, e.message);
+    console.error('inboxReply failed', e);
+    throw new HttpsError('internal', 'could not queue the reply');
+  }
+});
+
+/** The Trigger Email extension writes delivery.state on the mail doc; mirror it onto the conversation. */
+exports.inboxMailDelivery = onDocumentWritten(opts('mail/{mailId}'), async (event) => {
+  const after = event.data?.after?.exists ? event.data.after.data() : null;
+  const ref = after?.inbox;
+  const state = after?.delivery?.state;
+  if (!ref?.threadId || !ref?.messageKey || !['SUCCESS', 'ERROR'].includes(state)) return;
+  await db
+    .collection('inbox_threads')
+    .doc(ref.threadId)
+    .collection('messages')
+    .doc(ref.messageKey)
+    .update({
+      deliveryState: state,
+      deliveryError: state === 'ERROR' ? String(after.delivery?.error || '').slice(0, 300) : null,
+    })
+    .catch(() => {});
+});

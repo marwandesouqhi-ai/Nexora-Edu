@@ -52,6 +52,8 @@ export interface PortalCard {
   subject?: string;
   groupName?: string;
   gradeLevel?: string;
+  /** The student's account id; drives the attendance QR that works with every teacher. */
+  studentUid?: string | null;
   monthlyFee?: number;
   currency?: string;
   schedule?: string[];
@@ -146,6 +148,7 @@ export async function publishPortalCard(student: Student): Promise<number> {
     subject: student.subject ?? '',
     groupName: student.groupName,
     gradeLevel: student.gradeLevel,
+    studentUid: student.studentUid || null,
     monthlyFee: student.monthlyFee,
     currency: student.currency || 'ج.م',
     updatedAt: serverTimestamp(),

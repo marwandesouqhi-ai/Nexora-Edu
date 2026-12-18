@@ -1,0 +1,52 @@
+{
+    "fields":  [
+                   {
+                       "name":  "invoiceNo",
+                       "type":  "string"
+                   },
+                   {
+                       "name":  "workspaceCode",
+                       "type":  "string"
+                   },
+                   {
+                       "name":  "teacherName",
+                       "type":  "string"
+                   },
+                   {
+                       "name":  "planId",
+                       "type":  "string"
+                   },
+                   {
+                       "name":  "planName",
+                       "type":  "string"
+                   },
+                   {
+                       "name":  "amount",
+                       "type":  "number"
+                   },
+                   {
+                       "name":  "currency",
+                       "type":  "string"
+                   },
+                   {
+                       "name":  "method",
+                       "type":  "string"
+                   },
+                   {
+                       "name":  "recordedByUid",
+                       "type":  "string"
+                   },
+                   {
+                       "name":  "isDeleted",
+                       "type":  "boolean"
+                   },
+                   {
+                       "name":  "deletedAt",
+                       "type":  "timestamp"
+                   },
+                   {
+                       "name":  "createdAt",
+                       "type":  "timestamp"
+                   }
+               ]
+}

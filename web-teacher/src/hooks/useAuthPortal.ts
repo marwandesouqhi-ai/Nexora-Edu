@@ -96,7 +96,7 @@ export function useAuthPortal(): AuthPortalState {
             setBlockedReason(
               PORTAL === 'admin'
                 ? NOT_OWNER_ON_ADMIN_PORTAL
-                : 'حسابك غير مكتمل. اختر تبويب "حساب معلم مجاني" وأدخل نفس البريد وكلمة المرور لاستكمال إنشاء مساحة العمل.'
+                : 'حسابك غير مكتمل. اختر تبويب "إنشاء حساب جديد" وأدخل نفس البريد وكلمة المرور لاستكمال إنشاء مساحة العمل.'
             );
             await signOut(auth);
             setLoading(false);

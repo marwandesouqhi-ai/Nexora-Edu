@@ -1,0 +1,40 @@
+{
+    "fields":  [
+                   {
+                       "name":  "userId",
+                       "type":  "string"
+                   },
+                   {
+                       "name":  "accountMode",
+                       "type":  "string"
+                   },
+                   {
+                       "name":  "subject",
+                       "type":  "string"
+                   },
+                   {
+                       "name":  "educationalStage",
+                       "type":  "string"
+                   },
+                   {
+                       "name":  "workspaceCode",
+                       "type":  "string"
+                   },
+                   {
+                       "name":  "assignedTeacherId",
+                       "type":  "string"
+                   },
+                   {
+                       "name":  "webPortalAllowed",
+                       "type":  "boolean"
+                   },
+                   {
+                       "name":  "createdAt",
+                       "type":  "timestamp"
+                   },
+                   {
+                       "name":  "updatedAt",
+                       "type":  "timestamp"
+                   }
+               ]
+}

@@ -12,6 +12,7 @@ export type AdminPage =
   | 'broadcasts'
   | 'team'
   | 'support'
+  | 'inbox'
   | 'security'
   | 'status'
   | 'automations'
@@ -31,4 +32,6 @@ export interface PageProps {
   inspect: (ws: TeacherWorkspace) => void;
   canExport: boolean;
   canInspect: boolean;
+  /** May answer support mail (the owner, or a member with canReplyInbox). */
+  canReplyInbox: boolean;
 }

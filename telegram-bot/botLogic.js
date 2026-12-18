@@ -3,6 +3,7 @@
 const QRCode = require("qrcode");
 
 const QR_PREFIX = "FASLY_QR|v1|";
+const QR_PREFIX_V2 = "FASLY_QR|v2|";
 const MAX_ENROLLMENTS_PER_TELEGRAM = 12;
 const CACHE_TTL_MS = 60_000;
 const RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000;
@@ -93,13 +94,16 @@ function normalizeArabicFullName(raw) {
 }
 
 /**
- * Exact QR payload scanned by NexoraEDU Android camera scanner.
+ * Exact QR payload scanned by the NexoraEDU scanners (web and Android).
+ *
+ * v2 carries only the student's account id, so ONE card works with every teacher the student studies
+ * with: each teacher looks the student up inside their own workspace. A student whose account is not
+ * linked yet falls back to the per-teacher v1 payload, which opens only in that teacher's workspace.
  */
 function buildStudentQrPayload(enrollment) {
-  const uidPart = enrollment.studentUid && String(enrollment.studentUid).trim()
-    ? String(enrollment.studentUid).trim()
-    : "PENDING";
-  return `${QR_PREFIX}sid=${enrollment.studentId}|tid=${enrollment.teacherId}|uid=${uidPart}|code=${enrollment.joinCode}`;
+  const uid = enrollment.studentUid && String(enrollment.studentUid).trim();
+  if (uid) return `${QR_PREFIX_V2}uid=${uid}`;
+  return `${QR_PREFIX}sid=${enrollment.studentId}|tid=${enrollment.teacherId}|uid=PENDING|code=${enrollment.joinCode}`;
 }
 
 function currentMonthKey() {
@@ -364,8 +368,32 @@ function createBotHandler({ db, botToken }) {
     );
   }
 
-  async function sendQrForEnrollment(chatId, en, idx) {
-    const payload = buildStudentQrPayload(en);
+  /** The student's account id: from the link, or (if the student linked an account after joining) from the student record. */
+  async function resolveStudentUid(en) {
+    const known = en.studentUid && String(en.studentUid).trim();
+    if (known) return known;
+    const cacheKey = `uid:${en.studentId}`;
+    let uid = getCached(cacheKey);
+    if (uid === undefined) {
+      const snap = await db.collection("students").doc(en.studentId).get();
+      uid = snap.exists && snap.data().studentUid ? String(snap.data().studentUid).trim() : "";
+      setCached(cacheKey, uid, 5 * 60 * 1000);
+    }
+    return uid;
+  }
+
+  /**
+   * One attendance card. With an account id the card is the same for every teacher, so it names no
+   * teacher or subject, and `sent` (a Set) keeps a multi-teacher student from receiving it twice.
+   * Without one the QR only works with this teacher, so the card says whose it is.
+   */
+  async function sendQrForEnrollment(chatId, en, idx, sent) {
+    const uid = await resolveStudentUid(en);
+    if (uid && sent) {
+      if (sent.has(uid)) return;
+      sent.add(uid);
+    }
+    const payload = buildStudentQrPayload({ ...en, studentUid: uid || null });
     const pngBuffer = await QRCode.toBuffer(payload, {
       type: "png",
       width: 560,
@@ -374,16 +402,21 @@ function createBotHandler({ db, botToken }) {
       errorCorrectionLevel: "M",
     });
 
-    const subjectLine = en.subject ? `\n📘 <b>المادة:</b> ${escapeHtml(en.subject)}` : "";
-    const caption = [
-      "🎫 <b>بطاقة الحضور الرقمية — NexoraEDU</b>",
-      `👤 <b>الطالب:</b> ${escapeHtml(en.studentName)}`,
-      `👨‍🏫 <b>المعلم:</b> أ/ ${escapeHtml(en.teacherName)}${subjectLine}`,
-      `📚 <b>الصف والمجموعة:</b> ${escapeHtml(en.gradeLevel)} • ${escapeHtml(en.groupName)}`,
-      `🔑 <b>الكود:</b> <code>${escapeHtml(en.joinCode)}</code>`,
-      "",
-      "📲 أظهر هذا الـ QR للمساعد عند دخول الحصة لتسجيل حضورك فوراً.",
-    ].join("\n");
+    const caption = uid
+      ? [
+          "🎫 <b>بطاقة الحضور الرقمية — NexoraEDU</b>",
+          `👤 <b>الطالب:</b> ${escapeHtml(en.studentName)}`,
+          "",
+          "📲 أظهر هذا الـ QR للمدرس أو المساعد عند دخول الحصة لتسجيل حضورك فوراً. نفس البطاقة تصلح مع كل مدرسيك.",
+        ].join("\n")
+      : [
+          "🎫 <b>بطاقة الحضور الرقمية — NexoraEDU</b>",
+          `👤 <b>الطالب:</b> ${escapeHtml(en.studentName)}`,
+          `👨‍🏫 <b>المعلم:</b> أ/ ${escapeHtml(en.teacherName)}${en.subject ? ` • ${escapeHtml(en.subject)}` : ""}`,
+          "",
+          "📲 أظهر هذا الـ QR للمساعد عند دخول الحصة لتسجيل حضورك فوراً.",
+          "ℹ️ هذه البطاقة تعمل مع هذا المدرس فقط. سجّل حسابك في تطبيق الطالب لتحصل على بطاقة واحدة تصلح مع كل مدرسيك.",
+        ].join("\n");
 
     await tg.sendQrPhoto(chatId, pngBuffer, caption, buildEnrollmentActionsKeyboard(idx));
   }
@@ -616,9 +649,10 @@ function createBotHandler({ db, botToken }) {
         chatId,
         `✅ تم العثور على <b>${matching.length}</b> مادة/مدرس مرتبطة بالاسم <b>${escapeHtml(text)}</b>.\nجاري إرسال بطاقات الـ QR وتفاصيلك الآن...`
       );
+      const sentUids = new Set();
       for (const en of matching) {
         const idx = linkDoc.enrollments.indexOf(en);
-        await sendQrForEnrollment(chatId, en, idx);
+        await sendQrForEnrollment(chatId, en, idx, sentUids);
       }
     } else {
       await sendHomeMenu(
@@ -647,7 +681,7 @@ function createBotHandler({ db, botToken }) {
     if (data === "prompt_add_code") {
       await tg.sendMessage(
         chatId,
-        "➕ <b>إضافة مدرس / مادة أخرى:</b>\nأرسل الآن <b>كود الطالب</b> الخاص بالمدرس الجديد (مثال: <code>STU-XY9876</code>) ليظهر لك رمز QR مستقل لمادته داخل نفس الحساب."
+        "➕ <b>إضافة مدرس / مادة أخرى:</b>\nأرسل الآن <b>كود الطالب</b> الخاص بالمدرس الجديد (مثال: <code>STU-XY9876</code>) ليُضاف المدرس الجديد داخل نفس الحساب."
       );
       return;
     }
@@ -657,8 +691,9 @@ function createBotHandler({ db, botToken }) {
         await sendHomeMenu(chatId, linkDoc);
         return;
       }
+      const sentUids = new Set();
       for (let i = 0; i < enrollments.length; i += 1) {
-        await sendQrForEnrollment(chatId, enrollments[i], i);
+        await sendQrForEnrollment(chatId, enrollments[i], i, sentUids);
       }
       return;
     }

@@ -1,0 +1,76 @@
+{
+    "fields":  [
+                   {
+                       "name":  "ownerUid",
+                       "type":  "string"
+                   },
+                   {
+                       "name":  "teacherName",
+                       "type":  "string"
+                   },
+                   {
+                       "name":  "subject",
+                       "type":  "string"
+                   },
+                   {
+                       "name":  "educationalStage",
+                       "type":  "string"
+                   },
+                   {
+                       "name":  "workspaceCode",
+                       "type":  "string"
+                   },
+                   {
+                       "name":  "status",
+                       "type":  "string"
+                   },
+                   {
+                       "name":  "planId",
+                       "type":  "string"
+                   },
+                   {
+                       "name":  "planName",
+                       "type":  "string"
+                   },
+                   {
+                       "name":  "planStartedAt",
+                       "type":  "timestamp"
+                   },
+                   {
+                       "name":  "planExpiresAt",
+                       "type":  "timestamp"
+                   },
+                   {
+                       "name":  "subscriptionExpiresAt",
+                       "type":  "timestamp"
+                   },
+                   {
+                       "name":  "planMaxStudents",
+                       "type":  "number"
+                   },
+                   {
+                       "name":  "planMaxAssistants",
+                       "type":  "number"
+                   },
+                   {
+                       "name":  "subscriptionStatus",
+                       "type":  "string"
+                   },
+                   {
+                       "name":  "studentsCount",
+                       "type":  "number"
+                   },
+                   {
+                       "name":  "assistantsCount",
+                       "type":  "number"
+                   },
+                   {
+                       "name":  "createdAt",
+                       "type":  "timestamp"
+                   },
+                   {
+                       "name":  "updatedAt",
+                       "type":  "timestamp"
+                   }
+               ]
+}

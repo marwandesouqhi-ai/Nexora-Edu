@@ -95,6 +95,8 @@ async function buildCard(db, studentId, student) {
     subject: student.subject || '',
     groupName: student.groupName || '',
     gradeLevel: student.gradeLevel || '',
+    // the student's account id: the attendance QR on the card works with every teacher they study with
+    studentUid: student.studentUid || null,
     monthlyFee: Number(student.monthlyFee) || 0,
     currency: student.currency || 'ج.م',
     schedule,
@@ -109,7 +111,7 @@ const subEntry = (s) => ({ amount: Number(s.amount) || 0, paid: Number(s.paidAmo
 const attEntry = (a) => ({ status: a.status, checkIn: a.checkInTime ?? null, checkOut: a.checkOutTime ?? null });
 const examEntry = (e) => ({ title: e.examTitle, score: Number(e.score) || 0, max: Number(e.maxScore) || 100, date: e.examDateLabel ?? '' });
 
-const STUDENT_FIELDS = ['fullName', 'groupName', 'gradeLevel', 'phone', 'guardianPhone', 'monthlyFee', 'teacherName', 'subject', 'joinCode', 'currency'];
+const STUDENT_FIELDS = ['fullName', 'groupName', 'gradeLevel', 'phone', 'guardianPhone', 'monthlyFee', 'teacherName', 'subject', 'joinCode', 'currency', 'studentUid'];
 const sameStudent = (a, b) => STUDENT_FIELDS.every((f) => (a?.[f] ?? null) === (b?.[f] ?? null));
 
 /** Student created / edited / deleted → (re)build its cards, drop cards of removed phone numbers. */

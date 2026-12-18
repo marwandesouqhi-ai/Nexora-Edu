@@ -363,10 +363,8 @@ function AttendanceQr({ card }: { card: PortalCard }) {
       teacherId: card.teacherId,
       joinCode: card.studentCode,
       fullName: card.studentName,
-      teacherName: card.teacherName ?? '',
-      subject: card.subject,
       gradeLevel: card.gradeLevel ?? '',
-      groupName: card.groupName ?? '',
+      studentUid: card.studentUid,
     })
       .then((url) => live && setSrc(url))
       .catch(() => live && setSrc(''));

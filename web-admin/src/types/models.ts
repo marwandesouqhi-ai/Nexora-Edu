@@ -14,6 +14,10 @@ export interface AdminPermissions {
   canManageAds: boolean;
   canSendBroadcasts: boolean;
   canManageSupport: boolean;
+  /** Read the mail received at the support address. */
+  canViewInbox: boolean;
+  /** Answer it (implies reading). */
+  canReplyInbox: boolean;
   canViewSecurity: boolean;
   canViewStatus: boolean;
   canViewReports: boolean;

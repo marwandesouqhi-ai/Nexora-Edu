@@ -11,6 +11,7 @@ import {
   LifeBuoy,
   LogOut,
   Inbox,
+  Mail,
   Megaphone,
   Menu,
   Moon,
@@ -47,6 +48,7 @@ import { AdsPage } from './AdsPage';
 import { BroadcastsPage } from './BroadcastsPage';
 import { SecurityLogsPage } from './SecurityLogsPage';
 import { TeamPage } from './TeamPage';
+import { InboxPage } from './InboxPage';
 const AutomationsPage = lazy(() => import('./AutomationsPage').then((m) => ({ default: m.AutomationsPage })));
 import type { AdminPage, PageProps } from './pageTypes';
 import { AdminSkeleton } from './ui';
@@ -62,6 +64,7 @@ const NAV: { id: AdminPage; label: string; icon: typeof Home }[] = [
   { id: 'ads', label: 'إدارة الإعلانات', icon: Megaphone },
   { id: 'broadcasts', label: 'إرسال الإشعارات', icon: Send },
   { id: 'support', label: 'الدعم الفني', icon: LifeBuoy },
+  { id: 'inbox', label: 'بريد الدعم', icon: Mail },
   { id: 'team', label: 'فريق الإدارة والصلاحيات', icon: UserCog },
   { id: 'security', label: 'سجل الأمان والمحاولات', icon: ShieldAlert },
   { id: 'status', label: 'حالة النظام', icon: Activity },
@@ -93,6 +96,8 @@ function canAccessPage(
       return permissions.canSendBroadcasts;
     case 'support':
       return permissions.canManageSupport;
+    case 'inbox':
+      return Boolean(permissions.canViewInbox || permissions.canReplyInbox);
     case 'team':
       return false; // owner only: granting this would let a member escalate their own access
     case 'automations':
@@ -189,6 +194,7 @@ export function AdminShell({
     },
     canExport,
     canInspect,
+    canReplyInbox: isSuperAdmin || Boolean(perms?.canReplyInbox),
   };
 
   const close = () => setModal(null);
@@ -414,6 +420,8 @@ export function AdminShell({
             <BroadcastsPage {...props} />
           ) : page === 'support' ? (
             <SupportPage {...props} />
+          ) : page === 'inbox' ? (
+            <InboxPage {...props} />
           ) : page === 'automations' && isSuperAdmin ? (
             <Suspense fallback={<div className="p-6 text-sm opacity-70">جارٍ التحميل…</div>}>
               <AutomationsPage {...props} />
