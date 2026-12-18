@@ -32,3 +32,17 @@ export function paymentReminderMessage(p: { studentName: string; monthKey: strin
 export function examMessage(p: { studentName: string; score: number; maxScore: number; examTitle: string; code: string }): string {
   return `السلام عليكم، حصل الطالب ${p.studentName} على ${fmtNum(p.score)}/${fmtNum(p.maxScore)} في امتحان ${p.examTitle}. باقي التفاصيل: ${portalLink(p.code)}`;
 }
+
+export function welcomeMessage(p: { studentName: string; teacherName: string; code: string; guardianCode?: string | null; forGuardian: boolean }): string {
+  const lines = [
+    `أهلاً بك في NexoraEDU مع ${withTitle(p.teacherName)}`,
+    `الطالب: ${p.studentName}`,
+    `كود الطالب: ${p.code}`,
+  ];
+  if (p.forGuardian && p.guardianCode) lines.push(`كود ولي الأمر: ${p.guardianCode}`);
+  lines.push(
+    `رابط المتابعة: ${portalLink(p.code)}`,
+    'افتح الرابط واكتب رقم الهاتف المسجّل لدينا لتدخل البوابة (رقم الطالب أو ولي الأمر). لا تشارك الأكواد مع أحد.'
+  );
+  return lines.join('\n');
+}

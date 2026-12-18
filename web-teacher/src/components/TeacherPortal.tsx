@@ -98,7 +98,7 @@ import { ConfirmDialog, PaymentModal, StudentFormModal } from './TeacherModals';
 import { StudentImportModal } from './StudentImportModal';
 import type { ImportRow } from '../lib/studentImport';
 import { portalLink, publishPortalCard } from '../lib/portalApi';
-import { absenceMessage, examMessage, paymentReceiptMessage, paymentReminderMessage } from '../lib/whatsappTemplates';
+import { absenceMessage, examMessage, welcomeMessage, paymentReceiptMessage, paymentReminderMessage } from '../lib/whatsappTemplates';
 import { MyPlanSection } from './MyPlan';
 import { FeatureLockBadge, PlanUsageCard, TierLockPill, UpgradeModal, type UpgradeReason } from './PlanUsage';
 import { InstallAndNotifyBanner } from './InstallAndNotifyBanner';
@@ -143,7 +143,6 @@ interface TeacherPortalProps {
   onLogout: () => void;
 }
 
-const STUDENT_PORTAL_URL = 'https://nexora-edu-app.web.app/portal';
 
 export function TeacherPortal({
   profile,
@@ -267,6 +266,20 @@ export function TeacherPortal({
     return false;
   };
 
+  const sendWelcome = (stu: Student, forGuardian: boolean) => {
+    if (!requireFeature('whatsappAlerts', 'رسائل وتنبيهات واتساب السريعة', 'إرسال الأكواد والتنبيهات وإيصالات الدفع بضغطة زر عبر واتساب متاح في باقة Pro وما فوق.', 'Pro')) return;
+    const phone = forGuardian ? stu.guardianPhone || stu.phone : stu.phone;
+    openWhatsApp(
+      phone,
+      welcomeMessage({
+        studentName: stu.fullName,
+        teacherName: workspaceTeacherName,
+        code: stu.joinCode,
+        guardianCode: stu.guardianCode,
+        forGuardian,
+      })
+    );
+  };
   const copyPortalLinkFor = async (stu: Student) => {
     try {
       const written = await publishPortalCard(stu);
@@ -1414,17 +1427,18 @@ export function TeacherPortal({
                       )}
                       <button
                         type="button"
-                        onClick={() => {
-                          if (requireFeature('whatsappAlerts', 'رسائل وتنبيهات واتساب السريعة', 'إرسال الأكواد والتنبيهات وإيصالات الدفع بضغطة زر عبر واتساب متاح في باقة Pro وما فوق.', 'Pro')) {
-                            openWhatsApp(
-                              stu.guardianPhone || stu.phone,
-                              `أهلاً بك في NexoraEDU مع ${withTitle(workspaceTeacherName)}\nالطالب: ${stu.fullName}\nكود الطالب: ${stu.joinCode}\nرابط المتابعة: ${STUDENT_PORTAL_URL}?c=${encodeURIComponent(stu.joinCode)}\nافتح الرابط واكتب رقم الهاتف المسجّل (رقم الطالب أو ولي الأمر). لا تشارك الكود مع أحد.`
-                            );
-                          }
-                        }}
+                        onClick={() => sendWelcome(stu, true)}
                         className="min-h-10 px-3 py-2 rounded-xl bg-[#22C55E] text-white font-bold flex items-center gap-1.5"
                       >
-                        <span>واتساب</span>
+                        <span>واتساب ولي الأمر</span>
+                        {!hasFeature('whatsappAlerts') ? <TierLockPill tier="Pro" /> : null}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => sendWelcome(stu, false)}
+                        className="min-h-10 px-3 py-2 rounded-xl bg-[#16A34A] text-white font-bold flex items-center gap-1.5"
+                      >
+                        <span>واتساب الطالب</span>
                         {!hasFeature('whatsappAlerts') ? <TierLockPill tier="Pro" /> : null}
                       </button>
                       {canManageStudents ? (
@@ -1514,17 +1528,17 @@ export function TeacherPortal({
                               </button>
                             )}
                             <button
-                              onClick={() => {
-                                if (requireFeature('whatsappAlerts', 'رسائل وتنبيهات واتساب السريعة', 'إرسال الأكواد والتنبيهات وإيصالات الدفع بضغطة زر عبر واتساب متاح في باقة Pro وما فوق.', 'Pro')) {
-                                  openWhatsApp(
-                                    stu.guardianPhone || stu.phone,
-                                    `أهلاً بك في NexoraEDU مع ${withTitle(workspaceTeacherName)}\nالطالب: ${stu.fullName}\nكود الطالب: ${stu.joinCode}\nرابط المتابعة: ${STUDENT_PORTAL_URL}?c=${encodeURIComponent(stu.joinCode)}\nافتح الرابط واكتب رقم الهاتف المسجّل (رقم الطالب أو ولي الأمر). لا تشارك الكود مع أحد.`
-                                  );
-                                }
-                              }}
+                              onClick={() => sendWelcome(stu, true)}
                               className="px-2.5 py-1.5 rounded-lg bg-[#22C55E] text-white font-bold flex items-center gap-1"
                             >
-                              <span>واتساب + تليجرام</span>
+                              <span>واتساب ولي الأمر</span>
+                              {!hasFeature('whatsappAlerts') ? <TierLockPill tier="Pro" /> : null}
+                            </button>
+                            <button
+                              onClick={() => sendWelcome(stu, false)}
+                              className="px-2.5 py-1.5 rounded-lg bg-[#16A34A] text-white font-bold flex items-center gap-1"
+                            >
+                              <span>واتساب الطالب</span>
                               {!hasFeature('whatsappAlerts') ? <TierLockPill tier="Pro" /> : null}
                             </button>
                             {canManageStudents ? (
