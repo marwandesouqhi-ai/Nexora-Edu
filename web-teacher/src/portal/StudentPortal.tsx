@@ -258,20 +258,18 @@ function LoginForm({
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
-    if (/^\s*PAR-/i.test(code)) {
-      setError('هذا كود ولي الأمر ولا يفتح البوابة. أدخل كود الطالب الذي يبدأ بـ STU- مع رقم الهاتف المسجّل (رقم الطالب أو ولي الأمر).');
-      return;
-    }
     const id = await proofId(code, phone);
     if (!code.trim() || !id) {
-      setError('أدخل كود الطالب ورقم هاتف صحيح (10 أرقام على الأقل).');
+      setError('أدخل كود الطالب أو ولي الأمر ورقم هاتف صحيح (10 أرقام على الأقل).');
       return;
     }
     setBusy(true);
     try {
       const found = await fetchPortalCard(id);
-      // The card must carry the code that was typed (another tenant cannot put this code on a card).
-      const c = found && String(found.studentCode).toUpperCase() === code.trim().toUpperCase() ? found : null;
+      // The card id already proves the typed code + phone. A student code (STU-) must also match the card;
+      // a guardian code (PAR-) opens the card of the student it was issued for.
+      const typed = code.trim().toUpperCase();
+      const c = found && (typed.startsWith('PAR-') || String(found.studentCode).toUpperCase() === typed) ? found : null;
       if (!c) {
         failCountRef.current += 1;
         void logSecurityEvent({
@@ -304,10 +302,10 @@ function LoginForm({
           <UserRound className="w-6 h-6" />
         </div>
         <h1 className="font-black text-lg">متابعة الطالب</h1>
-        <p className="text-xs text-slate-500 dark:text-slate-400">بدون كلمة مرور — أدخل كود الطالب ورقم الهاتف المسجّل</p>
+        <p className="text-xs text-slate-500 dark:text-slate-400">بدون كلمة مرور — أدخل كود الطالب أو كود ولي الأمر مع رقم الهاتف المسجّل</p>
       </div>
       <label className="block space-y-1.5">
-        <span className="text-xs font-bold text-slate-600 dark:text-slate-300">كود الطالب</span>
+        <span className="text-xs font-bold text-slate-600 dark:text-slate-300">كود الطالب أو ولي الأمر</span>
         <input
           dir="ltr"
           className={`${input} text-left tracking-wider`}

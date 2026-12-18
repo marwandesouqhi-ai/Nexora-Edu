@@ -458,9 +458,9 @@ export async function createOrUpdateStudent(params: {
 
   // Keep the student/parent portal card in sync (best-effort, never blocks the save)
   if (existing) {
-    await dropStalePortalCards(existing, { joinCode: existing.joinCode, phone, guardianPhone });
+    await dropStalePortalCards(existing, { joinCode: existing.joinCode, guardianCode: existing.guardianCode, phone, guardianPhone });
     await patchPortalCard(
-      { joinCode: existing.joinCode, phone, guardianPhone },
+      { joinCode: existing.joinCode, guardianCode: existing.guardianCode, phone, guardianPhone },
       {
         studentName: fullName.trim(),
         groupName: groupName.trim(),

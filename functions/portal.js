@@ -59,10 +59,10 @@ async function proofIdsFor(db, student) {
   const key = student.encrypted || String(student.phone || '').startsWith(ENC_PREFIX) || String(student.guardianPhone || '').startsWith(ENC_PREFIX)
     ? await workspaceKey(db, student.teacherId)
     : null;
-  const ids = [student.phone, student.guardianPhone]
-    .map((p) => decrypt(p, key))
-    .map((p) => proofId(student.joinCode, p))
-    .filter(Boolean);
+  const phones = [student.phone, student.guardianPhone].map((p) => decrypt(p, key));
+  // reachable under the student code AND the guardian code, each with either registered phone
+  const codes = [student.joinCode, student.guardianCode].filter(Boolean);
+  const ids = codes.flatMap((code) => phones.map((p) => proofId(code, p))).filter(Boolean);
   return Array.from(new Set(ids));
 }
 
@@ -111,7 +111,7 @@ const subEntry = (s) => ({ amount: Number(s.amount) || 0, paid: Number(s.paidAmo
 const attEntry = (a) => ({ status: a.status, checkIn: a.checkInTime ?? null, checkOut: a.checkOutTime ?? null });
 const examEntry = (e) => ({ title: e.examTitle, score: Number(e.score) || 0, max: Number(e.maxScore) || 100, date: e.examDateLabel ?? '' });
 
-const STUDENT_FIELDS = ['fullName', 'groupName', 'gradeLevel', 'phone', 'guardianPhone', 'monthlyFee', 'teacherName', 'subject', 'joinCode', 'currency', 'studentUid'];
+const STUDENT_FIELDS = ['fullName', 'groupName', 'gradeLevel', 'phone', 'guardianPhone', 'monthlyFee', 'teacherName', 'subject', 'joinCode', 'guardianCode', 'currency', 'studentUid'];
 const sameStudent = (a, b) => STUDENT_FIELDS.every((f) => (a?.[f] ?? null) === (b?.[f] ?? null));
 
 /** Student created / edited / deleted → (re)build its cards, drop cards of removed phone numbers. */

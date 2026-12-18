@@ -86,9 +86,15 @@ export async function proofId(code: string, phone: string): Promise<string | nul
     .join('');
 }
 
-async function proofIdsFor(student: Pick<Student, 'joinCode' | 'phone' | 'guardianPhone'>): Promise<string[]> {
+type PortalIdentity = Pick<Student, 'joinCode' | 'phone' | 'guardianPhone'> & { guardianCode?: string | null };
+
+/** A card is reachable under the student code AND the guardian code, each with either registered phone. */
+async function proofIdsFor(student: PortalIdentity): Promise<string[]> {
+  const codes = [student.joinCode, student.guardianCode].filter((c): c is string => Boolean(c));
   const ids = await Promise.all(
-    [student.phone, student.guardianPhone].map((p) => (p ? proofId(student.joinCode, p) : Promise.resolve(null)))
+    codes.flatMap((code) =>
+      [student.phone, student.guardianPhone].map((p) => (p ? proofId(code, p) : Promise.resolve(null)))
+    )
   );
   return Array.from(new Set(ids.filter((x): x is string => Boolean(x))));
 }
@@ -212,7 +218,7 @@ export async function publishPortalCard(student: Student): Promise<number> {
 
 /** Incremental best-effort update (dot-paths) of existing cards. Never throws. */
 export async function patchPortalCard(
-  student: Pick<Student, 'joinCode' | 'phone' | 'guardianPhone'>,
+  student: PortalIdentity,
   patch: Record<string, unknown>
 ): Promise<void> {
   try {
@@ -229,8 +235,8 @@ export async function patchPortalCard(
 
 /** Remove cards that were issued under phone numbers the student no longer has. */
 export async function dropStalePortalCards(
-  before: Pick<Student, 'joinCode' | 'phone' | 'guardianPhone'>,
-  after: Pick<Student, 'joinCode' | 'phone' | 'guardianPhone'>
+  before: PortalIdentity,
+  after: PortalIdentity
 ): Promise<void> {
   try {
     const [oldIds, newIds] = await Promise.all([proofIdsFor(before), proofIdsFor(after)]);
@@ -242,7 +248,7 @@ export async function dropStalePortalCards(
   }
 }
 
-export async function removePortalCards(student: Pick<Student, 'joinCode' | 'phone' | 'guardianPhone'>): Promise<void> {
+export async function removePortalCards(student: PortalIdentity): Promise<void> {
   try {
     const ids = await proofIdsFor(student);
     await Promise.all(ids.map((id) => deleteDoc(doc(db, 'portal_cards', id)).catch(() => undefined)));
