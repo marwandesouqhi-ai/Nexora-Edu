@@ -111,8 +111,10 @@ const subEntry = (s) => ({ amount: Number(s.amount) || 0, paid: Number(s.paidAmo
 const attEntry = (a) => ({ status: a.status, checkIn: a.checkInTime ?? null, checkOut: a.checkOutTime ?? null });
 const examEntry = (e) => ({ title: e.examTitle, score: Number(e.score) || 0, max: Number(e.maxScore) || 100, date: e.examDateLabel ?? '' });
 
-const STUDENT_FIELDS = ['fullName', 'groupName', 'gradeLevel', 'phone', 'guardianPhone', 'monthlyFee', 'teacherName', 'subject', 'joinCode', 'guardianCode', 'currency', 'studentUid'];
-const sameStudent = (a, b) => STUDENT_FIELDS.every((f) => (a?.[f] ?? null) === (b?.[f] ?? null));
+const STUDENT_FIELDS = ['fullName', 'groupName', 'gradeLevel', 'phone', 'guardianPhone', 'monthlyFee', 'teacherName', 'subject', 'joinCode', 'guardianCode', 'currency', 'studentUid', 'portalVersion'];
+// `portalVersion` is a marker an operator can bump on student docs to force a re-sync of their cards
+// (e.g. when the set of codes a card is issued under changes).
+const sameStudent =(a, b) => STUDENT_FIELDS.every((f) => (a?.[f] ?? null) === (b?.[f] ?? null));
 
 /** Student created / edited / deleted → (re)build its cards, drop cards of removed phone numbers. */
 async function syncStudent(db, studentId, before, after) {
