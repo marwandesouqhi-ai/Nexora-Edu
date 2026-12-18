@@ -1,6 +1,6 @@
 'use strict';
 
-const { escapeHtml, verifyWebhookSecret, createTelegramApi } = require('./telegramBot');
+const { escapeHtml, verifyWebhookSecret, createTelegramApi } = require('./telegramApi');
 
 const ADMIN_PANEL_URL = 'https://nexora-edu-admin.web.app';
 

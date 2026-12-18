@@ -258,6 +258,10 @@ function LoginForm({
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    if (/^\s*PAR-/i.test(code)) {
+      setError('هذا كود ولي الأمر ولا يفتح البوابة. أدخل كود الطالب الذي يبدأ بـ STU- مع رقم الهاتف المسجّل (رقم الطالب أو ولي الأمر).');
+      return;
+    }
     const id = await proofId(code, phone);
     if (!code.trim() || !id) {
       setError('أدخل كود الطالب ورقم هاتف صحيح (10 أرقام على الأقل).');

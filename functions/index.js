@@ -10,7 +10,7 @@ const INBOX = require('./inbox');
 const U = require('./usage');
 const P = require('./portal');
 const B = require('./broadcast');
-const T = require('./telegramBot');
+const T = require('./telegramApi');
 const A = require('./adminTelegramBot');
 const { allowAlert } = require('./alertThrottle');
 const AUTO = require('./automations');
@@ -152,39 +152,6 @@ exports.platformUsage = onCall({ region: REGION, timeoutSeconds: 60, cors: ALLOW
     throw new HttpsError(status === 403 || status === 401 ? 'permission-denied' : 'internal', String(msg).slice(0, 300));
   }
 });
-
-/** Student & Parent Telegram Bot webhook: verifies Name + Phone against Firestore and returns student code & portal link. */
-exports.telegramWebhook = onRequest(
-  {
-    region: REGION,
-    maxInstances: 20,
-    secrets: ['TELEGRAM_BOT_TOKEN', 'TELEGRAM_WEBHOOK_SECRET'],
-  },
-  async (req, res) => {
-    if (req.method !== 'POST') {
-      res.status(405).send('Method Not Allowed');
-      return;
-    }
-    const expectedSecret = (process.env.TELEGRAM_WEBHOOK_SECRET || '').trim();
-    const receivedSecret = String(req.headers['x-telegram-bot-api-secret-token'] || '');
-    if (!T.verifyWebhookSecret(receivedSecret, expectedSecret)) {
-      res.status(403).send('Forbidden');
-      return;
-    }
-    const botToken = (process.env.TELEGRAM_BOT_TOKEN || '').trim();
-    if (!botToken) {
-      res.status(500).send('Bot not configured');
-      return;
-    }
-    try {
-      const handler = T.createBotHandler({ db, botToken });
-      await handler.handleUpdate(req.body);
-    } catch (err) {
-      console.error('telegramWebhook error:', err?.message || 'unknown');
-    }
-    res.status(200).json({ ok: true });
-  }
-);
 
 // Owner switch for the event-driven alerts (platform_automations/{planAlerts|supportAlerts}).
 // A missing doc means ON, so behaviour is unchanged until the owner turns one off. Cached briefly to save reads.

@@ -9,7 +9,7 @@
  * backup schedule in line with its switch.
  */
 
-const { escapeHtml } = require('./telegramBot');
+const { escapeHtml } = require('./telegramApi');
 
 const DAY = 24 * 60 * 60 * 1000;
 const HOUR = 60 * 60 * 1000;

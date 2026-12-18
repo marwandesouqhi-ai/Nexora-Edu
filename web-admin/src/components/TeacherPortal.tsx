@@ -125,7 +125,7 @@ interface TeacherPortalProps {
   onLogout: () => void;
 }
 
-const TELEGRAM_BOT_USERNAME = import.meta.env.VITE_TELEGRAM_BOT_USERNAME || 'Nexora_EDU_Portal_bot';
+const STUDENT_PORTAL_URL = 'https://nexora-edu-app.web.app/portal';
 
 export function TeacherPortal({
   profile,
@@ -924,7 +924,7 @@ export function TeacherPortal({
                                 if (requireFeature('whatsappAlerts', 'رسائل وتنبيهات واتساب السريعة', 'إرسال الأكواد والتنبيهات وإيصالات الدفع بضغطة زر عبر واتساب متاح في باقة Pro وما فوق.', 'Pro')) {
                                   openWhatsApp(
                                     stu.guardianPhone || stu.phone,
-                                    `أهلاً بك في NexoraEDU مع ${withTitle(workspaceTeacherName)}\nالطالب: ${stu.fullName}\nكود الطالب: ${stu.joinCode}\nكود ولي الأمر: ${stu.guardianCode || '-'}\nرابط بوت تليجرام: https://t.me/${TELEGRAM_BOT_USERNAME}?start=${stu.joinCode}`
+                                    `أهلاً بك في NexoraEDU مع ${withTitle(workspaceTeacherName)}\nالطالب: ${stu.fullName}\nكود الطالب: ${stu.joinCode}\nرابط المتابعة: ${STUDENT_PORTAL_URL}?c=${encodeURIComponent(stu.joinCode)}\nافتح الرابط واكتب رقم الهاتف المسجّل (رقم الطالب أو ولي الأمر). لا تشارك الكود مع أحد.`
                                   );
                                 }
                               }}
