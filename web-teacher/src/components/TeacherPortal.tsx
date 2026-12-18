@@ -126,8 +126,7 @@ type PortalTab =
   | 'academics'
   | 'finance'
   | 'myplan'
-  | 'support'
-  | 'question_bank';
+  | 'support';
 
 const TOP_TABS: [PortalTab, string][] = [
   ['dashboard', 'الرئيسية'],
@@ -266,10 +265,15 @@ export function TeacherPortal({
   const centerLogo = branding?.logoDataUrl || '/icon-192.png';
   const [addonModal, setAddonModal] = useState<'branding' | 'digest' | null>(null);
   const openAddon = (key: FeatureKey) => {
-    if (key === 'customBranding') setAddonModal('branding');
-    else if (key === 'parentDailyDigest') setAddonModal('digest');
-    else if (key === 'aiQuestionBank') setTab('question_bank');
+    // each add-on lives in the page where it is used; the header pill just takes the teacher there
+    if (key === 'customBranding') setTab('myplan');
+    else if (key === 'parentDailyDigest') setTab('attendance');
+    else if (key === 'aiQuestionBank') {
+      setQbOpen(true);
+      setTab('academics');
+    }
   };
+  const [qbOpen, setQbOpen] = useState(false);
 
   const requireFeature = (
     key: keyof PlanFeatures,
@@ -1654,6 +1658,15 @@ export function TeacherPortal({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
+                  {hasFeature('parentDailyDigest') ? (
+                    <button
+                      type="button"
+                      onClick={() => setAddonModal('digest')}
+                      className="min-h-11 px-3 py-2 rounded-xl bg-[#06B6D4]/15 text-[#0891B2] dark:text-[#22D3EE] text-xs font-bold cursor-pointer"
+                    >
+                      ملخص يومي لولي الأمر
+                    </button>
+                  ) : null}
                   {canScanQr && filteredStudents.length > 0 ? (
                     <button
                       type="button"
@@ -2205,6 +2218,24 @@ export function TeacherPortal({
             )
           ) : null}
 
+          {tab === 'myplan' && !isAssistant && !isOwnerInspecting && hasFeature('customBranding') ? (
+            <div className="mb-4 p-4 rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] flex items-center justify-between gap-3 flex-wrap">
+              <div className="flex items-center gap-3 min-w-0">
+                <img src={centerLogo} alt="" className="w-11 h-11 rounded-xl object-contain bg-slate-50 dark:bg-[#0D1318]" />
+                <div className="min-w-0">
+                  <div className="font-black text-sm truncate">هوية المركز: {centerTitle}</div>
+                  <div className="text-[11px] text-slate-500">الشعار واسم المركز يظهران في القوائم وكروت الطلاب</div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAddonModal('branding')}
+                className="min-h-11 px-4 py-2 rounded-xl bg-[#10B981] text-white text-xs font-black cursor-pointer"
+              >
+                تخصيص الشعار والاسم
+              </button>
+            </div>
+          ) : null}
           {tab === 'myplan' && !isAssistant && !isOwnerInspecting ? (
             <MyPlanSection
               teacherId={workspaceTeacherId}
@@ -2215,17 +2246,19 @@ export function TeacherPortal({
             />
           ) : null}
 
-          {/* TAB: QUESTION BANK (aiQuestionBank add-on) */}
-          {tab === 'question_bank' && hasFeature('aiQuestionBank') ? (
-            <div className="space-y-4">
+          {/* Question bank + smart exams (aiQuestionBank add-on) live inside "الامتحانات والأداء" */}
+          {tab === 'academics' && hasFeature('aiQuestionBank') ? (
+            <div className="mt-6 space-y-4">
               <button
                 type="button"
-                onClick={() => setTab('dashboard')}
-                className="min-h-11 px-3 text-xs font-bold text-[#0891B2] dark:text-[#22D3EE] cursor-pointer"
+                aria-expanded={qbOpen}
+                onClick={() => setQbOpen((v) => !v)}
+                className="w-full min-h-12 px-4 py-3 rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] flex items-center justify-between gap-3 cursor-pointer"
               >
-                ‹ رجوع للرئيسية
+                <span className="font-black text-base">بنك الأسئلة والامتحانات الذكي</span>
+                <span className="text-xs font-bold text-[#0891B2] dark:text-[#22D3EE]">{qbOpen ? 'إخفاء' : 'فتح'}</span>
               </button>
-              <h2 className="font-black text-lg">بنك الأسئلة والامتحانات الذكي</h2>
+              {qbOpen ? (
               <Suspense fallback={null}>
                 <QuestionBankSection
                   teacherId={workspaceTeacherId}
@@ -2238,6 +2271,7 @@ export function TeacherPortal({
                   onToast={showToast}
                 />
               </Suspense>
+              ) : null}
             </div>
           ) : null}
 
