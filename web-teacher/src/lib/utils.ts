@@ -219,7 +219,22 @@ export type StudentCardData = Pick<Student, 'id' | 'teacherId' | 'joinCode' | 'f
 };
 
 /** The printable / downloadable student card, as a PNG data URL. */
-export async function renderStudentCardPng(student: StudentCardData): Promise<string> {
+export interface CardBrand {
+  centerName?: string | null;
+  logoDataUrl?: string | null;
+}
+
+export async function renderStudentCardPng(student: StudentCardData, brand?: CardBrand | null): Promise<string> {
+  // The logo is optional: a broken data URL must never block the card.
+  let logoImg: HTMLImageElement | null = null;
+  if (brand?.logoDataUrl && /^data:image\/(webp|jpeg|png);base64,/.test(brand.logoDataUrl)) {
+    const l = new Image();
+    logoImg = await new Promise<HTMLImageElement | null>((resolve) => {
+      l.onload = () => resolve(l);
+      l.onerror = () => resolve(null);
+      l.src = brand.logoDataUrl as string;
+    });
+  }
   const qrDataUrl = await QRCode.toDataURL(buildStudentQrPayload(student), {
     width: 560,
     margin: 1,
@@ -261,7 +276,16 @@ export async function renderStudentCardPng(student: StudentCardData): Promise<st
   grad.addColorStop(1, '#06B6D4');
   box(24, 24, W - 48, 230, 40, grad);
   // No teacher or subject on the card: one student can be with several teachers and uses the same card for all.
-  text('NexoraEDU', 128, 54, '#FFFFFF', 900);
+  if (logoImg) {
+    const s = 84;
+    const k = Math.min(s / logoImg.width, s / logoImg.height);
+    ctx.save();
+    box(W - 24 - 20 - s, 44, s, s, 18, '#FFFFFF');
+    ctx.drawImage(logoImg, W - 24 - 20 - s + (s - logoImg.width * k) / 2, 44 + (s - logoImg.height * k) / 2, logoImg.width * k, logoImg.height * k);
+    ctx.restore();
+  }
+  const title = brand?.centerName?.trim();
+  text(title || 'NexoraEDU', 128, title && title.length > 18 ? 42 : 54, '#FFFFFF', 900);
   text('بطاقة حضور الطالب', 190, 28, '#ECFDF5');
 
   text(student.fullName, 335, 44, '#0F172A', 900);
@@ -275,9 +299,9 @@ export async function renderStudentCardPng(student: StudentCardData): Promise<st
   return canvas.toDataURL('image/png');
 }
 
-export async function downloadStudentQrCardPng(student: StudentCardData): Promise<void> {
+export async function downloadStudentQrCardPng(student: StudentCardData, brand?: CardBrand | null): Promise<void> {
   const link = document.createElement('a');
   link.download = `NexoraEDU_QR_${student.joinCode}.png`;
-  link.href = await renderStudentCardPng(student);
+  link.href = await renderStudentCardPng(student, brand);
   link.click();
 }

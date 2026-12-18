@@ -69,6 +69,7 @@ import type {
   SupportTicket,
   TeacherExpense,
   TeacherWorkspace,
+  WorkspaceBranding,
   WorkspaceSummary,
 } from '../types/models';
 import { userMessage } from '../lib/userMessage';
@@ -1928,6 +1929,9 @@ export interface PlanUsage {
   maxAssistants: number;
   features: PlanFeatures;
   customFeatureOverrides: Record<string, boolean>;
+  /** Centre identity (customBranding add-on); null when unset, expired or suspended. */
+  branding: WorkspaceBranding | null;
+  workspaceCode: string | null;
   subscriptionStatus: string;
   trialExpired?: boolean;
   expiresAt: Date | null;
@@ -1958,6 +1962,8 @@ export function planUsageFromWorkspace(
       maxAssistants: STARTER_LIMITS.maxAssistants,
       features: BASIC_FEATURES,
       customFeatureOverrides: {},
+      branding: null,
+      workspaceCode: ws?.workspaceCode ?? null,
       subscriptionStatus: ws?.status === 'SUSPENDED' ? 'suspended' : 'expired',
       expiresAt,
       students: counts.students,
@@ -1972,6 +1978,8 @@ export function planUsageFromWorkspace(
     maxAssistants: resolveLimit(ws?.planMaxAssistants, STARTER_LIMITS.maxAssistants),
     features: resolvePlanFeatures(ws),
     customFeatureOverrides: ws?.customFeatureOverrides ?? {},
+    branding: ws?.branding ?? null,
+    workspaceCode: ws?.workspaceCode ?? null,
     subscriptionStatus: ws?.subscriptionStatus || (ws?.planId && ws.planId !== 'starter' ? 'active' : 'active_free'),
     expiresAt,
     trialExpired: trialExpired && ws?.status !== 'SUSPENDED',
@@ -2024,6 +2032,25 @@ export async function fetchPlanUsage(teacherId: string, viewerIsAssistant = fals
   }
 
   return planUsageFromWorkspace(ws, { students: activeStudents, assistants });
+}
+
+/** Owner-only (enforced by firestore.rules); the live workspace listener pushes it to every open session. */
+export async function updateWorkspaceBranding(
+  workspaceCode: string,
+  branding: WorkspaceBranding | null
+): Promise<void> {
+  const clean: WorkspaceBranding | null = branding
+    ? {
+        centerName: branding.centerName?.trim() || null,
+        tagline: branding.tagline?.trim() || null,
+        logoDataUrl: branding.logoDataUrl || null,
+        accentColor: branding.accentColor || null,
+      }
+    : null;
+  await updateDoc(doc(db, 'teacher_workspaces', workspaceCode), {
+    branding: clean,
+    updatedAt: serverTimestamp(),
+  });
 }
 
 // --- PLAN UPGRADE REQUESTS ---

@@ -743,7 +743,21 @@ service cloud.firestore {
              (!('teacherPhone' in inc) || inc.teacherPhone == null || (inc.teacherPhone is string && inc.teacherPhone.size() <= 30)) &&
              (!('studentsCount' in inc) || (inc.studentsCount is int && inc.studentsCount >= 0 && inc.studentsCount <= 1000000)) &&
              (!('assistantsCount' in inc) || (inc.assistantsCount is int && inc.assistantsCount >= 0 && inc.assistantsCount <= 10000)) &&
-             (!('lastCounterEventId' in inc) || inc.lastCounterEventId == null || (inc.lastCounterEventId is string && inc.lastCounterEventId.size() <= 128));
+             (!('lastCounterEventId' in inc) || inc.lastCounterEventId == null || (inc.lastCounterEventId is string && inc.lastCounterEventId.size() <= 128)) &&
+             (!('branding' in inc) || isValidWorkspaceBranding(inc.branding));
+    }
+
+    function isValidWorkspaceBranding(b) {
+      return b == null ||
+             (b is map &&
+              b.keys().hasOnly(['centerName', 'logoDataUrl', 'accentColor', 'tagline']) &&
+              (!('centerName' in b) || b.centerName == null || (b.centerName is string && b.centerName.size() <= 80)) &&
+              (!('tagline' in b) || b.tagline == null || (b.tagline is string && b.tagline.size() <= 100)) &&
+              (!('logoDataUrl' in b) || b.logoDataUrl == null ||
+               (b.logoDataUrl is string && b.logoDataUrl.size() <= 120000 &&
+                b.logoDataUrl.matches('^data:image/(webp|jpeg|png);base64,.*'))) &&
+              (!('accentColor' in b) || b.accentColor == null ||
+               (b.accentColor is string && b.accentColor.matches('^#[0-9A-Fa-f]{6}$'))));
     }
 
     function canUpdateTeacherWorkspace(workspaceCode) {
@@ -761,7 +775,12 @@ service cloud.firestore {
                inc.ownerUid.size() >= 1 &&
                inc.ownerUid.size() <= 128) ||
               isValidWsCounter(inc, ext, changed) ||
-              (changed.hasOnly(['teacherName', 'subject', 'educationalStage', 'teacherPhone', 'status', 'planId', 'planName', 'planStartedAt', 'planExpiresAt', 'subscriptionExpiresAt', 'planMaxStudents', 'planMaxAssistants', 'planFeatures', 'customFeatureOverrides', 'subscriptionStatus', 'studentsCount', 'assistantsCount', 'lastCounterEventId', 'updatedAt']) &&
+              (changed.hasOnly(['branding', 'updatedAt']) &&
+               'branding' in changed &&
+               'ownerUid' in ext && ext.ownerUid == request.auth.uid &&
+               workspaceHasFeature(ext, 'customBranding') &&
+               isValidWorkspaceBranding(inc.get('branding', null))) ||
+              (changed.hasOnly(['teacherName', 'subject', 'educationalStage', 'teacherPhone', 'status', 'planId', 'planName', 'planStartedAt', 'planExpiresAt', 'subscriptionExpiresAt', 'planMaxStudents', 'planMaxAssistants', 'planFeatures', 'customFeatureOverrides', 'subscriptionStatus', 'studentsCount', 'assistantsCount', 'lastCounterEventId', 'branding', 'updatedAt']) &&
                (isPlatformOwner() || adminCanManageTeacherOrBilling()) &&
                isValidWsAdmin(inc)));
     }
@@ -1362,6 +1381,122 @@ service cloud.firestore {
     }
 
     // --- 13. GROUP STUDY MATERIALS & HOMEWORK ---
+    // --- CUSTOM ADD-ONS: parentDailyDigest + aiQuestionBank (gated by workspaceHasFeature) ---
+    function addonReadable(tId, feature) {
+      return isSignedIn() && isValidId(tId) && hasTeacherWorkspace(tId) &&
+             (tId == request.auth.uid || isActiveAssistantOf(tId)) &&
+             workspaceHasFeature(teacherWs(tId), feature);
+    }
+
+    function addonWritable(tId, feature) {
+      return addonReadable(tId, feature) && isTeacherNotSuspended(tId) && trialAllowsWrite(tId) &&
+             (tId == request.auth.uid || assistantCanManageStudents(tId) || assistantCanSendGroupMessages(tId));
+    }
+
+    function isValidDigestLog(d, tId, logId) {
+      return d.keys().hasOnly(['teacherId', 'dateKey', 'sentStudentIds', 'updatedAt']) &&
+             d.keys().hasAll(['teacherId', 'dateKey', 'sentStudentIds', 'updatedAt']) &&
+             d.teacherId == tId &&
+             d.dateKey is string && d.dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+             logId == tId + '_' + d.dateKey &&
+             d.sentStudentIds is list && d.sentStudentIds.size() <= 2000 &&
+             isValidTimestamp(d.updatedAt);
+    }
+
+    match /digest_logs/{logId} {
+      allow get: if addonReadable(existing().teacherId, 'parentDailyDigest');
+      allow list: if false;
+      allow create, update: if addonWritable(incoming().teacherId, 'parentDailyDigest') &&
+                               isValidDigestLog(incoming(), incoming().teacherId, logId);
+      allow delete: if addonWritable(existing().teacherId, 'parentDailyDigest');
+    }
+
+    function isValidQuestionItem(q) {
+      return q.teacherId is string &&
+             q.subject is string && q.subject.size() <= 80 &&
+             q.topic is string && q.topic.size() >= 1 && q.topic.size() <= 80 &&
+             (!('group' in q) || q.group == null || (q.group is string && q.group.size() <= 80)) &&
+             q.type in ['mcq', 'tf', 'short_answer', 'essay'] &&
+             q.difficulty in ['easy', 'medium', 'hard'] &&
+             q.prompt is string && q.prompt.size() >= 1 && q.prompt.size() <= 2000 &&
+             (!('options' in q) || q.options == null || (q.options is list && q.options.size() <= 6)) &&
+             q.correctAnswer is string && q.correctAnswer.size() <= 2000 &&
+             (!('explanation' in q) || q.explanation == null || (q.explanation is string && q.explanation.size() <= 2000)) &&
+             (!('acceptedAnswers' in q) || q.acceptedAnswers == null || (q.acceptedAnswers is list && q.acceptedAnswers.size() <= 20 && q.acceptedAnswers.join('|').size() <= 4200)) &&
+             (!('imageUrl' in q) || q.imageUrl == null || (q.imageUrl is string && q.imageUrl.size() <= 1000 && q.imageUrl.matches('^https://.*'))) &&
+             (!('imagePath' in q) || q.imagePath == null || (q.imagePath is string && q.imagePath.size() <= 300)) &&
+             q.points is number && q.points > 0 && q.points <= 1000 &&
+             isValidTimestamp(q.createdAt) && isValidTimestamp(q.updatedAt);
+    }
+
+    match /question_bank/{questionId} {
+      allow get: if isValidId(questionId) && addonReadable(existing().teacherId, 'aiQuestionBank');
+      allow list: if isSignedIn() && addonReadable(existing().teacherId, 'aiQuestionBank');
+      allow create: if isValidId(questionId) && addonWritable(incoming().teacherId, 'aiQuestionBank') &&
+                       incoming().keys().hasOnly(['teacherId', 'subject', 'topic', 'group', 'type', 'difficulty', 'prompt', 'options', 'correctAnswer', 'explanation', 'acceptedAnswers', 'imageUrl', 'imagePath', 'points', 'createdAt', 'updatedAt']) &&
+                       isValidQuestionItem(incoming());
+      allow update: if isValidId(questionId) && addonWritable(existing().teacherId, 'aiQuestionBank') &&
+                       incoming().teacherId == existing().teacherId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().keys().hasOnly(['teacherId', 'subject', 'topic', 'group', 'type', 'difficulty', 'prompt', 'options', 'correctAnswer', 'explanation', 'acceptedAnswers', 'imageUrl', 'imagePath', 'points', 'createdAt', 'updatedAt']) &&
+                       isValidQuestionItem(incoming());
+      allow delete: if isValidId(questionId) && addonWritable(existing().teacherId, 'aiQuestionBank');
+    }
+
+    function isValidExamSettings(e) {
+      return (!('published' in e) || e.published is bool) &&
+             (!('startsAt' in e) || e.startsAt == null || e.startsAt is timestamp) &&
+             (!('endsAt' in e) || e.endsAt == null || e.endsAt is timestamp) &&
+             (!('maxViolations' in e) || (e.maxViolations is int && e.maxViolations >= 1 && e.maxViolations <= 20)) &&
+             (!('antiCheatEnabled' in e) || e.antiCheatEnabled is bool) &&
+             (!('shuffleQuestions' in e) || e.shuffleQuestions is bool) &&
+             (!('shuffleOptions' in e) || e.shuffleOptions is bool) &&
+             (!('showResultsMode' in e) || e.showResultsMode in ['immediate', 'after_close', 'hidden']) &&
+             (!('showCorrectAnswers' in e) || e.showCorrectAnswers is bool) &&
+             (!('mode' in e) || e.mode in ['bank', 'sheet']) &&
+             // sheet exams keep the printed numbering: no shuffling
+             (!('mode' in e) || e.mode != 'sheet' ||
+              ((!('shuffleQuestions' in e) || e.shuffleQuestions == false) && (!('shuffleOptions' in e) || e.shuffleOptions == false)));
+    }
+
+    function isSheetExam(e) {
+      return 'mode' in e && e.mode == 'sheet';
+    }
+
+    function isValidSheetExam(e) {
+      return e.sheetFiles is list && e.sheetFiles.size() >= 1 && e.sheetFiles.size() <= 20 &&
+             e.sheetItems is list && e.sheetItems.size() >= 1 && e.sheetItems.size() <= 200;
+    }
+
+    // Online exam attempts are written only by Cloud Functions (Admin SDK); teachers read them.
+    match /exam_attempts/{attemptKey} {
+      allow get: if isValidId(attemptKey) && addonReadable(existing().teacherId, 'aiQuestionBank');
+      allow list: if isSignedIn() && addonReadable(existing().teacherId, 'aiQuestionBank');
+      allow create, update, delete: if false;
+    }
+
+    match /generated_exams/{examId} {
+      allow get: if isValidId(examId) && addonReadable(existing().teacherId, 'aiQuestionBank');
+      allow list: if isSignedIn() && addonReadable(existing().teacherId, 'aiQuestionBank');
+      allow create: if isValidId(examId) && addonWritable(incoming().teacherId, 'aiQuestionBank') &&
+                       incoming().keys().hasOnly(['teacherId', 'title', 'subject', 'group', 'questionIds', 'totalPoints', 'durationMinutes', 'createdAt', 'published', 'startsAt', 'endsAt', 'maxViolations', 'antiCheatEnabled', 'shuffleQuestions', 'shuffleOptions', 'showResultsMode', 'showCorrectAnswers', 'mode', 'sheetFiles', 'sheetItems']) &&
+                       isValidExamSettings(incoming()) &&
+                       (!isSheetExam(incoming()) || isValidSheetExam(incoming())) &&
+                       incoming().title is string && incoming().title.size() >= 1 && incoming().title.size() <= 120 &&
+                       incoming().subject is string && incoming().subject.size() <= 80 &&
+                       (!('group' in incoming()) || incoming().group == null || (incoming().group is string && incoming().group.size() <= 80)) &&
+                       incoming().questionIds is list && incoming().questionIds.size() <= 200 &&
+                       (isSheetExam(incoming()) || incoming().questionIds.size() >= 1) &&
+                       incoming().totalPoints is number && incoming().totalPoints >= 0 && incoming().totalPoints <= 100000 &&
+                       (!('durationMinutes' in incoming()) || incoming().durationMinutes == null || (incoming().durationMinutes is int && incoming().durationMinutes >= 1 && incoming().durationMinutes <= 600)) &&
+                       isValidTimestamp(incoming().createdAt);
+      // only the online-exam settings can change after generation (publish / stop, window, anti-cheat options)
+      allow update: if isValidId(examId) && addonWritable(existing().teacherId, 'aiQuestionBank') &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['published', 'startsAt', 'endsAt', 'maxViolations', 'antiCheatEnabled', 'shuffleQuestions', 'shuffleOptions', 'showResultsMode', 'showCorrectAnswers']) &&
+                       isValidExamSettings(incoming());
+      allow delete: if isValidId(examId) && addonWritable(existing().teacherId, 'aiQuestionBank');
+    }
+
     match /study_materials/{materialId} {
       allow get: if isSignedIn() &&
                     isValidId(materialId) &&

@@ -33,6 +33,47 @@ export function examMessage(p: { studentName: string; score: number; maxScore: n
   return `السلام عليكم، حصل الطالب ${p.studentName} على ${fmtNum(p.score)}/${fmtNum(p.maxScore)} في امتحان ${p.examTitle}. باقي التفاصيل: ${portalLink(p.code)}`;
 }
 
+export type DigestAttendance = 'PRESENT' | 'LATE' | 'ABSENT' | 'EXCUSED' | null;
+
+const DIGEST_ATTENDANCE_LABEL: Record<Exclude<DigestAttendance, null>, string> = {
+  PRESENT: 'حاضر ✅',
+  LATE: 'حاضر متأخر ⏰',
+  ABSENT: 'غائب ❌',
+  EXCUSED: 'غياب بعذر',
+};
+
+export function digestAttendanceLabel(a: DigestAttendance): string {
+  return a ? DIGEST_ATTENDANCE_LABEL[a] : 'لم يُسجَّل بعد';
+}
+
+/** Daily parent summary: attendance, exam scores recorded that day, current-month fee status and the portal link. */
+export function dailyDigestMessage(p: {
+  centerName?: string | null;
+  teacherName: string;
+  studentName: string;
+  dateKey: string;
+  attendance: DigestAttendance;
+  exams: { title: string; score: number; maxScore: number }[];
+  monthKey: string;
+  subscription: 'PAID' | 'PARTIAL' | 'UNPAID' | null;
+  code: string;
+}): string {
+  const subLabel =
+    p.subscription === 'PAID' ? 'مسدّد ✅' : p.subscription === 'PARTIAL' ? 'مسدّد جزئياً' : p.subscription === 'UNPAID' ? 'غير مسدّد' : 'غير مسجَّل';
+  const lines = [
+    `السلام عليكم ولي أمر الطالب ${p.studentName}`,
+    `ملخص يوم ${dateKeyLabel(p.dateKey)} — ${p.centerName?.trim() || withTitle(p.teacherName)}`,
+    `• الحضور: ${digestAttendanceLabel(p.attendance)}`,
+  ];
+  if (p.exams.length) {
+    lines.push(...p.exams.map((e) => `• ${e.title}: ${fmtNum(e.score)}/${fmtNum(e.maxScore)}`));
+  } else {
+    lines.push('• الامتحانات: لا توجد درجات اليوم');
+  }
+  lines.push(`• اشتراك ${monthKeyLabel(p.monthKey)}: ${subLabel}`, `التفاصيل الكاملة: ${portalLink(p.code)}`);
+  return lines.join('\n');
+}
+
 export function welcomeMessage(p: { studentName: string; teacherName: string; code: string; guardianCode?: string | null; forGuardian: boolean }): string {
   const lines = [
     `أهلاً بك في NexoraEDU مع ${withTitle(p.teacherName)}`,

@@ -262,6 +262,8 @@ export function useAuthPortal(): AuthPortalState {
         (err) => {
           logFirestoreFailure(err, { action: 'قراءة ملف المستخدم', targetResource: 'users' });
           setAuthError('تعذر تحميل بيانات الحساب. حاول مرة أخرى لاحقاً.');
+          // sign out so the next "login" click re-triggers onAuthStateChanged instead of staying silently signed in
+          void signOut(auth);
           setLoading(false);
           setInitializing(false);
         }
@@ -279,9 +281,11 @@ export function useAuthPortal(): AuthPortalState {
   const signInWithEmail = async (email: string, password: string) => {
     setAuthError(null);
     setBlockedReason(null);
+    setLoading(true);
     try {
       await signInWithEmailAndPassword(auth, email.trim(), password);
     } catch (err) {
+      setLoading(false);
       const code = (err as { code?: string })?.code;
       if (code === 'auth/too-many-requests') {
         void logSecurityEvent({

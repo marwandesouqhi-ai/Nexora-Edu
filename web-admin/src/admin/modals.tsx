@@ -494,6 +494,11 @@ export function TeacherFeaturesModal({
                   >
                     {item.category === 'addon' ? 'إضافة خاصة' : 'ميزة باقة'}
                   </span>
+                  {item.status === 'coming_soon' ? (
+                    <span className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-amber-500/15 text-amber-600 dark:text-amber-300">
+                      قريباً
+                    </span>
+                  ) : null}
                   {isOverridden ? (
                     <button
                       type="button"
@@ -511,7 +516,9 @@ export function TeacherFeaturesModal({
               <button
                 type="button"
                 onClick={() => toggle(item.key)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 cursor-pointer ${
+                disabled={item.status === 'coming_soon' && !enabled}
+                title={item.status === 'coming_soon' && !enabled ? 'الميزة لسه مالهاش واجهة — قريباً' : undefined}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
                   enabled
                     ? 'bg-[#10B981] text-white'
                     : 'bg-slate-200 dark:bg-[#243447] text-slate-600 dark:text-slate-300'

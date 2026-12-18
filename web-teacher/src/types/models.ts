@@ -59,6 +59,13 @@ export interface UserProfile {
   mustChangePassword?: boolean;
 }
 
+export interface WorkspaceBranding {
+  centerName?: string | null;
+  logoDataUrl?: string | null;
+  accentColor?: string | null;
+  tagline?: string | null;
+}
+
 export interface TeacherWorkspace {
   id: string;
   createdByUid: string;
@@ -80,6 +87,7 @@ export interface TeacherWorkspace {
   planMaxAssistants?: number | null;
   planFeatures?: PlanFeatures | null;
   customFeatureOverrides?: Record<string, boolean> | null;
+  branding?: WorkspaceBranding | null;
   studentsCount?: number;
   assistantsCount?: number;
   createdAt?: unknown;
@@ -270,6 +278,102 @@ export interface ExamResult {
   maxScore: number;
   examDateLabel: string;
   notes?: string | null;
+}
+
+// --- aiQuestionBank add-on ---
+export type QuestionType = 'mcq' | 'tf' | 'short_answer' | 'essay';
+export type QuestionDifficulty = 'easy' | 'medium' | 'hard';
+
+export interface QuestionItem {
+  id: string;
+  teacherId: string;
+  subject: string;
+  topic: string;
+  group?: string | null;
+  type: QuestionType;
+  difficulty: QuestionDifficulty;
+  prompt: string;
+  options?: string[] | null;
+  correctAnswer: string;
+  explanation?: string | null;
+  /** short_answer: extra accepted spellings/synonyms (compared after Arabic/English normalization). */
+  acceptedAnswers?: string[] | null;
+  /** Question picture, stored in Firebase Storage (never as an inline data URL). */
+  imageUrl?: string | null;
+  imagePath?: string | null;
+  points: number;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export type ShowResultsMode = 'immediate' | 'after_close' | 'hidden';
+export type ExamMode = 'bank' | 'sheet';
+
+export interface SheetFile {
+  url: string;
+  path: string;
+  name: string;
+  mime: string;
+}
+
+export interface SheetItem {
+  id: string;
+  number: number;
+  type: 'mcq' | 'tf';
+  options: string[];
+  correctAnswer: string;
+  points: number;
+}
+
+export interface GeneratedExam {
+  id: string;
+  teacherId: string;
+  title: string;
+  subject: string;
+  group?: string | null;
+  questionIds: string[];
+  totalPoints: number;
+  durationMinutes?: number | null;
+  /** Online exam settings (student web portal). */
+  published?: boolean;
+  startsAt?: unknown;
+  endsAt?: unknown;
+  maxViolations?: number;
+  antiCheatEnabled?: boolean;
+  shuffleQuestions?: boolean;
+  shuffleOptions?: boolean;
+  showResultsMode?: ShowResultsMode;
+  showCorrectAnswers?: boolean;
+  /** 'sheet' = PDF / page images + bubble answer sheet (default 'bank'). */
+  mode?: ExamMode;
+  sheetFiles?: SheetFile[];
+  sheetItems?: SheetItem[];
+  createdAt?: unknown;
+}
+
+export type AttemptStatus = 'in_progress' | 'submitted';
+export type AttemptSubmitReason = 'manual' | 'auto_timeout' | 'auto_violations';
+
+export interface ExamAttempt {
+  id: string;
+  teacherId: string;
+  examId: string;
+  examTitle: string;
+  studentId: string;
+  studentName: string;
+  groupName?: string;
+  status: AttemptStatus;
+  submitReason?: AttemptSubmitReason | null;
+  flagged?: boolean;
+  violationsCount?: number;
+  violations?: { type: string; at: number; counted?: boolean }[];
+  score?: number | null;
+  maxScore?: number | null;
+  essayMax?: number | null;
+  pendingManualGrading?: boolean;
+  essayScore?: number | null;
+  startedAt?: unknown;
+  submittedAt?: unknown;
 }
 
 export type DayOfWeek = 'SAT' | 'SUN' | 'MON' | 'TUE' | 'WED' | 'THU' | 'FRI';

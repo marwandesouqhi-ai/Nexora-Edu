@@ -1,0 +1,259 @@
+import { useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { AlertTriangle, RefreshCw } from 'lucide-react';
+import type { ExamAttempt, GeneratedExam, ShowResultsMode } from '../../types/models';
+import { fetchExamAttempts, updateExamPublishing } from '../../lib/addonsApi';
+import { approveExamAttempt, examErrorMessage, publishExamResults } from '../../lib/examApi';
+import { userMessage } from '../../lib/userMessage';
+import { VIOLATION_LABEL, summariseViolations, type ViolationType } from '../../lib/antiCheat';
+import { AddonModal, addonGhostBtn, addonInput, addonPrimaryBtn } from './AddonModal';
+
+const toMs = (v: unknown): number | null => {
+  const t = v as { toMillis?: () => number } | null | undefined;
+  return t && typeof t.toMillis === 'function' ? t.toMillis() : null;
+};
+/** <input type="datetime-local"> value in the device's timezone. */
+const toLocalInput = (ms: number | null) => {
+  if (ms == null) return '';
+  const d = new Date(ms - new Date(ms).getTimezoneOffset() * 60_000);
+  return d.toISOString().slice(0, 16);
+};
+const fromLocalInput = (s: string) => (s ? new Date(s) : null);
+
+function attemptState(a: ExamAttempt): { text: string; cls: string } {
+  if (a.status === 'in_progress') return { text: 'قيد الحل', cls: 'bg-sky-500/15 text-sky-600 dark:text-sky-300' };
+  if (a.submitReason === 'auto_violations') return { text: 'تسليم تلقائي بسبب المخالفات', cls: 'bg-red-500/15 text-red-600 dark:text-red-300' };
+  if (a.submitReason === 'auto_timeout') return { text: 'تسليم تلقائي بسبب الوقت', cls: 'bg-amber-500/15 text-amber-600 dark:text-amber-300' };
+  return { text: 'مكتمل', cls: 'bg-[#10B981]/15 text-[#047857] dark:text-[#34D399]' };
+}
+
+/** Publish / stop an online exam, tune anti-cheat options, and review every student's attempt. */
+export function ExamPublishModal({
+  exam,
+  teacherId,
+  canWrite,
+  onChanged,
+  onClose,
+  onToast,
+}: {
+  exam: GeneratedExam;
+  teacherId: string;
+  canWrite: boolean;
+  onChanged: () => void;
+  onClose: () => void;
+  onToast: (m: string) => void;
+}) {
+  const qc = useQueryClient();
+  const [published, setPublished] = useState(exam.published === true);
+  const [startsAt, setStartsAt] = useState(toLocalInput(toMs(exam.startsAt)));
+  const [endsAt, setEndsAt] = useState(toLocalInput(toMs(exam.endsAt)));
+  const [maxViolations, setMax] = useState(String(exam.maxViolations ?? 3));
+  const [antiCheat, setAntiCheat] = useState(exam.antiCheatEnabled !== false);
+  const [shQ, setShQ] = useState(exam.mode !== 'sheet' && exam.shuffleQuestions !== false);
+  const sheet = exam.mode === 'sheet';
+  const [shO, setShO] = useState(!sheet && exam.shuffleOptions !== false);
+  const [resultsMode, setResultsMode] = useState<ShowResultsMode>(exam.showResultsMode ?? 'immediate');
+  const [showCorrect, setShowCorrect] = useState(exam.showCorrectAnswers === true);
+  const [essayInputs, setEssayInputs] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+
+  const attemptsQ = useQuery({
+    queryKey: ['exam-attempts', teacherId, exam.id],
+    queryFn: () => fetchExamAttempts(teacherId, exam.id),
+    staleTime: 15_000,
+  });
+  const attempts = (attemptsQ.data ?? []).slice().sort((a, b) => (toMs(b.startedAt) ?? 0) - (toMs(a.startedAt) ?? 0));
+
+  const save = async (nextPublished: boolean) => {
+    const mv = Number(maxViolations);
+    const s = fromLocalInput(startsAt);
+    const e = fromLocalInput(endsAt);
+    if (!Number.isInteger(mv) || mv < 1 || mv > 20) return onToast('عدد المخالفات بين 1 و 20');
+    if (s && e && e <= s) return onToast('وقت النهاية لازم يكون بعد البداية');
+    setBusy(true);
+    try {
+      await updateExamPublishing(exam.id, {
+        published: nextPublished,
+        startsAt: s,
+        endsAt: e,
+        maxViolations: mv,
+        antiCheatEnabled: antiCheat,
+        // sheet exams keep the printed numbering: never shuffled
+        shuffleQuestions: sheet ? false : shQ,
+        shuffleOptions: sheet ? false : shO,
+        showResultsMode: resultsMode,
+        showCorrectAnswers: showCorrect,
+      });
+      setPublished(nextPublished);
+      onChanged();
+      onToast(nextPublished ? 'تم نشر الامتحان للطلاب' : 'تم إيقاف النشر');
+    } catch (er) {
+      onToast(userMessage(er, 'تعذر حفظ إعدادات النشر'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const approve = async (a: ExamAttempt) => {
+    const raw = essayInputs[a.id];
+    const v = Number(raw);
+    if (raw == null || raw === '' || !Number.isFinite(v) || v < 0 || v > (a.essayMax ?? 0)) {
+      return onToast(`درجة المقالي بين 0 و ${a.essayMax ?? 0}`);
+    }
+    try {
+      const r = await approveExamAttempt(a.id, v);
+      onToast(r.published === false ? 'تم اعتماد الدرجة (ستظهر في السجل عند نشر الدرجات)' : 'تم اعتماد الدرجة وإضافتها لسجل الامتحانات');
+      await qc.invalidateQueries({ queryKey: ['exam-attempts', teacherId, exam.id] });
+    } catch (er) {
+      onToast(examErrorMessage(er));
+    }
+  };
+
+  const releaseResults = async () => {
+    setBusy(true);
+    try {
+      const r = await publishExamResults(exam.id);
+      onToast(`تم نشر ${r.published} درجة في سجل الامتحانات`);
+    } catch (er) {
+      onToast(examErrorMessage(er));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const lbl = 'text-xs font-bold text-slate-600 dark:text-slate-300';
+  const check = (label: string, v: boolean, set: (b: boolean) => void) => (
+    <label className="flex items-center gap-2 min-h-11 cursor-pointer text-sm">
+      <input type="checkbox" className="w-5 h-5 accent-[#10B981]" checked={v} disabled={!canWrite} onChange={(e) => set(e.target.checked)} />
+      <span>{label}</span>
+    </label>
+  );
+
+  return (
+    <AddonModal title={`نشر الامتحان: ${exam.title}`} onClose={onClose} wide>
+      <div className="flex items-center gap-2 text-xs font-bold">
+        <span className={`px-3 py-1 rounded-full ${published ? 'bg-[#10B981]/15 text-[#047857] dark:text-[#34D399]' : 'bg-slate-200 dark:bg-[#243447]'}`}>
+          {published ? 'منشور للطلاب' : 'غير منشور'}
+        </span>
+        {exam.group ? <span className="text-slate-500">المجموعة: {exam.group}</span> : <span className="text-slate-500">كل المجموعات</span>}
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+        <label className="space-y-1">
+          <span className={lbl}>يبدأ (اختياري)</span>
+          <input type="datetime-local" className={addonInput} value={startsAt} disabled={!canWrite} onChange={(e) => setStartsAt(e.target.value)} />
+        </label>
+        <label className="space-y-1">
+          <span className={lbl}>ينتهي (اختياري)</span>
+          <input type="datetime-local" className={addonInput} value={endsAt} disabled={!canWrite} onChange={(e) => setEndsAt(e.target.value)} />
+        </label>
+        <label className="space-y-1">
+          <span className={lbl}>أقصى عدد مخالفات</span>
+          <input type="number" min={1} max={20} className={addonInput} value={maxViolations} disabled={!canWrite} onChange={(e) => setMax(e.target.value)} />
+        </label>
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-x-4">
+        {check('تفعيل الحماية من الغش', antiCheat, setAntiCheat)}
+        {sheet ? null : check('ترتيب الأسئلة عشوائي', shQ, setShQ)}
+        {sheet ? null : check('ترتيب الاختيارات عشوائي', shO, setShO)}
+      </div>
+      {sheet ? (
+        <p className="text-[11px] text-slate-500">امتحان PDF / صور: الخلط معطّل حتى يطابق ترقيم الأسئلة الورقة.</p>
+      ) : null}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 items-end">
+        <label className="space-y-1">
+          <span className={lbl}>إظهار الدرجة للطالب</span>
+          <select className={addonInput} value={resultsMode} disabled={!canWrite} onChange={(e) => setResultsMode(e.target.value as ShowResultsMode)}>
+            <option value="immediate">فوراً بعد التسليم</option>
+            <option value="after_close">بعد إغلاق الامتحان</option>
+            <option value="hidden">مخفية</option>
+          </select>
+        </label>
+        {check('إظهار الإجابات الصحيحة والشرح بعد التسليم', showCorrect, setShowCorrect)}
+      </div>
+      {resultsMode !== 'immediate' ? (
+        <p className="text-[11px] text-slate-500">
+          الدرجة لا تصل لسجل الامتحانات (وبالتالي لولي الأمر) تلقائياً في هذا الوضع. بعد جاهزيتك اضغط "نشر الدرجات" في الأسفل.
+        </p>
+      ) : null}
+      {canWrite ? (
+        <div className="flex gap-2 flex-wrap">
+          <button type="button" className={addonPrimaryBtn} disabled={busy} onClick={() => void save(true)}>
+            {published ? 'حفظ التعديلات' : 'نشر الامتحان'}
+          </button>
+          {published ? (
+            <button type="button" className={addonGhostBtn} disabled={busy} onClick={() => void save(false)}>
+              إيقاف النشر
+            </button>
+          ) : null}
+          {published && (exam.showResultsMode ?? 'immediate') !== 'immediate' ? (
+            <button type="button" className={addonGhostBtn} disabled={busy} onClick={() => void releaseResults()}>
+              نشر الدرجات في سجل الامتحانات
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
+      <div className="flex items-center justify-between">
+        <h4 className="font-black text-sm">المحاولات ({attempts.length})</h4>
+        <button type="button" aria-label="تحديث" className={addonGhostBtn} onClick={() => void attemptsQ.refetch()}>
+          <RefreshCw className={`w-4 h-4 ${attemptsQ.isFetching ? 'animate-spin' : ''}`} />
+        </button>
+      </div>
+      {attemptsQ.isError ? <p className="text-xs text-red-600 font-bold">تعذر تحميل المحاولات</p> : null}
+      {!attemptsQ.isLoading && attempts.length === 0 ? <p className="text-xs text-slate-500">لا توجد محاولات بعد.</p> : null}
+      <div className="space-y-2">
+        {attempts.map((a) => {
+          const st = attemptState(a);
+          const summary = summariseViolations((a.violations ?? []).filter((v) => v.counted !== false) as { type: ViolationType }[]);
+          return (
+            <div key={a.id} className="rounded-2xl border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#0D1318] p-3 space-y-1.5">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="font-bold text-sm">{a.studentName}</div>
+                <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${st.cls}`}>{st.text}</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                {a.status === 'submitted' ? (
+                  <span className="font-black">
+                    {a.pendingManualGrading ? `${a.score ?? 0} / ${a.maxScore} (بانتظار المقالي)` : `${a.score ?? 0} / ${a.maxScore}`}
+                  </span>
+                ) : null}
+                <span className={(a.violationsCount ?? 0) > 0 ? 'text-red-600 dark:text-red-300 font-bold' : 'text-slate-500'}>
+                  مخالفات: {a.violationsCount ?? 0}
+                </span>
+                {a.flagged ? (
+                  <span className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-500/15 text-red-600 dark:text-red-300 font-bold">
+                    <AlertTriangle className="w-3.5 h-3.5" /> مشتبه به
+                  </span>
+                ) : null}
+              </div>
+              {summary.length ? (
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                  {summary.map((s) => `${VIOLATION_LABEL[s.type] ?? s.type} (${s.n})`).join(' · ')}
+                </div>
+              ) : null}
+              {canWrite && a.status === 'submitted' && a.pendingManualGrading ? (
+                <div className="flex items-center gap-2 flex-wrap">
+                  <input
+                    type="number"
+                    min={0}
+                    max={a.essayMax ?? 0}
+                    step={0.5}
+                    aria-label={`درجة المقالي لـ ${a.studentName}`}
+                    placeholder={`المقالي من ${a.essayMax ?? 0}`}
+                    className="w-36 min-h-11 px-3 rounded-xl border border-slate-200 dark:border-[#243447] bg-white dark:bg-[#131D27] text-sm"
+                    value={essayInputs[a.id] ?? ''}
+                    onChange={(e) => setEssayInputs((cur) => ({ ...cur, [a.id]: e.target.value }))}
+                  />
+                  <button type="button" className={addonGhostBtn} onClick={() => void approve(a)}>
+                    اعتماد الدرجة
+                  </button>
+                </div>
+              ) : null}
+            </div>
+          );
+        })}
+      </div>
+    </AddonModal>
+  );
+}

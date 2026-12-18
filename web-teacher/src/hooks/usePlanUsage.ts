@@ -20,6 +20,8 @@ const FALLBACK: PlanUsage = {
   maxAssistants: STARTER_LIMITS.maxAssistants,
   features: BASIC_FEATURES,
   customFeatureOverrides: {},
+  branding: null,
+  workspaceCode: null,
   subscriptionStatus: 'active_free',
   expiresAt: null,
   students: 0,

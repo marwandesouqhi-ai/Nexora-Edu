@@ -66,6 +66,13 @@ export interface UserProfile {
   mustChangePassword?: boolean;
 }
 
+export interface WorkspaceBranding {
+  centerName?: string | null;
+  logoDataUrl?: string | null;
+  accentColor?: string | null;
+  tagline?: string | null;
+}
+
 export interface TeacherWorkspace {
   id: string;
   createdByUid: string;
@@ -87,6 +94,7 @@ export interface TeacherWorkspace {
   planMaxAssistants?: number | null;
   planFeatures?: PlanFeatures | null;
   customFeatureOverrides?: Record<string, boolean> | null;
+  branding?: WorkspaceBranding | null;
   studentsCount?: number;
   assistantsCount?: number;
   createdAt?: unknown;

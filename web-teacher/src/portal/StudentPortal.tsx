@@ -21,6 +21,7 @@ import { useDarkMode } from '../hooks/useDarkMode';
 import { InstallAndNotifyBanner } from '../components/InstallAndNotifyBanner';
 import { AdBannerSlot } from '../components/ads/AdBannerSlot';
 import { HelpCircle } from 'lucide-react';
+import { StudentExams } from './StudentExams';
 
 interface SavedProfile {
   id: string; // proof id (hash) — the phone number itself is never stored
@@ -571,6 +572,8 @@ function Dashboard({ card }: { card: PortalCard }) {
           </div>
         )}
       </section>
+
+      <StudentExams card={card} />
 
       <p className="text-center text-[10px] text-slate-600 dark:text-slate-400 pb-6">
         {updated ? `آخر تحديث للبيانات: ${updated.toLocaleString('ar-EG')}` : 'بيانات للعرض فقط'} · للعرض فقط

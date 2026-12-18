@@ -2,6 +2,7 @@ import type { FirebaseApp } from 'firebase/app';
 import { initializeAppCheck, ReCaptchaEnterpriseProvider } from 'firebase/app-check';
 import { initializeApp } from 'firebase/app';
 import { connectAuthEmulator, getAuth } from 'firebase/auth';
+import { getStorage } from 'firebase/storage';
 import {
   connectFirestoreEmulator,
   initializeFirestore,
@@ -42,10 +43,22 @@ export function attachAppCheck(target: FirebaseApp): void {
       provider: new ReCaptchaEnterpriseProvider('6LdzmUkuAAAAAExLPwN_ENocA_NVXMdVtPoNRrtF'),
       isTokenAutoRefreshEnabled: true,
     });
+    return;
+  }
+  // Local dev only: lets localhost pass App Check enforcement. Never runs in production builds.
+  const debugToken = import.meta.env.DEV ? import.meta.env.VITE_APPCHECK_DEBUG_TOKEN : undefined;
+  if (typeof window !== 'undefined' && debugToken) {
+    (self as unknown as { FIREBASE_APPCHECK_DEBUG_TOKEN?: string | boolean }).FIREBASE_APPCHECK_DEBUG_TOKEN =
+      debugToken === 'true' ? true : debugToken;
+    initializeAppCheck(target, {
+      provider: new ReCaptchaEnterpriseProvider('6LdzmUkuAAAAAExLPwN_ENocA_NVXMdVtPoNRrtF'),
+      isTokenAutoRefreshEnabled: true,
+    });
   }
 }
 attachAppCheck(app);
 export const auth = getAuth(app);
+export const storage = getStorage(app);
 
 export const db = initializeFirestore(
   app,

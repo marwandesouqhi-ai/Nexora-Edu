@@ -790,7 +790,7 @@ export function TeacherPortal({
               </div>
               {(() => {
                 const activeAddons = Object.values(FEATURE_REGISTRY).filter(
-                  (f) => f.category === 'addon' && hasFeature(f.key) && !isOwnerInspecting
+                  (f) => f.category === 'addon' && f.status === 'live' && hasFeature(f.key) && !isOwnerInspecting
                 );
                 if (activeAddons.length === 0) return null;
                 return (
@@ -805,7 +805,7 @@ export function TeacherPortal({
                           title={addon.description}
                           className="px-3 py-1 rounded-full bg-[#06B6D4]/10 text-[#0891B2] dark:text-[#22D3EE] text-xs font-bold"
                         >
-                          {addon.title}
+                          {addon.title} ✓
                         </span>
                       ))}
                     </div>

@@ -43,6 +43,17 @@ export function attachAppCheck(target: FirebaseApp): void {
       provider: new ReCaptchaEnterpriseProvider('6LdzmUkuAAAAAExLPwN_ENocA_NVXMdVtPoNRrtF'),
       isTokenAutoRefreshEnabled: true,
     });
+    return;
+  }
+  // Local dev only: lets localhost pass App Check enforcement. Never runs in production builds.
+  const debugToken = import.meta.env.DEV ? import.meta.env.VITE_APPCHECK_DEBUG_TOKEN : undefined;
+  if (typeof window !== 'undefined' && debugToken) {
+    (self as unknown as { FIREBASE_APPCHECK_DEBUG_TOKEN?: string | boolean }).FIREBASE_APPCHECK_DEBUG_TOKEN =
+      debugToken === 'true' ? true : debugToken;
+    initializeAppCheck(target, {
+      provider: new ReCaptchaEnterpriseProvider('6LdzmUkuAAAAAExLPwN_ENocA_NVXMdVtPoNRrtF'),
+      isTokenAutoRefreshEnabled: true,
+    });
   }
 }
 attachAppCheck(app);

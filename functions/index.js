@@ -104,6 +104,59 @@ const ALLOWED_ADMIN_ORIGINS = [
 ];
 const usageHitsByUid = new Map();
 
+// ---- Online exams (student web portal, no Firebase Auth: STUDENT code + phone, see onlineExam.js) ----
+const EXAM = require('./onlineExam');
+const PORTAL_ORIGINS = [
+  'https://nexora-edu-app.web.app',
+  'https://nexora-edu-app.firebaseapp.com',
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+];
+const examHits = new Map();
+/** Soft per-instance limiter (code+IP-agnostic): 60 calls/min per student code. */
+function examRateLimit(key) {
+  const now = Date.now();
+  const recent = (examHits.get(key) || []).filter((t) => now - t < 60_000);
+  if (recent.length >= 60) throw new HttpsError('resource-exhausted', 'محاولات كثيرة، انتظر قليلاً');
+  recent.push(now);
+  examHits.set(key, recent);
+}
+function examCall(handler) {
+  // App Check tokens are attached by the web app; enforcement stays off like the other callables until the
+  // reCAPTCHA key is confirmed on the portal domain (set enforceAppCheck: true then).
+  return onCall({ region: REGION, timeoutSeconds: 60, cors: PORTAL_ORIGINS, enforceAppCheck: false }, async (request) => {
+    examRateLimit(String(request.data?.code ?? '').toUpperCase().slice(0, 40) || 'anon');
+    try {
+      return await handler(request);
+    } catch (e) {
+      if (e instanceof EXAM.ExamError) throw new HttpsError(e.code, e.message);
+      throw e;
+    }
+  });
+}
+exports.listStudentExams = examCall((r) => EXAM.listStudentExams(db, r.data));
+exports.startExamAttempt = examCall((r) => EXAM.startExamAttempt(db, r.data));
+exports.logExamViolation = examCall((r) => EXAM.logExamViolation(db, r.data));
+exports.submitExamAttempt = examCall((r) => EXAM.submitExamAttempt(db, r.data));
+exports.approveExamAttempt = onCall({ region: REGION, timeoutSeconds: 60, cors: PORTAL_ORIGINS }, async (request) => {
+  if (!request.auth?.uid) throw new HttpsError('unauthenticated', 'sign in required');
+  try {
+    return await EXAM.approveExamAttempt(db, request.auth.uid, request.data);
+  } catch (e) {
+    if (e instanceof EXAM.ExamError) throw new HttpsError(e.code, e.message);
+    throw e;
+  }
+});
+exports.publishExamResults = onCall({ region: REGION, timeoutSeconds: 60, cors: PORTAL_ORIGINS }, async (request) => {
+  if (!request.auth?.uid) throw new HttpsError('unauthenticated', 'sign in required');
+  try {
+    return await EXAM.publishExamResults(db, request.auth.uid, request.data);
+  } catch (e) {
+    if (e instanceof EXAM.ExamError) throw new HttpsError(e.code, e.message);
+    throw e;
+  }
+});
+
 function checkUsageRateLimit(uid) {
   const now = Date.now();
   const windowMs = 60_000;

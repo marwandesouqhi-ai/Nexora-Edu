@@ -1,0 +1,515 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AlertTriangle, CheckCircle2, Clock, ExternalLink, Loader2, ShieldAlert, ZoomIn, ZoomOut } from 'lucide-react';
+import { enterExamFullscreen, installExamGuard, type ViolationEvent } from '../lib/antiCheat';
+import {
+  examErrorMessage,
+  logExamViolation,
+  submitExamAttempt,
+  type ExamIdentity,
+  type ExamQuestion,
+  type ExamResultView,
+  type ExamSheetFile,
+  type StartedExam,
+} from '../lib/examApi';
+import { ExamWatermark } from '../components/addons/ExamWatermark';
+
+const draftKey = (examId: string) => `nexora_exam_draft_${examId}`;
+
+function loadDraft(examId: string): Record<string, string> {
+  try {
+    const raw = JSON.parse(localStorage.getItem(draftKey(examId)) || '{}');
+    return raw && typeof raw === 'object' ? raw : {};
+  } catch {
+    return {};
+  }
+}
+
+const pad = (n: number) => String(n).padStart(2, '0');
+const clock = (ms: number) => {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return `${pad(Math.floor(s / 60))}:${pad(s % 60)}`;
+};
+
+const REASON_TEXT: Record<string, string> = {
+  manual: 'تم تسليم الامتحان',
+  auto_timeout: 'انتهى الوقت وتم التسليم تلقائياً',
+  auto_violations: 'تم التسليم تلقائياً بسبب تجاوز عدد المخالفات',
+};
+
+const TF_LABEL = (v: string) => (v === 'خطأ' ? 'غلط' : v);
+
+/** Full-screen exam taker: server clock, anti-cheat guard, watermark, offline-safe draft answers. Bank + PDF/images sheet modes. */
+export function OnlineExamRunner({
+  identity,
+  exam,
+  onDone,
+}: {
+  identity: ExamIdentity;
+  exam: StartedExam;
+  /** Called when the student leaves the result screen. */
+  onDone: () => void;
+}) {
+  const sheet = exam.mode === 'sheet';
+  const [answers, setAnswers] = useState<Record<string, string>>(() => ({ ...exam.answers, ...loadDraft(exam.examId) }));
+  const answersRef = useRef(answers);
+  answersRef.current = answers;
+  // server clock: remaining time never depends on the device clock being right
+  const offset = useRef(exam.serverNow - Date.now());
+  const [remaining, setRemaining] = useState(() => exam.expiresAt - exam.serverNow);
+  const [obscured, setObscured] = useState(false);
+  const [violations, setViolations] = useState(exam.violationsCount);
+  const [warning, setWarning] = useState<string | null>(null);
+  const [result, setResult] = useState<ExamResultView | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const finishedRef = useRef(false);
+
+  const persist = (next: Record<string, string>) => {
+    try {
+      localStorage.setItem(draftKey(exam.examId), JSON.stringify(next));
+    } catch {
+      /* storage full / private mode */
+    }
+  };
+  const setAnswer = (qid: string, v: string) => {
+    const next = { ...answersRef.current, [qid]: v };
+    setAnswers(next);
+    persist(next);
+  };
+
+  const finish = useCallback(
+    async (reason?: 'timeout') => {
+      if (finishedRef.current) return;
+      setBusy(true);
+      setError('');
+      try {
+        const r = await submitExamAttempt(identity, exam.examId, answersRef.current, reason);
+        finishedRef.current = true;
+        setResult(r);
+        try {
+          localStorage.removeItem(draftKey(exam.examId));
+        } catch {
+          /* ignore */
+        }
+        if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+      } catch (e) {
+        setError(examErrorMessage(e)); // answers stay in the draft: the student can press submit again
+      } finally {
+        setBusy(false);
+      }
+    },
+    [identity, exam.examId]
+  );
+
+  // countdown from the server's expiry
+  useEffect(() => {
+    const t = setInterval(() => {
+      const left = exam.expiresAt - (Date.now() + offset.current);
+      setRemaining(left);
+      if (left <= 0) void finish('timeout');
+    }, 1000);
+    return () => clearInterval(t);
+  }, [exam.expiresAt, finish]);
+
+  // anti-cheat guard
+  useEffect(() => {
+    if (!exam.antiCheatEnabled || result) return;
+    const left = (n: number) => Math.max(0, exam.maxViolations - n);
+    const dispose = installExamGuard({
+      maxViolations: exam.maxViolations,
+      requireFullscreen: true,
+      onObscure: setObscured,
+      onViolation: (e: ViolationEvent, count) => {
+        if (finishedRef.current) return;
+        setViolations(count);
+        const counted = e.type === 'tab_hidden' || e.type === 'window_blur' || e.type === 'fullscreen_exit';
+        setWarning(
+          counted
+            ? `تحذير: خرجت من شاشة الامتحان. متبقي ${left(count)} مخالفة قبل التسليم التلقائي.`
+            : 'هذا الإجراء ممنوع أثناء الامتحان وتم تسجيله.'
+        );
+        logExamViolation(identity, exam.examId, e.type, answersRef.current)
+          .then((r) => {
+            if (r.finalized && r.result) {
+              finishedRef.current = true;
+              setResult(r.result);
+            }
+          })
+          .catch(() => undefined); // offline: the server still enforces time; the limit fallback below submits
+      },
+      onLimitExceeded: () => void finish(),
+    });
+    const beforeUnload = (ev: BeforeUnloadEvent) => {
+      ev.preventDefault();
+      ev.returnValue = '';
+    };
+    window.addEventListener('beforeunload', beforeUnload);
+    return () => {
+      dispose();
+      window.removeEventListener('beforeunload', beforeUnload);
+    };
+  }, [exam.antiCheatEnabled, exam.maxViolations, exam.examId, identity, finish, result]);
+
+  const total = useMemo(() => exam.questions.reduce((s, q) => s + q.points, 0), [exam.questions]);
+  const answered = exam.questions.filter((q) => (answers[q.id] ?? '').trim() !== '').length;
+
+  if (result) return <ResultScreen result={result} onDone={onDone} />;
+
+  const low = remaining < 60_000;
+  return (
+    <div
+      dir="rtl"
+      className="fixed inset-0 z-50 overflow-y-auto bg-[#F4F7F9] dark:bg-[#0D1318] text-slate-900 dark:text-[#F8FAFC] select-none"
+      style={{ WebkitUserSelect: 'none', userSelect: 'none', WebkitTouchCallout: 'none' }}
+    >
+      <ExamWatermark studentName={exam.studentName} studentRef={identity.code} />
+      <header className="sticky top-0 z-30 bg-white/95 dark:bg-[#131D27]/95 border-b border-slate-200 dark:border-[#243447]">
+        <div className={`${sheet ? 'max-w-7xl' : 'max-w-2xl'} mx-auto px-4 h-14 flex items-center gap-3`}>
+          <div className="flex-1 min-w-0">
+            <div className="font-black text-sm truncate">{exam.title}</div>
+            <div className="text-[11px] text-slate-500">
+              أجبت على {answered} من {exam.questions.length} · {total} درجة
+            </div>
+          </div>
+          {exam.antiCheatEnabled && violations > 0 ? (
+            <span className="text-[11px] font-bold text-red-600 dark:text-red-300 flex items-center gap-1">
+              <ShieldAlert className="w-4 h-4" /> {violations}/{exam.maxViolations}
+            </span>
+          ) : null}
+          <span className={`font-mono font-black text-lg flex items-center gap-1 ${low ? 'text-red-600' : 'text-[#10B981]'}`} dir="ltr">
+            <Clock className="w-4 h-4" /> {clock(remaining)}
+          </span>
+        </div>
+      </header>
+
+      {warning ? (
+        <div role="alert" className={`${sheet ? 'max-w-7xl' : 'max-w-2xl'} mx-auto mt-3 p-3 rounded-xl bg-amber-50 dark:bg-[#3B2B0C] text-amber-800 dark:text-amber-200 text-xs font-bold flex items-start gap-2`}>
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+          <span className="flex-1">{warning}</span>
+          <button type="button" className="underline cursor-pointer" onClick={() => setWarning(null)}>
+            حسناً
+          </button>
+        </div>
+      ) : null}
+
+      {sheet ? (
+        <main className={`max-w-7xl mx-auto px-4 py-4 transition ${obscured ? 'blur-2xl pointer-events-none' : ''}`}>
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+            <div className="lg:col-span-7">
+              <SheetViewer files={exam.sheetFiles ?? []} warnOnLeave={exam.antiCheatEnabled} />
+            </div>
+            <div className="lg:col-span-5 sticky bottom-0 lg:top-16 lg:bottom-auto z-20">
+              <BubblePanel
+                questions={exam.questions}
+                answers={answers}
+                onPick={setAnswer}
+                answered={answered}
+                busy={busy}
+                error={error}
+                onSubmit={() => {
+                  if (window.confirm(`تسليم الامتحان؟ أجبت على ${answered} من ${exam.questions.length}.`)) void finish();
+                }}
+              />
+            </div>
+          </div>
+        </main>
+      ) : (
+        <main className={`max-w-2xl mx-auto px-4 py-4 space-y-4 transition ${obscured ? 'blur-2xl pointer-events-none' : ''}`}>
+          {exam.questions.map((q, i) => (
+            <QuestionCard key={q.id} q={q} index={i} value={answers[q.id] ?? ''} onChange={(v) => setAnswer(q.id, v)} />
+          ))}
+
+          {error ? <div className="p-3 rounded-xl bg-red-50 dark:bg-[#3D161E] text-red-700 dark:text-red-200 text-xs">{error} إجاباتك محفوظة على جهازك، جرّب التسليم مرة أخرى.</div> : null}
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              if (window.confirm(`تسليم الامتحان؟ أجبت على ${answered} من ${exam.questions.length}.`)) void finish();
+            }}
+            className="w-full min-h-12 rounded-xl bg-[#10B981] text-white font-black text-sm cursor-pointer disabled:opacity-60 flex items-center justify-center gap-2"
+          >
+            {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
+            تسليم الامتحان
+          </button>
+        </main>
+      )}
+
+      {obscured ? (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center p-6 bg-black/70" dir="rtl">
+          <div className="max-w-sm text-center space-y-3 bg-white dark:bg-[#131D27] rounded-3xl p-6">
+            <ShieldAlert className="w-10 h-10 text-red-500 mx-auto" />
+            <p className="font-bold text-sm">تم إخفاء الأسئلة لأنك خرجت من شاشة الامتحان.</p>
+            <button
+              type="button"
+              className="w-full min-h-11 rounded-xl bg-[#10B981] text-white font-black text-sm cursor-pointer"
+              onClick={() => {
+                void enterExamFullscreen().then(() => setObscured(!document.hasFocus() || !!document.hidden));
+              }}
+            >
+              العودة للامتحان
+            </button>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+// ---------------- bank question ----------------
+
+function QuestionCard({ q, index, value, onChange }: { q: ExamQuestion; index: number; value: string; onChange: (v: string) => void }) {
+  return (
+    <section className="rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] p-4 space-y-3">
+      <div className="text-sm font-bold whitespace-pre-wrap">
+        {index + 1}. {q.prompt} <span className="text-xs text-slate-500 font-normal">({q.points} درجة)</span>
+      </div>
+      {q.imageUrl ? (
+        <img src={q.imageUrl} alt="" draggable={false} className="max-w-full max-h-72 object-contain rounded-xl bg-white mx-auto pointer-events-none" />
+      ) : null}
+      {q.type === 'mcq' ? (
+        <div className="space-y-2" role="radiogroup" aria-label={`السؤال ${index + 1}`}>
+          {(q.options ?? []).map((o) => (
+            <label
+              key={o}
+              className={`flex items-center gap-3 min-h-11 px-3 rounded-xl border cursor-pointer text-sm ${
+                value === o ? 'border-[#10B981] bg-[#10B981]/10' : 'border-slate-200 dark:border-[#243447]'
+              }`}
+            >
+              <input type="radio" className="w-5 h-5 accent-[#10B981]" name={q.id} checked={value === o} onChange={() => onChange(o)} />
+              <span>{o}</span>
+            </label>
+          ))}
+        </div>
+      ) : null}
+      {q.type === 'tf' ? (
+        <div className="flex gap-2">
+          {['صح', 'خطأ'].map((v) => (
+            <button
+              key={v}
+              type="button"
+              onClick={() => onChange(v)}
+              className={`flex-1 min-h-11 rounded-xl border font-bold text-sm cursor-pointer ${
+                value === v ? 'border-[#10B981] bg-[#10B981] text-white' : 'border-slate-200 dark:border-[#243447]'
+              }`}
+            >
+              {v}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {q.type === 'short_answer' ? (
+        <input
+          className="w-full min-h-11 px-3 rounded-xl border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#0D1318] text-sm outline-none focus:border-[#10B981] select-text"
+          style={{ userSelect: 'text' }}
+          maxLength={200}
+          autoComplete="off"
+          placeholder="اكتب إجابتك"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          aria-label={`إجابة السؤال ${index + 1}`}
+        />
+      ) : null}
+      {q.type === 'essay' ? (
+        <textarea
+          className="w-full min-h-28 px-3 py-2 rounded-xl border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#0D1318] text-sm outline-none focus:border-[#10B981] select-text"
+          style={{ userSelect: 'text' }}
+          maxLength={4000}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          aria-label={`إجابة السؤال ${index + 1}`}
+        />
+      ) : null}
+    </section>
+  );
+}
+
+// ---------------- sheet mode: paper + bubble sheet ----------------
+
+function SheetViewer({ files, warnOnLeave }: { files: ExamSheetFile[]; warnOnLeave: boolean }) {
+  const [zoom, setZoom] = useState(1);
+  const pdf = files.find((f) => f.mime === 'application/pdf');
+  const images = files.filter((f) => f.mime.startsWith('image/'));
+
+  if (files.length === 0) {
+    return <div className="rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] p-6 text-sm text-center">لا يوجد ملف للامتحان. تواصل مع المدرس.</div>;
+  }
+
+  return (
+    <div className="rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] overflow-hidden">
+      {pdf ? (
+        <>
+          <iframe
+            title="ورقة الامتحان"
+            src={`${pdf.url}#toolbar=0&navpanes=0`}
+            className="w-full h-[55vh] lg:h-[calc(100vh-9rem)] bg-white"
+          />
+          <div className="p-3 text-[11px] text-slate-500 space-y-1.5">
+            <p>
+              لو الملف مش بيظهر كامل أو بيظهر الصفحة الأولى بس (شائع على الموبايل)، افتحه في نافذة مستقلة.
+              {warnOnLeave ? ' تنبيه: فتحه خارج هذه الشاشة يُحتسب مخالفة.' : ''}
+            </p>
+            <a href={pdf.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 min-h-11 px-3 rounded-xl bg-slate-100 dark:bg-[#1B2836] text-slate-700 dark:text-slate-200 font-bold">
+              <ExternalLink className="w-4 h-4" /> فتح ملف الامتحان
+            </a>
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-slate-100 dark:border-[#243447]">
+            <span className="text-xs font-bold text-slate-500">{images.length} صفحة</span>
+            <div className="flex gap-1">
+              <button type="button" aria-label="تصغير" disabled={zoom <= 1} onClick={() => setZoom((z) => Math.max(1, z - 0.5))} className="min-w-11 min-h-11 flex items-center justify-center rounded-xl bg-slate-100 dark:bg-[#1B2836] cursor-pointer disabled:opacity-40">
+                <ZoomOut className="w-4 h-4" />
+              </button>
+              <button type="button" aria-label="تكبير" disabled={zoom >= 3} onClick={() => setZoom((z) => Math.min(3, z + 0.5))} className="min-w-11 min-h-11 flex items-center justify-center rounded-xl bg-slate-100 dark:bg-[#1B2836] cursor-pointer disabled:opacity-40">
+                <ZoomIn className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+          <div className="h-[55vh] lg:h-[calc(100vh-11rem)] overflow-auto p-2 space-y-3 bg-slate-100 dark:bg-[#0D1318]">
+            {images.map((f, i) => (
+              <img
+                key={f.url}
+                src={f.url}
+                alt={`صفحة ${i + 1}`}
+                draggable={false}
+                className="block mx-auto rounded-lg bg-white select-none pointer-events-none"
+                style={{ width: `${zoom * 100}%`, maxWidth: zoom === 1 ? '100%' : 'none' }}
+              />
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function BubblePanel({
+  questions,
+  answers,
+  onPick,
+  answered,
+  busy,
+  error,
+  onSubmit,
+}: {
+  questions: ExamQuestion[];
+  answers: Record<string, string>;
+  onPick: (id: string, v: string) => void;
+  answered: number;
+  busy: boolean;
+  error: string;
+  onSubmit: () => void;
+}) {
+  return (
+    <div className="rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] shadow-lg p-3 space-y-2">
+      <div className="flex items-center justify-between text-xs font-black">
+        <span>ورقة الإجابة</span>
+        <span className="text-[#10B981]">
+          {answered} / {questions.length}
+        </span>
+      </div>
+      <div className="h-1.5 rounded-full bg-slate-100 dark:bg-[#243447] overflow-hidden">
+        <div className="h-full bg-[#10B981] transition-all" style={{ width: `${questions.length ? (answered / questions.length) * 100 : 0}%` }} />
+      </div>
+      <div className="max-h-[40vh] lg:max-h-[calc(100vh-17rem)] overflow-y-auto divide-y divide-slate-100 dark:divide-[#243447]">
+        {questions.map((q, i) => (
+          <div key={q.id} className="flex items-center gap-2 py-1.5">
+            <span className="w-8 text-center text-sm font-black tabular-nums">{q.number ?? i + 1}</span>
+            <div className="flex flex-wrap gap-1.5 flex-1" role="radiogroup" aria-label={`السؤال ${q.number ?? i + 1}`}>
+              {(q.type === 'tf' ? ['صح', 'خطأ'] : q.options ?? []).map((v) => {
+                const on = answers[q.id] === v;
+                return (
+                  <button
+                    key={v}
+                    type="button"
+                    role="radio"
+                    aria-checked={on}
+                    aria-label={`السؤال ${q.number ?? i + 1}: ${TF_LABEL(v)}`}
+                    onClick={() => onPick(q.id, v)}
+                    className={`${q.type === 'tf' ? 'min-w-14 px-3' : 'w-11'} h-11 rounded-full border-2 text-sm font-black cursor-pointer ${
+                      on ? 'bg-[#10B981] border-[#10B981] text-white' : 'border-slate-300 dark:border-[#3a4f66] text-slate-700 dark:text-slate-200'
+                    }`}
+                  >
+                    {TF_LABEL(v)}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </div>
+      {error ? <div className="p-2 rounded-xl bg-red-50 dark:bg-[#3D161E] text-red-700 dark:text-red-200 text-xs">{error} إجاباتك محفوظة على جهازك، جرّب التسليم مرة أخرى.</div> : null}
+      <button
+        type="button"
+        disabled={busy}
+        onClick={onSubmit}
+        className="w-full min-h-12 rounded-xl bg-[#10B981] text-white font-black text-sm cursor-pointer disabled:opacity-60 flex items-center justify-center gap-2"
+      >
+        {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
+        تسليم الامتحان
+      </button>
+    </div>
+  );
+}
+
+// ---------------- result ----------------
+
+function ResultScreen({ result, onDone }: { result: ExamResultView; onDone: () => void }) {
+  const when = result.resultsAvailableAt ? new Date(result.resultsAvailableAt).toLocaleString('ar-EG') : null;
+  return (
+    <div dir="rtl" className="fixed inset-0 z-50 overflow-y-auto bg-[#F4F7F9] dark:bg-[#0D1318] p-4">
+      <div className="w-full max-w-lg mx-auto my-6 rounded-3xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] p-6 text-center space-y-3">
+        <CheckCircle2 className="w-12 h-12 text-[#10B981] mx-auto" />
+        <h2 className="font-black text-lg">{REASON_TEXT[result.submitReason ?? 'manual']}</h2>
+        {result.pendingManualGrading ? (
+          <p className="text-sm text-slate-600 dark:text-slate-300">فيه أسئلة مقالية، هتظهر درجتك بعد ما المدرس يراجعها.</p>
+        ) : result.resultHidden ? (
+          <p className="text-sm text-slate-600 dark:text-slate-300">
+            {when ? `هتظهر درجتك بعد إغلاق الامتحان (${when}).` : 'المدرس هيعلن النتيجة لاحقاً.'}
+          </p>
+        ) : result.score != null ? (
+          <div className="text-3xl font-black text-[#10B981]">
+            {result.score} <span className="text-base text-slate-500">/ {result.maxScore}</span>
+          </div>
+        ) : null}
+        {result.flagged ? <p className="text-xs text-red-600 dark:text-red-300">تم تسجيل مخالفات في محاولتك وسيراجعها المدرس.</p> : null}
+
+        {result.review?.length ? (
+          <div className="text-start space-y-2 pt-2">
+            <h3 className="font-black text-sm">مراجعة الإجابات</h3>
+            {result.review.map((r, i) => (
+              <div
+                key={r.id}
+                className={`rounded-xl border p-3 space-y-1 text-xs ${
+                  r.correct === true ? 'border-[#10B981]/50 bg-[#10B981]/5' : r.correct === false ? 'border-red-500/40 bg-red-500/5' : 'border-slate-200 dark:border-[#243447]'
+                }`}
+              >
+                <div className="font-bold text-sm whitespace-pre-wrap">
+                  {r.number ?? i + 1}. {r.prompt}
+                </div>
+                {r.imageUrl ? <img src={r.imageUrl} alt="" draggable={false} className="max-h-40 object-contain rounded-lg bg-white" /> : null}
+                <div>
+                  إجابتك: <b>{r.given ? TF_LABEL(r.given) : '—'}</b>
+                </div>
+                {r.correctAnswer != null && r.correct !== true ? (
+                  <div className="text-[#047857] dark:text-[#34D399]">
+                    الإجابة الصحيحة: <b>{TF_LABEL(r.correctAnswer)}</b>
+                  </div>
+                ) : null}
+                {r.explanation ? <div className="text-slate-500">الشرح: {r.explanation}</div> : null}
+                <div className="text-slate-500">
+                  {r.earned} / {r.points}
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : null}
+
+        <button type="button" onClick={onDone} className="w-full min-h-11 rounded-xl bg-[#10B981] text-white font-black text-sm cursor-pointer">
+          رجوع
+        </button>
+      </div>
+    </div>
+  );
+}

@@ -97,6 +97,13 @@ const CollectionPie = lazy(() => import('./CollectionPie'));
 import { ConfirmDialog, PaymentModal, StudentFormModal } from './TeacherModals';
 import { StudentImportModal } from './StudentImportModal';
 import { StudentReadySheet } from './StudentReadySheet';
+import { BrandingSettingsModal } from './addons/BrandingSettingsModal';
+import { ParentDailyDigestModal } from './addons/ParentDailyDigestModal';
+
+// Heavy add-on views stay out of the main bundle until opened.
+const QuestionBankSection = lazy(() =>
+  import('./addons/QuestionBankSection').then((m) => ({ default: m.QuestionBankSection }))
+);
 import type { ImportRow } from '../lib/studentImport';
 import { portalLink, publishPortalCard } from '../lib/portalApi';
 import { absenceMessage, examMessage, welcomeMessage, paymentReceiptMessage, paymentReminderMessage } from '../lib/whatsappTemplates';
@@ -119,7 +126,8 @@ type PortalTab =
   | 'academics'
   | 'finance'
   | 'myplan'
-  | 'support';
+  | 'support'
+  | 'question_bank';
 
 const TOP_TABS: [PortalTab, string][] = [
   ['dashboard', 'الرئيسية'],
@@ -251,6 +259,17 @@ export function TeacherPortal({
       },
       key
     );
+
+  // Centre identity (customBranding add-on); falls back to the NexoraEDU look.
+  const branding = hasFeature('customBranding') ? planUsage.usage?.branding ?? null : null;
+  const centerTitle = branding?.centerName?.trim() || 'NexoraEDU';
+  const centerLogo = branding?.logoDataUrl || '/icon-192.png';
+  const [addonModal, setAddonModal] = useState<'branding' | 'digest' | null>(null);
+  const openAddon = (key: FeatureKey) => {
+    if (key === 'customBranding') setAddonModal('branding');
+    else if (key === 'parentDailyDigest') setAddonModal('digest');
+    else if (key === 'aiQuestionBank') setTab('question_bank');
+  };
 
   const requireFeature = (
     key: keyof PlanFeatures,
@@ -789,10 +808,10 @@ export function TeacherPortal({
     <>
       <div>
         <div className={`flex items-center gap-3 mb-5 ${expanded ? 'px-1 py-2' : 'justify-center py-2'}`}>
-          <img src="/icon-192.png" alt="NexoraEDU" className="w-10 h-10 rounded-xl shadow-sm shrink-0" />
+          <img src={centerLogo} alt={centerTitle} className="w-10 h-10 rounded-xl shadow-sm shrink-0 object-contain" />
           {expanded ? (
             <div className="min-w-0 flex-1">
-              <div className="font-black text-lg text-[#10B981] leading-tight">NexoraEDU</div>
+              <div className="font-black text-lg text-[#10B981] leading-tight truncate">{centerTitle}</div>
               <div className="text-[11px] text-slate-600 dark:text-slate-400 truncate">
                 {isAssistant ? 'بوابة مساعد المعلم' : 'منصة المعلم والمساعدين'}
               </div>
@@ -997,9 +1016,9 @@ export function TeacherPortal({
               <MenuIcon className="w-5 h-5" />
             </button>
             <div className="flex items-center gap-2 shrink-0">
-              <img src="/icon-192.png" alt="NexoraEDU" className="w-9 h-9 rounded-xl" />
+              <img src={centerLogo} alt={centerTitle} className="w-9 h-9 rounded-xl object-contain" />
               <div className="hidden xl:block leading-tight">
-                <div className="font-black text-lg text-[#10B981]">NexoraEDU</div>
+                <div className="font-black text-lg text-[#10B981] max-w-[14rem] truncate">{centerTitle}</div>
                 <div className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
                   لوحة الإحصائيات المتقدمة
                   <span className="px-1.5 rounded bg-[#10B981]/10 text-[#047857] dark:text-[#34D399] font-black">v3.2</span>
@@ -1229,24 +1248,40 @@ export function TeacherPortal({
               </div>
               {(() => {
                 const activeAddons = Object.values(FEATURE_REGISTRY).filter(
-                  (f) => f.category === 'addon' && hasFeature(f.key) && !isOwnerInspecting
+                  (f) =>
+                    f.category === 'addon' && f.status === 'live' && hasFeature(f.key) && !isOwnerInspecting
                 );
                 if (activeAddons.length === 0) return null;
+                const OPENABLE: FeatureKey[] = ['customBranding', 'parentDailyDigest', 'aiQuestionBank'];
                 return (
                   <div className="p-4 rounded-2xl bg-white dark:bg-[#131D27] border border-[#06B6D4]/40 space-y-2">
                     <div className="text-xs font-black text-[#0891B2] dark:text-[#22D3EE]">
                       إضافات وميزات مخصصة مفعّلة لحسابك
                     </div>
                     <div className="flex flex-wrap gap-2">
-                      {activeAddons.map((addon) => (
-                        <span
-                          key={addon.key}
-                          title={addon.description}
-                          className="px-3 py-1 rounded-full bg-[#06B6D4]/10 text-[#0891B2] dark:text-[#22D3EE] text-xs font-bold"
-                        >
-                          {addon.title}
-                        </span>
-                      ))}
+                      {activeAddons.map((addon) =>
+                        OPENABLE.includes(addon.key) ? (
+                          <button
+                            key={addon.key}
+                            type="button"
+                            title={addon.description}
+                            aria-label={`فتح ${addon.title}`}
+                            onClick={() => openAddon(addon.key)}
+                            className="min-h-11 px-3.5 py-1.5 rounded-full bg-[#06B6D4]/10 hover:bg-[#06B6D4]/20 text-[#0891B2] dark:text-[#22D3EE] text-xs font-bold cursor-pointer flex items-center gap-1.5"
+                          >
+                            <span>{addon.title}</span>
+                            <span className="text-[10px] opacity-80">فتح ‹</span>
+                          </button>
+                        ) : (
+                          <span
+                            key={addon.key}
+                            title={addon.description}
+                            className="px-3 py-1.5 rounded-full bg-slate-100 dark:bg-[#1B2836] text-slate-600 dark:text-slate-300 text-xs font-bold"
+                          >
+                            {addon.title} ✓
+                          </span>
+                        )
+                      )}
                     </div>
                   </div>
                 );
@@ -1407,7 +1442,7 @@ export function TeacherPortal({
                         type="button"
                         onClick={() => {
                           if (requireFeature('qrAttendance', 'بطاقات حضور QR للطلاب', 'توليد وتحميل بطاقات QR عالية الدقة للطلاب متاح في باقة Pro وما فوق.', 'Pro')) {
-                            downloadStudentQrCardPng(stu);
+                            downloadStudentQrCardPng(stu, branding);
                           }
                         }}
                         className="min-h-10 px-3 py-2 rounded-xl bg-slate-100 dark:bg-[#1B2836] font-bold flex items-center gap-1.5"
@@ -1508,7 +1543,7 @@ export function TeacherPortal({
                             <button
                               onClick={() => {
                                 if (requireFeature('qrAttendance', 'بطاقات حضور QR للطلاب', 'توليد وتحميل بطاقات QR عالية الدقة للطلاب متاح في باقة Pro وما فوق.', 'Pro')) {
-                                  downloadStudentQrCardPng(stu);
+                                  downloadStudentQrCardPng(stu, branding);
                                 }
                               }}
                               className="px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-[#1B2836] font-bold flex items-center gap-1"
@@ -2180,6 +2215,32 @@ export function TeacherPortal({
             />
           ) : null}
 
+          {/* TAB: QUESTION BANK (aiQuestionBank add-on) */}
+          {tab === 'question_bank' && hasFeature('aiQuestionBank') ? (
+            <div className="space-y-4">
+              <button
+                type="button"
+                onClick={() => setTab('dashboard')}
+                className="min-h-11 px-3 text-xs font-bold text-[#0891B2] dark:text-[#22D3EE] cursor-pointer"
+              >
+                ‹ رجوع للرئيسية
+              </button>
+              <h2 className="font-black text-lg">بنك الأسئلة والامتحانات الذكي</h2>
+              <Suspense fallback={null}>
+                <QuestionBankSection
+                  teacherId={workspaceTeacherId}
+                  teacherName={workspaceTeacherName}
+                  subject={workspaceSubject || ''}
+                  groups={groups.filter((g) => g !== 'الكل')}
+                  centerName={branding?.centerName}
+                  centerLogo={branding?.logoDataUrl}
+                  canWrite={!isAssistant || canManageStudents || canSendGroupMessages}
+                  onToast={showToast}
+                />
+              </Suspense>
+            </div>
+          ) : null}
+
           {/* TAB: SUPPORT */}
           {tab === 'support' && !isOwnerInspecting ? (
             <SupportSection
@@ -2228,10 +2289,10 @@ export function TeacherPortal({
                   >
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-3">
-                        <img src="/icon-192.png" alt="" className="w-9 h-9 rounded-xl" />
+                        <img src={centerLogo} alt="" className="w-9 h-9 rounded-xl object-contain" />
                         <div>
                           <div className="font-black text-sm">{withTitle(workspaceTeacherName)}</div>
-                          <div className="text-[11px] text-slate-500">{workspaceSubject || 'منصة NexoraEDU'}</div>
+                          <div className="text-[11px] text-slate-500">{workspaceSubject || branding?.centerName || 'منصة NexoraEDU'}</div>
                         </div>
                       </div>
                       <button
@@ -2389,6 +2450,30 @@ export function TeacherPortal({
         />
       ) : null}
 
+      {addonModal === 'branding' && hasFeature('customBranding') ? (
+        <BrandingSettingsModal
+          workspaceCode={planUsage.usage?.workspaceCode ?? null}
+          current={planUsage.usage?.branding ?? null}
+          readOnly={isAssistant || isOwnerInspecting}
+          onSaved={() => {
+            void planUsage.invalidate();
+            showToast('تم حفظ هوية السنتر');
+          }}
+          onClose={() => setAddonModal(null)}
+        />
+      ) : null}
+      {addonModal === 'digest' && hasFeature('parentDailyDigest') ? (
+        <ParentDailyDigestModal
+          teacherId={workspaceTeacherId}
+          teacherName={workspaceTeacherName}
+          centerName={branding?.centerName}
+          cryptoKey={cryptoKey}
+          canSend={!isAssistant || canSendGroupMessages}
+          onClose={() => setAddonModal(null)}
+          onToast={showToast}
+        />
+      ) : null}
+
       {readyStudent ? (
         <StudentReadySheet
           student={readyStudent}
@@ -2396,7 +2481,7 @@ export function TeacherPortal({
           onSend={(forGuardian) => sendWelcome(readyStudent, forGuardian)}
           onDownloadQr={() => {
             if (requireFeature('qrAttendance', 'بطاقات حضور QR للطلاب', 'توليد وتحميل بطاقات QR عالية الدقة للطلاب متاح في باقة Pro وما فوق.', 'Pro')) {
-              void downloadStudentQrCardPng(readyStudent);
+              void downloadStudentQrCardPng(readyStudent, branding);
             }
           }}
           onCopyLink={() => void copyPortalLinkFor(readyStudent)}
