@@ -20,7 +20,7 @@ local.properties
 debug.keystore
 .android-preview/
 *-debug.log
-scripts/
+scripts/*
 
 
 
@@ -51,3 +51,10 @@ firebase-debug*.log
 *.key
 
 dist-e2e/
+
+# Local Firebase emulator state (Docker)
+.emulator-data/
+
+# seed script for the local emulators
+!scripts/seed-emulator.mjs
+!.env.emulators

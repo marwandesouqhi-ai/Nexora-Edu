@@ -2,7 +2,7 @@ import type { FirebaseApp } from 'firebase/app';
 import { initializeAppCheck, ReCaptchaEnterpriseProvider } from 'firebase/app-check';
 import { initializeApp } from 'firebase/app';
 import { connectAuthEmulator, getAuth } from 'firebase/auth';
-import { getFunctions } from 'firebase/functions';
+import { connectFunctionsEmulator, getFunctions } from 'firebase/functions';
 import {
   connectFirestoreEmulator,
   initializeFirestore,
@@ -38,6 +38,8 @@ export const app = initializeApp(firebaseConfig, 'nexora-admin');
 // only works on these hosts, so local development and the emulators skip it.
 /** Every Firebase app that talks to the backend needs this, including short-lived secondary ones. */
 export function attachAppCheck(target: FirebaseApp): void {
+  // Local emulator mode: no App Check at all.
+  if (import.meta.env.VITE_USE_EMULATORS === 'true') return;
   if (typeof window !== 'undefined' && /^nexora-edu-(app|admin)\.(web\.app|firebaseapp\.com)$/.test(window.location.hostname)) {
     initializeAppCheck(target, {
       provider: new ReCaptchaEnterpriseProvider('6LdzmUkuAAAAAExLPwN_ENocA_NVXMdVtPoNRrtF'),
@@ -73,4 +75,5 @@ export const db = initializeFirestore(
 if (import.meta.env.VITE_USE_EMULATORS === 'true') {
   connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
   connectFirestoreEmulator(db, '127.0.0.1', Number(import.meta.env.VITE_FIRESTORE_EMULATOR_PORT || 8086));
+  connectFunctionsEmulator(functions, '127.0.0.1', 5001);
 }

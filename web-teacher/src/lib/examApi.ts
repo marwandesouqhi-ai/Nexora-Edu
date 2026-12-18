@@ -1,9 +1,8 @@
-import { getFunctions, httpsCallable } from 'firebase/functions';
-import { app } from './firebase';
+import { httpsCallable } from 'firebase/functions';
+import { functions as fns } from './firebase';
 
 /** Student-side online exam calls (STUDENT code + phone, no Firebase Auth). The server owns time, shuffling and grading. */
 
-const fns = getFunctions(app, 'europe-west2');
 const call = <I, O>(name: string) => httpsCallable<I, O>(fns, name);
 
 export interface ExamIdentity {
