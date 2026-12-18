@@ -1,6 +1,7 @@
 'use strict';
 
 const nodeCrypto = require('node:crypto');
+const QRCode = require('qrcode');
 const P = require('./portal');
 
 const PORTAL_BASE_URL = 'https://nexora-edu-app.web.app/portal';
@@ -84,6 +85,8 @@ async function findMatchingStudents(db, rawCode, rawPhone) {
 
     matches.push({
       studentId: docSnap.id,
+      teacherId: data.teacherId || '',
+      studentUid: data.studentUid ? String(data.studentUid).trim() : '',
       studentCode: data.joinCode,
       fullName: data.fullName || '',
       teacherName: data.teacherName || '',
@@ -135,6 +138,20 @@ function createTelegramApi(botToken, fetchImpl = fetch) {
       return callJson('sendMessage', payload);
     },
 
+    async sendPhoto(chatId, pngBuffer, captionHtml) {
+      const form = new FormData();
+      form.append('chat_id', String(chatId));
+      form.append('photo', new Blob([pngBuffer], { type: 'image/png' }), 'nexora_qr.png');
+      form.append('caption', captionHtml);
+      form.append('parse_mode', 'HTML');
+      const res = await fetchImpl(`${baseUrl}/sendPhoto`, { method: 'POST', body: form });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.ok === false) {
+        throw new Error(`Telegram sendPhoto failed: ${data.description || res.status}`);
+      }
+      return data.result;
+    },
+
     answerCallbackQuery(callbackQueryId, text = undefined) {
       return callJson('answerCallbackQuery', {
         callback_query_id: callbackQueryId,
@@ -142,6 +159,38 @@ function createTelegramApi(botToken, fetchImpl = fetch) {
       });
     },
   };
+}
+
+/**
+ * The attendance QR the teacher's scanner reads (same formats as the web student card).
+ * v2 carries only the student's account id, so one card works with every teacher; a student whose
+ * account is not linked yet gets the per-teacher v1 payload.
+ */
+function buildQrPayload(m) {
+  if (m.studentUid) return `FASLY_QR|v2|uid=${m.studentUid}`;
+  return `FASLY_QR|v1|sid=${m.studentId}|tid=${m.teacherId}|uid=PENDING|code=${m.studentCode}`;
+}
+
+function buildQrCaption(m) {
+  if (m.studentUid) {
+    return [
+      '🎫 <b>بطاقة الحضور — NexoraEDU</b>',
+      `👤 <b>الطالب:</b> ${escapeHtml(m.fullName)}`,
+      '',
+      '📲 أظهر هذا الـ QR للمدرس أو المساعد عند دخول الحصة لتسجيل حضورك. نفس البطاقة تصلح مع كل مدرسيك.',
+    ].join('\n');
+  }
+  const head = [
+    '🎫 <b>بطاقة الحضور — NexoraEDU</b>',
+    `👤 <b>الطالب:</b> ${escapeHtml(m.fullName)}`,
+    m.teacherName ? `👨‍🏫 <b>المدرس:</b> ${escapeHtml(m.teacherName)}` : null,
+  ].filter(Boolean);
+  return [
+    ...head,
+    '',
+    '📲 أظهر هذا الـ QR للمساعد عند دخول الحصة لتسجيل حضورك.',
+    'ℹ️ هذه البطاقة تعمل مع هذا المدرس فقط. سجّل حسابك في تطبيق الطالب لتحصل على بطاقة واحدة تصلح مع كل مدرسيك.',
+  ].join('\n');
 }
 
 function formatMatchesHtml(matches) {
@@ -264,6 +313,29 @@ function createBotHandler({ db, botToken, fetchImpl = fetch, nowFn = () => Date.
     }
 
     await tg.sendMessage(chatId, formatMatchesHtml(matches), buildMatchesKeyboard(matches));
+    await sendQrCards(chatId, matches);
+  }
+
+  /** One QR card per distinct student account (a student with several teachers gets it once). A failure here never hides the lookup result. */
+  async function sendQrCards(chatId, matches) {
+    const seen = new Set();
+    for (const m of matches.slice(0, 5)) {
+      const key = m.studentUid ? `uid:${m.studentUid}` : `sid:${m.studentId}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      try {
+        const png = await QRCode.toBuffer(buildQrPayload(m), {
+          type: 'png',
+          width: 560,
+          margin: 2,
+          color: { dark: '#0F3D3E', light: '#FFFFFF' },
+          errorCorrectionLevel: 'M',
+        });
+        await tg.sendPhoto(chatId, png, buildQrCaption(m));
+      } catch (err) {
+        console.error('telegram QR card failed:', err?.message || 'unknown');
+      }
+    }
   }
 
   async function promptForCode(chatId, now) {
@@ -408,4 +480,5 @@ module.exports = {
   verifyWebhookSecret,
   createTelegramApi,
   createBotHandler,
+  buildQrPayload,
 };

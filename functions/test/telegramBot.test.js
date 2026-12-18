@@ -21,6 +21,10 @@ function encryptForTest(plain, keyBuf) {
 function makeMockFetch(sent) {
   return async (url, init) => {
     const method = url.split('/').pop();
+    // QR photos go out as multipart (covered by telegramQr.test.js); keep `sent` to the JSON messages
+    if (init.body instanceof FormData) {
+      return { ok: true, status: 200, json: async () => ({ ok: true, result: {} }) };
+    }
     const body = JSON.parse(init.body);
     sent.push({ method, body });
     return { ok: true, status: 200, json: async () => ({ ok: true, result: { message_id: sent.length } }) };
