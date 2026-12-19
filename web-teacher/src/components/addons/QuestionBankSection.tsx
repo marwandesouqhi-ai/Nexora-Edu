@@ -69,7 +69,7 @@ export function QuestionBankSection({
       type="button"
       onClick={() => setView(id)}
       className={`min-h-11 px-4 rounded-xl text-sm font-bold cursor-pointer ${
-        view === id ? 'bg-[#10B981] text-white' : 'bg-slate-100 dark:bg-[#1B2836] text-slate-700 dark:text-slate-200'
+        view === id ? 'bg-[#10B981] text-white' : 'bg-[var(--glass-bg-soft)] text-slate-700 dark:text-slate-200'
       }`}
     >
       {label}
@@ -240,12 +240,12 @@ function BankView({
       {!loading && list.length === 0 ? <p className="text-xs text-slate-500">لا توجد أسئلة مطابقة. ابدأ بإضافة سؤال.</p> : null}
       <div className="space-y-2">
         {list.map((q) => (
-          <div key={q.id} className="rounded-2xl border border-slate-200 dark:border-[#243447] bg-white dark:bg-[#131D27] p-3 space-y-1.5">
+          <div key={q.id} className="rounded-2xl border border-[var(--glass-border)] bg-[var(--glass-bg)] backdrop-blur-xl p-3 space-y-1.5">
             <div className="flex flex-wrap gap-1.5 text-[11px] font-bold">
               <span className="px-2 py-0.5 rounded-full bg-[#06B6D4]/10 text-[#0891B2] dark:text-[#22D3EE]">{q.topic}</span>
-              <span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-[#243447]">{TYPE_LABEL[q.type]}</span>
+              <span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-[var(--glass-bg)]">{TYPE_LABEL[q.type]}</span>
               <span className="px-2 py-0.5 rounded-full bg-[#10B981]/10 text-[#047857] dark:text-[#34D399]">{DIFF_LABEL[q.difficulty]}</span>
-              <span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-[#243447]">{q.points} درجة</span>
+              <span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-[var(--glass-bg)]">{q.points} درجة</span>
             </div>
             <p className="text-sm text-slate-900 dark:text-white whitespace-pre-wrap">{q.prompt}</p>
             {canWrite ? (
@@ -447,7 +447,7 @@ function QuestionEditor({
         <span className={lbl}>صورة للسؤال (اختياري)</span>
         {imageUrl ? (
           <div className="relative inline-block">
-            <img src={imageUrl} alt="صورة السؤال" className="max-h-40 rounded-xl border border-slate-200 dark:border-[#243447] object-contain bg-white" />
+            <img src={imageUrl} alt="صورة السؤال" className="max-h-40 rounded-xl border border-[var(--glass-border)] object-contain bg-white" />
             <button
               type="button"
               aria-label="إزالة الصورة"
@@ -664,7 +664,7 @@ function ExamsView({
         <ExamPublishModal exam={publishing} teacherId={teacherId} canWrite={canWrite} onChanged={onChanged} onClose={() => setPublishing(null)} onToast={onToast} />
       ) : null}
       {canWrite ? (
-        <div className="rounded-2xl border border-slate-200 dark:border-[#243447] bg-white dark:bg-[#131D27] p-4 space-y-3">
+        <div className="rounded-2xl border border-[var(--glass-border)] bg-[var(--glass-bg)] backdrop-blur-xl p-4 space-y-3">
           <div className="font-black text-sm">مولّد امتحان ذكي</div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             <input className={addonInput} placeholder="عنوان الامتحان" aria-label="عنوان الامتحان" value={title} maxLength={120} onChange={(e) => setTitle(e.target.value)} />
@@ -710,7 +710,7 @@ function ExamsView({
       <div className="space-y-2">
         {exams.length === 0 ? <p className="text-xs text-slate-500">لا توجد امتحانات محفوظة بعد.</p> : null}
         {exams.map((e) => (
-          <div key={e.id} className="rounded-2xl border border-slate-200 dark:border-[#243447] bg-white dark:bg-[#131D27] p-3 flex items-center justify-between gap-2 flex-wrap">
+          <div key={e.id} className="rounded-2xl border border-[var(--glass-border)] bg-[var(--glass-bg)] backdrop-blur-xl p-3 flex items-center justify-between gap-2 flex-wrap">
             <div>
               <div className="font-bold text-sm">{e.title}</div>
               <div className="text-[11px] text-slate-500">

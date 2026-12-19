@@ -102,6 +102,10 @@
     color: var(--text-main);
     overflow-x: clip;
   }
+  select option {
+    background-color: var(--bg-base);
+    color: var(--text-main);
+  }
 }
 
 /* Fixed ambient blurred Sunset Coral orbs behind the entire UI */

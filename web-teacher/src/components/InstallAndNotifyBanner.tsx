@@ -180,7 +180,7 @@ export function InstallAndNotifyBanner({
       {waitingReg ? (
         <div
           dir="rtl"
-          className="no-print fixed bottom-20 md:bottom-5 right-5 z-[75] px-4 py-3 rounded-2xl bg-[#0F172A] text-white border border-[#10B981] shadow-2xl flex items-center gap-3"
+          className="no-print fixed bottom-20 md:bottom-5 right-5 z-[75] px-4 py-3 rounded-2xl glass-strong text-[var(--text-main)] border border-[var(--accent-border)] shadow-2xl flex items-center gap-3"
         >
           <RefreshCw className="w-4 h-4 text-[#10B981] shrink-0" />
           <span className="text-xs font-bold">يتوفر تحديث جديد للمنصة</span>
@@ -198,7 +198,7 @@ export function InstallAndNotifyBanner({
       {notifyToast ? (
         <div
           dir="rtl"
-          className="no-print fixed bottom-20 md:bottom-5 left-5 z-[75] px-4 py-3 rounded-2xl bg-[#0F172A] text-white border border-[#06B6D4] shadow-xl text-xs font-bold"
+          className="no-print fixed bottom-20 md:bottom-5 left-5 z-[75] px-4 py-3 rounded-2xl glass-strong text-[var(--text-main)] border border-[var(--accent-border)] shadow-xl text-xs font-bold"
         >
           {notifyToast}
         </div>
@@ -236,7 +236,7 @@ export function InstallAndNotifyBanner({
               <button
                 type="button"
                 onClick={() => setGuideOpen(true)}
-                className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-[#243447] bg-white/80 dark:bg-[#131D27] text-xs font-bold flex items-center gap-1 cursor-pointer"
+                className="px-3 py-1.5 rounded-xl border border-[var(--glass-border)] bg-white/80 dark:bg-[var(--glass-bg)] text-xs font-bold flex items-center gap-1 cursor-pointer"
               >
                 <HelpCircle className="w-3.5 h-3.5 text-[#06B6D4]" />
                 <span>طريقة التثبيت</span>
@@ -245,7 +245,7 @@ export function InstallAndNotifyBanner({
                 type="button"
                 onClick={dismissInstall}
                 aria-label="إغلاق"
-                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-200/60 dark:hover:bg-[#1B2836]"
+                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-200/60 dark:hover:bg-[var(--glass-bg-soft)]"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -284,7 +284,7 @@ export function InstallAndNotifyBanner({
                 type="button"
                 onClick={dismissNotify}
                 aria-label="إغلاق"
-                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-200/60 dark:hover:bg-[#1B2836]"
+                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-200/60 dark:hover:bg-[var(--glass-bg-soft)]"
               >
                 <X className="w-4 h-4" />
               </button>

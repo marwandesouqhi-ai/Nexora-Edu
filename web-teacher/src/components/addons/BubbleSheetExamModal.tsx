@@ -234,7 +234,7 @@ export function BubbleSheetExamModal({
               <p className="text-[11px] text-slate-500">الصور تُضغط تلقائياً. رتّبها بالأسهم بالترتيب الذي سيراه الطالب.</p>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 {pages.map((p, i) => (
-                  <div key={p.key} className="rounded-xl border border-slate-200 dark:border-[#243447] p-1.5 space-y-1">
+                  <div key={p.key} className="rounded-xl border border-[var(--glass-border)] p-1.5 space-y-1">
                     <img src={p.preview} alt={`صفحة ${i + 1}`} className="w-full h-28 object-contain bg-white rounded-lg" />
                     <div className="flex items-center justify-between gap-1">
                       <span className="text-[11px] font-bold">صفحة {i + 1}</span>
@@ -302,13 +302,13 @@ export function BubbleSheetExamModal({
           <div className="text-xs font-bold text-slate-600 dark:text-slate-300">
             المجموع: {total} درجة · بلا إجابة: {unanswered}
           </div>
-          <div className="max-h-[48vh] overflow-y-auto rounded-2xl border border-slate-200 dark:border-[#243447] divide-y divide-slate-100 dark:divide-[#243447]">
+          <div className="max-h-[48vh] overflow-y-auto rounded-2xl border border-[var(--glass-border)] divide-y divide-[var(--glass-border)]">
             {rows.slice(0, n).map((r, i) => (
               <div key={i} className="flex items-center gap-2 p-2 flex-wrap">
                 <span className="w-8 text-center text-sm font-black tabular-nums">{i + 1}</span>
                 <button
                   type="button"
-                  className="min-h-9 px-2 rounded-lg text-[11px] font-bold bg-slate-100 dark:bg-[#1B2836] cursor-pointer"
+                  className="min-h-9 px-2 rounded-lg text-[11px] font-bold bg-[var(--glass-bg-soft)] cursor-pointer"
                   onClick={() => setRow(i, { type: r.type === 'mcq' ? 'tf' : 'mcq', correct: '' })}
                   aria-label={`نوع السؤال ${i + 1}`}
                 >
@@ -323,7 +323,7 @@ export function BubbleSheetExamModal({
                       aria-label={`الإجابة الصحيحة للسؤال ${i + 1}: ${v}`}
                       onClick={() => setRow(i, { correct: v })}
                       className={`${r.type === 'mcq' ? 'w-10 h-10 rounded-full' : 'min-w-14 h-10 px-3 rounded-full'} text-sm font-black border-2 cursor-pointer ${
-                        r.correct === v ? 'bg-[#10B981] border-[#10B981] text-white' : 'border-slate-300 dark:border-[#3a4f66] text-slate-700 dark:text-slate-200'
+                        r.correct === v ? 'bg-[#10B981] border-[#10B981] text-white' : 'border-[var(--glass-border)] text-slate-700 dark:text-slate-200'
                       }`}
                     >
                       {v === 'خطأ' ? 'غلط' : v}
@@ -335,7 +335,7 @@ export function BubbleSheetExamModal({
                   min={0.5}
                   step={0.5}
                   aria-label={`درجة السؤال ${i + 1}`}
-                  className="w-16 min-h-9 px-2 rounded-lg border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#0D1318] text-sm text-center"
+                  className="w-16 min-h-9 px-2 rounded-lg border border-[var(--glass-border)] bg-slate-50 dark:bg-[var(--bg-base)] text-sm text-center"
                   value={r.points}
                   onChange={(e) => setRow(i, { points: e.target.value })}
                 />

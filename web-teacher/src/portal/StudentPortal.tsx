@@ -63,7 +63,7 @@ const ATT_LABEL: Record<string, { text: string; cls: string }> = {
   EXCUSED: { text: 'بعذر', cls: 'bg-sky-100 text-sky-700 dark:bg-[#0E2A3A] dark:text-sky-300' },
 };
 
-const cardCls = 'rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] p-5';
+const cardCls = 'rounded-2xl glass-card p-5';
 
 export function StudentPortal() {
   const [isDark, toggleDark] = useDarkMode();
@@ -152,8 +152,8 @@ export function StudentPortal() {
   const showLogin = !card || adding;
 
   return (
-    <div dir="rtl" className="min-h-screen bg-[#F4F7F9] dark:bg-[#0D1318] text-slate-900 dark:text-[#F8FAFC]">
-      <header className="sticky top-0 z-20 bg-white/90 dark:bg-[#131D27]/90 backdrop-blur border-b border-slate-200 dark:border-[#243447]">
+    <div dir="rtl" className="min-h-screen bg-[var(--bg-base)] text-[var(--text-main)]">
+      <header className="sticky top-0 z-20 bg-white/90 dark:bg-[var(--glass-bg)]/90 backdrop-blur border-b border-[var(--glass-border)]">
         <div className="max-w-2xl mx-auto px-4 h-14 flex items-center gap-3">
           <img src="/icon-192.png" alt="NexoraEDU" className="w-8 h-8 rounded-lg" />
           <div className="flex-1 min-w-0">
@@ -203,7 +203,7 @@ export function StudentPortal() {
                     className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-bold border ${
                       p.id === activeId
                         ? 'bg-[#10B981] border-[#10B981] text-white'
-                        : 'bg-white dark:bg-[#131D27] border-slate-200 dark:border-[#243447] text-slate-600 dark:text-slate-300'
+                        : 'bg-[var(--glass-bg)] backdrop-blur-xl border-[var(--glass-border)] text-slate-600 dark:text-slate-300'
                     }`}
                   >
                     {p.name}
@@ -211,7 +211,7 @@ export function StudentPortal() {
                 ))}
                 <button
                   onClick={() => setAdding(true)}
-                  className="shrink-0 px-3 py-1.5 rounded-full text-xs font-bold border border-dashed border-slate-300 dark:border-[#243447] text-slate-500 flex items-center gap-1"
+                  className="shrink-0 px-3 py-1.5 rounded-full text-xs font-bold border border-dashed border-[var(--glass-border)] text-slate-500 flex items-center gap-1"
                 >
                   <Plus className="w-3.5 h-3.5" /> طالب آخر
                 </button>
@@ -294,7 +294,7 @@ function LoginForm({
   };
 
   const input =
-    'w-full px-4 py-3 rounded-xl border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#1B2836] text-base sm:text-sm outline-none focus:border-[#10B981] focus-visible:ring-2 focus-visible:ring-[#10B981]/50';
+    'w-full px-4 py-3 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-base sm:text-sm outline-none focus:border-[#10B981] focus-visible:ring-2 focus-visible:ring-[#10B981]/50';
 
   return (
     <form onSubmit={submit} className={`${cardCls} space-y-4 mt-6`}>
@@ -345,7 +345,7 @@ function LoginForm({
           <button
             type="button"
             onClick={onCancel}
-            className="px-4 py-3 rounded-xl border border-slate-200 dark:border-[#243447] text-xs font-bold text-slate-600 dark:text-slate-300"
+            className="px-4 py-3 rounded-xl border border-[var(--glass-border)] text-xs font-bold text-slate-600 dark:text-slate-300"
           >
             رجوع
           </button>
@@ -478,13 +478,13 @@ function Dashboard({ card }: { card: PortalCard }) {
           <span className={`px-3 py-1 rounded-full text-xs font-black ${stateUi.cls}`}>{stateUi.text}</span>
         </div>
         <div className="grid grid-cols-2 gap-2">
-          <div className="rounded-xl bg-slate-50 dark:bg-[#1B2836] px-3 py-3">
+          <div className="rounded-xl bg-[var(--glass-bg-soft)] px-3 py-3">
             <div className="text-[10px] text-slate-500 dark:text-slate-400">المبلغ المستحق</div>
             <div className={`text-xl font-black ${totalDue > 0 ? 'text-red-600 dark:text-red-400' : 'text-[#10B981]'}`}>
               {fmt(totalDue)} <span className="text-xs font-bold">{currency}</span>
             </div>
           </div>
-          <div className="rounded-xl bg-slate-50 dark:bg-[#1B2836] px-3 py-3">
+          <div className="rounded-xl bg-[var(--glass-bg-soft)] px-3 py-3">
             <div className="text-[10px] text-slate-500 dark:text-slate-400">آخر دفعة</div>
             <div className="text-sm font-black">{lastPayment ? lastPayment[1].paidDate : '—'}</div>
             {lastPayment ? (
@@ -520,17 +520,17 @@ function Dashboard({ card }: { card: PortalCard }) {
           <p className="text-xs text-slate-500 dark:text-slate-400">لا توجد سجلات حضور بعد.</p>
         ) : (
           <>
-            <div className="h-2 rounded-full bg-slate-200 dark:bg-[#243447] overflow-hidden">
+            <div className="h-2 rounded-full bg-slate-200 dark:bg-[var(--glass-bg)] overflow-hidden">
               <div className="h-full bg-[#10B981]" style={{ width: `${pct}%` }} />
             </div>
             <div className="text-[11px] text-slate-500 dark:text-slate-400">
               حاضر {fmt(present)} · غائب {fmt(absent)} · بعذر {fmt(excused)} (من {fmt(att.length)} حصة)
             </div>
-            <div className="divide-y divide-slate-100 dark:divide-[#243447]">
+            <div className="divide-y divide-[var(--glass-border)]">
               {att.slice(0, 12).map(([date, a]) => {
                 const ui = ATT_LABEL[a.status] ?? {
                   text: a.status,
-                  cls: 'bg-slate-100 text-slate-700 dark:bg-[#1B2836] dark:text-slate-300',
+                  cls: 'bg-slate-100 text-slate-700 dark:bg-[var(--glass-bg-soft)] dark:text-slate-300',
                 };
                 return (
                   <div key={date} className="py-2 flex items-center justify-between text-xs">
@@ -557,12 +557,12 @@ function Dashboard({ card }: { card: PortalCard }) {
             {exams.slice(0, 15).map((e) => {
               const p = e.max > 0 ? Math.round((e.score / e.max) * 100) : 0;
               return (
-                <div key={e.id} className="rounded-xl bg-slate-50 dark:bg-[#1B2836] px-3 py-2.5">
+                <div key={e.id} className="rounded-xl bg-[var(--glass-bg-soft)] px-3 py-2.5">
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-bold">{e.title}</span>
                     <span className="font-black">{fmt(e.score)} / {fmt(e.max)}</span>
                   </div>
-                  <div className="mt-1.5 h-1.5 rounded-full bg-slate-200 dark:bg-[#243447] overflow-hidden">
+                  <div className="mt-1.5 h-1.5 rounded-full bg-slate-200 dark:bg-[var(--glass-bg)] overflow-hidden">
                     <div className={`h-full ${p >= 50 ? 'bg-[#10B981]' : 'bg-red-500'}`} style={{ width: `${Math.min(100, p)}%` }} />
                   </div>
                   <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-1">{e.date}</div>

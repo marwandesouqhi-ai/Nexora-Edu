@@ -274,13 +274,17 @@ export function AutomationsPage({ notify, isDark }: PageProps) {
   };
 
   const sel = byId.get(selected);
-  const stroke = { on: '#10B981', off: isDark ? '#334155' : '#CBD5E1', bad: '#EF4444' };
+  const accentHex = isDark ? '#FB923C' : '#EA580C';
+  const roseHex = isDark ? '#FB7185' : '#E11D48';
+  const warmHex = isDark ? '#FDBA74' : '#F97316';
+  const mutedHex = isDark ? '#71717A' : '#A1A1AA';
+  const stroke = { on: accentHex, off: isDark ? 'rgba(255,255,255,0.16)' : 'rgba(24,24,27,0.14)', bad: '#F43F5E' };
 
   const scene = (
     <div
       ref={boxRef}
       dir="ltr"
-      className={`relative overflow-hidden rounded-2xl border ${isDark ? 'border-[#243447] bg-[#0B1219]' : 'border-slate-200 bg-slate-50'} touch-none select-none cursor-grab active:cursor-grabbing`}
+      className="relative overflow-hidden rounded-[24px] glass-card touch-none select-none cursor-grab active:cursor-grabbing"
       style={{ height: boxH, perspective: 1800 }}
       onPointerDown={onDown}
       onPointerMove={onMove}
@@ -311,9 +315,9 @@ export function AutomationsPage({ notify, isDark }: PageProps) {
             position: 'absolute',
             inset: 0,
             borderRadius: 24,
-            backgroundImage: `linear-gradient(${isDark ? '#16222e' : '#e2e8f0'} 1px, transparent 1px), linear-gradient(90deg, ${isDark ? '#16222e' : '#e2e8f0'} 1px, transparent 1px)`,
+            backgroundImage: `linear-gradient(${isDark ? 'rgba(251, 146, 60, 0.07)' : 'rgba(234, 88, 12, 0.06)'} 1px, transparent 1px), linear-gradient(90deg, ${isDark ? 'rgba(251, 146, 60, 0.07)' : 'rgba(234, 88, 12, 0.06)'} 1px, transparent 1px)`,
             backgroundSize: '40px 40px',
-            border: `1px solid ${isDark ? '#243447' : '#cbd5e1'}`,
+            border: '1px solid var(--glass-border)',
           }}
         />
         <svg width={W} height={H} style={{ position: 'absolute', inset: 0, overflow: 'visible' }} aria-hidden="true">
@@ -342,7 +346,7 @@ export function AutomationsPage({ notify, isDark }: PageProps) {
           const on = isAuto(n.id) ? get(n.id).enabled : null;
           const Icon = n.icon;
           const active = selected === n.id;
-          const tone = isAuto(n.id) ? (get(n.id).lastStatus === 'error' ? '#EF4444' : on ? '#10B981' : '#94A3B8') : n.kind === 'external' ? '#8B5CF6' : '#06B6D4';
+          const tone = isAuto(n.id) ? (get(n.id).lastStatus === 'error' ? '#F43F5E' : on ? accentHex : mutedHex) : n.kind === 'external' ? roseHex : warmHex;
           return (
             <Fragment key={n.id}>
               <div
@@ -354,7 +358,7 @@ export function AutomationsPage({ notify, isDark }: PageProps) {
                 onClick={() => setSelected(n.id)}
                 aria-pressed={active}
                 aria-label={`${n.label} — ${n.sub}${on === null ? '' : on ? ' (يعمل)' : ' (متوقف)'}`}
-                className={`${isDark ? 'bg-[#131D27] text-white' : 'bg-white text-slate-900'} flex items-center gap-2.5 px-3 text-start cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]`}
+                className="bg-[var(--glass-bg-strong)] text-[var(--text-main)] backdrop-blur-xl flex items-center gap-2.5 px-3 text-start cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
                 style={{
                   position: 'absolute',
                   left: n.x - NW / 2,
@@ -362,7 +366,7 @@ export function AutomationsPage({ notify, isDark }: PageProps) {
                   width: NW,
                   height: NH,
                   borderRadius: 16,
-                  border: `2px solid ${active ? '#10B981' : tone}`,
+                  border: `2px solid ${active ? accentHex : tone}`,
                   boxShadow: active ? `0 0 0 3px ${tone}44, 0 12px 28px ${tone}55` : `0 8px 18px ${tone}33`,
                   transform: `translateZ(${Z[n.kind] + (active ? 22 : 0)}px)`,
                   transition: 'transform 0.2s ease, box-shadow 0.2s ease',
@@ -415,7 +419,7 @@ export function AutomationsPage({ notify, isDark }: PageProps) {
               aria-label={`تشغيل ${def.label}`}
               disabled={busy === id}
               onClick={() => void toggle(id)}
-              className={`relative shrink-0 w-14 h-8 rounded-full transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/60 ${s.enabled ? 'bg-[#10B981]' : 'bg-slate-300 dark:bg-slate-600'}`}
+              className={`relative shrink-0 w-14 h-8 rounded-full transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/60 ${s.enabled ? 'accent-btn' : 'bg-black/15 dark:bg-white/15'}`}
             >
               <span className={`absolute top-1 w-6 h-6 rounded-full bg-white shadow transition-all ${s.enabled ? 'end-1' : 'start-1'}`} />
             </button>
@@ -511,8 +515,8 @@ export function AutomationsPage({ notify, isDark }: PageProps) {
         const s = get(id);
         const Icon = def.icon;
         return (
-          <button key={id} type="button" onClick={() => setSelected(id)} className={`${cardCls} p-3 text-start flex items-center gap-3 cursor-pointer ${selected === id ? 'ring-2 ring-[#10B981]' : ''}`}>
-            <Icon className="w-5 h-5 text-[#10B981]" />
+          <button key={id} type="button" onClick={() => setSelected(id)} className={`${cardCls} p-3 text-start flex items-center gap-3 cursor-pointer ${selected === id ? 'ring-2 ring-[var(--accent)]' : ''}`}>
+            <Icon className="w-5 h-5 text-[var(--accent)]" />
             <span className="flex-1 min-w-0">
               <span className="block text-sm font-extrabold">{def.label}</span>
               <span className="block text-[11px] opacity-70">{s.enabled ? 'يعمل' : 'متوقف'}{def.event ? '' : ` • ${statusWord(s.lastStatus)}`}</span>
@@ -521,8 +525,8 @@ export function AutomationsPage({ notify, isDark }: PageProps) {
         );
       })}
       {Object.entries(EXTERNAL).map(([id, ext]) => (
-        <button key={id} type="button" onClick={() => setSelected(id)} className={`${cardCls} p-3 text-start flex items-center gap-3 cursor-pointer ${selected === id ? 'ring-2 ring-[#8B5CF6]' : ''}`}>
-          <ext.icon className="w-5 h-5 text-[#8B5CF6]" />
+        <button key={id} type="button" onClick={() => setSelected(id)} className={`${cardCls} p-3 text-start flex items-center gap-3 cursor-pointer ${selected === id ? 'ring-2 ring-[#FB7185]' : ''}`}>
+          <ext.icon className="w-5 h-5 text-[#FB7185]" />
           <span className="flex-1 min-w-0">
             <span className="block text-sm font-extrabold">{ext.label}</span>
             <span className="block text-[11px] opacity-70">على GitHub</span>
@@ -541,7 +545,7 @@ export function AutomationsPage({ notify, isDark }: PageProps) {
       `}</style>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
-          <Workflow className="w-6 h-6 text-[#10B981]" />
+          <Workflow className="w-6 h-6 text-[var(--accent)]" />
           <div>
             <h2 className="text-lg font-extrabold">الأوتوميشن</h2>
             <p className="text-xs opacity-70">كل أوتوميشن متوقف لحد ما تشغّله. الإعدادات والنتائج بتتحدّث لحظيًا.</p>

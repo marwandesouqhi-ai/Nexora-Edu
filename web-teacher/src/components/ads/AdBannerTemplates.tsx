@@ -254,7 +254,7 @@ export function AdBannerVisual({
       return (
         <div
           dir="rtl"
-          className="relative h-14 w-28 shrink-0 overflow-hidden rounded-xl border border-slate-200 dark:border-[#243447] bg-[#0D1318]"
+          className="relative h-14 w-28 shrink-0 overflow-hidden rounded-xl border border-[var(--glass-border)] bg-[#0D1318]"
         >
           <img
             src={ad.imageUrl}
@@ -272,7 +272,7 @@ export function AdBannerVisual({
       <div className="@container w-full max-w-full min-w-0">
         <div
           dir="rtl"
-          className="relative w-full overflow-hidden rounded-2xl border border-slate-200 dark:border-[#243447] bg-[#0D1318] shadow-md isolate [transform:translateZ(0)]"
+          className="relative w-full overflow-hidden rounded-2xl border border-[var(--glass-border)] bg-[#0D1318] shadow-md isolate [transform:translateZ(0)]"
         >
           <div className="relative w-full h-[144px] @sm:h-[168px] @lg:h-[196px] overflow-hidden bg-[#0D1318] flex items-center justify-center">
             <img

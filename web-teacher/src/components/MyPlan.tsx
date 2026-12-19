@@ -16,9 +16,9 @@ import type { PlanRequest, PlanRequestMethod, PlatformPlan } from '../types/mode
 import { safeHttpsUrl } from '../lib/utils';
 import { userMessage } from '../lib/userMessage';
 
-const card = 'p-5 rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447]';
+const card = 'p-5 rounded-2xl glass-card';
 const input =
-  'w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#1B2836] text-base sm:text-sm outline-none focus:border-[#10B981] focus-visible:ring-2 focus-visible:ring-[#10B981]/50';
+  'w-full px-3 py-2.5 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-base sm:text-sm outline-none focus:border-[#10B981] focus-visible:ring-2 focus-visible:ring-[#10B981]/50';
 
 const STATUS = {
   PENDING: { label: 'قيد المراجعة', cls: 'text-amber-700 dark:text-amber-300', icon: Clock },
@@ -136,7 +136,7 @@ export function MyPlanSection({
       <div className={`${card} space-y-4`}>
         <div className="flex items-center justify-between">
           <h3 className="font-bold text-sm">اختر الباقة</h3>
-          <div className="flex rounded-xl overflow-hidden border border-slate-200 dark:border-[#243447] text-xs font-bold">
+          <div className="flex rounded-xl overflow-hidden border border-[var(--glass-border)] text-xs font-bold">
             {([false, true] as const).map((a) => (
               <button
                 key={String(a)}
@@ -173,7 +173,7 @@ export function MyPlanSection({
                 key={p.id}
                 onClick={() => setSelected(p)}
                 className={`text-right p-4 rounded-2xl border-2 transition space-y-2 ${
-                  selected?.id === p.id ? 'border-[#10B981] bg-[#10B981]/5' : 'border-slate-200 dark:border-[#243447]'
+                  selected?.id === p.id ? 'border-[#10B981] bg-[#10B981]/5' : 'border-[var(--glass-border)]'
                 }`}
               >
                 {hasDiscount || p.offerLabel ? (
@@ -241,12 +241,12 @@ export function MyPlanSection({
           </h3>
           <div className="grid md:grid-cols-2 gap-3 text-xs">
             {s.instapay ? (
-              <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#1B2836]">
+              <div className="p-3 rounded-xl bg-[var(--glass-bg-soft)]">
                 إنستا باي: <b className="font-mono" dir="ltr">{s.instapay}</b>
               </div>
             ) : null}
             {s.vodafoneCash ? (
-              <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#1B2836]">
+              <div className="p-3 rounded-xl bg-[var(--glass-bg-soft)]">
                 فودافون كاش: <b className="font-mono" dir="ltr">{s.vodafoneCash}</b>
               </div>
             ) : null}
@@ -301,7 +301,7 @@ export function MyPlanSection({
             />
           </label>
           {proofNote ? <div className="text-[11px] text-slate-500 dark:text-slate-400">{proofNote}</div> : null}
-          {proof ? <img src={proof} alt="" className="max-h-40 rounded-xl border border-slate-200 dark:border-[#243447]" /> : null}
+          {proof ? <img src={proof} alt="" className="max-h-40 rounded-xl border border-[var(--glass-border)]" /> : null}
           {error ? <div className="text-xs text-red-600 dark:text-red-400 font-bold">{error}</div> : null}
           <button
             disabled={busy || pending}
@@ -320,7 +320,7 @@ export function MyPlanSection({
             const st = STATUS[r.status];
             const Icon = st.icon;
             return (
-              <div key={r.id} className="p-3 rounded-xl bg-slate-50 dark:bg-[#1B2836] text-xs flex items-center justify-between">
+              <div key={r.id} className="p-3 rounded-xl bg-[var(--glass-bg-soft)] text-xs flex items-center justify-between">
                 <div>
                   <div className="font-bold">{r.planName}</div>
                   <div className="text-slate-500 dark:text-slate-400">{tsToDate(r.createdAt)?.toLocaleDateString('ar-EG') ?? ''}{r.reviewNote ? ` • ${r.reviewNote}` : ''}</div>
@@ -335,7 +335,7 @@ export function MyPlanSection({
             <button
               type="button"
               onClick={() => void loadMoreRequests()}
-              className="w-full py-2 rounded-xl border border-slate-200 dark:border-[#243447] text-xs font-bold text-[#10B981] cursor-pointer"
+              className="w-full py-2 rounded-xl border border-[var(--glass-border)] text-xs font-bold text-[#10B981] cursor-pointer"
             >
               تحميل المزيد
             </button>

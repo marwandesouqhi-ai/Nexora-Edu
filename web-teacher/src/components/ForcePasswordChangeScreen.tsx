@@ -89,21 +89,21 @@ export function ForcePasswordChangeScreen({
   };
 
   const inputClass =
-    'w-full py-3 px-4 rounded-2xl border border-slate-200 dark:border-[#243447] bg-white dark:bg-[#0D1318] text-slate-900 dark:text-white text-base outline-none focus:border-[#10B981]';
+    'w-full py-3 px-4 rounded-2xl border border-[var(--glass-border)] bg-white dark:bg-[var(--bg-base)] text-slate-900 dark:text-white text-base outline-none focus:border-[#10B981]';
 
   return (
-    <div dir="rtl" className="min-h-dvh w-full flex flex-col items-center py-8 px-4 bg-[#F4F7F9] dark:bg-[#0D1318] relative">
+    <div dir="rtl" className="min-h-dvh w-full flex flex-col items-center py-8 px-4 bg-[var(--bg-base)] relative">
       <button
         type="button"
         onClick={onToggleDark}
         aria-label="تبديل المظهر"
-        className="absolute top-5 end-5 min-w-10 min-h-10 flex items-center justify-center p-2.5 rounded-xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] text-slate-700 dark:text-slate-200 shadow-sm hover:border-[#10B981] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 cursor-pointer"
+        className="absolute top-5 end-5 min-w-10 min-h-10 flex items-center justify-center p-2.5 rounded-xl glass-card text-slate-700 dark:text-slate-200 shadow-sm hover:border-[#10B981] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 cursor-pointer"
         title="تبديل المظهر"
       >
         {isDark ? <Sun className="w-5 h-5 text-amber-400" /> : <Moon className="w-5 h-5" />}
       </button>
 
-      <div className="my-auto w-full max-w-md bg-white dark:bg-[#131D27] rounded-3xl border border-slate-200 dark:border-[#243447] shadow-xl p-8 text-center">
+      <div className="my-auto w-full max-w-md glass-card rounded-3xl shadow-xl p-8 text-center">
         <div className="w-16 h-16 mx-auto rounded-2xl bg-[#10B981]/15 text-[#10B981] flex items-center justify-center mb-4">
           <KeyRound className="w-8 h-8" />
         </div>

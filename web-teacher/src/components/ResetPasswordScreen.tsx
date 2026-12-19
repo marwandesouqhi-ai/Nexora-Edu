@@ -60,7 +60,7 @@ export function ResetPasswordScreen({ mode }: { mode: 'request' | 'confirm' }) {
   }, [mode, oobCode]);
 
   const inputClass =
-    'w-full py-3 px-4 rounded-2xl border border-slate-200 dark:border-[#243447] bg-white dark:bg-[#0D1318] text-slate-900 dark:text-white text-base outline-none focus:border-[#10B981]';
+    'w-full py-3 px-4 rounded-2xl border border-[var(--glass-border)] bg-white dark:bg-[var(--bg-base)] text-slate-900 dark:text-white text-base outline-none focus:border-[#10B981]';
 
   const handleRequestSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -147,18 +147,18 @@ export function ResetPasswordScreen({ mode }: { mode: 'request' | 'confirm' }) {
   };
 
   return (
-    <div dir="rtl" className="min-h-screen flex flex-col items-center justify-center p-6 bg-[#F4F7F9] dark:bg-[#0D1318] relative">
+    <div dir="rtl" className="min-h-screen flex flex-col items-center justify-center p-6 bg-[var(--bg-base)] relative">
       <button
         type="button"
         onClick={toggleDark}
         aria-label="تبديل المظهر"
-        className="absolute top-5 end-5 min-w-10 min-h-10 flex items-center justify-center p-2.5 rounded-xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] text-slate-700 dark:text-slate-200 shadow-sm hover:border-[#10B981] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 cursor-pointer"
+        className="absolute top-5 end-5 min-w-10 min-h-10 flex items-center justify-center p-2.5 rounded-xl glass-card text-slate-700 dark:text-slate-200 shadow-sm hover:border-[#10B981] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 cursor-pointer"
         title="تبديل المظهر"
       >
         {isDark ? <Sun className="w-5 h-5 text-amber-400" /> : <Moon className="w-5 h-5" />}
       </button>
 
-      <div className="w-full max-w-md bg-white dark:bg-[#131D27] rounded-3xl border border-slate-200 dark:border-[#243447] shadow-xl p-8 text-center">
+      <div className="w-full max-w-md glass-card rounded-3xl shadow-xl p-8 text-center">
         <img src="/icon-192.png" alt={PRODUCT_NAME} className="w-20 h-20 mx-auto rounded-2xl shadow-lg mb-4" />
         <h1 className="text-2xl font-black text-slate-900 dark:text-white">{PRODUCT_NAME}</h1>
         <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">

@@ -106,8 +106,8 @@ export function QrScannerModal({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-white dark:bg-[#131D27] rounded-3xl border border-slate-200 dark:border-[#243447] overflow-hidden shadow-2xl">
-        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 dark:border-[#243447]">
+      <div className="w-full max-w-md glass-card rounded-3xl overflow-hidden shadow-2xl">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-[var(--glass-border)]">
           <div className="flex items-center gap-2 font-bold text-slate-900 dark:text-white">
             <Camera className="w-5 h-5 text-[#10B981]" />
             <span>ماسح QR للحضور والانصراف</span>
@@ -115,7 +115,7 @@ export function QrScannerModal({
           <button
             onClick={onClose}
             aria-label="إغلاق الماسح"
-            className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-[#1B2836] text-slate-500"
+            className="p-1.5 rounded-lg hover:bg-[var(--glass-bg-soft)] text-slate-500"
           >
             <X className="w-5 h-5" />
           </button>
@@ -150,7 +150,7 @@ export function QrScannerModal({
               value={manualInput}
               onChange={(e) => setManualInput(e.target.value)}
               placeholder="أو الصق كود البطاقة هنا"
-              className="flex-1 px-3 py-2 rounded-xl border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#1B2836] text-xs text-slate-900 dark:text-white"
+              className="flex-1 px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-xs text-slate-900 dark:text-white"
             />
             <button
               onClick={() => handleDecoded(manualInput)}

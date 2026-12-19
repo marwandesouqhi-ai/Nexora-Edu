@@ -75,8 +75,8 @@ export function AdBannerSlot({
   if (!loaded) {
     return (
       <div dir="rtl" className="no-print w-full max-w-full space-y-1.5" aria-hidden="true">
-        <div className="h-3.5 w-16 rounded bg-slate-200 dark:bg-[#1B2836] animate-pulse" />
-        <div className="h-[116px] sm:h-[108px] w-full rounded-2xl bg-slate-200/70 dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] animate-pulse" />
+        <div className="h-3.5 w-16 rounded bg-[var(--glass-bg)] animate-pulse" />
+        <div className="h-[116px] sm:h-[108px] w-full rounded-2xl bg-slate-200/70 dark:bg-[var(--glass-bg)] border border-[var(--glass-border)] animate-pulse" />
       </div>
     );
   }

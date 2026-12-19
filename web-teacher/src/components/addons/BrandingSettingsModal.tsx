@@ -72,7 +72,7 @@ export function BrandingSettingsModal({
       ) : null}
 
       <div className="flex items-center gap-3">
-        <div className="w-20 h-20 rounded-2xl border border-dashed border-slate-300 dark:border-[#243447] bg-slate-50 dark:bg-[#0D1318] flex items-center justify-center overflow-hidden shrink-0">
+        <div className="w-20 h-20 rounded-2xl border border-dashed border-[var(--glass-border)] bg-slate-50 dark:bg-[var(--bg-base)] flex items-center justify-center overflow-hidden shrink-0">
           {logo ? (
             <img src={logo} alt="شعار السنتر" className="w-full h-full object-contain" />
           ) : (

@@ -53,8 +53,8 @@ function NotFoundScreen({ path }: { path: string }) {
   }, [path]);
 
   return (
-    <div dir="rtl" className="min-h-screen flex items-center justify-center p-6 bg-[#F4F7F9] dark:bg-[#0D1318]">
-      <div className="max-w-md w-full p-8 rounded-3xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] text-center space-y-4 shadow-xl">
+    <div dir="rtl" className="min-h-screen flex items-center justify-center p-6 bg-[var(--bg-base)]">
+      <div className="max-w-md w-full p-8 rounded-3xl glass-card text-center space-y-4 shadow-xl">
         <img src="/icon-192.png" alt={PRODUCT_NAME} className="w-16 h-16 mx-auto rounded-2xl" />
         <div className="text-4xl font-black text-[#10B981]">404</div>
         <h1 className="font-black text-lg text-slate-900 dark:text-white">الصفحة غير موجودة</h1>
@@ -95,8 +95,8 @@ function InactiveAssistantScreen({
   }, [email, name]);
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-6 bg-[#F4F7F9] dark:bg-[#0D1318]">
-      <div className="max-w-md w-full p-7 rounded-3xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] text-center space-y-4">
+    <div className="min-h-screen flex items-center justify-center p-6 bg-[var(--bg-base)]">
+      <div className="max-w-md w-full p-7 rounded-3xl glass-card text-center space-y-4">
         <h2 className="font-black text-lg">حساب المساعد غير مفعّل أو موقوف</h2>
         <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
           يرجى التواصل مع المعلم لتفعيل صلاحيتك.

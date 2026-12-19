@@ -15,7 +15,7 @@ function Bar({ label, used, max }: { label: string; used: number; max: number })
           {used.toLocaleString('ar-EG')} / {unlimited ? '∞' : max.toLocaleString('ar-EG')}
         </span>
       </div>
-      <div className="h-1.5 rounded-full bg-slate-200 dark:bg-[#243447] overflow-hidden">
+      <div className="h-1.5 rounded-full bg-slate-200 dark:bg-[var(--glass-bg)] overflow-hidden">
         <div
           className={`h-full rounded-full transition-all ${tone}`}
           style={{ width: `${unlimited ? 4 : pct}%` }}
@@ -34,7 +34,7 @@ export function PlanUsageCard({
 }) {
   if (!usage) return null;
   return (
-    <div className="px-3 py-3 rounded-xl bg-slate-50 dark:bg-[#1B2836] space-y-2.5">
+    <div className="px-3 py-3 rounded-xl bg-[var(--glass-bg-soft)] space-y-2.5">
       <div className="text-[11px] font-black text-slate-700 dark:text-slate-200 truncate">
         {usage.planName}
       </div>
@@ -114,14 +114,14 @@ export function UpgradeModal({
         aria-modal="true"
         dir="rtl"
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-sm rounded-3xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] p-6 space-y-4 text-center shadow-2xl"
+        className="w-full max-w-sm rounded-3xl glass-card p-6 space-y-4 text-center shadow-2xl"
       >
         <div className="flex justify-end">
           <button
             type="button"
             onClick={onClose}
             aria-label="إغلاق النافذة"
-            className="min-w-10 min-h-10 flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-[#1B2836] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 cursor-pointer"
+            className="min-w-10 min-h-10 flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:bg-[var(--glass-bg-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -151,7 +151,7 @@ export function UpgradeModal({
           )}
           <button
             onClick={onClose}
-            className="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-[#243447] text-xs font-bold text-slate-600 dark:text-slate-300"
+            className="px-4 py-2.5 rounded-xl border border-[var(--glass-border)] text-xs font-bold text-slate-600 dark:text-slate-300"
           >
             لاحقاً
           </button>

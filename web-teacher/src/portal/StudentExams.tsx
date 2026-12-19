@@ -12,7 +12,7 @@ import {
 import { enterExamFullscreen } from '../lib/antiCheat';
 import { OnlineExamRunner } from './OnlineExamRunner';
 
-const cardCls = 'rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] p-5';
+const cardCls = 'rounded-2xl glass-card p-5';
 const when = (ms: number | null) => (ms ? new Date(ms).toLocaleString('ar-EG', { dateStyle: 'medium', timeStyle: 'short' }) : null);
 
 function statusText(e: StudentExamItem): { text: string; cls: string } {
@@ -22,8 +22,8 @@ function statusText(e: StudentExamItem): { text: string; cls: string } {
     return { text: t, cls: 'bg-[#10B981]/15 text-[#047857] dark:text-[#34D399]' };
   }
   if (e.status === 'in_progress') return { text: 'قيد الحل — يمكنك المتابعة', cls: 'bg-sky-500/15 text-sky-600 dark:text-sky-300' };
-  if (e.window === 'not_started') return { text: 'لم يبدأ بعد', cls: 'bg-slate-200 dark:bg-[#243447]' };
-  if (e.window === 'ended') return { text: 'انتهى موعده', cls: 'bg-slate-200 dark:bg-[#243447]' };
+  if (e.window === 'not_started') return { text: 'لم يبدأ بعد', cls: 'bg-slate-200 dark:bg-[var(--glass-bg)]' };
+  if (e.window === 'ended') return { text: 'انتهى موعده', cls: 'bg-slate-200 dark:bg-[var(--glass-bg)]' };
   return { text: 'متاح الآن', cls: 'bg-amber-500/15 text-amber-700 dark:text-amber-300' };
 }
 
@@ -78,7 +78,7 @@ export function StudentExams({ card }: { card: PortalCard }) {
   };
 
   const input =
-    'w-full px-4 py-3 rounded-xl border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#1B2836] text-base sm:text-sm outline-none focus:border-[#10B981]';
+    'w-full px-4 py-3 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-base sm:text-sm outline-none focus:border-[#10B981]';
 
   if (running && identity) {
     return (
@@ -132,7 +132,7 @@ export function StudentExams({ card }: { card: PortalCard }) {
               const st = statusText(e);
               const canOpen = (e.status === 'not_started' && e.window === 'open') || e.status === 'in_progress';
               return (
-                <div key={e.examId} className="rounded-xl bg-slate-50 dark:bg-[#1B2836] p-3 space-y-2">
+                <div key={e.examId} className="rounded-xl bg-[var(--glass-bg-soft)] p-3 space-y-2">
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <span className="font-bold text-sm">{e.title}</span>
                     <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${st.cls}`}>{st.text}</span>
@@ -156,15 +156,15 @@ export function StudentExams({ card }: { card: PortalCard }) {
 
       {intro ? (
         <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" dir="rtl" role="dialog" aria-modal="true" aria-label="قبل بدء الامتحان">
-          <div className="w-full max-w-md bg-white dark:bg-[#131D27] rounded-3xl p-5 space-y-3 max-h-[90vh] overflow-y-auto">
+          <div className="w-full max-w-md bg-[var(--glass-bg)] backdrop-blur-xl rounded-3xl p-5 space-y-3 max-h-[90vh] overflow-y-auto">
             <h4 className="font-black flex items-center gap-2">
               <ShieldCheck className="w-5 h-5 text-[#10B981]" /> {intro.title}
             </h4>
             <div className="grid grid-cols-2 gap-2 text-center text-xs">
-              <div className="rounded-xl bg-slate-50 dark:bg-[#1B2836] p-3">
+              <div className="rounded-xl bg-[var(--glass-bg-soft)] p-3">
                 <div className="font-black text-lg text-[#10B981]">{intro.durationMinutes}</div>دقيقة
               </div>
-              <div className="rounded-xl bg-slate-50 dark:bg-[#1B2836] p-3">
+              <div className="rounded-xl bg-[var(--glass-bg-soft)] p-3">
                 <div className="font-black text-lg text-[#10B981]">{intro.questionCount}</div>سؤال
               </div>
             </div>
@@ -186,7 +186,7 @@ export function StudentExams({ card }: { card: PortalCard }) {
               <button type="button" disabled={busy} onClick={() => void begin(intro)} className="flex-1 min-h-11 rounded-xl bg-[#10B981] text-white font-black text-sm cursor-pointer disabled:opacity-60 flex items-center justify-center gap-2">
                 {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : null} أوافق وابدأ
               </button>
-              <button type="button" onClick={() => { setIntro(null); setError(''); }} className="px-4 min-h-11 rounded-xl bg-slate-100 dark:bg-[#1B2836] text-sm font-bold cursor-pointer">
+              <button type="button" onClick={() => { setIntro(null); setError(''); }} className="px-4 min-h-11 rounded-xl bg-[var(--glass-bg-soft)] text-sm font-bold cursor-pointer">
                 إلغاء
               </button>
             </div>
