@@ -1,0 +1,18 @@
+import { chromium } from 'playwright';
+const OUT='C:/Users/marwa/AppData/Local/Temp/claude/s/141527021253/scratchpad/promo-out/';
+const b = await chromium.launch({ channel: 'msedge', headless: true });
+const p = await (await b.newContext({ viewport: { width: 1280, height: 720 }, locale: 'ar-EG' })).newPage();
+const dump = async (l) => { await p.waitForTimeout(1200); console.log('=== '+l+'\n'+(await p.$$eval('button,a,input,select,textarea', els => els.filter(e=>e.offsetParent).map(e=>`${e.tagName}${e.type?'['+e.type+']':''}:${(e.innerText||e.placeholder||e.getAttribute('aria-label')||'').trim().replace(/\s+/g,' ').slice(0,36)}`))).filter((x,i,a)=>a.indexOf(x)===i).join(' | ')); await p.screenshot({path:OUT+'ex6-'+l+'.png'}); };
+await p.goto('http://localhost:5173', { waitUntil: 'commit' });
+await p.getByPlaceholder('البريد الإلكتروني').waitFor({timeout:60000});
+await p.getByPlaceholder('البريد الإلكتروني').fill('teacher@demo.test');
+await p.getByPlaceholder('كلمة المرور').fill('Demo@123456');
+await p.locator('button[type=submit]').click();
+await p.waitForSelector('text=حضور اليوم', { timeout: 60000 });
+await p.getByRole('button', { name: 'الامتحانات والأداء' }).first().click();
+await p.getByRole('button', { name: /بنك الأسئلة والامتحانات الذكي/ }).first().click();
+await p.getByRole('button', { name: 'توليد الامتحانات' }).click();
+await dump('genexam');
+await p.getByRole('button', { name: 'البث والواتساب' }).first().click();
+await dump('announce');
+await b.close();

@@ -1,0 +1,13 @@
+import { launch, sleep } from './lib.mjs';
+const r = await launch('t', './out-test');
+const p = r.page;
+await p.goto('http://localhost:5173'); await sleep(800);
+await r.type(p.getByPlaceholder('البريد الإلكتروني'), 'teacher@demo.test');
+await r.type(p.getByPlaceholder('كلمة المرور'), 'Demo@123456');
+await r.click(p.locator('button[type=submit]'));
+await p.waitForSelector('text=إجمالي الطلاب النشطين', { timeout: 20000 });
+await sleep(1500);
+await r.click(p.getByRole('button', { name: 'إضافة طالب' }));
+await r.type(p.getByPlaceholder('مثال: أحمد خالد عبد الرحمن'), 'سيف الدين عادل');
+await r.finish('./out-test/test.mp4');
+console.log(r.segs.length);

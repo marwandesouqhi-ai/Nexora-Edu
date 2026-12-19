@@ -248,8 +248,8 @@ export function TeacherDashboard({
   const recorded = t.present + t.absent > 0;
   const overdue = moneyReady ? money.unpaid + money.partial : 0;
   const chartColor = isDark ? '#FB923C' : '#EA580C';
-  const gridColor = isDark ? 'rgba(255,255,255,0.06)' : 'rgba(24,24,27,0.06)';
-  const axisTick = { fontSize: 11, fill: isDark ? '#A1A1AA' : '#5C5C62' };
+  const gridColor = isDark ? 'rgba(255,255,255,0.12)' : 'rgba(24,24,27,0.06)';
+  const axisTick = { fontSize: 11, fill: isDark ? '#CBD5E1' : '#5C5C62' };
 
   const alerts: { tone: 'red' | 'amber'; icon: ReactNode; text: string; to: DashboardTarget }[] = [];
   if (attendance.absentStreak.length) {
@@ -480,7 +480,7 @@ export function TeacherDashboard({
                     className="h-full rounded-full transition-all duration-500"
                     style={{
                       width: `${Math.min(100, Math.max(0, moneyReady ? money.pct : 0))}%`,
-                      background: 'linear-gradient(90deg, var(--accent), var(--mint))',
+                      background: money.pct >= 100 ? 'var(--mint)' : 'linear-gradient(90deg, var(--accent), var(--mint))',
                     }}
                   />
                 </div>
@@ -562,6 +562,7 @@ export function TeacherDashboard({
                       stroke={chartColor}
                       strokeWidth={2.5}
                       fill="url(#teacher-att-grad)"
+                      isAnimationActive={false}
                       activeDot={{ r: 5, fill: chartColor }}
                     />
                   </AreaChart>

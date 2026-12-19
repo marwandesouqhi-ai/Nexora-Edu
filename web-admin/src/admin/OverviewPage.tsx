@@ -62,8 +62,8 @@ export function OverviewPage({ data, isDark, go, openPayment, openInvoice, inspe
 
   const primaryStroke = isDark ? '#FB923C' : '#EA580C';
   const secondaryStroke = isDark ? '#D4D4D8' : '#52525B';
-  const gridStroke = isDark ? 'rgba(255,255,255,0.06)' : 'rgba(24,24,27,0.06)';
-  const tickStyle = { fontSize: 11, fill: isDark ? '#A1A1AA' : '#5C5C62' };
+  const gridStroke = isDark ? 'rgba(255,255,255,0.12)' : 'rgba(24,24,27,0.06)';
+  const tickStyle = { fontSize: 11, fill: isDark ? '#CBD5E1' : '#5C5C62' };
 
   return (
     <div className="space-y-5">

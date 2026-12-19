@@ -117,7 +117,8 @@
   z-index: 0;
   pointer-events: none;
   overflow: hidden;
-  filter: blur(115px);
+  filter: blur(75px);
+  transform: translateZ(0);
 }
 .ambient-orb {
   position: absolute;
@@ -214,6 +215,25 @@
   border-color: var(--glass-border);
 }
 
+/* Shimmer skeleton blocks for instant perceived loading */
+@keyframes nx-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+.nx-skel {
+  background: linear-gradient(
+    90deg,
+    var(--glass-bg-soft) 25%,
+    rgba(251, 146, 60, 0.12) 50%,
+    var(--glass-bg-soft) 75%
+  );
+  background-size: 200% 100%;
+  animation: nx-shimmer 1.45s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .nx-skel { animation: none; }
+}
+
 @media print {
   .no-print,
   .ambient-bg {
@@ -228,4 +248,11 @@
     white-space: nowrap;
     padding-inline: 0.625rem;
   }
+}
+
+/* Instant theme flip: suppress slow transitions for one frame */
+.theme-switching *,
+.theme-switching *::before,
+.theme-switching *::after {
+  transition: none !important;
 }

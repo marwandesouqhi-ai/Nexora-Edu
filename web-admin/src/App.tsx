@@ -4,8 +4,7 @@ import { useAuthPortal } from './hooks/useAuthPortal';
 import { useDarkMode } from './hooks/useDarkMode';
 import { AppErrorBoundary } from './components/AppErrorBoundary';
 import { AuthGateScreen } from './components/AuthGateScreen';
-import { AmbientBg } from './components/ThemeSwitch';
-import { AdminBrandMark } from './admin/AdminBrandLogo';
+import { AdminShellSkeleton } from './components/AdminShellSkeleton';
 import type { TeacherWorkspace } from './types/models';
 
 const AdminShell = lazy(() => import('./admin/AdminShell').then((m) => ({ default: m.AdminShell })));
@@ -25,17 +24,7 @@ const queryClient = new QueryClient({
 });
 
 function SessionLoadingScreen() {
-  return (
-    <div dir="rtl" className="min-h-dvh w-full flex flex-col items-center justify-center p-6 bg-[var(--bg-base)] text-[var(--text-main)] relative overflow-hidden">
-      <AmbientBg />
-      <div className="relative z-10 flex flex-col items-center gap-4 text-center">
-        <AdminBrandMark size={64} />
-        <div className="font-bold text-lg text-[var(--text-main)]">NexoraEDU</div>
-        <div className="w-7 h-7 rounded-full border-3 border-[var(--glass-border)] border-t-[var(--accent)] animate-spin" />
-        <p className="text-xs font-semibold text-[var(--text-muted)]">جارٍ التحقق من الجلسة...</p>
-      </div>
-    </div>
-  );
+  return <AdminShellSkeleton label="جارٍ التحقق من الجلسة..." />;
 }
 
 function AdminRoot() {

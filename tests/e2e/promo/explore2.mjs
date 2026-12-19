@@ -1,0 +1,16 @@
+import { chromium } from 'playwright';
+const b = await chromium.launch({ channel: 'msedge', headless: true });
+const p = await (await b.newContext({ viewport: { width: 1280, height: 720 }, locale: 'ar-EG' })).newPage();
+await p.goto('http://localhost:5173/portal');
+await p.waitForTimeout(2000);
+const dump = async (l) => console.log('=== '+l+'\n'+(await p.$$eval('button,a,input,select', els => els.filter(e=>e.offsetParent).map(e=>`${e.tagName}${e.type?'['+e.type+']':''}:${(e.innerText||e.placeholder||'').trim().replace(/\s+/g,' ').slice(0,40)}`))).join(' | '));
+await dump('portal');
+const inputs = p.locator('input');
+console.log(await inputs.count());
+await inputs.nth(0).fill('STU-1001'); await inputs.nth(1).fill('01000001001');
+await p.getByRole('button',{name:'عرض بيانات الطالب'}).click();
+await p.waitForTimeout(3000);
+await dump('after login');
+console.log((await p.innerText('body')).slice(0,1500));
+await p.screenshot({path:'portal.png'});
+await b.close();

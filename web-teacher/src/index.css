@@ -251,3 +251,10 @@
     display: none !important;
   }
 }
+
+/* Instant theme flip: suppress slow transitions for one frame */
+.theme-switching *,
+.theme-switching *::before,
+.theme-switching *::after {
+  transition: none !important;
+}

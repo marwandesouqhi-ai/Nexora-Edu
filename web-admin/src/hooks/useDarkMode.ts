@@ -11,7 +11,13 @@ export function useDarkMode(): [boolean, () => void] {
   });
 
   useEffect(() => {
-    document.documentElement.classList.toggle('dark', isDark);
+    const root = document.documentElement;
+    if (root.classList.contains('dark') !== isDark) {
+      // Disable transitions for one frame so the theme flips instantly (no grey flash).
+      root.classList.add('theme-switching');
+      root.classList.toggle('dark', isDark);
+      requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove('theme-switching')));
+    }
     try {
       localStorage.setItem('nexora_web_dark', isDark ? '1' : '0');
     } catch {

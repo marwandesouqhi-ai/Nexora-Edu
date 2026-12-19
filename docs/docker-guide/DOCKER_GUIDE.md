@@ -72,3 +72,26 @@ docker compose down; Remove-Item -Recurse -Force .emulator-data; docker compose 
 | الموقع لسه بيتوصل بالـ Production أو بيطلب App Check | لازم تشغّل بـ `dev:emu` (مش `dev`). وامسح الـ Service Worker: DevTools ← Application ← Service Workers ← Unregister، ثم Ctrl+Shift+R. |
 | الـ Seed بيقول ABORT | ده حماية: لازم تضبط متغيّرات `FIRESTORE_EMULATOR_HOST` و `FIREBASE_AUTH_EMULATOR_HOST` قبله (الأمر رقم 2). |
 | الـ Functions مش بتشتغل | اتأكد من لوج `docker compose logs emulators`. أول مرة بينزّل المكتبات جوه Volume. |
+
+## نسخة الديمو الكاملة (كل شيء على Docker بأمر واحد)
+
+بتشغّل الـ Emulators + داتا ديمو كاملة (3 معلمين، 52 طالب، حضور، اشتراكات، امتحانات أونلاين، بنك أسئلة، إضافات، وبيانات لوحة المالك) + موقع المعلم + لوحة الإدارة، كله جوه Docker. البيانات بتتبني من جديد في كل تشغيل.
+
+```powershell
+docker compose stop emulators
+docker compose -f docker-compose.demo.yml up -d --build
+```
+(أول مرة بياخد وقت لتنزيل المكتبات.) للإيقاف: `docker compose -f docker-compose.demo.yml down`
+
+كلمة السر لكل الحسابات: `Demo@123456`
+
+| الدور | الحساب | الرابط |
+|---|---|---|
+| مالك المنصة | `owner@demo.test` | http://localhost:5174 |
+| موظف إدارة | `support@demo.test` | http://localhost:5174 |
+| معلم (كل الإضافات) | `teacher@demo.test` | http://localhost:5173 |
+| معلم Starter | `teacher2@demo.test` | http://localhost:5173 |
+| معلم Center | `teacher3@demo.test` | http://localhost:5173 |
+| مساعد | `assistant@demo.test` | http://localhost:5173 |
+| طالب | `STU-1001` + هاتف `01000001001` (أو 1002..1005) | http://localhost:5173/portal |
+| ولي أمر | `PAR-1001` + نفس الهاتف | http://localhost:5173/portal |

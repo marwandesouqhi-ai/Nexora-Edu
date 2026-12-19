@@ -1,0 +1,12 @@
+import fs from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import ffmpegPath from 'ffmpeg-static';
+const segs=[{a:5,b:8,x:633,y:360,s:1.6}];
+const W=1280,H=720,R=.5;const f=n=>Number(n).toFixed(3);
+const p=`(clip((t-${f(segs[0].a)})/${R},0,1)-clip((t-${f(segs[0].b)})/${R},0,1))`;
+const w=`(${p}*${p}*(3-2*${p}))`;
+const Z=`(1+0.600*${w})`;
+const filter=`fps=30,scale=w='trunc(${W}*${Z}/2)*2':h='trunc(${H}*${Z}/2)*2':eval=frame,crop=${W}:${H}:x='print(clip(633*${Z}-640,0,iw-${W}))':y=0`;
+fs.writeFileSync('f.txt',filter);
+const r=spawnSync(ffmpegPath,['-y','-t','7','-i','out-test/test.raw.webm','-filter_script:v','f.txt','-f','null','-'],{encoding:'utf8'});
+console.log(r.stderr.split('\n').slice(-25).join('\n'));

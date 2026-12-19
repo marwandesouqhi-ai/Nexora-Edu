@@ -38,7 +38,13 @@ export function useDarkMode(): [boolean, () => void, ThemeMode, (mode: ThemeMode
   const isDark = themeMode === 'system' ? systemDark : themeMode === 'dark';
 
   useEffect(() => {
-    document.documentElement.classList.toggle('dark', isDark);
+    const root = document.documentElement;
+    if (root.classList.contains('dark') !== isDark) {
+      // Disable transitions for one frame so the theme flips instantly (no grey flash).
+      root.classList.add('theme-switching');
+      root.classList.toggle('dark', isDark);
+      requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove('theme-switching')));
+    }
     try {
       localStorage.setItem(MODE_KEY, themeMode);
       localStorage.setItem(LEGACY_KEY, isDark ? '1' : '0');

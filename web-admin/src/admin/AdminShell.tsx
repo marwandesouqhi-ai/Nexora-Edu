@@ -362,7 +362,7 @@ export function AdminShell({
         }`}
       >
         {/* Floating Glass Top Pill Bar */}
-        <header className="no-print sticky top-0 z-30 shrink-0 pt-3 px-3 sm:px-5 lg:px-6">
+        <header className="no-print shrink-0 pt-3 px-3 sm:px-5 lg:px-6">
           <div className="glass-strong rounded-full px-3 sm:px-4 min-h-14 py-1.5 flex items-center gap-2 sm:gap-3">
             <button
               type="button"
@@ -456,7 +456,16 @@ export function AdminShell({
           ) : page === 'inbox' ? (
             <InboxPage {...props} />
           ) : page === 'automations' && isSuperAdmin ? (
-            <Suspense fallback={<div className="p-6 text-sm text-[var(--text-muted)]">جارٍ التحميل…</div>}>
+            <Suspense
+              fallback={
+                <div className="space-y-4" aria-busy="true">
+                  <div className="h-7 w-48 rounded-full nx-skel" />
+                  <div className="glass-card rounded-[26px] p-5 h-[420px]">
+                    <div className="h-full rounded-2xl nx-skel opacity-60" />
+                  </div>
+                </div>
+              }
+            >
               <AutomationsPage {...props} />
             </Suspense>
           ) : page === 'team' && isSuperAdmin ? (
