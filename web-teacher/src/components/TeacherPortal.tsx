@@ -111,6 +111,7 @@ import { MyPlanSection } from './MyPlan';
 import { FeatureLockBadge, PlanUsageCard, TierLockPill, UpgradeModal, type UpgradeReason } from './PlanUsage';
 import { InstallAndNotifyBanner } from './InstallAndNotifyBanner';
 import { NotificationsInbox } from './NotificationsInbox';
+import { AmbientBg, ThemeSwitch } from './ThemeSwitch';
 import { AdBannerSlot } from './ads/AdBannerSlot';
 import { FEATURE_REGISTRY, isFeatureEnabled, type FeatureKey } from '../lib/featureFlags';
 import { isAtLimit, usePlanUsage } from '../hooks/usePlanUsage';
@@ -130,11 +131,9 @@ type PortalTab =
 
 const TOP_TABS: [PortalTab, string][] = [
   ['dashboard', 'الرئيسية'],
-  ['students', 'المجموعات'],
-  ['attendance', 'الطلاب والتحضير'],
-  ['subscriptions', 'الاشتراكات والمالية'],
-  ['academics', 'الامتحانات والأداء'],
-  ['announcements', 'البث والواتساب'],
+  ['students', 'الطلاب'],
+  ['subscriptions', 'المالية'],
+  ['academics', 'الامتحانات'],
 ];
 
 interface TeacherPortalProps {
@@ -209,6 +208,7 @@ export function TeacherPortal({
     sub: Subscription | null;
   } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [upgradeReason, setUpgradeReason] = useState<UpgradeReason | null>(null);
   const [installGuideOpen, setInstallGuideOpen] = useState(false);
   const [showWelcome, setShowWelcome] = useState<boolean>(() => {
@@ -846,12 +846,12 @@ export function TeacherPortal({
                   title={!expanded ? item.label : undefined}
                   aria-label={item.label}
                   aria-current={active ? 'page' : undefined}
-                  className={`w-full min-h-11 flex items-center gap-3 rounded-xl text-sm font-bold transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 ${
-                    expanded ? 'justify-between px-3.5 py-2.5' : 'justify-center px-0 py-2.5'
+                  className={`w-full min-h-11 flex items-center gap-3 rounded-full text-sm font-bold transition cursor-pointer ${
+                    expanded ? 'justify-between px-4 py-2.5' : 'justify-center px-0 py-2.5'
                   } ${
                     active
-                      ? 'bg-[#ECFDF5] text-[#047857] dark:bg-[#10B981]/15 dark:text-[#34D399]'
-                      : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#1B2836]'
+                      ? 'accent-btn'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-main)] hover:bg-[var(--glass-bg-soft)]'
                   }`}
                 >
                   <span className="flex items-center gap-3 min-w-0">
@@ -972,11 +972,12 @@ export function TeacherPortal({
   }
 
   return (
-    <div className="h-dvh overflow-hidden flex bg-[#F4F7F9] dark:bg-[#0D1318] text-slate-900 dark:text-[#F8FAFC]">
+    <div className="h-dvh overflow-hidden flex bg-[var(--bg-base)] text-[var(--text-main)] relative">
+      <AmbientBg />
       {/* Mobile / tablet drawer backdrop */}
       {drawerOpen ? (
         <div
-          className="no-print fixed inset-0 z-40 bg-black/50 backdrop-blur-xs lg:hidden"
+          className="no-print fixed inset-0 z-40 bg-black/50 backdrop-blur-sm lg:hidden"
           onClick={() => setDrawerOpen(false)}
           aria-hidden="true"
         />
@@ -986,21 +987,21 @@ export function TeacherPortal({
       <aside
         aria-label="القائمة الرئيسية"
         aria-hidden={!drawerOpen}
-        className={`no-print lg:hidden fixed inset-y-0 start-0 z-50 w-72 max-w-[85vw] bg-white dark:bg-[#131D27] border-e border-slate-200 dark:border-[#243447] shadow-2xl flex flex-col justify-between p-4 overflow-y-auto transition-[transform,visibility] duration-300 ${
-          drawerOpen ? 'translate-x-0 visible' : 'translate-x-full invisible'
+        className={`no-print lg:hidden fixed inset-y-3 start-3 z-50 w-72 max-w-[85vw] rounded-[28px] glass-strong flex flex-col justify-between p-4 overflow-y-auto transition-[transform,visibility] duration-300 ${
+          drawerOpen ? 'translate-x-0 visible' : 'translate-x-[120%] invisible'
         }`}
       >
         {renderSidebarBody(true, true)}
       </aside>
 
       {/* Main Column */}
-      <div className="flex-1 flex flex-col min-w-0 overflow-y-auto overflow-x-hidden">
+      <div className="relative z-10 flex-1 flex flex-col min-w-0 overflow-y-auto overflow-x-hidden">
         {isOwnerInspecting && onExitInspection ? (
-          <div className="no-print bg-amber-100 dark:bg-[#3B2B0C] text-amber-900 dark:text-amber-200 px-5 py-2.5 flex items-center justify-between text-xs font-bold border-b border-amber-300 dark:border-amber-800">
+          <div className="no-print bg-[var(--accent-soft)] text-[var(--accent)] border-b border-[var(--accent-border)] px-5 py-2.5 flex items-center justify-between text-xs font-bold backdrop-blur-md">
             <span>وضع الدعم الفني للمالك — تشاهد الآن مساحة: {withTitle(workspaceTeacherName)}</span>
             <button
               onClick={onExitInspection}
-              className="px-3 py-1 rounded-lg bg-amber-900 text-white flex items-center gap-1"
+              className="px-3.5 py-1.5 rounded-full accent-btn flex items-center gap-1 cursor-pointer"
             >
               <ArrowRight className="w-3.5 h-3.5" />
               <span>العودة للوحة المالك</span>
@@ -1008,102 +1009,55 @@ export function TeacherPortal({
           </div>
         ) : null}
 
-        {/* Top Navbar */}
-        <header className="no-print shrink-0 sticky top-0 z-30 bg-white dark:bg-[#131D27] border-b border-slate-200 dark:border-[#243447] px-3 sm:px-5">
-          <div className="min-h-16 py-2 flex flex-wrap md:flex-nowrap items-center justify-between gap-2">
-            <button
-              type="button"
-              onClick={() => setDrawerOpen(true)}
-              aria-label="فتح القائمة"
-              className="lg:hidden min-w-11 min-h-11 flex items-center justify-center rounded-xl border border-slate-200 dark:border-[#243447] cursor-pointer"
-            >
-              <MenuIcon className="w-5 h-5" />
-            </button>
-            <div className="flex items-center gap-2 shrink-0">
-              <img src={centerLogo} alt={centerTitle} className="w-9 h-9 rounded-xl object-contain" />
-              <div className="hidden xl:block leading-tight">
-                <div className="font-black text-lg text-[#10B981] max-w-[14rem] truncate">{centerTitle}</div>
-                <div className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-                  لوحة الإحصائيات المتقدمة
-                  <span className="px-1.5 rounded bg-[#10B981]/10 text-[#047857] dark:text-[#34D399] font-black">v3.2</span>
-                </div>
-              </div>
+        {/* Floating Glass Top Pill Navbar */}
+        <header className="no-print shrink-0 sticky top-0 z-30 pt-3 sm:pt-4 px-3 sm:px-5">
+          <div className="max-w-7xl mx-auto glass-strong rounded-full px-3 sm:px-4 min-h-14 py-1.5 flex items-center justify-between gap-2">
+            {/* Brand + mobile drawer trigger */}
+            <div className="flex items-center gap-2 shrink-0 min-w-0">
+              <button
+                type="button"
+                onClick={() => setDrawerOpen(true)}
+                aria-label="فتح القائمة"
+                className="lg:hidden glass-pill-btn w-10 h-10 flex items-center justify-center rounded-full cursor-pointer shrink-0"
+              >
+                <MenuIcon className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setTab('dashboard')}
+                className="flex items-center gap-2.5 cursor-pointer min-w-0"
+              >
+                <img
+                  src={centerLogo}
+                  alt={centerTitle}
+                  className="w-9 h-9 rounded-xl object-cover shrink-0 ring-1 ring-white/15 shadow-sm"
+                />
+                <span className="font-bold text-sm sm:text-base text-[var(--text-main)] truncate max-w-[9rem] sm:max-w-[12rem]">
+                  {centerTitle}
+                </span>
+              </button>
             </div>
-          <div className="relative order-last basis-full md:order-none md:basis-auto flex-1 md:max-w-md">
-            <Search className="w-4 h-4 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-                ref={searchRef}
-              type="text"
-              value={searchText}
-              onChange={(e) => {
-                  setSearchText(e.target.value);
-                  if (e.target.value && tab === 'dashboard') setTab('students');
-                }}
-              placeholder="البحث عن طالب أو مجموعة أو كود... (Ctrl+K)"
-              aria-label="ابحث عن طالب أو مجموعة أو كود"
-              className="w-full ps-9 pe-3 py-2 rounded-xl border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#1B2836] text-base sm:text-xs outline-none focus:border-[#10B981] focus-visible:ring-2 focus-visible:ring-[#10B981]/50"
-            />
-          </div>
 
-            <div className="flex items-center gap-1.5 sm:gap-2 ms-auto md:ms-0">
-              <div className="flex items-center gap-1.5 lg:hidden">{quickActions}</div>
-            {!isOwnerInspecting ? (
-              <NotificationsInbox
-                uid={profile.userId}
-                role={isAssistant ? 'ASSISTANT' : 'TEACHER'}
-                ownerUid={workspaceTeacherId}
-                planId={planUsage.usage?.planId || 'starter'}
-                onNotifyToast={showToast}
-              />
-            ) : null}
-            <button
-              type="button"
-              onClick={() => qc.invalidateQueries({ queryKey: ['ws-students-p1'] })}
-              className="min-w-10 min-h-10 flex items-center justify-center rounded-xl border border-slate-200 dark:border-[#243447] text-slate-500 hover:text-[#10B981] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 cursor-pointer"
-              title="تحديث البيانات"
-              aria-label="تحديث البيانات"
-            >
-              <RefreshCw className={`w-4 h-4 ${loadingStudents || loadingSubs ? 'animate-spin' : ''}`} />
-            </button>
-            <button
-              type="button"
-              onClick={onToggleDark}
-              className="min-w-10 min-h-10 flex items-center justify-center rounded-xl border border-slate-200 dark:border-[#243447] text-slate-600 dark:text-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 cursor-pointer"
-              title="تبديل الوضع الليلي"
-              aria-label="تبديل الوضع الليلي"
-            >
-              {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-            </button>
-              <div className="hidden lg:flex items-center gap-2 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-[#243447]">
-                <span className="w-2 h-2 rounded-full bg-[#10B981]" />
-                <div className="flex flex-col leading-tight">
-                  <span className="text-xs font-black whitespace-nowrap">{withTitle(workspaceTeacherName)}</span>
-                  <span className="text-[10px] text-slate-500 dark:text-slate-400">{workspaceSubject || 'منصة NexoraEDU'}</span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div className="hidden lg:flex items-center justify-between gap-3 border-t border-slate-100 dark:border-[#243447] py-2">
-            <nav aria-label="التنقل الرئيسي" className="flex flex-wrap items-center gap-1">
+            {/* Center Compact Nav Links (Desktop) */}
+            <nav aria-label="التنقل الرئيسي" className="hidden lg:flex items-center gap-1">
               {TOP_TABS.map(([id, label]) => {
                 const item = navItems.find((n) => n.id === id);
                 if (!item?.visible) return null;
+                const active = tab === id;
                 return (
                   <button
                     key={id}
                     type="button"
                     onClick={() => selectNavItem(item)}
-                    aria-current={tab === id ? 'page' : undefined}
-                    className={`min-h-10 px-2.5 xl:px-3.5 rounded-xl border text-xs xl:text-sm font-bold flex items-center gap-1.5 cursor-pointer ${
-                      tab === id
-                        ? 'bg-[#ECFDF5] border-[#10B981]/30 text-[#047857] dark:bg-[#10B981]/15 dark:text-[#34D399]'
-                        : 'border-transparent text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#1B2836]'
+                    aria-current={active ? 'page' : undefined}
+                    className={`min-h-9 px-3.5 rounded-full text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
+                      active
+                        ? 'accent-btn'
+                        : 'text-[var(--text-muted)] hover:text-[var(--text-main)] hover:bg-[var(--glass-bg-soft)]'
                     }`}
                   >
-                    <span className="hidden xl:inline-flex">{item.icon}</span>
                     <span>{label}</span>
-                    {item.lockedTier ? <Lock className="w-3 h-3 text-amber-500" /> : null}
+                    {item.lockedTier ? <Lock className="w-3 h-3 opacity-80" /> : null}
                   </button>
                 );
               })}
@@ -1112,19 +1066,19 @@ export function TeacherPortal({
                   type="button"
                   aria-expanded={topMoreOpen}
                   onClick={() => setTopMoreOpen((o) => !o)}
-                  className={`min-h-10 px-3 rounded-xl text-xs xl:text-sm font-bold flex items-center gap-1.5 cursor-pointer ${
+                  className={`min-h-9 px-3.5 rounded-full text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
                     TOP_TABS.some(([id]) => id === tab)
-                      ? 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#1B2836]'
-                      : 'bg-[#ECFDF5] text-[#047857] dark:bg-[#10B981]/15 dark:text-[#34D399]'
+                      ? 'text-[var(--text-muted)] hover:text-[var(--text-main)] hover:bg-[var(--glass-bg-soft)]'
+                      : 'accent-btn'
                   }`}
                 >
-                  <LayoutGrid className="w-4 h-4" />
-                  المزيد
+                  <LayoutGrid className="w-3.5 h-3.5" />
+                  <span>الإضافات</span>
                 </button>
                 {topMoreOpen ? (
                   <>
                     <div className="fixed inset-0 z-30" onClick={() => setTopMoreOpen(false)} aria-hidden="true" />
-                    <div className="absolute end-0 top-full mt-2 z-40 w-64 max-h-[70vh] overflow-y-auto p-2 rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] shadow-xl space-y-1">
+                    <div className="absolute end-0 top-full mt-3 z-40 w-68 max-h-[75vh] overflow-y-auto p-2.5 rounded-[24px] glass-strong space-y-1">
                       {navItems
                         .filter((n) => n.visible && !TOP_TABS.some(([id]) => id === n.id))
                         .map((item) => (
@@ -1135,50 +1089,109 @@ export function TeacherPortal({
                               setTopMoreOpen(false);
                               selectNavItem(item);
                             }}
-                            className="w-full min-h-11 px-3 rounded-xl text-sm font-bold flex items-center gap-2 hover:bg-slate-100 dark:hover:bg-[#1B2836] cursor-pointer"
+                            className={`w-full min-h-10 px-3 rounded-full text-xs font-bold flex items-center gap-2 transition cursor-pointer ${
+                              tab === item.id
+                                ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                                : 'text-[var(--text-main)] hover:bg-[var(--glass-bg-soft)]'
+                            }`}
                           >
                             {item.icon}
                             <span>{item.label}</span>
-                            {item.lockedTier ? <Lock className="w-3.5 h-3.5 text-amber-500 ms-auto" /> : null}
+                            {item.lockedTier ? <Lock className="w-3 h-3 text-[var(--accent)] ms-auto" /> : null}
                           </button>
                         ))}
-                      <PlanUsageCard usage={planUsage.usage} showAssistants={canManageAssistants} />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setTopMoreOpen(false);
-                          setInstallGuideOpen(true);
-                        }}
-                        className="w-full min-h-11 px-3 rounded-xl text-xs font-bold text-[#0E7490] dark:text-[#22D3EE] bg-[#06B6D4]/10 cursor-pointer"
-                      >
-                        تثبيت التطبيق والإشعارات
-                      </button>
-                      <button
-                        type="button"
-                        onClick={onLogout}
-                        className="w-full min-h-11 px-3 rounded-xl text-xs font-bold text-red-600 dark:text-red-400 flex items-center gap-2 hover:bg-red-50 dark:hover:bg-[#3D161E] cursor-pointer"
-                      >
-                        <LogOut className="w-4 h-4" />
-                        تسجيل الخروج
-                      </button>
+                      <div className="pt-2 mt-1 border-t border-[var(--glass-border)] space-y-2">
+                        <PlanUsageCard usage={planUsage.usage} showAssistants={canManageAssistants} />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTopMoreOpen(false);
+                            onLogout();
+                          }}
+                          className="w-full min-h-10 px-3 rounded-full text-xs font-bold text-rose-600 dark:text-rose-400 flex items-center justify-center gap-2 hover:bg-rose-500/10 cursor-pointer"
+                        >
+                          <LogOut className="w-4 h-4" />
+                          <span>تسجيل الخروج</span>
+                        </button>
+                      </div>
                     </div>
                   </>
                 ) : null}
               </div>
             </nav>
-            <div className="flex items-center gap-2 shrink-0">{quickActions}</div>
+
+            {/* Quick Search (Ctrl+K), Theme Switch, Bell */}
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchOpen((v) => !v);
+                  window.setTimeout(() => searchRef.current?.focus(), 40);
+                }}
+                aria-label="بحث سريع"
+                title="بحث سريع (Ctrl+K)"
+                className="glass-pill-btn h-10 px-2.5 sm:px-3.5 rounded-full flex items-center gap-2 text-xs text-[var(--text-muted)] cursor-pointer transition"
+              >
+                <Search className="w-4 h-4 text-[var(--accent)]" />
+                <span className="hidden md:inline font-medium">بحث</span>
+                <kbd className="hidden xl:inline text-[10px] px-1.5 py-0.5 rounded-full bg-[var(--glass-bg)] border border-[var(--glass-border)] tabular-nums">
+                  Ctrl+K
+                </kbd>
+              </button>
+              <ThemeSwitch isDark={isDark} onToggle={onToggleDark} compact />
+              {!isOwnerInspecting ? (
+                <NotificationsInbox
+                  uid={profile.userId}
+                  role={isAssistant ? 'ASSISTANT' : 'TEACHER'}
+                  ownerUid={workspaceTeacherId}
+                  planId={planUsage.usage?.planId || 'starter'}
+                  onNotifyToast={showToast}
+                  onOpenInstallGuide={() => setInstallGuideOpen(true)}
+                />
+              ) : null}
+            </div>
           </div>
+
+          {searchOpen ? (
+            <div className="max-w-xl mx-auto mt-2 glass-strong rounded-full px-4 py-1.5 flex items-center gap-2">
+              <Search className="w-4 h-4 text-[var(--accent)] shrink-0" />
+              <input
+                ref={searchRef}
+                type="text"
+                value={searchText}
+                onChange={(e) => {
+                  setSearchText(e.target.value);
+                  if (e.target.value && tab === 'dashboard') setTab('students');
+                }}
+                placeholder="البحث عن طالب أو مجموعة أو كود..."
+                aria-label="ابحث عن طالب أو مجموعة أو كود"
+                className="w-full bg-transparent text-base sm:text-sm text-[var(--text-main)] placeholder:text-[var(--text-subtle)] outline-none py-1.5"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchText('');
+                  setSearchOpen(false);
+                }}
+                aria-label="إغلاق البحث"
+                className="w-8 h-8 rounded-full flex items-center justify-center text-[var(--text-muted)] hover:bg-[var(--glass-bg-soft)] cursor-pointer"
+              >
+                <CloseIcon className="w-4 h-4" />
+              </button>
+            </div>
+          ) : null}
         </header>
 
         {/* Toast */}
         {toast ? (
-          <div role="status" className="fixed bottom-24 md:bottom-5 end-5 z-50 px-4 py-3 rounded-2xl bg-[#0F172A] text-white text-xs font-bold shadow-xl border border-[#10B981]">
+          <div role="status" className="fixed bottom-24 md:bottom-5 end-5 z-50 px-4 py-3 rounded-full glass-strong text-[var(--text-main)] text-xs font-bold border border-[var(--accent-border)]">
             {toast}
           </div>
         ) : null}
 
-        <main className="p-5 pb-28 md:pb-5 space-y-6">
+        <main className="max-w-7xl w-full mx-auto px-3 sm:px-5 pt-4 sm:pt-5 pb-28 md:pb-8 space-y-5">
           <InstallAndNotifyBanner
+            hideInlineBanners
             showTeacherShareButton
             externalGuideOpen={installGuideOpen}
             onCloseExternalGuide={() => setInstallGuideOpen(false)}
@@ -1238,76 +1251,66 @@ export function TeacherPortal({
           ) : null}
           {/* TAB: DASHBOARD */}
           {tab === 'dashboard' ? (
-            <div className="space-y-6">
-              <div className="md:hidden space-y-2">
-                <PlanUsageCard usage={planUsage.usage} showAssistants={canManageAssistants} />
-                <button
-                  type="button"
-                  onClick={() => setInstallGuideOpen(true)}
-                  className="w-full flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold text-[#0891B2] dark:text-[#22D3EE] bg-[#06B6D4]/10"
-                >
-                  <QrCode className="w-3.5 h-3.5 shrink-0" />
-                  <span>تثبيت التطبيق والإشعارات</span>
-                </button>
-              </div>
-              {(() => {
-                const activeAddons = Object.values(FEATURE_REGISTRY).filter(
-                  (f) =>
-                    f.category === 'addon' && f.status === 'live' && hasFeature(f.key) && !isOwnerInspecting
-                );
-                if (activeAddons.length === 0) return null;
-                const OPENABLE: FeatureKey[] = ['customBranding', 'parentDailyDigest', 'aiQuestionBank'];
-                return (
-                  <div className="p-4 rounded-2xl bg-white dark:bg-[#131D27] border border-[#06B6D4]/40 space-y-2">
-                    <div className="text-xs font-black text-[#0891B2] dark:text-[#22D3EE]">
-                      إضافات وميزات مخصصة مفعّلة لحسابك
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      {activeAddons.map((addon) =>
-                        OPENABLE.includes(addon.key) ? (
-                          <button
-                            key={addon.key}
-                            type="button"
-                            title={addon.description}
-                            aria-label={`فتح ${addon.title}`}
-                            onClick={() => openAddon(addon.key)}
-                            className="min-h-11 px-3.5 py-1.5 rounded-full bg-[#06B6D4]/10 hover:bg-[#06B6D4]/20 text-[#0891B2] dark:text-[#22D3EE] text-xs font-bold cursor-pointer flex items-center gap-1.5"
-                          >
-                            <span>{addon.title}</span>
-                            <span className="text-[10px] opacity-80">فتح ‹</span>
-                          </button>
-                        ) : (
-                          <span
-                            key={addon.key}
-                            title={addon.description}
-                            className="px-3 py-1.5 rounded-full bg-slate-100 dark:bg-[#1B2836] text-slate-600 dark:text-slate-300 text-xs font-bold"
-                          >
-                            {addon.title} ✓
-                          </span>
-                        )
-                      )}
-                    </div>
-                  </div>
-                );
-              })()}
+            <div className="space-y-5">
               <Suspense fallback={null}>
-              <TeacherDashboard
-                teacherId={workspaceTeacherId}
-                todaySession={attendanceSession}
-                isDark={isDark}
-                canAttendance={canScanQr}
-                canFinance={canManageSubscriptions}
-                showRevenueHistory={!isAssistant}
-                allowExport={() => requireFeature('financialReports', 'التقارير المالية وتصدير البيانات', 'تصدير تقارير الاشتراكات بصيغة Excel', 'Pro')}
-                canExams={isOwnerInspecting || hasFeature('examsModule')}
-                onNavigate={(target, group) => {
-                  // the dashboard speaks about today, so open the tabs on today too
-                  if (target === 'attendance') setDateKey(todayDateKey());
-                  if (target === 'subscriptions') setMonthKey(currentMonthKey());
-                  if (group) setSelectedGroup(group);
-                  setTab(target);
-                }}
-              />
+                <TeacherDashboard
+                  teacherId={workspaceTeacherId}
+                  teacherName={workspaceTeacherName}
+                  todaySession={attendanceSession}
+                  isDark={isDark}
+                  canAttendance={canScanQr}
+                  canFinance={canManageSubscriptions}
+                  canManageStudents={canManageStudents}
+                  onAddStudent={() => void openAddStudent()}
+                  onScanQr={() => {
+                    if (requireFeature('qrAttendance', 'تسجيل الحضور والانصراف بالـ QR', 'مسح كود QR بالكاميرا لتسجيل حضور وانصراف الطلاب تلقائياً متاح في باقة Pro وما فوق.', 'Pro')) {
+                      setShowQrModal(true);
+                    }
+                  }}
+                  showRevenueHistory={!isAssistant}
+                  allowExport={() => requireFeature('financialReports', 'التقارير المالية وتصدير البيانات', 'تصدير تقارير الاشتراكات بصيغة Excel', 'Pro')}
+                  canExams={isOwnerInspecting || hasFeature('examsModule')}
+                  onNavigate={(target, group) => {
+                    if (target === 'attendance') setDateKey(todayDateKey());
+                    if (target === 'subscriptions') setMonthKey(currentMonthKey());
+                    if (group) setSelectedGroup(group);
+                    setTab(target);
+                  }}
+                  addonChips={(() => {
+                    const activeAddons = Object.values(FEATURE_REGISTRY).filter(
+                      (f) => f.category === 'addon' && f.status === 'live' && hasFeature(f.key) && !isOwnerInspecting
+                    );
+                    if (activeAddons.length === 0) return null;
+                    const OPENABLE: FeatureKey[] = ['customBranding', 'parentDailyDigest', 'aiQuestionBank'];
+                    return (
+                      <div className="flex flex-wrap gap-2">
+                        {activeAddons.map((addon) =>
+                          OPENABLE.includes(addon.key) ? (
+                            <button
+                              key={addon.key}
+                              type="button"
+                              title={addon.description}
+                              aria-label={`فتح ${addon.title}`}
+                              onClick={() => openAddon(addon.key)}
+                              className="glass-pill-btn min-h-9 px-3 py-1.5 rounded-full text-[11px] font-bold flex items-center gap-1.5 transition cursor-pointer"
+                            >
+                              <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent)]" />
+                              <span>{addon.title}</span>
+                            </button>
+                          ) : (
+                            <span
+                              key={addon.key}
+                              title={addon.description}
+                              className="px-3 py-1.5 rounded-full bg-[var(--mint-soft)] text-[var(--mint)] text-[11px] font-bold"
+                            >
+                              {addon.title} ✓
+                            </span>
+                          )
+                        )}
+                      </div>
+                    );
+                  })()}
+                />
               </Suspense>
               {!isOwnerInspecting && planUsage.usage?.planId === 'starter' && !hasFeature('hideAds') ? (
                 <AdBannerSlot placement="teacher_starter" />
@@ -2389,17 +2392,48 @@ export function TeacherPortal({
                 </div>
               ) : null}
 
-              <nav className="no-print md:hidden fixed bottom-3 inset-x-3 z-30 rounded-3xl bg-white/95 dark:bg-[#131D27]/95 backdrop-blur border border-slate-200 dark:border-[#243447] shadow-[0_8px_30px_rgba(0,0,0,0.12)] px-2 py-1.5 flex items-stretch justify-around">
-                {primary.map((item) => {
+              <nav className="no-print md:hidden fixed bottom-3 inset-x-3 z-30 rounded-full glass-strong px-2 py-1.5 flex items-center justify-around gap-1">
+                {primary.slice(0, 2).map((item) => {
                   const active = tab === item.id;
                   return (
                     <button
                       key={item.id}
                       onClick={() => goTab(item.id)}
-                      className={`flex-1 flex flex-col items-center gap-1 py-2 rounded-2xl text-[10px] font-bold transition ${
+                      className={`flex-1 flex flex-col items-center gap-0.5 py-1.5 rounded-full text-[10px] font-bold transition cursor-pointer ${
                         active
-                          ? 'bg-[#ECFDF5] text-[#10B981] dark:bg-[#10B981]/15 dark:text-[#34D399]'
-                          : 'text-slate-500 dark:text-slate-400'
+                          ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                          : 'text-[var(--text-muted)]'
+                      }`}
+                    >
+                      <span className="[&>svg]:w-5 [&>svg]:h-5">{item.icon}</span>
+                      <span>{SHORT[item.id] ?? item.label}</span>
+                    </button>
+                  );
+                })}
+                {canScanQr ? (
+                  <button
+                    type="button"
+                    aria-label="مسح QR"
+                    onClick={() => {
+                      if (requireFeature('qrAttendance', 'تسجيل الحضور والانصراف بالـ QR', 'مسح كود QR بالكاميرا لتسجيل حضور وانصراف الطلاب تلقائياً متاح في باقة Pro وما فوق.', 'Pro')) {
+                        setShowQrModal(true);
+                      }
+                    }}
+                    className="accent-btn w-13 h-13 -mt-6 rounded-full flex items-center justify-center shrink-0 cursor-pointer transition active:scale-95"
+                  >
+                    <QrCode className="w-6 h-6" />
+                  </button>
+                ) : null}
+                {primary.slice(2, 3).map((item) => {
+                  const active = tab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      onClick={() => goTab(item.id)}
+                      className={`flex-1 flex flex-col items-center gap-0.5 py-1.5 rounded-full text-[10px] font-bold transition cursor-pointer ${
+                        active
+                          ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                          : 'text-[var(--text-muted)]'
                       }`}
                     >
                       <span className="[&>svg]:w-5 [&>svg]:h-5">{item.icon}</span>
@@ -2410,10 +2444,10 @@ export function TeacherPortal({
                 {needsMore ? (
                   <button
                     onClick={() => setMoreOpen(true)}
-                    className={`flex-1 flex flex-col items-center gap-1 py-2 rounded-2xl text-[10px] font-bold transition ${
+                    className={`flex-1 flex flex-col items-center gap-0.5 py-1.5 rounded-full text-[10px] font-bold transition cursor-pointer ${
                       restActive
-                        ? 'bg-[#ECFDF5] text-[#10B981] dark:bg-[#10B981]/15 dark:text-[#34D399]'
-                        : 'text-slate-500 dark:text-slate-400'
+                        ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                        : 'text-[var(--text-muted)]'
                     }`}
                   >
                     <LayoutGrid className="w-5 h-5" />

@@ -2,19 +2,19 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useSidebarPin } from '../hooks/useSidebarPin';
 import { AdminBrandLogo, AdminBrandMark } from './AdminBrandLogo';
 import { AdminNotificationsBell } from './AdminNotificationsBell';
+import { AmbientBg, ThemeSwitch } from '../components/ThemeSwitch';
 import {
   Activity,
   BarChart3,
   CreditCard,
   GraduationCap,
   Home,
+  Inbox,
   LifeBuoy,
   LogOut,
-  Inbox,
   Mail,
   Megaphone,
   Menu,
-  Moon,
   Package,
   Pin,
   PinOff,
@@ -22,7 +22,6 @@ import {
   Search,
   Send,
   ShieldAlert,
-  Sun,
   UserCog,
   Users,
   Workflow,
@@ -54,22 +53,44 @@ import type { AdminPage, PageProps } from './pageTypes';
 import { AdminSkeleton } from './ui';
 import { useOwnerData } from './useOwnerData';
 
-const NAV: { id: AdminPage; label: string; icon: typeof Home }[] = [
-  { id: 'overview', label: 'لوحة التحكم الرئيسية', icon: Home },
-  { id: 'teachers', label: 'إدارة المدرسين والسناتر', icon: GraduationCap },
-  { id: 'plans', label: 'باقات الاشتراكات والخطط', icon: Package },
-  { id: 'payments', label: 'المدفوعات والفواتير', icon: CreditCard },
-  { id: 'requests', label: 'طلبات الترقية', icon: Inbox },
-  { id: 'students', label: 'قاعدة الطلاب الإجمالية', icon: Users },
-  { id: 'ads', label: 'إدارة الإعلانات', icon: Megaphone },
-  { id: 'broadcasts', label: 'إرسال الإشعارات', icon: Send },
-  { id: 'support', label: 'الدعم الفني', icon: LifeBuoy },
-  { id: 'inbox', label: 'بريد الدعم', icon: Mail },
-  { id: 'team', label: 'فريق الإدارة والصلاحيات', icon: UserCog },
-  { id: 'security', label: 'سجل الأمان والمحاولات', icon: ShieldAlert },
-  { id: 'status', label: 'حالة النظام', icon: Activity },
-  { id: 'automations', label: 'الأوتوميشن', icon: Workflow },
-  { id: 'reports', label: 'التقارير المالية والأرباح', icon: BarChart3 },
+type NavItem = { id: AdminPage; label: string; icon: typeof Home };
+
+const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
+  {
+    title: 'الرئيسية والمالية',
+    items: [
+      { id: 'overview', label: 'لوحة التحكم الرئيسية', icon: Home },
+      { id: 'payments', label: 'المدفوعات والفواتير', icon: CreditCard },
+      { id: 'requests', label: 'طلبات الترقية', icon: Inbox },
+      { id: 'reports', label: 'التقارير المالية والأرباح', icon: BarChart3 },
+    ],
+  },
+  {
+    title: 'العملاء والباقات',
+    items: [
+      { id: 'teachers', label: 'إدارة المدرسين والسناتر', icon: GraduationCap },
+      { id: 'plans', label: 'باقات الاشتراكات والخطط', icon: Package },
+      { id: 'students', label: 'قاعدة الطلاب الإجمالية', icon: Users },
+    ],
+  },
+  {
+    title: 'التواصل والدعم',
+    items: [
+      { id: 'support', label: 'الدعم الفني', icon: LifeBuoy },
+      { id: 'inbox', label: 'بريد الدعم', icon: Mail },
+      { id: 'ads', label: 'إدارة الإعلانات', icon: Megaphone },
+      { id: 'broadcasts', label: 'إرسال الإشعارات', icon: Send },
+    ],
+  },
+  {
+    title: 'النظام والأمان',
+    items: [
+      { id: 'team', label: 'فريق الإدارة والصلاحيات', icon: UserCog },
+      { id: 'security', label: 'سجل الأمان والمحاولات', icon: ShieldAlert },
+      { id: 'status', label: 'حالة النظام', icon: Activity },
+      { id: 'automations', label: 'الأوتوميشن', icon: Workflow },
+    ],
+  },
 ];
 
 function canAccessPage(
@@ -99,7 +120,7 @@ function canAccessPage(
     case 'inbox':
       return Boolean(permissions.canViewInbox || permissions.canReplyInbox);
     case 'team':
-      return false; // owner only: granting this would let a member escalate their own access
+      return false;
     case 'automations':
       return Boolean(permissions.canManageAutomations);
     case 'security':
@@ -138,10 +159,17 @@ export function AdminShell({
   const perms = adminMember?.permissions ?? null;
   const canInspect = isSuperAdmin || Boolean(perms?.canInspectWorkspaces);
   const canExport = isSuperAdmin || Boolean(perms?.canExportData);
-  const visibleNav = useMemo(
-    () => NAV.filter((item) => canAccessPage(item.id, isSuperAdmin, perms)),
+
+  const visibleGroups = useMemo(
+    () =>
+      NAV_GROUPS.map((g) => ({
+        title: g.title,
+        items: g.items.filter((item) => canAccessPage(item.id, isSuperAdmin, perms)),
+      })).filter((g) => g.items.length > 0),
     [isSuperAdmin, perms]
   );
+  const visibleNav = useMemo(() => visibleGroups.flatMap((g) => g.items), [visibleGroups]);
+
   const [page, setPage] = useState<AdminPage>(() => visibleNav[0]?.id ?? 'overview');
   const data = useOwnerData({ isSuperAdmin, permissions: perms }, page);
   const [search, setSearch] = useState('');
@@ -199,26 +227,24 @@ export function AdminShell({
 
   const close = () => setModal(null);
   const done = () => void data.refresh();
-
   const railExpanded = sidebarPinned || railHover;
 
-  /** Shared sidebar content. `expanded` = labels visible; `isDrawer` = mobile overlay. */
   const renderSidebarBody = (expanded: boolean, isDrawer: boolean) => (
     <>
       <div
-        className={`h-[72px] shrink-0 flex items-center gap-3 border-b border-white/5 ${
+        className={`h-[72px] shrink-0 flex items-center gap-3 border-b border-[var(--glass-border)] ${
           expanded ? 'px-5 justify-between' : 'justify-center px-2'
         }`}
       >
-        {expanded ? <AdminBrandLogo markSize={40} /> : <AdminBrandMark size={36} className="shrink-0" />}
+        {expanded ? <AdminBrandLogo markSize={38} tone="auto" /> : <AdminBrandMark size={36} className="shrink-0" />}
         {isDrawer ? (
           <button
             type="button"
             aria-label="إغلاق القائمة"
             onClick={() => setMenuOpen(false)}
-            className="min-w-11 min-h-11 flex items-center justify-center rounded-xl text-slate-300 hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 cursor-pointer"
+            className="min-w-10 min-h-10 flex items-center justify-center rounded-full glass-pill-btn cursor-pointer"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         ) : expanded ? (
           <button
@@ -227,175 +253,182 @@ export function AdminShell({
             title={sidebarPinned ? 'طي القائمة' : 'تثبيت القائمة'}
             aria-label={sidebarPinned ? 'طي القائمة' : 'تثبيت القائمة'}
             aria-pressed={sidebarPinned}
-            className={`min-w-9 min-h-9 flex items-center justify-center rounded-lg transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 cursor-pointer ${
-              sidebarPinned ? 'bg-[#06B6D4]/20 text-[#22D3EE]' : 'text-slate-300 hover:bg-white/10'
+            className={`min-w-9 min-h-9 flex items-center justify-center rounded-full transition cursor-pointer ${
+              sidebarPinned
+                ? 'bg-[var(--accent-soft)] text-[var(--accent)] border border-[var(--accent-border)]'
+                : 'text-[var(--text-muted)] hover:text-[var(--text-main)] hover:bg-[var(--glass-bg-soft)]'
             }`}
           >
             {sidebarPinned ? <PinOff className="w-4 h-4" /> : <Pin className="w-4 h-4" />}
           </button>
         ) : null}
       </div>
-      <nav className="p-3 space-y-1 flex-1 overflow-y-auto">
-        {visibleNav.map(({ id, label, icon: Icon }) => {
-          const showBadge = id === 'security' && unresolvedCritical > 0;
-          return (
-            <button
-              key={id}
-              type="button"
-              onClick={() => go(id, '')}
-              title={!expanded ? label : undefined}
-              aria-label={label}
-              aria-current={page === id ? 'page' : undefined}
-              className={`w-full min-h-11 flex items-center gap-3 rounded-xl text-sm font-bold text-right transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 ${
-                expanded ? 'px-3.5 py-3' : 'justify-center px-0 py-3'
-              } ${page === id ? 'bg-[#06B6D4]/15 text-white ring-1 ring-[#06B6D4]/40' : 'text-slate-300 hover:bg-white/5'}`}
-            >
-              <span className="relative shrink-0">
-                <Icon className={`w-5 h-5 ${page === id ? 'text-[#06B6D4]' : ''}`} />
-                {!expanded && showBadge ? (
-                  <span className="absolute -top-1 -end-1 w-2.5 h-2.5 rounded-full bg-red-500 ring-2 ring-[#0B1424]" />
-                ) : null}
-              </span>
-              {expanded ? <span className="flex-1 truncate">{label}</span> : null}
-              {expanded && id === 'teachers' && data.workspaces.length ? (
-                <span className="text-[10px] text-slate-400">({data.workspaces.length})</span>
-              ) : null}
-              {expanded && showBadge ? (
-                <span className="px-1.5 py-0.5 rounded-full bg-red-500 text-white text-[10px] font-black">
-                  {unresolvedCritical}
-                </span>
-              ) : null}
-            </button>
-          );
-        })}
+
+      <nav className="p-3 space-y-4 flex-1 overflow-y-auto">
+        {visibleGroups.map((group) => (
+          <div key={group.title} className="space-y-1">
+            {expanded ? (
+              <div className="px-3 pb-1 text-[10px] font-bold tracking-wide text-[var(--text-subtle)]">
+                {group.title}
+              </div>
+            ) : (
+              <div className="mx-3 my-1 border-t border-[var(--glass-border)]" />
+            )}
+            {group.items.map(({ id, label, icon: Icon }) => {
+              const showBadge = id === 'security' && unresolvedCritical > 0;
+              const active = page === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => go(id, '')}
+                  title={!expanded ? label : undefined}
+                  aria-label={label}
+                  aria-current={active ? 'page' : undefined}
+                  className={`w-full min-h-10 flex items-center gap-3 rounded-full text-xs font-bold text-right transition cursor-pointer ${
+                    expanded ? 'px-3.5 py-2.5' : 'justify-center px-0 py-2.5'
+                  } ${
+                    active
+                      ? 'accent-btn'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-main)] hover:bg-[var(--glass-bg-soft)]'
+                  }`}
+                >
+                  <span className="relative shrink-0">
+                    <Icon className="w-4 h-4" />
+                    {!expanded && showBadge ? (
+                      <span className="absolute -top-1 -end-1 w-2.5 h-2.5 rounded-full bg-rose-500 ring-2 ring-[var(--bg-base)]" />
+                    ) : null}
+                  </span>
+                  {expanded ? <span className="flex-1 truncate">{label}</span> : null}
+                  {expanded && id === 'teachers' && data.workspaces.length ? (
+                    <span className={`text-[10px] tabular-nums ${active ? 'opacity-90' : 'text-[var(--text-subtle)]'}`}>
+                      {data.workspaces.length}
+                    </span>
+                  ) : null}
+                  {expanded && showBadge ? (
+                    <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-bold tabular-nums">
+                      {unresolvedCritical}
+                    </span>
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
+        ))}
       </nav>
     </>
   );
 
-
   return (
-    <div className="h-dvh overflow-hidden flex bg-[#F4F7F9] dark:bg-[#0D1318] text-slate-900 dark:text-white">
+    <div className="h-dvh overflow-hidden flex bg-[var(--bg-base)] text-[var(--text-main)] relative">
+      <AmbientBg />
+
       {/* Mobile / tablet drawer backdrop */}
       {menuOpen ? (
         <div
-          className="no-print fixed inset-0 z-40 bg-black/50 backdrop-blur-xs lg:hidden"
+          className="no-print fixed inset-0 z-40 bg-black/50 backdrop-blur-sm lg:hidden"
           onClick={() => setMenuOpen(false)}
           aria-hidden="true"
         />
       ) : null}
 
-      {/* Mobile / tablet RTL overlay drawer */}
+      {/* Mobile / tablet RTL Glass Slide-Over Drawer */}
       <aside
         aria-label="القائمة الرئيسية"
         aria-hidden={!menuOpen}
-        className={`no-print lg:hidden fixed inset-y-0 start-0 z-50 w-72 max-w-[85vw] overflow-y-auto bg-[#0B1424] text-slate-200 border-e border-white/5 shadow-2xl flex flex-col transition-[transform,visibility] duration-300 ${
-          menuOpen ? 'translate-x-0 visible' : 'translate-x-full invisible'
+        className={`no-print lg:hidden fixed inset-y-3 start-3 z-50 w-72 max-w-[85vw] overflow-y-auto rounded-[28px] glass-strong flex flex-col transition-[transform,visibility] duration-300 ${
+          menuOpen ? 'translate-x-0 visible' : 'translate-x-[120%] invisible'
         }`}
       >
         {renderSidebarBody(true, true)}
       </aside>
 
-      {/* Desktop expanding floating rail */}
+      {/* Desktop Floating Glass Sidebar */}
       <aside
         aria-label="القائمة الرئيسية"
         onMouseEnter={() => setRailHover(true)}
         onMouseLeave={() => setRailHover(false)}
-        className={`no-print hidden lg:flex fixed top-3 bottom-3 start-3 z-40 flex-col rounded-2xl border border-white/10 bg-[#0B1424]/90 backdrop-blur-md text-slate-200 shadow-xl overflow-x-hidden overflow-y-auto transition-[width] duration-200 ease-out ${
-          railExpanded ? 'w-64' : 'w-[72px]'
+        className={`no-print hidden lg:flex fixed top-3 bottom-3 start-3 z-40 flex-col rounded-[28px] glass-strong overflow-x-hidden overflow-y-auto transition-[width] duration-200 ease-out ${
+          railExpanded ? 'w-68' : 'w-[74px]'
         }`}
       >
         {renderSidebarBody(railExpanded, false)}
       </aside>
 
-      {/* Main */}
+      {/* Main Column */}
       <div
-        className={`flex-1 min-w-0 flex flex-col overflow-y-auto overflow-x-hidden transition-[margin] duration-200 ${
-          sidebarPinned ? 'lg:ms-[280px]' : 'lg:ms-[96px]'
+        className={`relative z-10 flex-1 min-w-0 flex flex-col overflow-y-auto overflow-x-hidden transition-[margin] duration-200 ${
+          sidebarPinned ? 'lg:ms-[292px]' : 'lg:ms-[98px]'
         }`}
       >
-        <header className="no-print min-h-[72px] py-2 sm:py-0 px-4 lg:px-6 flex flex-wrap sm:flex-nowrap shrink-0 items-center gap-x-3 gap-y-2 bg-white dark:bg-[#131D27] text-slate-900 dark:text-white border-b border-slate-200 dark:border-[#243447] sticky top-0 z-30">
-          <button
-            type="button"
-            aria-label="فتح القائمة"
-            className="lg:hidden min-w-11 min-h-11 flex items-center justify-center rounded-xl hover:bg-slate-100 dark:hover:bg-[#1B2836] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 cursor-pointer"
-            onClick={() => setMenuOpen((o) => !o)}
-          >
-            <Menu className="w-5 h-5" />
-          </button>
-          <AdminBrandMark size={32} className="lg:hidden shrink-0" />
-          <div className="order-last basis-full sm:order-none sm:basis-auto flex-1 max-w-xl relative">
-            <Search className="w-4 h-4 absolute start-3 top-1/2 -translate-y-1/2 text-slate-500 dark:text-slate-400 pointer-events-none" />
-            <input
-              value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
-                if (page !== 'teachers' && page !== 'payments' && canAccessPage('teachers', isSuperAdmin, perms)) {
-                  setPage('teachers');
-                }
-              }}
-              placeholder="ابحث عن مدرس، سنتر، كود، أو رقم فاتورة..."
-              aria-label="ابحث عن مدرس أو سنتر أو كود أو رقم فاتورة"
-              className="w-full ps-9 pe-3 py-2.5 rounded-xl bg-slate-50 dark:bg-[#1B2836] border border-slate-200 dark:border-[#243447] text-base sm:text-sm placeholder:text-slate-400 outline-none focus:border-[#10B981] focus-visible:ring-2 focus-visible:ring-[#10B981]/40"
-            />
-          </div>
-          <div className="flex items-center gap-1.5 ms-auto">
+        {/* Floating Glass Top Pill Bar */}
+        <header className="no-print sticky top-0 z-30 shrink-0 pt-3 px-3 sm:px-5 lg:px-6">
+          <div className="glass-strong rounded-full px-3 sm:px-4 min-h-14 py-1.5 flex items-center gap-2 sm:gap-3">
             <button
               type="button"
-              title="تحديث البيانات"
-              aria-label="تحديث البيانات"
-              onClick={done}
-              className="min-w-10 min-h-10 flex items-center justify-center rounded-xl hover:bg-slate-100 dark:hover:bg-[#1B2836] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 cursor-pointer"
+              aria-label="فتح القائمة"
+              className="lg:hidden glass-pill-btn w-10 h-10 flex items-center justify-center rounded-full shrink-0 cursor-pointer"
+              onClick={() => setMenuOpen((o) => !o)}
             >
-              <RefreshCw className={`w-5 h-5 ${data.fetching ? 'animate-spin' : ''}`} />
+              <Menu className="w-4 h-4" />
             </button>
-            <button
-              type="button"
-              title="تبديل المظهر"
-              aria-label="تبديل المظهر"
-              onClick={onToggleDark}
-              className="min-w-10 min-h-10 flex items-center justify-center rounded-xl hover:bg-slate-100 dark:hover:bg-[#1B2836] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 cursor-pointer"
-            >
-              {isDark ? <Sun className="w-5 h-5 text-amber-300" /> : <Moon className="w-5 h-5" />}
-            </button>
-            <AdminNotificationsBell
-              uid={profile.userId}
-              data={data}
-              isSuperAdmin={isSuperAdmin}
-              permissions={perms}
-              onNavigate={(target) => go(target, '')}
-            />
-            <div className="hidden sm:block text-right mx-2">
-              <div className="text-sm font-bold">{profile.displayName}</div>
-              <div className="flex items-center gap-1.5 justify-end text-[10px] text-slate-500 dark:text-slate-400">
-                <span className="relative flex w-1.5 h-1.5" title="النظام يعمل">
-                  <span className="absolute inline-flex w-full h-full rounded-full bg-[#06B6D4] opacity-60 animate-ping" />
-                  <span className="relative inline-flex w-1.5 h-1.5 rounded-full bg-[#06B6D4]" />
-                </span>
-                <span className="px-1.5 py-px rounded bg-[#06B6D4]/15 text-[#06B6D4] font-black">
-                  {isSuperAdmin ? 'Super Admin' : adminMember?.roleTitle || 'فريق الإدارة'}
-                </span>
-              </div>
+            <AdminBrandMark size={32} className="lg:hidden shrink-0" />
+
+            <div className="flex-1 min-w-0 max-w-xl relative">
+              <Search className="w-4 h-4 absolute start-3.5 top-1/2 -translate-y-1/2 text-[var(--text-subtle)] pointer-events-none" />
+              <input
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  if (page !== 'teachers' && page !== 'payments' && canAccessPage('teachers', isSuperAdmin, perms)) {
+                    setPage('teachers');
+                  }
+                }}
+                placeholder="ابحث عن مدرس، سنتر، كود، أو فاتورة..."
+                aria-label="ابحث عن مدرس أو سنتر أو كود أو رقم فاتورة"
+                className="w-full ps-10 pe-3 py-2 rounded-full bg-[var(--glass-bg-soft)] border border-[var(--glass-border)] text-base sm:text-sm text-[var(--text-main)] placeholder:text-[var(--text-subtle)] outline-none focus:border-[var(--accent-border)] transition"
+              />
             </div>
-            <button
-              type="button"
-              title="تسجيل الخروج"
-              aria-label="تسجيل الخروج"
-              onClick={onLogout}
-              className="min-w-10 min-h-10 flex items-center justify-center rounded-xl hover:bg-slate-100 dark:hover:bg-[#1B2836] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 cursor-pointer"
-            >
-              <LogOut className="w-5 h-5" />
-            </button>
+
+            <div className="flex items-center gap-1.5 ms-auto shrink-0">
+              <ThemeSwitch isDark={isDark} onToggle={onToggleDark} compact />
+              <button
+                type="button"
+                title="تحديث البيانات"
+                aria-label="تحديث البيانات"
+                onClick={done}
+                className="glass-pill-btn w-10 h-10 flex items-center justify-center rounded-full cursor-pointer transition"
+              >
+                <RefreshCw className={`w-4 h-4 ${data.fetching ? 'animate-spin text-[var(--accent)]' : ''}`} />
+              </button>
+              <AdminNotificationsBell
+                uid={profile.userId}
+                data={data}
+                isSuperAdmin={isSuperAdmin}
+                permissions={perms}
+                onNavigate={(target) => go(target, '')}
+              />
+              <button
+                type="button"
+                title="تسجيل الخروج"
+                aria-label="تسجيل الخروج"
+                onClick={onLogout}
+                className="glass-pill-btn w-10 h-10 flex items-center justify-center rounded-full text-[var(--text-muted)] hover:text-rose-500 cursor-pointer transition"
+              >
+                <LogOut className="w-4 h-4" />
+              </button>
+            </div>
           </div>
         </header>
 
-        <main className="p-4 lg:p-8 flex-1">
+        <main className="p-3 sm:p-5 lg:p-6 flex-1 space-y-5">
           {data.error ? (
-            <div className="mb-4 p-3 rounded-xl bg-red-50 dark:bg-[#3D161E] text-red-700 dark:text-red-200 text-xs">
+            <div className="glass-card rounded-2xl p-3.5 border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-200 text-xs font-semibold">
               تعذر تحميل بعض البيانات: {data.error}
             </div>
           ) : null}
           {visibleNav.length === 0 ? (
-            <div className="p-8 text-center text-sm font-bold text-slate-500 dark:text-slate-400">
+            <div className="glass-card rounded-[26px] p-8 text-center text-sm font-bold text-[var(--text-muted)]">
               لا توجد صلاحيات مفعّلة لحسابك حالياً — تواصل مع مالك المنصة.
             </div>
           ) : data.loading ? (
@@ -423,7 +456,7 @@ export function AdminShell({
           ) : page === 'inbox' ? (
             <InboxPage {...props} />
           ) : page === 'automations' && isSuperAdmin ? (
-            <Suspense fallback={<div className="p-6 text-sm opacity-70">جارٍ التحميل…</div>}>
+            <Suspense fallback={<div className="p-6 text-sm text-[var(--text-muted)]">جارٍ التحميل…</div>}>
               <AutomationsPage {...props} />
             </Suspense>
           ) : page === 'team' && isSuperAdmin ? (
@@ -453,8 +486,8 @@ export function AdminShell({
       {toast ? (
         <div
           role="status"
-          className={`no-print fixed bottom-5 end-5 z-[60] px-4 py-3 rounded-2xl bg-[#0F172A] text-white text-xs font-bold shadow-xl border ${
-            toast.tone === 'err' ? 'border-red-500' : 'border-[#10B981]'
+          className={`no-print fixed bottom-5 end-5 z-[60] px-4 py-3 rounded-full glass-strong text-xs font-bold border ${
+            toast.tone === 'err' ? 'border-rose-500/40 text-rose-500' : 'border-[var(--accent-border)] text-[var(--text-main)]'
           }`}
         >
           {toast.text}

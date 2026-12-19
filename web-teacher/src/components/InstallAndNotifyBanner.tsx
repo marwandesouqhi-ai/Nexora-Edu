@@ -30,11 +30,13 @@ export function InstallAndNotifyBanner({
   externalGuideOpen,
   onCloseExternalGuide,
   pushContext,
+  hideInlineBanners = false,
 }: {
   showTeacherShareButton?: boolean;
   externalGuideOpen?: boolean;
   onCloseExternalGuide?: () => void;
   pushContext?: PushContext;
+  hideInlineBanners?: boolean;
 }) {
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [waitingReg, setWaitingReg] = useState<ServiceWorkerRegistration | null>(
@@ -202,6 +204,7 @@ export function InstallAndNotifyBanner({
         </div>
       ) : null}
 
+      {!hideInlineBanners ? (
       <div dir="rtl" className="no-print space-y-2.5">
         {showInstallCard ? (
           <div className="p-3.5 rounded-2xl bg-gradient-to-l from-[#10B981]/15 via-[#06B6D4]/10 to-transparent border border-[#10B981]/30 flex flex-wrap items-center justify-between gap-3">
@@ -289,6 +292,7 @@ export function InstallAndNotifyBanner({
           </div>
         ) : null}
       </div>
+      ) : null}
 
       <InstallGuideModal
         open={modalVisible}

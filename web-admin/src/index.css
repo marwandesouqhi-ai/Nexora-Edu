@@ -2,12 +2,89 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* NexoraEDU brand palette (component classes use the same hex values) */
+/* =====================================================================
+ * NexoraEDU Control — Apple / Linear Liquid Glass • Sunset Coral System
+ * Light Mode (Pearl Coral) on :root • Dark Mode (default) on .dark
+ * ===================================================================== */
 :root {
-  --nx-primary: #10B981;
-  --nx-primary-strong: #059669;
-  --nx-accent: #06B6D4;
-  --nx-dark-bg: #0D1318;
+  --bg-base: #F9F4F2;
+  --orb-a: rgba(251, 146, 60, 0.24);
+  --orb-b: rgba(248, 113, 113, 0.20);
+  --orb-c: rgba(253, 186, 116, 0.26);
+
+  --glass-bg: rgba(255, 255, 255, 0.62);
+  --glass-bg-strong: rgba(255, 255, 255, 0.86);
+  --glass-bg-soft: rgba(255, 255, 255, 0.44);
+  --glass-border: rgba(255, 255, 255, 0.88);
+  --glass-shadow:
+    0 14px 40px -16px rgba(24, 24, 27, 0.10),
+    0 0 0 1px rgba(24, 24, 27, 0.04),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+
+  --text-main: #18181B;
+  --text-muted: #5C5C62;
+  --text-subtle: #8A8A91;
+
+  --accent: #EA580C;
+  --accent-from: #EA580C;
+  --accent-to: #E11D48;
+  --accent-text: #FFFFFF;
+  --accent-soft: rgba(234, 88, 12, 0.10);
+  --accent-border: rgba(234, 88, 12, 0.22);
+
+  --mint: #15803D;
+  --mint-soft: rgba(22, 163, 74, 0.11);
+
+  --chart-primary: #EA580C;
+  --chart-primary-fill: rgba(234, 88, 12, 0.18);
+  --chart-secondary: #52525B;
+  --chart-secondary-fill: rgba(82, 82, 91, 0.10);
+  --chart-grid: rgba(24, 24, 27, 0.06);
+
+  --nx-primary: #EA580C;
+  --nx-primary-strong: #E11D48;
+  --nx-accent: #FB7185;
+  --nx-dark-bg: #0E0B0B;
+}
+
+.dark {
+  --bg-base: #0E0B0B;
+  --orb-a: rgba(251, 146, 60, 0.16);
+  --orb-b: rgba(244, 63, 94, 0.13);
+  --orb-c: rgba(253, 186, 116, 0.06);
+
+  --glass-bg: rgba(255, 255, 255, 0.045);
+  --glass-bg-strong: rgba(28, 25, 25, 0.84);
+  --glass-bg-soft: rgba(255, 255, 255, 0.03);
+  --glass-border: rgba(255, 255, 255, 0.09);
+  --glass-shadow:
+    0 22px 54px -20px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+
+  --text-main: #F4F4F5;
+  --text-muted: #A1A1AA;
+  --text-subtle: #71717A;
+
+  --accent: #FB923C;
+  --accent-from: #FB923C;
+  --accent-to: #FB7185;
+  --accent-text: #190E0B;
+  --accent-soft: rgba(251, 146, 60, 0.13);
+  --accent-border: rgba(251, 146, 60, 0.28);
+
+  --mint: #86EFAC;
+  --mint-soft: rgba(74, 222, 128, 0.12);
+
+  --chart-primary: #FB923C;
+  --chart-primary-fill: rgba(251, 146, 60, 0.22);
+  --chart-secondary: #D4D4D8;
+  --chart-secondary-fill: rgba(212, 212, 216, 0.10);
+  --chart-grid: rgba(255, 255, 255, 0.06);
+
+  --nx-primary: #FB923C;
+  --nx-primary-strong: #FB7185;
+  --nx-accent: #FB7185;
+  --nx-dark-bg: #0E0B0B;
 }
 
 @layer base {
@@ -15,20 +92,123 @@
     overflow-x: clip;
     scrollbar-gutter: stable;
     -webkit-text-size-adjust: 100%;
+    background-color: var(--bg-base);
+    color: var(--text-main);
   }
   body {
-    font-family: 'Cairo', system-ui, -apple-system, sans-serif;
+    font-family: 'IBM Plex Sans Arabic', system-ui, -apple-system, sans-serif;
+    background-color: var(--bg-base);
+    color: var(--text-main);
     overflow-x: clip;
-  }
-  .dark main {
-    background-image:
-      radial-gradient(60rem 30rem at 100% 0%, rgb(16 185 129 / 0.07), transparent),
-      radial-gradient(50rem 30rem at 0% 100%, rgb(6 182 212 / 0.05), transparent);
   }
 }
 
+.ambient-bg {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  filter: blur(115px);
+}
+.ambient-orb {
+  position: absolute;
+  border-radius: 9999px;
+}
+.ambient-orb-a {
+  width: 52vw;
+  height: 52vw;
+  max-width: 680px;
+  max-height: 680px;
+  top: -16%;
+  right: -12%;
+  background: var(--orb-a);
+}
+.ambient-orb-b {
+  width: 46vw;
+  height: 46vw;
+  max-width: 620px;
+  max-height: 620px;
+  top: 28%;
+  left: -14%;
+  background: var(--orb-b);
+}
+.ambient-orb-c {
+  width: 44vw;
+  height: 44vw;
+  max-width: 560px;
+  max-height: 560px;
+  bottom: -18%;
+  right: 8%;
+  background: var(--orb-c);
+}
+
+.glass-card {
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
+  backdrop-filter: blur(26px) saturate(160%);
+  -webkit-backdrop-filter: blur(26px) saturate(160%);
+}
+.glass-strong {
+  background: var(--glass-bg-strong);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
+  backdrop-filter: blur(28px) saturate(170%);
+  -webkit-backdrop-filter: blur(28px) saturate(170%);
+}
+.glass-soft {
+  background: var(--glass-bg-soft);
+  border: 1px solid var(--glass-border);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+}
+
+.accent-btn {
+  background: linear-gradient(135deg, var(--accent-from), var(--accent-to));
+  color: var(--accent-text);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 10px 26px -12px var(--accent);
+}
+.accent-btn:hover {
+  filter: brightness(1.06);
+}
+.glass-pill-btn {
+  background: var(--glass-bg-soft);
+  border: 1px solid var(--glass-border);
+  color: var(--text-main);
+  backdrop-filter: blur(16px) saturate(140%);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+}
+.glass-pill-btn:hover {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+
+.glass-input {
+  background: var(--glass-bg-soft);
+  border: 1px solid var(--glass-border);
+  color: var(--text-main);
+}
+.glass-input::placeholder {
+  color: var(--text-subtle);
+}
+.glass-input:focus {
+  outline: none;
+  border-color: var(--accent-border);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.glass-divider {
+  border-color: var(--glass-border);
+}
+
 @media print {
-  .no-print {
+  .no-print,
+  .ambient-bg {
     display: none !important;
   }
 }

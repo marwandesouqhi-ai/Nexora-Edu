@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { collection, getDocs, limit, orderBy, query, where } from 'firebase/firestore';
-import { Bell, BellRing, CheckCheck, ExternalLink, X } from 'lucide-react';
+import { Bell, BellRing, CheckCheck, Download, ExternalLink, X } from 'lucide-react';
 import { db } from '../lib/firebase';
 import { hasVapidKey, registerPushToken, subscribeForegroundPush } from '../lib/pushNotifications';
 import type { BroadcastMessage } from '../types/models';
@@ -41,12 +41,14 @@ export function NotificationsInbox({
   ownerUid,
   planId,
   onNotifyToast,
+  onOpenInstallGuide,
 }: {
   uid: string;
   role: 'TEACHER' | 'ASSISTANT';
   ownerUid: string;
   planId: string;
   onNotifyToast?: (msg: string) => void;
+  onOpenInstallGuide?: () => void;
 }) {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -187,11 +189,11 @@ export function NotificationsInbox({
         title="صندوق الإشعارات والرسائل"
         aria-label="صندوق الإشعارات والرسائل"
         aria-expanded={open}
-        className="relative min-w-10 min-h-10 flex items-center justify-center rounded-xl border border-slate-200 dark:border-[#243447] text-slate-600 dark:text-slate-300 hover:text-[#10B981] hover:border-[#10B981] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 cursor-pointer"
+        className="relative glass-pill-btn w-10 h-10 flex items-center justify-center rounded-full transition cursor-pointer"
       >
         <Bell className="w-4 h-4" />
         {unreadCount > 0 ? (
-          <span className="absolute -top-1 -end-1 min-w-4 h-4 px-1 rounded-full bg-red-500 text-white text-[10px] font-black flex items-center justify-center">
+          <span className="absolute -top-0.5 -end-0.5 min-w-4 h-4 px-1 rounded-full accent-btn text-[10px] font-bold flex items-center justify-center tabular-nums">
             {unreadCount > 9 ? '9+' : unreadCount}
           </span>
         ) : null}
@@ -201,12 +203,12 @@ export function NotificationsInbox({
         <div
           role="dialog"
           aria-label="الإشعارات الواردة من الإدارة"
-          className="fixed sm:absolute inset-x-3 sm:inset-x-auto sm:end-0 top-18 sm:top-12 z-50 sm:w-96 max-h-[75dvh] flex flex-col rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] shadow-2xl overflow-hidden"
+          className="fixed sm:absolute inset-x-3 sm:inset-x-auto sm:end-0 top-20 sm:top-13 z-50 sm:w-96 max-h-[75dvh] flex flex-col rounded-[26px] glass-strong overflow-hidden"
         >
-          <div className="px-4 py-3 border-b border-slate-200 dark:border-[#243447] flex items-center justify-between gap-2">
+          <div className="px-4 py-3 border-b border-[var(--glass-border)] flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <BellRing className="w-4 h-4 text-[#10B981]" />
-              <span className="font-black text-sm text-slate-900 dark:text-white">إشعارات الإدارة</span>
+              <BellRing className="w-4 h-4 text-[var(--accent)]" />
+              <span className="font-bold text-sm text-[var(--text-main)]">الإشعارات</span>
             </div>
             <div className="flex items-center gap-1">
               <button
@@ -214,7 +216,7 @@ export function NotificationsInbox({
                 onClick={markAllRead}
                 title="تحديد الكل كمقروء"
                 aria-label="تحديد الكل كمقروء"
-                className="min-w-8 min-h-8 flex items-center justify-center rounded-lg text-slate-500 hover:text-[#10B981] hover:bg-slate-100 dark:hover:bg-[#1B2836] cursor-pointer"
+                className="min-w-8 min-h-8 flex items-center justify-center rounded-full text-[var(--text-muted)] hover:text-[var(--accent)] hover:bg-[var(--accent-soft)] cursor-pointer"
               >
                 <CheckCheck className="w-4 h-4" />
               </button>
@@ -222,38 +224,55 @@ export function NotificationsInbox({
                 type="button"
                 onClick={() => setOpen(false)}
                 aria-label="إغلاق الإشعارات"
-                className="min-w-8 min-h-8 flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-[#1B2836] cursor-pointer"
+                className="min-w-8 min-h-8 flex items-center justify-center rounded-full text-[var(--text-muted)] hover:bg-[var(--accent-soft)] cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
           </div>
 
-          {showEnablePushBtn ? (
-            <div className="px-4 py-2.5 bg-[#06B6D4]/10 border-b border-[#06B6D4]/20 flex items-center justify-between gap-2">
-              <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
-                فعّل إشعارات الخلفية لتصلك الرسائل حتى عند إغلاق الموقع
-              </span>
-              <button
-                type="button"
-                disabled={enablingPush}
-                onClick={() => void handleEnablePush()}
-                className="shrink-0 px-3 py-1.5 rounded-lg bg-[#10B981] hover:bg-[#059669] text-white text-[11px] font-bold disabled:opacity-50 cursor-pointer"
-              >
-                {enablingPush ? 'جارٍ التفعيل...' : 'تفعيل'}
-              </button>
+          {(showEnablePushBtn || onOpenInstallGuide) ? (
+            <div className="px-4 py-3 bg-[var(--accent-soft)] border-b border-[var(--glass-border)] space-y-2">
+              {showEnablePushBtn ? (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold text-[var(--text-main)]">
+                    فعّل إشعارات الخلفية لتصلك التنبيهات فوراً
+                  </span>
+                  <button
+                    type="button"
+                    disabled={enablingPush}
+                    onClick={() => void handleEnablePush()}
+                    className="shrink-0 px-3 py-1.5 rounded-full accent-btn text-[11px] font-bold disabled:opacity-50 cursor-pointer"
+                  >
+                    {enablingPush ? 'جارٍ التفعيل...' : 'تفعيل'}
+                  </button>
+                </div>
+              ) : null}
+              {onOpenInstallGuide ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpen(false);
+                    onOpenInstallGuide();
+                  }}
+                  className="w-full py-2 px-3 rounded-full glass-pill-btn text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5 text-[var(--accent)]" />
+                  <span>تثبيت التطبيق وإعدادات الإشعارات</span>
+                </button>
+              ) : null}
             </div>
           ) : null}
 
-          <div className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-[#243447]">
+          <div className="flex-1 overflow-y-auto divide-y divide-[var(--glass-border)]">
             {isFetching && messages.length === 0 ? (
-              <div className="p-6 text-center text-xs text-slate-500 dark:text-slate-400">
+              <div className="p-6 text-center text-xs text-[var(--text-muted)]">
                 جارٍ تحميل الإشعارات...
               </div>
             ) : messages.length === 0 ? (
               <div className="p-8 text-center space-y-2">
-                <Bell className="w-8 h-8 mx-auto text-slate-300 dark:text-slate-600" />
-                <p className="text-xs font-bold text-slate-500 dark:text-slate-400">
+                <Bell className="w-8 h-8 mx-auto text-[var(--text-subtle)]" />
+                <p className="text-xs font-medium text-[var(--text-muted)]">
                   لا توجد إشعارات جديدة من إدارة المنصة.
                 </p>
               </div>
@@ -261,16 +280,16 @@ export function NotificationsInbox({
               messages.map((m) => {
                 const href = safeHref(m.url);
                 return (
-                  <div key={m.id} className="p-4 space-y-1.5 hover:bg-slate-50/70 dark:hover:bg-[#1B2836]/60">
+                  <div key={m.id} className="p-4 space-y-1.5 hover:bg-[var(--glass-bg-soft)] transition">
                     <div className="flex items-start justify-between gap-2">
-                      <div className="font-bold text-xs text-slate-900 dark:text-white leading-snug">
+                      <div className="font-bold text-xs text-[var(--text-main)] leading-snug">
                         {m.title}
                       </div>
-                      <span className="shrink-0 text-[10px] text-slate-500 dark:text-slate-400">
+                      <span className="shrink-0 text-[10px] text-[var(--text-subtle)] tabular-nums">
                         {formatArabicDate(m.createdAt)}
                       </span>
                     </div>
-                    <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed whitespace-pre-line">
+                    <p className="text-xs text-[var(--text-muted)] leading-relaxed whitespace-pre-line">
                       {m.body}
                     </p>
                     {href ? (
@@ -278,7 +297,7 @@ export function NotificationsInbox({
                         href={href}
                         target={href.startsWith('https://') ? '_blank' : undefined}
                         rel={href.startsWith('https://') ? 'noopener noreferrer' : undefined}
-                        className="inline-flex items-center gap-1 text-[11px] font-bold text-[#10B981] hover:underline pt-0.5"
+                        className="inline-flex items-center gap-1 text-[11px] font-bold text-[var(--accent)] hover:underline pt-0.5"
                       >
                         <span>فتح الرابط</span>
                         <ExternalLink className="w-3 h-3" />
