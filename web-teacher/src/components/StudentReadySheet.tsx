@@ -34,7 +34,7 @@ export function StudentReadySheet({
       >
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-6 h-6 text-[#10B981] shrink-0" />
+            <CheckCircle2 className="w-6 h-6 text-[var(--accent)] shrink-0" />
             <div>
               <h3 className="font-black text-base">تم إنشاء حساب الطالب</h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">{student.fullName}</p>
@@ -77,7 +77,7 @@ export function StudentReadySheet({
               <Download className="w-4 h-4" />
               <span>بطاقة QR</span>
             </button>
-            <button type="button" onClick={onCopyLink} className={`${btn} bg-[#06B6D4]/15 text-[#0891B2] dark:text-[#22D3EE]`}>
+            <button type="button" onClick={onCopyLink} className={`${btn} bg-[var(--accent)]/15 text-[var(--accent)]`}>
               <Link2 className="w-4 h-4" />
               <span>نسخ الرابط</span>
             </button>
@@ -85,7 +85,7 @@ export function StudentReadySheet({
         </div>
 
         <div className="flex gap-2 pt-1">
-          <button type="button" onClick={onAddAnother} className={`${btn} flex-1 border border-[#10B981] text-[#059669] dark:text-[#34D399]`}>
+          <button type="button" onClick={onAddAnother} className={`${btn} flex-1 border border-[var(--accent-border)] text-[var(--accent)] dark:text-[var(--accent)]`}>
             <UserPlus className="w-4 h-4" />
             <span>إضافة طالب آخر</span>
           </button>

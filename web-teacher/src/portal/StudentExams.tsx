@@ -19,7 +19,7 @@ function statusText(e: StudentExamItem): { text: string; cls: string } {
   if (e.status === 'submitted') {
     const r = e.result;
     const t = r?.pendingManualGrading ? 'تم التسليم — بانتظار المراجعة' : r?.resultHidden ? 'تم التسليم — النتيجة لم تُعلن بعد' : r?.score != null ? `تم التسليم: ${r.score} / ${r.maxScore}` : 'تم التسليم';
-    return { text: t, cls: 'bg-[#10B981]/15 text-[#047857] dark:text-[#34D399]' };
+    return { text: t, cls: 'bg-[var(--accent)]/15 text-[var(--accent)]' };
   }
   if (e.status === 'in_progress') return { text: 'قيد الحل — يمكنك المتابعة', cls: 'bg-sky-500/15 text-sky-600 dark:text-sky-300' };
   if (e.window === 'not_started') return { text: 'لم يبدأ بعد', cls: 'bg-slate-200 dark:bg-[var(--glass-bg)]' };
@@ -78,7 +78,7 @@ export function StudentExams({ card }: { card: PortalCard }) {
   };
 
   const input =
-    'w-full px-4 py-3 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-base sm:text-sm outline-none focus:border-[#10B981]';
+    'w-full px-4 py-3 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-base sm:text-sm outline-none focus:border-[var(--accent-border)]';
 
   if (running && identity) {
     return (
@@ -96,14 +96,14 @@ export function StudentExams({ card }: { card: PortalCard }) {
   return (
     <section className={`${cardCls} space-y-3`}>
       <h3 className="font-black text-sm flex items-center gap-2">
-        <FileText className="w-4 h-4 text-[#10B981]" /> الامتحانات الأونلاين
+        <FileText className="w-4 h-4 text-[var(--accent)]" /> الامتحانات الأونلاين
       </h3>
 
       {stage === 'closed' ? (
         <button
           type="button"
           onClick={() => setStage('gate')}
-          className="w-full min-h-11 rounded-xl bg-[#10B981]/10 text-[#047857] dark:text-[#34D399] font-bold text-sm cursor-pointer"
+          className="w-full min-h-11 rounded-xl bg-[var(--accent)]/10 text-[var(--accent)] font-bold text-sm cursor-pointer"
         >
           عرض الامتحانات المتاحة
         </button>
@@ -117,7 +117,7 @@ export function StudentExams({ card }: { card: PortalCard }) {
           <input dir="ltr" className={`${input} text-left`} value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} aria-label="كود الطالب" autoComplete="off" />
           <input dir="ltr" type="tel" inputMode="tel" className={`${input} text-left`} value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="01XXXXXXXXX" aria-label="رقم الهاتف" autoComplete="tel" />
           {error ? <div className="p-3 rounded-xl bg-red-50 dark:bg-[#3D161E] text-red-700 dark:text-red-200 text-xs">{error}</div> : null}
-          <button disabled={busy} className="w-full min-h-11 rounded-xl bg-[#10B981] text-white font-black text-sm cursor-pointer disabled:opacity-60 flex items-center justify-center gap-2">
+          <button disabled={busy} className="w-full min-h-11 rounded-xl accent-btn font-black text-sm cursor-pointer disabled:opacity-60 flex items-center justify-center gap-2">
             {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : null} متابعة
           </button>
         </form>
@@ -143,7 +143,7 @@ export function StudentExams({ card }: { card: PortalCard }) {
                     {when(e.endsAt) ? ` · حتى ${when(e.endsAt)}` : ''}
                   </div>
                   {canOpen ? (
-                    <button type="button" onClick={() => setIntro(e)} className="min-h-11 px-4 rounded-xl bg-[#10B981] text-white font-black text-sm cursor-pointer">
+                    <button type="button" onClick={() => setIntro(e)} className="min-h-11 px-4 rounded-xl accent-btn font-black text-sm cursor-pointer">
                       {e.status === 'in_progress' ? 'متابعة الامتحان' : 'بدء الامتحان'}
                     </button>
                   ) : null}
@@ -158,14 +158,14 @@ export function StudentExams({ card }: { card: PortalCard }) {
         <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" dir="rtl" role="dialog" aria-modal="true" aria-label="قبل بدء الامتحان">
           <div className="w-full max-w-md bg-[var(--glass-bg)] backdrop-blur-xl rounded-3xl p-5 space-y-3 max-h-[90vh] overflow-y-auto">
             <h4 className="font-black flex items-center gap-2">
-              <ShieldCheck className="w-5 h-5 text-[#10B981]" /> {intro.title}
+              <ShieldCheck className="w-5 h-5 text-[var(--accent)]" /> {intro.title}
             </h4>
             <div className="grid grid-cols-2 gap-2 text-center text-xs">
               <div className="rounded-xl bg-[var(--glass-bg-soft)] p-3">
-                <div className="font-black text-lg text-[#10B981]">{intro.durationMinutes}</div>دقيقة
+                <div className="font-black text-lg text-[var(--accent)]">{intro.durationMinutes}</div>دقيقة
               </div>
               <div className="rounded-xl bg-[var(--glass-bg-soft)] p-3">
-                <div className="font-black text-lg text-[#10B981]">{intro.questionCount}</div>سؤال
+                <div className="font-black text-lg text-[var(--accent)]">{intro.questionCount}</div>سؤال
               </div>
             </div>
             {intro.antiCheatEnabled ? (
@@ -183,7 +183,7 @@ export function StudentExams({ card }: { card: PortalCard }) {
             )}
             {error ? <div className="p-3 rounded-xl bg-red-50 dark:bg-[#3D161E] text-red-700 dark:text-red-200 text-xs">{error}</div> : null}
             <div className="flex gap-2">
-              <button type="button" disabled={busy} onClick={() => void begin(intro)} className="flex-1 min-h-11 rounded-xl bg-[#10B981] text-white font-black text-sm cursor-pointer disabled:opacity-60 flex items-center justify-center gap-2">
+              <button type="button" disabled={busy} onClick={() => void begin(intro)} className="flex-1 min-h-11 rounded-xl accent-btn font-black text-sm cursor-pointer disabled:opacity-60 flex items-center justify-center gap-2">
                 {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : null} أوافق وابدأ
               </button>
               <button type="button" onClick={() => { setIntro(null); setError(''); }} className="px-4 min-h-11 rounded-xl bg-[var(--glass-bg-soft)] text-sm font-bold cursor-pointer">

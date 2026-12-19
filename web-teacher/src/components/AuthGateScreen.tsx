@@ -197,7 +197,7 @@ export function AuthGateScreen({
                       setMode('signup');
                       clearFeedback();
                     }}
-                    className="px-3.5 py-2 rounded-xl bg-[#10B981] hover:bg-[#059669] text-white text-xs font-bold cursor-pointer"
+                    className="px-3.5 py-2 rounded-xl accent-btn text-xs font-bold cursor-pointer"
                   >
                     استكمال كمعلم (حساب مجاني)
                   </button>
@@ -228,7 +228,7 @@ export function AuthGateScreen({
             {activeBanner.text}
           </div>
         ) : activeBanner?.kind === 'ok' ? (
-          <div className="mt-4 p-3 rounded-xl bg-emerald-50 dark:bg-[#0B352A] text-emerald-700 dark:text-emerald-300 text-xs font-bold">
+          <div className="mt-4 p-3 rounded-xl bg-emerald-50 dark:bg-[var(--accent-soft)] text-emerald-700 dark:text-emerald-300 text-xs font-bold">
             {activeBanner.text}
           </div>
         ) : null}

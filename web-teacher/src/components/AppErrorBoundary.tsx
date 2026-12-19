@@ -50,7 +50,7 @@ export class AppErrorBoundary extends Component<{ children: ReactNode }, State> 
           <button
             type="button"
             onClick={() => window.location.reload()}
-            className="w-full min-h-11 py-2.5 px-5 rounded-2xl bg-[#10B981] hover:bg-[#059669] text-white text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
+            className="w-full min-h-11 py-2.5 px-5 rounded-2xl accent-btn text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
           >
             <RotateCw className="w-4 h-4" />
             <span>إعادة التحميل</span>

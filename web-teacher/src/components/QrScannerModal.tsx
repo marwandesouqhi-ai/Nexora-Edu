@@ -109,7 +109,7 @@ export function QrScannerModal({
       <div className="w-full max-w-md glass-card rounded-3xl overflow-hidden shadow-2xl">
         <div className="flex items-center justify-between px-5 py-4 border-b border-[var(--glass-border)]">
           <div className="flex items-center gap-2 font-bold text-slate-900 dark:text-white">
-            <Camera className="w-5 h-5 text-[#10B981]" />
+            <Camera className="w-5 h-5 text-[var(--accent)]" />
             <span>ماسح QR للحضور والانصراف</span>
           </div>
           <button
@@ -131,7 +131,7 @@ export function QrScannerModal({
             <div
               className={`p-3 rounded-xl text-xs font-bold flex items-center gap-2 ${
                 statusMsg.type === 'ok'
-                  ? 'bg-emerald-50 dark:bg-[#0B352A] text-emerald-700 dark:text-emerald-300'
+                  ? 'bg-emerald-50 dark:bg-[var(--accent-soft)] text-emerald-700 dark:text-emerald-300'
                   : 'bg-red-50 dark:bg-[#3D161E] text-red-700 dark:text-red-300'
               }`}
             >
@@ -155,7 +155,7 @@ export function QrScannerModal({
             <button
               onClick={() => handleDecoded(manualInput)}
               disabled={!manualInput.trim() || busy}
-              className="px-4 py-2 rounded-xl bg-[#10B981] text-white text-xs font-bold disabled:opacity-50"
+              className="px-4 py-2 rounded-xl accent-btn text-xs font-bold disabled:opacity-50"
             >
               تحقق
             </button>

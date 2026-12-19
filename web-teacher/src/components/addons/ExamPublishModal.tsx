@@ -24,7 +24,7 @@ function attemptState(a: ExamAttempt): { text: string; cls: string } {
   if (a.status === 'in_progress') return { text: 'قيد الحل', cls: 'bg-sky-500/15 text-sky-600 dark:text-sky-300' };
   if (a.submitReason === 'auto_violations') return { text: 'تسليم تلقائي بسبب المخالفات', cls: 'bg-red-500/15 text-red-600 dark:text-red-300' };
   if (a.submitReason === 'auto_timeout') return { text: 'تسليم تلقائي بسبب الوقت', cls: 'bg-amber-500/15 text-amber-600 dark:text-amber-300' };
-  return { text: 'مكتمل', cls: 'bg-[#10B981]/15 text-[#047857] dark:text-[#34D399]' };
+  return { text: 'مكتمل', cls: 'bg-[var(--accent)]/15 text-[var(--accent)]' };
 }
 
 /** Publish / stop an online exam, tune anti-cheat options, and review every student's attempt. */
@@ -132,7 +132,7 @@ export function ExamPublishModal({
   return (
     <AddonModal title={`نشر الامتحان: ${exam.title}`} onClose={onClose} wide>
       <div className="flex items-center gap-2 text-xs font-bold">
-        <span className={`px-3 py-1 rounded-full ${published ? 'bg-[#10B981]/15 text-[#047857] dark:text-[#34D399]' : 'bg-slate-200 dark:bg-[var(--glass-bg)]'}`}>
+        <span className={`px-3 py-1 rounded-full ${published ? 'bg-[var(--accent)]/15 text-[var(--accent)]' : 'bg-slate-200 dark:bg-[var(--glass-bg)]'}`}>
           {published ? 'منشور للطلاب' : 'غير منشور'}
         </span>
         {exam.group ? <span className="text-slate-500">المجموعة: {exam.group}</span> : <span className="text-slate-500">كل المجموعات</span>}

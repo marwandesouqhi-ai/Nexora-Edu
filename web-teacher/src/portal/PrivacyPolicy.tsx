@@ -147,7 +147,7 @@ export function PrivacyPolicy() {
       <header className="sticky top-0 z-10 bg-white/90 dark:bg-[var(--glass-bg)]/90 backdrop-blur border-b border-[var(--glass-border)]">
         <div className="max-w-3xl mx-auto px-4 h-14 flex items-center gap-3">
           <img src="/icon-192.png" alt="NexoraEDU" className="w-8 h-8 rounded-lg" />
-          <span className="font-black text-[#10B981]">NexoraEDU</span>
+          <span className="font-black text-[var(--accent)]">NexoraEDU</span>
           <div className="flex-1" />
           <button onClick={switchLang} className="px-3 py-1.5 rounded-lg border border-[var(--glass-border)] text-xs font-bold flex items-center gap-1.5">
             <Languages className="w-4 h-4" /> {lang === 'ar' ? 'English' : 'العربية'}
@@ -159,7 +159,7 @@ export function PrivacyPolicy() {
       </header>
 
       <main className="max-w-3xl mx-auto px-4 py-8 space-y-6">
-        <div className="rounded-3xl p-6 text-white bg-gradient-to-br from-[#10B981] to-[#06B6D4] space-y-2">
+        <div className="rounded-3xl p-6 text-white bg-gradient-to-br from-[var(--accent-from)] to-[var(--accent-to)] space-y-2">
           <ShieldCheck className="w-8 h-8" />
           <h1 className="text-2xl font-black">{t.title}</h1>
           <p className="text-sm text-white/90 leading-relaxed">{t.intro}</p>
@@ -168,7 +168,7 @@ export function PrivacyPolicy() {
 
         {t.sections.map((s) => (
           <section key={s.h} className="p-5 rounded-2xl glass-card space-y-2">
-            <h2 className="font-black text-base text-[#059669] dark:text-[#10B981]">{s.h}</h2>
+            <h2 className="font-black text-base text-[var(--accent)] dark:text-[var(--accent)]">{s.h}</h2>
             {s.p?.map((x) => (
               <p key={x} className="text-sm leading-7 text-slate-700 dark:text-slate-300">{x}</p>
             ))}
@@ -181,7 +181,7 @@ export function PrivacyPolicy() {
         ))}
 
         <div className="text-center pb-6">
-          <a href="/" className="text-xs font-bold text-[#06B6D4] hover:underline">{t.back}</a>
+          <a href="/" className="text-xs font-bold text-[var(--accent)] hover:underline">{t.back}</a>
         </div>
       </main>
     </div>

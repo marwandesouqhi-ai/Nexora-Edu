@@ -5,7 +5,7 @@ import { DailyLimitError } from '../lib/dailyLimits';
 import { userMessage } from '../lib/userMessage';
 
 const fieldCls =
-  'w-full px-3.5 py-2.5 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-base sm:text-sm outline-none focus:border-[#10B981] focus-visible:ring-2 focus-visible:ring-[#10B981]/50';
+  'w-full px-3.5 py-2.5 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-base sm:text-sm outline-none focus:border-[var(--accent-border)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50';
 
 export function StudentFormModal({
   initialStudent,
@@ -88,7 +88,7 @@ export function StudentFormModal({
             <h3 className="font-black text-base">
               {initialStudent ? 'تعديل بيانات الطالب' : 'إضافة طالب جديد'}
             </h3>
-            <p className="text-[11px] text-[#10B981] dark:text-[#34D399]">
+            <p className="text-[11px] text-[var(--accent)]">
               {initialStudent
                 ? `كود الطالب: ${initialStudent.joinCode}`
                 : 'توليد تلقائي لأكواد الطالب وولي الأمر + بطاقة QR + تشفير AES-256'}
@@ -98,7 +98,7 @@ export function StudentFormModal({
             type="button"
             onClick={onClose}
             aria-label="إغلاق النافذة"
-            className="min-w-10 min-h-10 flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:bg-[var(--glass-bg-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 cursor-pointer"
+            className="min-w-10 min-h-10 flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:bg-[var(--glass-bg-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50 cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -185,7 +185,7 @@ export function StudentFormModal({
           <button
             type="submit"
             disabled={busy}
-            className="w-full min-h-11 py-3 rounded-xl bg-[#10B981] hover:bg-[#059669] text-white font-bold text-sm flex items-center justify-center gap-2 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 cursor-pointer"
+            className="w-full min-h-11 py-3 rounded-xl accent-btn font-bold text-sm flex items-center justify-center gap-2 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50 cursor-pointer"
           >
             <CheckCircle2 className="w-4 h-4" />
             <span>{busy ? 'جارٍ الحفظ...' : initialStudent ? 'حفظ التعديلات' : 'حفظ وإضافة الطالب'}</span>
@@ -261,7 +261,7 @@ export function PaymentModal({
             type="button"
             onClick={onClose}
             aria-label="إغلاق النافذة"
-            className="min-w-10 min-h-10 flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:bg-[var(--glass-bg-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 cursor-pointer"
+            className="min-w-10 min-h-10 flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:bg-[var(--glass-bg-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50 cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -304,7 +304,7 @@ export function PaymentModal({
           <button
             type="submit"
             disabled={busy}
-            className="w-full min-h-11 py-3 rounded-xl bg-[#10B981] hover:bg-[#059669] text-white font-bold text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 cursor-pointer"
+            className="w-full min-h-11 py-3 rounded-xl accent-btn font-bold text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50 cursor-pointer"
           >
             {busy ? 'جارٍ الحفظ...' : 'تأكيد وحفظ الدفع'}
           </button>
@@ -360,7 +360,7 @@ export function ConfirmDialog({
             disabled={busy}
             onClick={onClose}
             aria-label="إغلاق النافذة"
-            className="min-w-10 min-h-10 flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:bg-[var(--glass-bg-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 cursor-pointer"
+            className="min-w-10 min-h-10 flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:bg-[var(--glass-bg-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50 cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -371,7 +371,7 @@ export function ConfirmDialog({
             type="button"
             disabled={busy}
             onClick={onClose}
-            className="min-h-10 px-4 py-2 rounded-xl border border-[var(--glass-border)] text-xs font-bold text-slate-700 dark:text-slate-200 hover:border-[#10B981] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 cursor-pointer"
+            className="min-h-10 px-4 py-2 rounded-xl border border-[var(--glass-border)] text-xs font-bold text-slate-700 dark:text-slate-200 hover:border-[var(--accent-border)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50 cursor-pointer"
           >
             {cancelLabel}
           </button>
@@ -379,10 +379,10 @@ export function ConfirmDialog({
             type="button"
             disabled={busy}
             onClick={() => void onConfirm()}
-            className={`min-h-10 px-4 py-2 rounded-xl text-white text-xs font-bold disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 cursor-pointer ${
+            className={`min-h-10 px-4 py-2 rounded-xl text-white text-xs font-bold disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50 cursor-pointer ${
               tone === 'danger'
                 ? 'bg-red-600 hover:bg-red-700'
-                : 'bg-[#10B981] hover:bg-[#059669]'
+                : 'bg-[var(--accent)] hover:bg-[var(--accent)]'
             }`}
           >
             {busy ? 'جارٍ التنفيذ...' : confirmLabel}

@@ -157,7 +157,7 @@ export function ParentDailyDigestModal({
           ['تم الإرسال اليوم', sentToday],
         ].map(([label, n]) => (
           <div key={label as string} className="rounded-xl bg-[var(--glass-bg-soft)] p-2.5">
-            <div className="font-black text-lg text-[#10B981]">{n}</div>
+            <div className="font-black text-lg text-[var(--accent)]">{n}</div>
             <div className="text-slate-500 dark:text-slate-400">{label}</div>
           </div>
         ))}
@@ -176,9 +176,9 @@ export function ParentDailyDigestModal({
                 <div className="text-[11px] text-slate-500 dark:text-slate-400">{s.groupName}</div>
               </div>
               <div className="flex flex-wrap gap-1.5 text-[11px] font-bold">
-                <span className="px-2 py-0.5 rounded-full bg-[#06B6D4]/10 text-[#0891B2] dark:text-[#22D3EE]">{digestAttendanceLabel(attendance)}</span>
+                <span className="px-2 py-0.5 rounded-full bg-[var(--accent)]/10 text-[var(--accent)]">{digestAttendanceLabel(attendance)}</span>
                 {exams.length ? (
-                  <span className="px-2 py-0.5 rounded-full bg-[#10B981]/10 text-[#047857] dark:text-[#34D399]">
+                  <span className="px-2 py-0.5 rounded-full bg-[var(--accent)]/10 text-[var(--accent)]">
                     {exams.map((e) => `${e.score}/${e.maxScore}`).join(' · ')}
                   </span>
                 ) : null}

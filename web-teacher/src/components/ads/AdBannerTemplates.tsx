@@ -201,16 +201,16 @@ const THEME_STYLES: Record<
   { bg: string; badge: string; cta: string; iconBg: string }
 > = {
   emerald: {
-    bg: 'bg-gradient-to-l from-[#0D1318] via-[#0B2922] to-[#0D1318] border-[#10B981]/40',
-    badge: 'bg-[#10B981]/20 text-[#34D399] border border-[#10B981]/30',
-    cta: 'bg-[#10B981] hover:bg-[#059669] text-white',
-    iconBg: 'bg-[#10B981]/20 text-[#34D399] border border-[#10B981]/30',
+    bg: 'bg-gradient-to-l from-[#0D1318] via-[#0B2922] to-[#0D1318] border-[var(--accent-border)]/40',
+    badge: 'bg-[var(--accent)]/20 text-[#34D399] border border-[var(--accent-border)]/30',
+    cta: 'accent-btn',
+    iconBg: 'bg-[var(--accent)]/20 text-[#34D399] border border-[var(--accent-border)]/30',
   },
   cyan: {
-    bg: 'bg-gradient-to-l from-[#0D1318] via-[#0A2936] to-[#0D1318] border-[#06B6D4]/40',
-    badge: 'bg-[#06B6D4]/20 text-[#22D3EE] border border-[#06B6D4]/30',
-    cta: 'bg-[#06B6D4] hover:bg-[#0891B2] text-white',
-    iconBg: 'bg-[#06B6D4]/20 text-[#22D3EE] border border-[#06B6D4]/30',
+    bg: 'bg-gradient-to-l from-[#0D1318] via-[#0A2936] to-[#0D1318] border-[var(--accent-border)]/40',
+    badge: 'bg-[var(--accent)]/20 text-[#22D3EE] border border-[var(--accent-border)]/30',
+    cta: 'bg-[var(--accent)] hover:bg-[#0891B2] text-white',
+    iconBg: 'bg-[var(--accent)]/20 text-[#22D3EE] border border-[var(--accent-border)]/30',
   },
   amber: {
     bg: 'bg-gradient-to-l from-[#0D1318] via-[#2C1E0B] to-[#0D1318] border-amber-500/40',
@@ -219,10 +219,10 @@ const THEME_STYLES: Record<
     iconBg: 'bg-amber-500/20 text-amber-300 border border-amber-500/30',
   },
   gradient: {
-    bg: 'bg-gradient-to-l from-[#0D1318] via-[#0B2E2B] to-[#0A2838] border-[#10B981]/50',
-    badge: 'bg-gradient-to-l from-[#10B981]/25 to-[#06B6D4]/25 text-[#2DD4BF] border border-[#10B981]/35',
-    cta: 'bg-gradient-to-l from-[#10B981] to-[#06B6D4] hover:opacity-95 text-white',
-    iconBg: 'bg-gradient-to-br from-[#10B981]/25 to-[#06B6D4]/25 text-[#2DD4BF] border border-[#10B981]/35',
+    bg: 'bg-gradient-to-l from-[#0D1318] via-[#0B2E2B] to-[#0A2838] border-[var(--accent-border)]/50',
+    badge: 'bg-gradient-to-l from-[var(--accent-from)]/25 to-[var(--accent-to)]/25 text-[#2DD4BF] border border-[var(--accent-border)]/35',
+    cta: 'bg-gradient-to-l from-[var(--accent-from)] to-[var(--accent-to)] hover:opacity-95 text-white',
+    iconBg: 'bg-gradient-to-br from-[var(--accent-from)]/25 to-[var(--accent-to)]/25 text-[#2DD4BF] border border-[var(--accent-border)]/35',
   },
 };
 
@@ -297,7 +297,7 @@ export function AdBannerVisual({
                 {ad.headline}
               </div>
             </div>
-            <span className="w-full @md:w-auto justify-center shrink-0 min-h-[36px] px-3.5 py-1.5 rounded-xl bg-[#10B981] text-white text-xs font-black inline-flex items-center gap-1.5 shadow-sm">
+            <span className="w-full @md:w-auto justify-center shrink-0 min-h-[36px] px-3.5 py-1.5 rounded-xl accent-btn text-xs font-black inline-flex items-center gap-1.5 shadow-sm">
               <span>{ad.ctaText}</span>
               <ExternalLink className="w-3.5 h-3.5 shrink-0" />
             </span>
@@ -333,8 +333,8 @@ export function AdBannerVisual({
         className={`relative w-full overflow-hidden rounded-2xl border ${theme.bg} p-3.5 @md:p-5 shadow-md isolate [transform:translateZ(0)]`}
       >
         {/* Decorative subtle vector glow */}
-        <div className="pointer-events-none absolute -end-10 -top-10 w-36 h-36 rounded-full bg-[#10B981]/15 blur-2xl" />
-        <div className="pointer-events-none absolute -start-8 -bottom-10 w-32 h-32 rounded-full bg-[#06B6D4]/15 blur-2xl" />
+        <div className="pointer-events-none absolute -end-10 -top-10 w-36 h-36 rounded-full bg-[var(--accent)]/15 blur-2xl" />
+        <div className="pointer-events-none absolute -start-8 -bottom-10 w-32 h-32 rounded-full bg-[var(--accent)]/15 blur-2xl" />
 
         <div className="relative flex flex-col @md:flex-row @md:items-center justify-between gap-3 @md:gap-4 min-w-0">
           <div className="flex items-start @md:items-center gap-3 @md:gap-3.5 min-w-0 flex-1">

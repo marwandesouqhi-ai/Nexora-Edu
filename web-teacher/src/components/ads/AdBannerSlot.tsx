@@ -108,11 +108,11 @@ export function AdBannerSlot({
                 aria-label={`إعلان ${i + 1}`}
                 aria-current={i === index ? 'true' : undefined}
                 onClick={() => setIndex(i)}
-                className="p-1.5 flex items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]"
+                className="p-1.5 flex items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
               >
                 <span
                   className={`h-1.5 rounded-full transition-all ${
-                    i === index ? 'w-4 bg-[#10B981]' : 'w-1.5 bg-slate-300 dark:bg-slate-600'
+                    i === index ? 'w-4 bg-[var(--accent)]' : 'w-1.5 bg-slate-300 dark:bg-slate-600'
                   }`}
                 />
               </button>
@@ -127,7 +127,7 @@ export function AdBannerSlot({
           target="_blank"
           rel="noopener noreferrer"
           onClick={() => void trackAdClick(activeAd.id)}
-          className="block w-full max-w-full min-w-0 text-start rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981] focus-visible:ring-offset-2 dark:focus-visible:ring-offset-[#0D1318]"
+          className="block w-full max-w-full min-w-0 text-start rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 dark:focus-visible:ring-offset-[#0D1318]"
         >
           <AdBannerVisual ad={activeAd} />
         </a>

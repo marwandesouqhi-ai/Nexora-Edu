@@ -57,7 +57,7 @@ const monthName = (k: string) => `${AR_MONTHS[Number(k.split('-')[1]) - 1] ?? k}
 const fmt = (n: number) => n.toLocaleString('ar-EG');
 
 const ATT_LABEL: Record<string, { text: string; cls: string }> = {
-  PRESENT: { text: 'حاضر', cls: 'bg-emerald-100 text-emerald-700 dark:bg-[#0B352A] dark:text-emerald-300' },
+  PRESENT: { text: 'حاضر', cls: 'bg-emerald-100 text-emerald-700 dark:bg-[var(--accent-soft)] dark:text-emerald-300' },
   LATE: { text: 'متأخر', cls: 'bg-amber-100 text-amber-700 dark:bg-[#3B2B0C] dark:text-amber-300' },
   ABSENT: { text: 'غائب', cls: 'bg-red-100 text-red-700 dark:bg-[#3D161E] dark:text-red-300' },
   EXCUSED: { text: 'بعذر', cls: 'bg-sky-100 text-sky-700 dark:bg-[#0E2A3A] dark:text-sky-300' },
@@ -157,7 +157,7 @@ export function StudentPortal() {
         <div className="max-w-2xl mx-auto px-4 h-14 flex items-center gap-3">
           <img src="/icon-192.png" alt="NexoraEDU" className="w-8 h-8 rounded-lg" />
           <div className="flex-1 min-w-0">
-            <div className="font-black text-sm text-[#047857] dark:text-[#34D399] leading-tight">NexoraEDU</div>
+            <div className="font-black text-sm text-[var(--accent)] leading-tight">NexoraEDU</div>
             <div className="text-[10px] text-slate-500 dark:text-slate-400">بوابة الطالب وولي الأمر</div>
           </div>
           {card && !adding ? (
@@ -165,7 +165,7 @@ export function StudentPortal() {
               <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
             </button>
           ) : null}
-          <button onClick={() => setGuideOpen(true)} className="p-2 rounded-lg text-[#06B6D4]" title="تثبيت التطبيق والإشعارات">
+          <button onClick={() => setGuideOpen(true)} className="p-2 rounded-lg text-[var(--accent)]" title="تثبيت التطبيق والإشعارات">
             <HelpCircle className="w-4 h-4" />
           </button>
           <button onClick={toggleDark} className="p-2 rounded-lg text-slate-500" title="تبديل المظهر">
@@ -202,7 +202,7 @@ export function StudentPortal() {
                     onClick={() => open(p.id)}
                     className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-bold border ${
                       p.id === activeId
-                        ? 'bg-[#10B981] border-[#10B981] text-white'
+                        ? 'bg-[var(--accent)] border-[var(--accent-border)] text-white'
                         : 'bg-[var(--glass-bg)] backdrop-blur-xl border-[var(--glass-border)] text-slate-600 dark:text-slate-300'
                     }`}
                   >
@@ -226,11 +226,11 @@ export function StudentPortal() {
           </>
         )}
         <p className="text-center text-[11px] pb-4 flex items-center justify-center gap-3">
-          <button type="button" onClick={() => setGuideOpen(true)} className="text-[#06B6D4] font-bold hover:underline">
+          <button type="button" onClick={() => setGuideOpen(true)} className="text-[var(--accent)] font-bold hover:underline">
             طريقة تثبيت التطبيق والإشعارات
           </button>
           <span className="text-slate-300">•</span>
-          <a href="/privacy" className="text-slate-600 dark:text-slate-400 hover:text-[#10B981] hover:underline">سياسة الخصوصية</a>
+          <a href="/privacy" className="text-slate-600 dark:text-slate-400 hover:text-[var(--accent)] hover:underline">سياسة الخصوصية</a>
         </p>
       </main>
     </div>
@@ -294,12 +294,12 @@ function LoginForm({
   };
 
   const input =
-    'w-full px-4 py-3 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-base sm:text-sm outline-none focus:border-[#10B981] focus-visible:ring-2 focus-visible:ring-[#10B981]/50';
+    'w-full px-4 py-3 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-base sm:text-sm outline-none focus:border-[var(--accent-border)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50';
 
   return (
     <form onSubmit={submit} className={`${cardCls} space-y-4 mt-6`}>
       <div className="text-center space-y-1">
-        <div className="mx-auto w-12 h-12 rounded-2xl bg-[#10B981]/15 text-[#10B981] flex items-center justify-center">
+        <div className="mx-auto w-12 h-12 rounded-2xl bg-[var(--accent)]/15 text-[var(--accent)] flex items-center justify-center">
           <UserRound className="w-6 h-6" />
         </div>
         <h1 className="font-black text-lg">متابعة الطالب</h1>
@@ -336,7 +336,7 @@ function LoginForm({
       <div className="flex gap-2">
         <button
           disabled={busy}
-          className="flex-1 py-3 rounded-xl bg-[#10B981] hover:bg-[#059669] text-white text-sm font-black flex items-center justify-center gap-2 disabled:opacity-60"
+          className="flex-1 py-3 rounded-xl accent-btn text-sm font-black flex items-center justify-center gap-2 disabled:opacity-60"
         >
           {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
           عرض بيانات الطالب
@@ -383,7 +383,7 @@ function AttendanceQr({ card }: { card: PortalCard }) {
       <a
         href={src}
         download={`NexoraEDU_QR_${card.studentCode}.png`}
-        className="w-full max-w-xs py-3 rounded-xl bg-[#10B981] text-white text-sm font-black flex items-center justify-center gap-2"
+        className="w-full max-w-xs py-3 rounded-xl accent-btn text-sm font-black flex items-center justify-center gap-2"
       >
         <Download className="w-4 h-4" /> تحميل الكارت على جهازك
       </a>
@@ -427,7 +427,7 @@ function Dashboard({ card }: { card: PortalCard }) {
   const updated = card.updatedAt?.toDate?.();
 
   const stateUi = {
-    paid: { text: 'مدفوع', cls: 'bg-[#10B981] text-white' },
+    paid: { text: 'مدفوع', cls: 'accent-btn' },
     late: { text: 'متأخر', cls: 'bg-red-500 text-white' },
     due: { text: 'مستحق', cls: 'bg-amber-500 text-white' },
   }[state];
@@ -435,7 +435,7 @@ function Dashboard({ card }: { card: PortalCard }) {
   return (
     <div className="space-y-4">
       {/* Header */}
-      <section className="rounded-2xl p-5 text-white bg-gradient-to-br from-[#10B981] to-[#06B6D4] space-y-3">
+      <section className="rounded-2xl p-5 text-white bg-gradient-to-br from-[var(--accent-from)] to-[var(--accent-to)] space-y-3">
         <div className="flex items-start gap-3">
           <div className="w-12 h-12 rounded-2xl bg-white/20 flex items-center justify-center shrink-0">
             <GraduationCap className="w-6 h-6" />
@@ -473,14 +473,14 @@ function Dashboard({ card }: { card: PortalCard }) {
       <section className={`${cardCls} space-y-3`}>
         <div className="flex items-center justify-between">
           <h3 className="font-black text-sm flex items-center gap-2">
-            <CreditCard className="w-4 h-4 text-[#10B981]" /> حالة الاشتراك
+            <CreditCard className="w-4 h-4 text-[var(--accent)]" /> حالة الاشتراك
           </h3>
           <span className={`px-3 py-1 rounded-full text-xs font-black ${stateUi.cls}`}>{stateUi.text}</span>
         </div>
         <div className="grid grid-cols-2 gap-2">
           <div className="rounded-xl bg-[var(--glass-bg-soft)] px-3 py-3">
             <div className="text-[10px] text-slate-500 dark:text-slate-400">المبلغ المستحق</div>
-            <div className={`text-xl font-black ${totalDue > 0 ? 'text-red-600 dark:text-red-400' : 'text-[#10B981]'}`}>
+            <div className={`text-xl font-black ${totalDue > 0 ? 'text-red-600 dark:text-red-400' : 'text-[var(--accent)]'}`}>
               {fmt(totalDue)} <span className="text-xs font-bold">{currency}</span>
             </div>
           </div>
@@ -512,16 +512,16 @@ function Dashboard({ card }: { card: PortalCard }) {
       <section className={`${cardCls} space-y-3`}>
         <div className="flex items-center justify-between">
           <h3 className="font-black text-sm flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-[#10B981]" /> سجل الحضور
+            <CheckCircle2 className="w-4 h-4 text-[var(--accent)]" /> سجل الحضور
           </h3>
-          {pct !== null ? <span className="text-sm font-black text-[#10B981]">{fmt(pct)}%</span> : null}
+          {pct !== null ? <span className="text-sm font-black text-[var(--accent)]">{fmt(pct)}%</span> : null}
         </div>
         {att.length === 0 ? (
           <p className="text-xs text-slate-500 dark:text-slate-400">لا توجد سجلات حضور بعد.</p>
         ) : (
           <>
             <div className="h-2 rounded-full bg-slate-200 dark:bg-[var(--glass-bg)] overflow-hidden">
-              <div className="h-full bg-[#10B981]" style={{ width: `${pct}%` }} />
+              <div className="h-full bg-[var(--accent)]" style={{ width: `${pct}%` }} />
             </div>
             <div className="text-[11px] text-slate-500 dark:text-slate-400">
               حاضر {fmt(present)} · غائب {fmt(absent)} · بعذر {fmt(excused)} (من {fmt(att.length)} حصة)
@@ -548,7 +548,7 @@ function Dashboard({ card }: { card: PortalCard }) {
       {/* Exams */}
       <section className={`${cardCls} space-y-3`}>
         <h3 className="font-black text-sm flex items-center gap-2">
-          <ClipboardList className="w-4 h-4 text-[#10B981]" /> درجات الامتحانات
+          <ClipboardList className="w-4 h-4 text-[var(--accent)]" /> درجات الامتحانات
         </h3>
         {exams.length === 0 ? (
           <p className="text-xs text-slate-500 dark:text-slate-400">لا توجد درجات مسجلة بعد.</p>
@@ -563,7 +563,7 @@ function Dashboard({ card }: { card: PortalCard }) {
                     <span className="font-black">{fmt(e.score)} / {fmt(e.max)}</span>
                   </div>
                   <div className="mt-1.5 h-1.5 rounded-full bg-slate-200 dark:bg-[var(--glass-bg)] overflow-hidden">
-                    <div className={`h-full ${p >= 50 ? 'bg-[#10B981]' : 'bg-red-500'}`} style={{ width: `${Math.min(100, p)}%` }} />
+                    <div className={`h-full ${p >= 50 ? 'bg-[var(--accent)]' : 'bg-red-500'}`} style={{ width: `${Math.min(100, p)}%` }} />
                   </div>
                   <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-1">{e.date}</div>
                 </div>

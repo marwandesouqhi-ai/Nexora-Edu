@@ -56,7 +56,7 @@ export function StudentImportModal({
         <button type="button" onClick={() => void downloadImportTemplate()} className="w-full py-2.5 rounded-xl border border-[var(--glass-border)] font-bold flex items-center justify-center gap-2">
           <Download className="w-4 h-4" /> ١. حمّل القالب واملأه
         </button>
-        <label className="w-full py-2.5 rounded-xl border border-dashed border-[#10B981] font-bold flex items-center justify-center gap-2 cursor-pointer">
+        <label className="w-full py-2.5 rounded-xl border border-dashed border-[var(--accent-border)] font-bold flex items-center justify-center gap-2 cursor-pointer">
           <Upload className="w-4 h-4" /> ٢. ارفع الملف (.xlsx)
           <input
             type="file"
@@ -76,7 +76,7 @@ export function StudentImportModal({
           </ul>
         ) : null}
         {rows.length ? (
-          <button type="button" onClick={() => void run()} disabled={busy || errors.length > 0} className="w-full py-3 rounded-xl bg-[#10B981] text-white font-black flex items-center justify-center gap-2 disabled:opacity-50">
+          <button type="button" onClick={() => void run()} disabled={busy || errors.length > 0} className="w-full py-3 rounded-xl accent-btn font-black flex items-center justify-center gap-2 disabled:opacity-50">
             {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
             {busy ? `جاري الإضافة ${done} من ${rows.length}` : errors.length ? 'صحّح الأخطاء وارفع الملف من جديد' : `إضافة ${rows.length} طالب`}
           </button>

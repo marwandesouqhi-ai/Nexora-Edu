@@ -209,7 +209,7 @@ export function BubbleSheetExamModal({
                 ['pdf', 'ملف PDF'],
               ] as const
             ).map(([id, label]) => (
-              <button key={id} type="button" onClick={() => setSource(id)} className={`${addonGhostBtn} flex-1 ${source === id ? '!bg-[#10B981] !text-white' : ''}`}>
+              <button key={id} type="button" onClick={() => setSource(id)} className={`${addonGhostBtn} flex-1 ${source === id ? '!bg-[var(--accent)] !text-white' : ''}`}>
                 {label}
               </button>
             ))}
@@ -323,7 +323,7 @@ export function BubbleSheetExamModal({
                       aria-label={`الإجابة الصحيحة للسؤال ${i + 1}: ${v}`}
                       onClick={() => setRow(i, { correct: v })}
                       className={`${r.type === 'mcq' ? 'w-10 h-10 rounded-full' : 'min-w-14 h-10 px-3 rounded-full'} text-sm font-black border-2 cursor-pointer ${
-                        r.correct === v ? 'bg-[#10B981] border-[#10B981] text-white' : 'border-[var(--glass-border)] text-slate-700 dark:text-slate-200'
+                        r.correct === v ? 'bg-[var(--accent)] border-[var(--accent-border)] text-white' : 'border-[var(--glass-border)] text-slate-700 dark:text-slate-200'
                       }`}
                     >
                       {v === 'خطأ' ? 'غلط' : v}

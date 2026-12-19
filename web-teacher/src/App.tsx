@@ -56,14 +56,14 @@ function NotFoundScreen({ path }: { path: string }) {
     <div dir="rtl" className="min-h-screen flex items-center justify-center p-6 bg-[var(--bg-base)]">
       <div className="max-w-md w-full p-8 rounded-3xl glass-card text-center space-y-4 shadow-xl">
         <img src="/icon-192.png" alt={PRODUCT_NAME} className="w-16 h-16 mx-auto rounded-2xl" />
-        <div className="text-4xl font-black text-[#10B981]">404</div>
+        <div className="text-4xl font-black text-[var(--accent)]">404</div>
         <h1 className="font-black text-lg text-slate-900 dark:text-white">الصفحة غير موجودة</h1>
         <p className="text-xs text-slate-500 dark:text-slate-400">
           الرابط الذي فتحته غير متاح. يمكنك العودة إلى الصفحة الرئيسية.
         </p>
         <a
           href="/"
-          className="min-h-11 inline-flex items-center justify-center px-6 py-2.5 rounded-2xl bg-[#10B981] hover:bg-[#059669] text-white text-xs font-bold"
+          className="min-h-11 inline-flex items-center justify-center px-6 py-2.5 rounded-2xl accent-btn text-xs font-bold"
         >
           العودة إلى الصفحة الرئيسية
         </a>
@@ -144,7 +144,7 @@ function PortalRoot() {
     logout,
   } = useAuthPortal();
 
-  const [isDark, toggleDark] = useDarkMode();
+  const [isDark, toggleDark, themeMode, setThemeMode] = useDarkMode();
 
   if (initializing) {
     return <SessionLoadingScreen />;
@@ -208,6 +208,8 @@ function PortalRoot() {
       isOwnerInspecting={false}
       isDark={isDark}
       onToggleDark={toggleDark}
+      themeMode={themeMode}
+      onChangeThemeMode={setThemeMode}
       onLogout={logout}
     />
   );

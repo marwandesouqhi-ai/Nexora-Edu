@@ -176,7 +176,7 @@ export function OnlineExamRunner({
               <ShieldAlert className="w-4 h-4" /> {violations}/{exam.maxViolations}
             </span>
           ) : null}
-          <span className={`font-mono font-black text-lg flex items-center gap-1 ${low ? 'text-red-600' : 'text-[#10B981]'}`} dir="ltr">
+          <span className={`font-mono font-black text-lg flex items-center gap-1 ${low ? 'text-red-600' : 'text-[var(--accent)]'}`} dir="ltr">
             <Clock className="w-4 h-4" /> {clock(remaining)}
           </span>
         </div>
@@ -226,7 +226,7 @@ export function OnlineExamRunner({
             onClick={() => {
               if (window.confirm(`تسليم الامتحان؟ أجبت على ${answered} من ${exam.questions.length}.`)) void finish();
             }}
-            className="w-full min-h-12 rounded-xl bg-[#10B981] text-white font-black text-sm cursor-pointer disabled:opacity-60 flex items-center justify-center gap-2"
+            className="w-full min-h-12 rounded-xl accent-btn font-black text-sm cursor-pointer disabled:opacity-60 flex items-center justify-center gap-2"
           >
             {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
             تسليم الامتحان
@@ -241,7 +241,7 @@ export function OnlineExamRunner({
             <p className="font-bold text-sm">تم إخفاء الأسئلة لأنك خرجت من شاشة الامتحان.</p>
             <button
               type="button"
-              className="w-full min-h-11 rounded-xl bg-[#10B981] text-white font-black text-sm cursor-pointer"
+              className="w-full min-h-11 rounded-xl accent-btn font-black text-sm cursor-pointer"
               onClick={() => {
                 void enterExamFullscreen().then(() => setObscured(!document.hasFocus() || !!document.hidden));
               }}
@@ -272,7 +272,7 @@ function QuestionCard({ q, index, value, onChange }: { q: ExamQuestion; index: n
             <label
               key={o}
               className={`flex items-center gap-3 min-h-11 px-3 rounded-xl border cursor-pointer text-sm ${
-                value === o ? 'border-[#10B981] bg-[#10B981]/10' : 'border-[var(--glass-border)]'
+                value === o ? 'border-[var(--accent-border)] bg-[var(--accent)]/10' : 'border-[var(--glass-border)]'
               }`}
             >
               <input type="radio" className="w-5 h-5 accent-[#10B981]" name={q.id} checked={value === o} onChange={() => onChange(o)} />
@@ -289,7 +289,7 @@ function QuestionCard({ q, index, value, onChange }: { q: ExamQuestion; index: n
               type="button"
               onClick={() => onChange(v)}
               className={`flex-1 min-h-11 rounded-xl border font-bold text-sm cursor-pointer ${
-                value === v ? 'border-[#10B981] bg-[#10B981] text-white' : 'border-[var(--glass-border)]'
+                value === v ? 'border-[var(--accent-border)] accent-btn' : 'border-[var(--glass-border)]'
               }`}
             >
               {v}
@@ -299,7 +299,7 @@ function QuestionCard({ q, index, value, onChange }: { q: ExamQuestion; index: n
       ) : null}
       {q.type === 'short_answer' ? (
         <input
-          className="w-full min-h-11 px-3 rounded-xl border border-[var(--glass-border)] bg-slate-50 dark:bg-[var(--bg-base)] text-sm outline-none focus:border-[#10B981] select-text"
+          className="w-full min-h-11 px-3 rounded-xl border border-[var(--glass-border)] bg-slate-50 dark:bg-[var(--bg-base)] text-sm outline-none focus:border-[var(--accent-border)] select-text"
           style={{ userSelect: 'text' }}
           maxLength={200}
           autoComplete="off"
@@ -311,7 +311,7 @@ function QuestionCard({ q, index, value, onChange }: { q: ExamQuestion; index: n
       ) : null}
       {q.type === 'essay' ? (
         <textarea
-          className="w-full min-h-28 px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-slate-50 dark:bg-[var(--bg-base)] text-sm outline-none focus:border-[#10B981] select-text"
+          className="w-full min-h-28 px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-slate-50 dark:bg-[var(--bg-base)] text-sm outline-none focus:border-[var(--accent-border)] select-text"
           style={{ userSelect: 'text' }}
           maxLength={4000}
           value={value}
@@ -405,12 +405,12 @@ function BubblePanel({
     <div className="rounded-2xl glass-card shadow-lg p-3 space-y-2">
       <div className="flex items-center justify-between text-xs font-black">
         <span>ورقة الإجابة</span>
-        <span className="text-[#10B981]">
+        <span className="text-[var(--accent)]">
           {answered} / {questions.length}
         </span>
       </div>
       <div className="h-1.5 rounded-full bg-slate-100 dark:bg-[var(--glass-bg)] overflow-hidden">
-        <div className="h-full bg-[#10B981] transition-all" style={{ width: `${questions.length ? (answered / questions.length) * 100 : 0}%` }} />
+        <div className="h-full bg-[var(--accent)] transition-all" style={{ width: `${questions.length ? (answered / questions.length) * 100 : 0}%` }} />
       </div>
       <div className="max-h-[40vh] lg:max-h-[calc(100vh-17rem)] overflow-y-auto divide-y divide-[var(--glass-border)]">
         {questions.map((q, i) => (
@@ -428,7 +428,7 @@ function BubblePanel({
                     aria-label={`السؤال ${q.number ?? i + 1}: ${TF_LABEL(v)}`}
                     onClick={() => onPick(q.id, v)}
                     className={`${q.type === 'tf' ? 'min-w-14 px-3' : 'w-11'} h-11 rounded-full border-2 text-sm font-black cursor-pointer ${
-                      on ? 'bg-[#10B981] border-[#10B981] text-white' : 'border-[var(--glass-border)] text-slate-700 dark:text-slate-200'
+                      on ? 'bg-[var(--accent)] border-[var(--accent-border)] text-white' : 'border-[var(--glass-border)] text-slate-700 dark:text-slate-200'
                     }`}
                   >
                     {TF_LABEL(v)}
@@ -444,7 +444,7 @@ function BubblePanel({
         type="button"
         disabled={busy}
         onClick={onSubmit}
-        className="w-full min-h-12 rounded-xl bg-[#10B981] text-white font-black text-sm cursor-pointer disabled:opacity-60 flex items-center justify-center gap-2"
+        className="w-full min-h-12 rounded-xl accent-btn font-black text-sm cursor-pointer disabled:opacity-60 flex items-center justify-center gap-2"
       >
         {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
         تسليم الامتحان
@@ -460,7 +460,7 @@ function ResultScreen({ result, onDone }: { result: ExamResultView; onDone: () =
   return (
     <div dir="rtl" className="fixed inset-0 z-50 overflow-y-auto bg-[var(--bg-base)] p-4">
       <div className="w-full max-w-lg mx-auto my-6 rounded-3xl glass-card p-6 text-center space-y-3">
-        <CheckCircle2 className="w-12 h-12 text-[#10B981] mx-auto" />
+        <CheckCircle2 className="w-12 h-12 text-[var(--accent)] mx-auto" />
         <h2 className="font-black text-lg">{REASON_TEXT[result.submitReason ?? 'manual']}</h2>
         {result.pendingManualGrading ? (
           <p className="text-sm text-slate-600 dark:text-slate-300">فيه أسئلة مقالية، هتظهر درجتك بعد ما المدرس يراجعها.</p>
@@ -469,7 +469,7 @@ function ResultScreen({ result, onDone }: { result: ExamResultView; onDone: () =
             {when ? `هتظهر درجتك بعد إغلاق الامتحان (${when}).` : 'المدرس هيعلن النتيجة لاحقاً.'}
           </p>
         ) : result.score != null ? (
-          <div className="text-3xl font-black text-[#10B981]">
+          <div className="text-3xl font-black text-[var(--accent)]">
             {result.score} <span className="text-base text-slate-500">/ {result.maxScore}</span>
           </div>
         ) : null}
@@ -482,7 +482,7 @@ function ResultScreen({ result, onDone }: { result: ExamResultView; onDone: () =
               <div
                 key={r.id}
                 className={`rounded-xl border p-3 space-y-1 text-xs ${
-                  r.correct === true ? 'border-[#10B981]/50 bg-[#10B981]/5' : r.correct === false ? 'border-red-500/40 bg-red-500/5' : 'border-[var(--glass-border)]'
+                  r.correct === true ? 'border-[var(--accent-border)]/50 bg-[var(--accent)]/5' : r.correct === false ? 'border-red-500/40 bg-red-500/5' : 'border-[var(--glass-border)]'
                 }`}
               >
                 <div className="font-bold text-sm whitespace-pre-wrap">
@@ -493,7 +493,7 @@ function ResultScreen({ result, onDone }: { result: ExamResultView; onDone: () =
                   إجابتك: <b>{r.given ? TF_LABEL(r.given) : '—'}</b>
                 </div>
                 {r.correctAnswer != null && r.correct !== true ? (
-                  <div className="text-[#047857] dark:text-[#34D399]">
+                  <div className="text-[var(--accent)]">
                     الإجابة الصحيحة: <b>{TF_LABEL(r.correctAnswer)}</b>
                   </div>
                 ) : null}
@@ -506,7 +506,7 @@ function ResultScreen({ result, onDone }: { result: ExamResultView; onDone: () =
           </div>
         ) : null}
 
-        <button type="button" onClick={onDone} className="w-full min-h-11 rounded-xl bg-[#10B981] text-white font-black text-sm cursor-pointer">
+        <button type="button" onClick={onDone} className="w-full min-h-11 rounded-xl accent-btn font-black text-sm cursor-pointer">
           رجوع
         </button>
       </div>

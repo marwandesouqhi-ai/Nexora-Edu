@@ -44,8 +44,8 @@ export function AddonModal({
 }
 
 export const addonInput =
-  'w-full min-h-11 px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-slate-50 dark:bg-[var(--bg-base)] text-sm text-slate-900 dark:text-white outline-none focus:border-[#10B981]';
+  'w-full min-h-11 px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-slate-50 dark:bg-[var(--bg-base)] text-sm text-slate-900 dark:text-white outline-none focus:border-[var(--accent-border)]';
 export const addonPrimaryBtn =
-  'min-h-11 px-4 py-2.5 rounded-xl font-bold text-sm bg-[#10B981] text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2';
+  'min-h-11 px-4 py-2.5 rounded-xl font-bold text-sm accent-btn cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2';
 export const addonGhostBtn =
   'min-h-11 px-4 py-2.5 rounded-xl font-bold text-sm bg-[var(--glass-bg-soft)] text-slate-700 dark:text-slate-200 cursor-pointer flex items-center justify-center gap-2';
