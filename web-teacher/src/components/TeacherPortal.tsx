@@ -1016,27 +1016,7 @@ export function TeacherPortal({
   return (
     <div className="h-dvh overflow-hidden flex bg-[var(--bg-base)] text-[var(--text-main)] relative">
       <AmbientBg />
-      {/* Mobile / tablet drawer backdrop */}
-      {drawerOpen ? (
-        <div
-          className="no-print fixed inset-0 z-40 bg-black/50 backdrop-blur-sm lg:hidden"
-          onClick={() => setDrawerOpen(false)}
-          aria-hidden="true"
-        />
-      ) : null}
-
-      {/* Mobile / tablet RTL overlay drawer */}
-      <aside
-        aria-label="القائمة الرئيسية"
-        aria-hidden={!drawerOpen}
-        className={`no-print lg:hidden fixed inset-y-3 start-3 z-50 w-72 max-w-[85vw] rounded-[28px] glass-strong flex flex-col justify-between p-4 overflow-y-auto transition-[transform,visibility] duration-300 ${
-          drawerOpen ? 'translate-x-0 visible' : 'translate-x-[120%] invisible'
-        }`}
-      >
-        {renderSidebarBody(true, true)}
-      </aside>
-
-      {/* Desktop Floating Glass Sidebar */}
+      {/* Desktop Floating Glass Sidebar (laptops/desktops only) */}
       <aside
         aria-label="القائمة الجانبية"
         className={`no-print hidden lg:flex relative z-20 shrink-0 flex-col justify-between m-3 me-0 rounded-[28px] glass-strong p-3.5 overflow-y-auto overflow-x-hidden transition-[width] duration-200 ${
@@ -1061,8 +1041,8 @@ export function TeacherPortal({
           </div>
         ) : null}
 
-        {/* Mobile Floating Glass Top Bar + Desktop Minimal Floating Utility Strip */}
-        <header className="no-print shrink-0 sticky top-0 z-30 pt-3 sm:pt-4 px-3 sm:px-5">
+        {/* Mobile/Tablet Floating Glass Top Navbar + Desktop Utility Strip (scrolls naturally, no sticky overlap) */}
+        <header className="no-print shrink-0 pt-3 sm:pt-4 px-3 sm:px-5">
           {/* Desktop: frameless compact utility corner (no header bar!) */}
           <div className="hidden lg:flex max-w-7xl mx-auto items-center justify-end gap-2">
             <button
@@ -1093,17 +1073,9 @@ export function TeacherPortal({
             ) : null}
           </div>
 
-          {/* Mobile / Tablet: compact top bar with drawer button */}
+          {/* Mobile / Tablet: clean top navbar (no sidebar drawer) */}
           <div className="lg:hidden glass-strong rounded-full px-3 sm:px-4 min-h-14 py-1.5 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 shrink-0 min-w-0">
-              <button
-                type="button"
-                onClick={() => setDrawerOpen(true)}
-                aria-label="فتح القائمة"
-                className="glass-pill-btn w-10 h-10 flex items-center justify-center rounded-full cursor-pointer shrink-0"
-              >
-                <MenuIcon className="w-4 h-4" />
-              </button>
               <button
                 type="button"
                 onClick={() => setTab('dashboard')}
@@ -1134,7 +1106,6 @@ export function TeacherPortal({
                 <Search className="w-4 h-4 text-[var(--accent)]" />
                 <span className="hidden sm:inline font-medium">بحث</span>
               </button>
-              <ThemeSwitch isDark={isDark} onToggle={onToggleDark} compact />
               {!isOwnerInspecting ? (
                 <NotificationsInbox
                   uid={profile.userId}
@@ -1185,7 +1156,7 @@ export function TeacherPortal({
           </div>
         ) : null}
 
-        <main className="max-w-7xl w-full mx-auto px-3 sm:px-5 pt-4 sm:pt-5 pb-28 md:pb-8 space-y-5">
+        <main className="max-w-7xl w-full mx-auto px-3 sm:px-5 pt-4 sm:pt-5 pb-28 lg:pb-8 space-y-5">
           <InstallAndNotifyBanner
             hideInlineBanners
             showTeacherShareButton
@@ -2403,7 +2374,9 @@ export function TeacherPortal({
             announcements: 'الرسائل',
             academics: 'الامتحانات',
             finance: 'الأرباح',
+            myplan: 'الباقة',
             support: 'الدعم',
+            settings: 'الإعدادات',
           };
           const needsMore = visible.length > 5;
           const primary = needsMore ? visible.slice(0, 4) : visible;
@@ -2416,7 +2389,7 @@ export function TeacherPortal({
           return (
             <>
               {moreOpen ? (
-                <div className="no-print md:hidden fixed inset-0 z-40 bg-black/50" onClick={() => setMoreOpen(false)}>
+                <div className="no-print lg:hidden fixed inset-0 z-40 bg-black/50" onClick={() => setMoreOpen(false)}>
                   <div
                     className="absolute bottom-0 inset-x-0 bg-[var(--glass-bg)] backdrop-blur-xl rounded-t-3xl p-5 pb-8 space-y-4 border-t border-[var(--glass-border)]"
                     onClick={(e) => e.stopPropagation()}
@@ -2489,7 +2462,7 @@ export function TeacherPortal({
                 </div>
               ) : null}
 
-              <nav className="no-print md:hidden fixed bottom-3 inset-x-3 z-30 rounded-full glass-strong px-2 py-1.5 flex items-center justify-around gap-1">
+              <nav className="no-print lg:hidden fixed bottom-3 inset-x-3 z-30 rounded-full glass-strong px-2 py-1.5 flex items-center justify-around gap-1">
                 {primary.slice(0, 2).map((item) => {
                   const active = tab === item.id;
                   return (

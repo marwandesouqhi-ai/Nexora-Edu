@@ -44,7 +44,7 @@ const muted = 'text-[var(--text-muted)]';
 const subtle = 'text-[var(--text-subtle)]';
 const WEEKDAYS = ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
 
-const HISTORY_DAYS = 28;
+const HISTORY_DAYS = 14;
 
 function recentKeys(today: string): string[] {
   const base = new Date(`${today}T12:00:00Z`).getTime();
@@ -94,7 +94,7 @@ export function TeacherDashboard({
   const today = todayDateKey();
   const monthKey = currentMonthKey();
   const [mode, setMode] = useState<'days' | 'groups'>('days');
-  const fresh = { staleTime: 60 * 1000 };
+  const fresh = { staleTime: 2 * 60 * 1000 };
 
   const studentsQ = useQuery({
     queryKey: ['dash-students', teacherId],
@@ -107,21 +107,18 @@ export function TeacherDashboard({
     queryFn: () => Promise.all(keys.map((k) => fetchAttendanceSession(teacherId, k))),
     enabled: canAttendance,
     ...fresh,
-    refetchOnMount: 'always',
   });
   const subsQ = useQuery({
     queryKey: ['dash-subs', teacherId, monthKey],
     queryFn: () => fetchMonthSubscriptions(teacherId, monthKey),
     enabled: canFinance,
     ...fresh,
-    refetchOnMount: 'always',
   });
   const examsQ = useQuery({
     queryKey: ['dash-exams', teacherId],
     queryFn: () => fetchExams(teacherId),
     enabled: canExams,
     ...fresh,
-    refetchOnMount: 'always',
   });
 
   const students = useMemo(
@@ -230,7 +227,7 @@ export function TeacherDashboard({
   }, [examsQ.data]);
 
   const queries = [studentsQ, weekQ, subsQ, examsQ];
-  if (studentsQ.isLoading || weekQ.isLoading || subsQ.isLoading) {
+  if (studentsQ.isLoading) {
     return (
       <div className="space-y-5 animate-pulse" aria-busy="true">
         <div className="h-12 w-64 rounded-full glass-card" />
