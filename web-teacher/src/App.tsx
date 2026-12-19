@@ -2,8 +2,8 @@ import { lazy, Suspense, useEffect } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useAuthPortal } from './hooks/useAuthPortal';
 import { AppErrorBoundary } from './components/AppErrorBoundary';
+import { AppShellSkeleton } from './components/AppShellSkeleton';
 import { AuthGateScreen } from './components/AuthGateScreen';
-import { AmbientBg } from './components/ThemeSwitch';
 import { useDarkMode } from './hooks/useDarkMode';
 import { PRODUCT_NAME } from './lib/brand';
 import { logSecurityEvent } from './lib/securityLog';
@@ -22,7 +22,7 @@ const ForcePasswordChangeScreen = lazy(() =>
 );
 
 function RouteFallback() {
-  return <div className="min-h-dvh bg-[var(--bg-base)]" aria-busy="true" />;
+  return <AppShellSkeleton label="جارٍ تحميل الصفحة..." />;
 }
 
 const queryClient = new QueryClient({
@@ -113,21 +113,7 @@ function InactiveAssistantScreen({
 }
 
 function SessionLoadingScreen() {
-  return (
-    <div dir="rtl" className="min-h-dvh w-full flex flex-col items-center justify-center p-6 bg-[var(--bg-base)] text-[var(--text-main)] relative overflow-hidden">
-      <AmbientBg />
-      <div className="relative z-10 flex flex-col items-center gap-4 text-center">
-        <img
-          src="/icon-192.png"
-          alt={PRODUCT_NAME}
-          className="w-18 h-18 rounded-[20px] shadow-xl ring-1 ring-white/15 object-cover"
-        />
-        <div className="font-bold text-lg text-[var(--text-main)]">{PRODUCT_NAME}</div>
-        <div className="w-7 h-7 rounded-full border-3 border-[var(--glass-border)] border-t-[var(--accent)] animate-spin" />
-        <p className="text-xs font-semibold text-[var(--text-muted)]">جارٍ تحميل حسابك...</p>
-      </div>
-    </div>
-  );
+  return <AppShellSkeleton label="جارٍ تحميل حسابك..." />;
 }
 
 function PortalRoot() {
