@@ -97,7 +97,7 @@ const LISTING_BADGE: Record<string, string> = {
 };
 
 export function MarketplacePage({ notify }: PageProps) {
-  const [tab, setTab] = useState<'teachers' | 'commissions' | 'payouts' | 'settings'>('teachers');
+  const [tab, setTab] = useState<'teachers' | 'commissions' | 'settings'>('teachers');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
 
@@ -339,15 +339,6 @@ export function MarketplacePage({ notify }: PageProps) {
         </button>
         <button
           type="button"
-          onClick={() => setTab('payouts')}
-          className={`rounded-xl px-4 py-2 text-xs font-bold ${
-            tab === 'payouts' ? 'bg-[#1D4ED8] text-white' : 'bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937]'
-          }`}
-        >
-          التسويات وطلبات السحب ({payouts.filter((p) => p.status === 'PENDING').length})
-        </button>
-        <button
-          type="button"
           onClick={() => setTab('settings')}
           className={`rounded-xl px-4 py-2 text-xs font-bold ${
             tab === 'settings' ? 'bg-[#1D4ED8] text-white' : 'bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937]'
@@ -491,116 +482,6 @@ export function MarketplacePage({ notify }: PageProps) {
               ) : null}
             </tbody>
           </table>
-        </div>
-      ) : null}
-
-      {tab === 'payouts' ? (
-        <div className="space-y-5">
-          <div className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] overflow-x-auto">
-            <div className="p-4 border-b border-slate-100 dark:border-[#1F2937] font-black text-sm">
-              تقرير تسوية جاهز لكل مدرس
-            </div>
-            <table className="w-full text-xs text-right">
-              <thead className="bg-slate-50 dark:bg-[#1B253A] text-slate-500">
-                <tr>
-                  <th className="p-3">المدرس</th>
-                  <th className="p-3">طلاب مقبولون</th>
-                  <th className="p-3">إجمالي المبيعات</th>
-                  <th className="p-3">المتاح للتحويل (أونلاين)</th>
-                  <th className="p-3">تم تحويله</th>
-                  <th className="p-3">عمولة أوفلاين مستحقة</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-[#1F2937]">
-                {settlementRows.map((s) => {
-                  const avail = Math.max(0, s.onlinePayable - s.paidOut - s.pendingPayout);
-                  return (
-                    <tr key={s.teacherId}>
-                      <td className="p-3 font-bold">{s.teacherName}</td>
-                      <td className="p-3">{s.approvedCount}</td>
-                      <td className="p-3">{s.grossSales} {settings.currency}</td>
-                      <td className="p-3 font-black text-[#1D4ED8]">{avail} {settings.currency}</td>
-                      <td className="p-3 text-emerald-600">{s.paidOut} {settings.currency}</td>
-                      <td className="p-3 font-bold text-amber-600">{s.offlineCommissionDue} {settings.currency}</td>
-                    </tr>
-                  );
-                })}
-                {settlementRows.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} className="p-8 text-center text-slate-500">لا توجد تسويات مسجلة بعد.</td>
-                  </tr>
-                ) : null}
-              </tbody>
-            </table>
-          </div>
-
-          <div className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] overflow-x-auto">
-            <div className="p-4 border-b border-slate-100 dark:border-[#1F2937] font-black text-sm">
-              طلبات سحب الأرباح من المدرسين ({payouts.length})
-            </div>
-            <table className="w-full text-xs text-right">
-              <thead className="bg-slate-50 dark:bg-[#1B253A] text-slate-500">
-                <tr>
-                  <th className="p-3">المدرس</th>
-                  <th className="p-3">المبلغ</th>
-                  <th className="p-3">الطريقة / الحساب</th>
-                  <th className="p-3">الحالة</th>
-                  <th className="p-3">المرجع</th>
-                  <th className="p-3">إجراء</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-[#1F2937]">
-                {payouts.map((p) => (
-                  <tr key={p.id}>
-                    <td className="p-3 font-bold">{p.teacherName}</td>
-                    <td className="p-3 font-black">{p.amount} {p.currency}</td>
-                    <td className="p-3">
-                      {p.method} — <span dir="ltr">{p.destination}</span>
-                    </td>
-                    <td className="p-3">{p.status}</td>
-                    <td className="p-3 text-slate-500">{p.transferRef || p.adminNote || '—'}</td>
-                    <td className="p-3">
-                      {p.status === 'PENDING' ? (
-                        <div className="flex gap-1.5">
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => {
-                              setPayoutRef('');
-                              setPayoutNote('');
-                              setPayoutModal({ row: p, action: 'PAID' });
-                            }}
-                            className="rounded-lg bg-emerald-600 text-white px-2.5 py-1 font-bold disabled:opacity-40"
-                          >
-                            تأكيد التحويل
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => {
-                              setPayoutRef('');
-                              setPayoutNote('');
-                              setPayoutModal({ row: p, action: 'REJECTED' });
-                            }}
-                            className="rounded-lg bg-red-50 dark:bg-red-500/15 text-red-700 dark:text-red-300 px-2.5 py-1 font-bold disabled:opacity-40"
-                          >
-                            رفض
-                          </button>
-                        </div>
-                      ) : (
-                        '—'
-                      )}
-                    </td>
-                  </tr>
-                ))}
-                {payouts.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} className="p-8 text-center text-slate-500">لا توجد طلبات سحب أرباح بعد.</td>
-                  </tr>
-                ) : null}
-              </tbody>
-            </table>
-          </div>
         </div>
       ) : null}
 
