@@ -2657,7 +2657,7 @@ export function TeacherPortal({
             announcements: 'الرسائل',
             academics: 'الامتحانات',
             finance: 'الأرباح',
-            myplan: 'الباقة',
+            myplan: 'الحساب',
             support: 'الدعم',
             settings: 'الإعدادات',
           };

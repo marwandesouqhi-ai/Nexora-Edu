@@ -25,16 +25,12 @@ export function exportTeachersXlsx(
       'المادة الدراسية',
       'المرحلة الدراسية',
       'كود المساحة',
-      'الباقة الحالية',
-      'حالة الاشتراك',
       'عدد الطلاب',
       'عدد المساعدين',
       'تاريخ التسجيل',
-      'ينتهي في',
     ],
     workspaces.map((w) => {
       const contact = w.ownerUid ? teacherContacts[w.ownerUid] : undefined;
-      const s = planState(w);
       return [
         w.teacherName,
         contact?.email || '—',
@@ -42,12 +38,9 @@ export function exportTeachersXlsx(
         w.subject || '—',
         w.educationalStage || contact?.educationalStage || '—',
         w.workspaceCode,
-        w.planName ?? '—',
-        s.label,
         w.ownerUid ? (studentCounts[w.ownerUid] ?? w.studentsCount ?? 0) : 0,
         w.assistantsCount ?? 0,
         fmtDate(tsToDate(w.createdAt)),
-        fmtDate(s.expiresAt),
       ];
     })
   );

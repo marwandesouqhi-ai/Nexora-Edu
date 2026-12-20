@@ -248,7 +248,7 @@ export function TeacherUsageMonitor({
           <table className="w-full text-xs text-right">
             <thead>
               <tr className="text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-[#243447]">
-                <th className="py-2.5 px-2 font-bold">المدرس / الباقة</th>
+                <th className="py-2.5 px-2 font-bold">المدرس</th>
                 <th className="py-2.5 px-2 font-bold">الطلاب من الحد</th>
                 <th className="py-2.5 px-2 font-bold">الداتا (مجموعات / امتحانات / ملفات)</th>
                 <th className="py-2.5 px-2 font-bold">التخزين المستهلك</th>

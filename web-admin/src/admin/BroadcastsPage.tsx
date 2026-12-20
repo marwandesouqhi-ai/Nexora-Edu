@@ -178,7 +178,6 @@ export function BroadcastsPage({ data, ownerUid, notify }: PageProps) {
                 <option value="all">الجميع (المدرسون والمساعدون)</option>
                 <option value="teachers">جميع المدرسين فقط</option>
                 <option value="assistants">جميع المساعدين فقط</option>
-                <option value="plan">مشتركو باقة محددة</option>
                 <option value="teacher">مدرس / سنتر محدد</option>
               </select>
             </Field>
@@ -194,19 +193,6 @@ export function BroadcastsPage({ data, ownerUid, notify }: PageProps) {
                   {activeTeachers.map((ws) => (
                     <option key={ws.workspaceCode} value={ws.ownerUid || ''}>
                       {ws.teacherName} ({ws.workspaceCode})
-                    </option>
-                  ))}
-                </select>
-              </Field>
-            ) : null}
-
-            {audienceType === 'plan' ? (
-              <Field label="اختر الباقة">
-                <select value={planId} onChange={(e) => setPlanId(e.target.value)} className={inputCls}>
-                  <option value="">-- اختر الباقة --</option>
-                  {data.plans.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
                     </option>
                   ))}
                 </select>

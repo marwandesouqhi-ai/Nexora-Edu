@@ -34,8 +34,8 @@ const EMPTY_PERMS: AdminPermissions = {
 
 const PERM_LABELS: { key: AdminPermissionKey; label: string; hint: string }[] = [
   { key: 'canViewOverview', label: 'لوحة التحكم الرئيسية', hint: 'عرض الإحصائيات والملخص العام للمنصة' },
-  { key: 'canManageTeachers', label: 'إدارة المدرسين والسناتر', hint: 'عرض بيانات المدرسين، تصدير شيت Excel، تفعيل/إيقاف، وتعديل الميزات الخاصة' },
-  { key: 'canManageBilling', label: 'الباقات والمدفوعات وطلبات الترقية', hint: 'مراجعة الإيصالات، قبول/رفض الترقية، وتعديل الخطط' },
+  { key: 'canManageTeachers', label: 'إدارة المدرسين والسناتر', hint: 'عرض بيانات المدرسين، تصدير شيت Excel، تفعيل/إيقاف، واعتماد الحسابات' },
+  { key: 'canManageBilling', label: 'المدفوعات والتسويات والماليات', hint: 'مراجعة العمليات المالية، تسويات المدرسين، وإعدادات العمولة' },
   { key: 'canViewStudents', label: 'قاعدة الطلاب الإجمالية', hint: 'استعراض قائمة الطلاب المجمّعة عبر المنصة' },
   { key: 'canManageAds', label: 'إدارة الإعلانات', hint: 'إنشاء وتعديل وإيقاف إعلانات المنصة' },
   { key: 'canSendBroadcasts', label: 'إرسال الإشعارات', hint: 'إرسال إشعارات Web Push وصندوق الوارد للمدرسين والمساعدين' },

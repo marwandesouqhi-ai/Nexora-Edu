@@ -40,8 +40,8 @@ import { userMessage } from '../lib/userMessage';
 
 const PLACEMENT_LABEL: Record<AdPlacement, string> = {
   student_portal: 'بوابة الطالب',
-  teacher_starter: 'باقة Starter',
-  both: 'الكل (الطالب + Starter)',
+  teacher_starter: 'لوحة المدرس',
+  both: 'الكل (الطالب + المدرس)',
 };
 
 function toInputDate(v: unknown): string {
@@ -397,7 +397,7 @@ export function AdsPage({ data, notify, search }: PageProps) {
             إدارة الإعلانات الداخلية (Ad Manager)
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            تظهر الإعلانات في بوابة الطالب وباقة Starter المجانية فقط (الباقات المدفوعة خالية 100% من الإعلانات)
+            تظهر الإعلانات في بوابة الطالب ولوحة المدرس حسب مكان الظهور المحدد لكل إعلان
           </p>
         </div>
         <button className={primaryBtn} onClick={() => setEditor({})}>

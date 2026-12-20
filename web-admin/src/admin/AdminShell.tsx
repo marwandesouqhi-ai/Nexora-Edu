@@ -73,7 +73,7 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
     ],
   },
   {
-    title: 'العملاء والباقات',
+    title: 'المدرسون والطلاب',
     items: [
       { id: 'teachers', label: 'إدارة المدرسين والسناتر', icon: GraduationCap },
       { id: 'students', label: 'قاعدة الطلاب الإجمالية', icon: Users },
