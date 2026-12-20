@@ -5,10 +5,14 @@ import {
   ArrowRight,
   BadgeCheck,
   CalendarClock,
+  Check,
   CheckCircle2,
+  Copy,
   Laptop,
   Loader2,
   MapPin,
+  Share2,
+  Star,
   Users,
 } from 'lucide-react';
 import { auth, db } from '../lib/firebase';
@@ -50,6 +54,35 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
   const [studentNote, setStudentNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [submitMsg, setSubmitMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [linkCopied, setLinkCopied] = useState(false);
+
+  async function handleCopyTeacherUrl() {
+    const url = window.location.href;
+    try {
+      await navigator.clipboard.writeText(url);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = url;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+    }
+    setLinkCopied(true);
+    setTimeout(() => setLinkCopied(false), 2000);
+  }
+
+  function handleShareTeacherWhatsApp() {
+    if (!teacher) return;
+    const url = window.location.href;
+    const subj = (teacher.subjects || []).slice(0, 2).join(' و ');
+    const text = encodeURIComponent(
+      `احجز مكانك الآن مع ${teacher.displayName}${subj ? ` (${subj})` : ''} عبر منصة NexoraEDU:\n${url}`
+    );
+    window.open(`https://wa.me/?text=${text}`, '_blank', 'noopener,noreferrer');
+  }
 
   useEffect(() => {
     return onAuthStateChanged(auth, async (u) => {
@@ -175,9 +208,15 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
         <section className="rounded-3xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-6 space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <h1 className="text-2xl font-black">{teacher.displayName}</h1>
                 {teacher.verified ? <BadgeCheck className="w-5 h-5 text-[#1D4ED8]" /> : null}
+                {Number(teacher.ratingsCount || 0) > 0 ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/50 px-2.5 py-0.5 text-xs font-bold text-amber-700 dark:text-amber-300">
+                    <Star className="w-3.5 h-3.5 fill-current" />
+                    {Number(teacher.averageRating || 0).toFixed(1)} ({teacher.ratingsCount})
+                  </span>
+                ) : null}
               </div>
               <div className="text-sm text-[#1D4ED8] dark:text-[#60A5FA] font-bold mt-1">
                 {(teacher.subjects || []).join(' • ')}
@@ -214,6 +253,25 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
                 {[teacher.centerName, teacher.area, teacher.city, teacher.governorate].filter(Boolean).join(' - ')}
               </div>
             ) : null}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 dark:border-[#1F2937]">
+            <button
+              type="button"
+              onClick={() => void handleCopyTeacherUrl()}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-[#334155] px-3 py-1.5 text-xs font-bold hover:border-[#1D4ED8]"
+            >
+              {linkCopied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+              <span>{linkCopied ? 'تم نسخ الرابط' : 'نسخ رابط الصفحة'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleShareTeacherWhatsApp}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 text-xs font-bold"
+            >
+              <Share2 className="w-3.5 h-3.5" />
+              <span>مشاركة واتساب</span>
+            </button>
           </div>
         </section>
 
@@ -261,9 +319,14 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
                     ) : null}
 
                     {remaining !== null ? (
-                      <div className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300">
+                      <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
                         <Users className="w-3.5 h-3.5 text-[#1D4ED8]" />
                         <span>{full ? 'مكتمل العدد' : `متبقي ${remaining} مقعد من ${off.seatsTotal}`}</span>
+                        {!full && remaining <= 5 ? (
+                          <span className="rounded-full bg-amber-100 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 px-2 py-0.5 text-[10px] font-bold">
+                            أوشك على الامتلاء
+                          </span>
+                        ) : null}
                       </div>
                     ) : null}
 
@@ -286,7 +349,7 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
                         onClick={() => openEnroll(off)}
                         className="rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:bg-slate-300 dark:disabled:bg-slate-700 text-white text-xs font-bold px-4 py-2 transition"
                       >
-                        {full ? 'مكتمل' : 'اطلب اشتراك'}
+                        {full ? 'مكتمل' : 'احجز مكانك الآن'}
                       </button>
                     </div>
                   </div>

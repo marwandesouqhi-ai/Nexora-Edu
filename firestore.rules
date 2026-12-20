@@ -1745,6 +1745,20 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // --- 18C. TEACHER REFERRAL PROGRAM ---
+    match /teacher_referrals/{teacherId} {
+      allow read: if request.auth != null && (request.auth.uid == teacherId || isPlatformOwner());
+      allow write: if false;
+    }
+
+    match /referral_claims/{referredUid} {
+      allow read, write: if false;
+    }
+
+    match /referral_codes/{code} {
+      allow read, write: if false;
+    }
+
     // --- STUDENT / PARENT PORTAL READ-MODEL (PII-FREE SNAPSHOT) ---
     // Portal cards are server-only for reads. Student/guardian access is mediated by the
     // rate-limited lookupStudentPortal callable after code + registered phone verification.

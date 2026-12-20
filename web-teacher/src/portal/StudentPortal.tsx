@@ -32,6 +32,7 @@ import { HelpCircle } from 'lucide-react';
 import { StudentExams } from './StudentExams';
 import { StudentRequestsSection } from '../marketplace/StudentRequestsSection';
 import { StudentLessons } from './StudentLessons';
+import { CrossDiscoverySection } from '../marketplace/CrossDiscoverySection';
 
 const StudentAuthModal = lazy(() =>
   import('../marketplace/StudentAuthModal').then((m) => ({ default: m.StudentAuthModal }))
@@ -284,6 +285,11 @@ export function StudentPortal() {
                   <StudentLessons code={activeId} phone={activePhone} />
                 ) : null}
                 <AdBannerSlot placement="student_portal" />
+                <CrossDiscoverySection
+                  excludeTeacherId={card.teacherId}
+                  gradeLevel={card.gradeLevel}
+                  currentSubject={card.subject}
+                />
               </>
             ) : null}
           </>

@@ -973,3 +973,29 @@ exports.resolveParentMagicLink = onCall(
     return card;
   }
 );
+
+// ---- Teacher Referral Program (+10 free-commission credits for both teachers) ----
+const REFERRALS = require('./referrals');
+
+exports.getMyReferralSummary = onCall(
+  { region: REGION, timeoutSeconds: 30, cors: PORTAL_ORIGINS },
+  async (request) => {
+    try {
+      const origin = request.rawRequest?.headers?.origin || 'https://nexora-edu-app.web.app';
+      return await REFERRALS.getOrCreateReferralSummary(db, { Timestamp }, request.auth?.uid, origin);
+    } catch (e) {
+      throw mapMktError(e);
+    }
+  }
+);
+
+exports.claimTeacherReferral = onCall(
+  { region: REGION, timeoutSeconds: 30, cors: PORTAL_ORIGINS },
+  async (request) => {
+    try {
+      return await REFERRALS.claimTeacherReferral(db, { FieldValue, Timestamp }, request.auth?.uid, request.data || {});
+    } catch (e) {
+      throw mapMktError(e);
+    }
+  }
+);

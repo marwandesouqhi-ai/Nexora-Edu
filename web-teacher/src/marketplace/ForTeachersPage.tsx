@@ -383,6 +383,27 @@ export function ForTeachersPage() {
           </section>
         ) : null}
 
+        {/* Free 10-Min Excel Onboarding Banner */}
+        <section className="rounded-3xl bg-gradient-to-l from-[#1D4ED8] to-[#0EA5E9] text-white p-6 sm:p-8 flex flex-wrap items-center justify-between gap-4 shadow-lg">
+          <div className="space-y-1.5 max-w-2xl">
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-white/20 px-3 py-1 text-[11px] font-bold">
+              ⚡ تفعيل مجاني وسريع للمدرسين والسناتر
+            </div>
+            <h2 className="text-xl sm:text-2xl font-black">
+              عندك شيت Excel بطلابك؟ ارفعه بضغطة واحدة!
+            </h2>
+            <p className="text-sm text-blue-50 leading-relaxed">
+              تقدر تستورد جميع طلابك ومجموعاتهم وأرقام أولياء الأمور من ملف Excel في ثوانٍ — أو ابعت الشيت لفريقنا وهنجهّز حسابك بالكامل <b>مجاناً في 10 دقايق</b>، وتكسب كمان إعفاء عمولة على أول 10 طلاب لما تدعو زميلك.
+            </p>
+          </div>
+          <a
+            href="/signup"
+            className="shrink-0 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-900 font-black text-sm px-6 py-3 shadow transition"
+          >
+            ابدأ الآن مجاناً ←
+          </a>
+        </section>
+
         {/* FAQ Accordion */}
         <section id="faq" className="max-w-3xl mx-auto space-y-4">
           <h2 className="text-2xl font-black text-center text-slate-900 dark:text-white">أسئلة شائعة</h2>

@@ -5,6 +5,7 @@ import { openWhatsApp } from '../lib/utils';
 import { buildDirectionsUrl, parseLatLngFromMapsUrl, roundCoord } from '../lib/geo';
 import { TeacherPaymentsSection } from './TeacherPaymentsSection';
 import { TeacherWalletSection } from './TeacherWalletSection';
+import { TeacherReferralCard } from './TeacherReferralCard';
 import {
   approveEnrollmentRequestApi,
   deletePublicOffering,
@@ -421,6 +422,8 @@ export function MarketplaceTeacherSection({
           ) : null}
         </div>
       </div>
+
+      {!isAssistant ? <TeacherReferralCard /> : null}
 
       {!isAssistant ? (() => {
         const appr = profile?.approvalStatus || (profile?.listingStatus === 'PUBLISHED' ? 'approved' : profile?.listingStatus === 'PENDING_REVIEW' ? 'pending' : profile?.listingStatus === 'REJECTED' ? 'rejected' : 'draft');
