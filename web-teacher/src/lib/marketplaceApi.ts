@@ -20,6 +20,8 @@ import {
   type ListingStatus,
   type MarketplaceSettings,
   type PaymentMethod,
+  type PayoutMethod,
+  type PayoutRequest,
   type PublicOffering,
   type PublicTeacher,
 } from '../types/marketplace';
@@ -250,4 +252,25 @@ export async function saveStudentProfile(
   } else {
     await updateDoc(ref, base);
   }
+}
+
+export async function fetchTeacherPayouts(teacherId: string): Promise<PayoutRequest[]> {
+  const q = query(collection(db, 'payout_requests'), where('teacherId', '==', teacherId));
+  const snap = await getDocs(q);
+  return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PayoutRequest, 'id'>) }));
+}
+
+export async function requestTeacherPayoutApi(input: {
+  amount: number;
+  method: PayoutMethod;
+  destination: string;
+  currency?: string;
+  note?: string;
+}) {
+  const fn = httpsCallable<
+    typeof input,
+    { ok: boolean; payoutId: string; amount: number; status: string; remainingAvailable: number }
+  >(functions, 'requestTeacherPayout');
+  const res = await fn(input);
+  return res.data;
 }

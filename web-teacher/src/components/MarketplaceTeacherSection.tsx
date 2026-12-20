@@ -7,7 +7,9 @@ import {
   fetchPublicTeacherById,
   fetchTeacherEnrollmentRequests,
   fetchTeacherOfferings,
+  fetchTeacherPayouts,
   rejectEnrollmentRequestApi,
+  requestTeacherPayoutApi,
   savePublicOffering,
   saveTeacherPublicProfile,
 } from '../lib/marketplaceApi';
@@ -19,11 +21,15 @@ import {
   ENROLLMENT_STATUS_LABEL,
   GRADE_LEVELS,
   LISTING_STATUS_LABEL,
+  PAYOUT_METHOD_LABEL,
+  PAYOUT_STATUS_LABEL,
   type BillingCycle,
   type DeliveryMode,
   type EnrollmentRequest,
   type ListingStatus,
   type MarketplaceSettings,
+  type PayoutMethod,
+  type PayoutRequest,
   type PublicOffering,
   type PublicTeacher,
 } from '../types/marketplace';
@@ -41,7 +47,7 @@ export function MarketplaceTeacherSection({
   defaultSubject = '',
   isAssistant,
 }: MarketplaceTeacherSectionProps) {
-  const [subTab, setSubTab] = useState<'requests' | 'offerings' | 'profile'>(isAssistant ? 'requests' : 'requests');
+  const [subTab, setSubTab] = useState<'requests' | 'offerings' | 'earnings' | 'profile'>('requests');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<{ ok: boolean; text: string } | null>(null);
@@ -50,6 +56,12 @@ export function MarketplaceTeacherSection({
   const [profile, setProfile] = useState<PublicTeacher | null>(null);
   const [offerings, setOfferings] = useState<PublicOffering[]>([]);
   const [requests, setRequests] = useState<EnrollmentRequest[]>([]);
+  const [payouts, setPayouts] = useState<PayoutRequest[]>([]);
+  const [showPayoutModal, setShowPayoutModal] = useState(false);
+  const [payoutAmount, setPayoutAmount] = useState('');
+  const [payoutMethod, setPayoutMethod] = useState<PayoutMethod>('INSTAPAY');
+  const [payoutDestination, setPayoutDestination] = useState('');
+  const [payoutNote, setPayoutNote] = useState('');
   const [reqFilter, setReqFilter] = useState<'ALL' | 'PENDING' | 'APPROVED' | 'REJECTED'>('PENDING');
 
   // Editable profile draft
@@ -82,16 +94,18 @@ export function MarketplaceTeacherSection({
   async function loadAll() {
     setLoading(true);
     try {
-      const [cfg, prof, offs, reqs] = await Promise.all([
+      const [cfg, prof, offs, reqs, pays] = await Promise.all([
         fetchMarketplaceSettings(),
         fetchPublicTeacherById(teacherId),
         fetchTeacherOfferings(teacherId, false),
         fetchTeacherEnrollmentRequests(teacherId),
+        isAssistant ? Promise.resolve([]) : fetchTeacherPayouts(teacherId).catch(() => []),
       ]);
       setSettings(cfg);
       setProfile(prof);
       setOfferings(offs);
       setRequests(reqs);
+      setPayouts(pays);
       if (prof) {
         setDisplayName(prof.displayName || teacherName);
         setBio(prof.bio || '');
@@ -347,6 +361,17 @@ export function MarketplaceTeacherSection({
               }`}
             >
               المجموعات المعروضة ({offerings.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubTab('earnings')}
+              className={`rounded-xl px-4 py-2 text-xs font-bold transition ${
+                subTab === 'earnings'
+                  ? 'bg-[#1D4ED8] text-white'
+                  : 'bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937]'
+              }`}
+            >
+              أرباحي والتسويات
             </button>
             <button
               type="button"
@@ -609,6 +634,213 @@ export function MarketplaceTeacherSection({
             </div>
           )}
         </div>
+      ) : null}
+
+      {subTab === 'earnings' && !isAssistant ? (
+        (() => {
+          const approved = requests.filter((r) => r.status === 'APPROVED');
+          let grossSales = 0;
+          let onlineCollected = 0;
+          let offlineFeeDue = 0;
+          for (const r of approved) {
+            grossSales += Number(r.teacherPrice || 0);
+            const isOnline = ['INSTAPAY', 'WALLET_TRANSFER', 'ONLINE_GATEWAY'].includes(r.paymentMethod);
+            if (isOnline && r.paymentStatus === 'PAID') {
+              onlineCollected += Number(r.teacherNetAmount ?? r.teacherPrice ?? 0);
+            } else if (!isOnline && r.commissionStatus === 'UNPAID') {
+              offlineFeeDue += Number(r.platformFee || 0);
+            }
+          }
+          const paidOut = payouts.filter((p) => p.status === 'PAID').reduce((s, p) => s + Number(p.amount || 0), 0);
+          const pendingPayout = payouts.filter((p) => p.status === 'PENDING').reduce((s, p) => s + Number(p.amount || 0), 0);
+          const available = Math.max(0, onlineCollected - paidOut - pendingPayout);
+
+          return (
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-4">
+                  <div className="text-xs text-slate-500">إجمالي مبيعات الدليل</div>
+                  <div className="text-xl font-black text-slate-900 dark:text-white mt-1">
+                    {grossSales} {settings.currency}
+                  </div>
+                </div>
+                <div className="rounded-2xl bg-white dark:bg-[#111827] border border-[#1D4ED8]/40 p-4">
+                  <div className="text-xs text-slate-500">المتاح للسحب الآن</div>
+                  <div className="text-xl font-black text-[#1D4ED8] dark:text-[#60A5FA] mt-1">
+                    {available} {settings.currency}
+                  </div>
+                </div>
+                <div className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-4">
+                  <div className="text-xs text-slate-500">تم تحويله سابقاً</div>
+                  <div className="text-xl font-black text-emerald-600 mt-1">
+                    {paidOut} {settings.currency}
+                  </div>
+                </div>
+                <div className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-4">
+                  <div className="text-xs text-slate-500">عمولات أوفلاين مستحقة</div>
+                  <div className="text-xl font-black text-amber-600 mt-1">
+                    {offlineFeeDue} {settings.currency}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  طلبات السحب المعلقة حالياً: <strong>{pendingPayout} {settings.currency}</strong>
+                </p>
+                <button
+                  type="button"
+                  disabled={available <= 0}
+                  onClick={() => {
+                    setPayoutAmount(String(available));
+                    setPayoutNote('');
+                    setShowPayoutModal(true);
+                  }}
+                  className="rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-50 text-white px-4 py-2 text-xs font-bold"
+                >
+                  طلب سحب أرباح
+                </button>
+              </div>
+
+              <div className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] overflow-x-auto">
+                <table className="w-full text-xs text-right">
+                  <thead className="bg-slate-50 dark:bg-[#1B253A] text-slate-500">
+                    <tr>
+                      <th className="p-3">المبلغ</th>
+                      <th className="p-3">الطريقة</th>
+                      <th className="p-3">الحساب / الرقم</th>
+                      <th className="p-3">الحالة</th>
+                      <th className="p-3">مرجع التحويل / ملاحظة</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-[#1F2937]">
+                    {payouts.map((p) => {
+                      const b = PAYOUT_STATUS_LABEL[p.status];
+                      return (
+                        <tr key={p.id}>
+                          <td className="p-3 font-black">
+                            {p.amount} {p.currency}
+                          </td>
+                          <td className="p-3">{PAYOUT_METHOD_LABEL[p.method]}</td>
+                          <td className="p-3" dir="ltr">
+                            {p.destination}
+                          </td>
+                          <td className="p-3">
+                            <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${b.cls}`}>{b.text}</span>
+                          </td>
+                          <td className="p-3 text-slate-500">{p.transferRef || p.adminNote || '—'}</td>
+                        </tr>
+                      );
+                    })}
+                    {payouts.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} className="p-8 text-center text-slate-500">
+                          لا توجد طلبات سحب أرباح سابقة بعد.
+                        </td>
+                      </tr>
+                    ) : null}
+                  </tbody>
+                </table>
+              </div>
+
+              {showPayoutModal ? (
+                <div
+                  dir="rtl"
+                  className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4"
+                  onClick={() => setShowPayoutModal(false)}
+                >
+                  <form
+                    onClick={(e) => e.stopPropagation()}
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      setBusy(true);
+                      setToast(null);
+                      void requestTeacherPayoutApi({
+                        amount: Number(payoutAmount),
+                        method: payoutMethod,
+                        destination: payoutDestination,
+                        currency: settings.currency,
+                        note: payoutNote,
+                      })
+                        .then(() => {
+                          setShowPayoutModal(false);
+                          setToast({ ok: true, text: 'تم إرسال طلب سحب الأرباح لإدارة المنصة بنجاح' });
+                          return loadAll();
+                        })
+                        .catch((err: unknown) => {
+                          setToast({ ok: false, text: err instanceof Error ? err.message : 'تعذر إرسال طلب السحب' });
+                        })
+                        .finally(() => setBusy(false));
+                    }}
+                    className="w-full max-w-md rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] shadow-2xl p-5 space-y-3 text-xs"
+                  >
+                    <h3 className="text-base font-black text-slate-900 dark:text-white">طلب سحب أرباح</h3>
+                    <div>
+                      <label className="font-bold block mb-1">المبلغ المطلوب ({settings.currency}) — المتاح {available}</label>
+                      <input
+                        type="number"
+                        required
+                        min={1}
+                        max={available}
+                        value={payoutAmount}
+                        onChange={(e) => setPayoutAmount(e.target.value)}
+                        className="w-full rounded-xl border border-slate-300 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] text-slate-900 dark:text-slate-100 px-3 py-2 outline-none focus:border-[#1D4ED8]"
+                      />
+                    </div>
+                    <div>
+                      <label className="font-bold block mb-1">طريقة الاستلام</label>
+                      <select
+                        value={payoutMethod}
+                        onChange={(e) => setPayoutMethod(e.target.value as PayoutMethod)}
+                        className="w-full rounded-xl border border-slate-300 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] text-slate-900 dark:text-slate-100 px-3 py-2 outline-none focus:border-[#1D4ED8]"
+                      >
+                        <option value="INSTAPAY">InstaPay</option>
+                        <option value="WALLET">محفظة إلكترونية (Vodafone Cash وغيرها)</option>
+                        <option value="BANK_TRANSFER">تحويل بنكي</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="font-bold block mb-1">رقم المحفظة / حساب InstaPay / رقم الحساب</label>
+                      <input
+                        required
+                        dir="ltr"
+                        value={payoutDestination}
+                        onChange={(e) => setPayoutDestination(e.target.value)}
+                        placeholder="example@instapay أو 010..."
+                        className="w-full rounded-xl border border-slate-300 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] text-slate-900 dark:text-slate-100 px-3 py-2 outline-none focus:border-[#1D4ED8]"
+                      />
+                    </div>
+                    <div>
+                      <label className="font-bold block mb-1">ملاحظة اختيارية</label>
+                      <textarea
+                        rows={2}
+                        value={payoutNote}
+                        onChange={(e) => setPayoutNote(e.target.value)}
+                        className="w-full rounded-xl border border-slate-300 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] text-slate-900 dark:text-slate-100 px-3 py-2 outline-none focus:border-[#1D4ED8]"
+                      />
+                    </div>
+                    <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-[#1F2937]">
+                      <button
+                        type="button"
+                        onClick={() => setShowPayoutModal(false)}
+                        className="rounded-xl border border-slate-300 dark:border-[#1F2937] px-4 py-2 font-bold"
+                      >
+                        إلغاء
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={busy}
+                        className="rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white px-4 py-2 font-bold disabled:opacity-60"
+                      >
+                        {busy ? 'جارٍ الإرسال...' : 'إرسال طلب السحب'}
+                      </button>
+                    </div>
+                  </form>
+                </div>
+              ) : null}
+            </div>
+          );
+        })()
       ) : null}
 
       {subTab === 'profile' && !isAssistant ? (

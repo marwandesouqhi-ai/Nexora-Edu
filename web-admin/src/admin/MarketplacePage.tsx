@@ -34,15 +34,33 @@ interface TeacherListingRow {
 interface EnrollmentRow {
   id: string;
   studentName: string;
+  teacherId: string;
   teacherName: string;
   offeringTitle: string;
   deliveryMode: string;
+  paymentMethod?: string;
+  paymentStatus?: string;
   teacherPrice: number;
+  teacherNetAmount?: number;
   platformFee: number;
   totalAmount: number;
   currency: string;
   status: string;
   commissionStatus: 'UNPAID' | 'COLLECTED' | 'WAIVED';
+}
+
+interface PayoutRow {
+  id: string;
+  teacherId: string;
+  teacherName: string;
+  amount: number;
+  currency: string;
+  method: string;
+  destination: string;
+  note?: string;
+  status: 'PENDING' | 'PAID' | 'REJECTED';
+  transferRef?: string;
+  adminNote?: string;
 }
 
 interface MarketplaceSettingsDoc {
@@ -78,28 +96,34 @@ const LISTING_BADGE: Record<string, string> = {
 };
 
 export function MarketplacePage({ notify }: PageProps) {
-  const [tab, setTab] = useState<'teachers' | 'commissions' | 'settings'>('teachers');
+  const [tab, setTab] = useState<'teachers' | 'commissions' | 'payouts' | 'settings'>('teachers');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
 
   const [teachers, setTeachers] = useState<TeacherListingRow[]>([]);
   const [enrollments, setEnrollments] = useState<EnrollmentRow[]>([]);
+  const [payouts, setPayouts] = useState<PayoutRow[]>([]);
   const [settings, setSettings] = useState<MarketplaceSettingsDoc>(DEFAULT_SETTINGS);
   const [rejectTarget, setRejectTarget] = useState<TeacherListingRow | null>(null);
   const [rejectNote, setRejectNote] = useState('يرجى استكمال النبذة وأسعار المجموعات');
+  const [payoutModal, setPayoutModal] = useState<{ row: PayoutRow; action: 'PAID' | 'REJECTED' } | null>(null);
+  const [payoutRef, setPayoutRef] = useState('');
+  const [payoutNote, setPayoutNote] = useState('');
 
   async function loadAll() {
     setLoading(true);
     try {
-      const [tSnap, eSnap, sSnap] = await Promise.all([
+      const [tSnap, eSnap, pSnap, sSnap] = await Promise.all([
         getDocs(collection(db, 'public_teachers')),
         getDocs(query(collection(db, 'enrollment_requests'), orderBy('createdAt', 'desc'))).catch(() =>
           getDocs(collection(db, 'enrollment_requests'))
         ),
+        getDocs(collection(db, 'payout_requests')).catch(() => null),
         getDoc(doc(db, 'platform_settings', 'marketplace')),
       ]);
       setTeachers(tSnap.docs.map((d) => ({ teacherId: d.id, ...(d.data() as Omit<TeacherListingRow, 'teacherId'>) })));
       setEnrollments(eSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<EnrollmentRow, 'id'>) })));
+      setPayouts(pSnap ? pSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PayoutRow, 'id'>) })) : []);
       if (sSnap.exists()) setSettings({ ...DEFAULT_SETTINGS, ...(sSnap.data() as Partial<MarketplaceSettingsDoc>) });
     } catch {
       notify('تعذر تحميل بيانات دليل المنصة', 'err');
@@ -107,6 +131,69 @@ export function MarketplacePage({ notify }: PageProps) {
       setLoading(false);
     }
   }
+
+  async function handleProcessPayout() {
+    if (!payoutModal) return;
+    setBusy(true);
+    try {
+      const fn = httpsCallable<
+        { payoutId: string; status: 'PAID' | 'REJECTED'; transferRef?: string; adminNote?: string },
+        { ok: boolean }
+      >(functions, 'processTeacherPayout');
+      await fn({
+        payoutId: payoutModal.row.id,
+        status: payoutModal.action,
+        transferRef: payoutRef,
+        adminNote: payoutNote,
+      });
+      setPayoutModal(null);
+      notify(payoutModal.action === 'PAID' ? 'تم تأكيد التحويل للمدرس' : 'تم رفض طلب السحب', 'ok');
+      await loadAll();
+    } catch {
+      notify('تعذر معالجة طلب السحب', 'err');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const settlementRows = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        teacherId: string;
+        teacherName: string;
+        approvedCount: number;
+        grossSales: number;
+        onlinePayable: number;
+        paidOut: number;
+        pendingPayout: number;
+        offlineCommissionDue: number;
+      }
+    >();
+    const ensure = (id: string, name: string) => {
+      let row = map.get(id);
+      if (!row) {
+        row = { teacherId: id, teacherName: name || id, approvedCount: 0, grossSales: 0, onlinePayable: 0, paidOut: 0, pendingPayout: 0, offlineCommissionDue: 0 };
+        map.set(id, row);
+      }
+      return row;
+    };
+    for (const r of enrollments) {
+      if (r.status !== 'APPROVED') continue;
+      const row = ensure(r.teacherId, r.teacherName);
+      row.approvedCount += 1;
+      row.grossSales += Number(r.teacherPrice || 0);
+      const isOnline = ['INSTAPAY', 'WALLET_TRANSFER', 'ONLINE_GATEWAY'].includes(String(r.paymentMethod || '').toUpperCase());
+      if (isOnline && r.paymentStatus === 'PAID') row.onlinePayable += Number(r.teacherNetAmount ?? r.teacherPrice ?? 0);
+      else if (!isOnline && r.commissionStatus === 'UNPAID') row.offlineCommissionDue += Number(r.platformFee || 0);
+    }
+    for (const p of payouts) {
+      const row = ensure(p.teacherId, p.teacherName);
+      if (p.status === 'PAID') row.paidOut += Number(p.amount || 0);
+      else if (p.status === 'PENDING') row.pendingPayout += Number(p.amount || 0);
+    }
+    return Array.from(map.values());
+  }, [enrollments, payouts]);
 
   useEffect(() => {
     void loadAll();
@@ -248,6 +335,15 @@ export function MarketplacePage({ notify }: PageProps) {
           }`}
         >
           الطلبات والعمولات ({enrollments.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab('payouts')}
+          className={`rounded-xl px-4 py-2 text-xs font-bold ${
+            tab === 'payouts' ? 'bg-[#1D4ED8] text-white' : 'bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937]'
+          }`}
+        >
+          التسويات وطلبات السحب ({payouts.filter((p) => p.status === 'PENDING').length})
         </button>
         <button
           type="button"
@@ -394,6 +490,116 @@ export function MarketplacePage({ notify }: PageProps) {
               ) : null}
             </tbody>
           </table>
+        </div>
+      ) : null}
+
+      {tab === 'payouts' ? (
+        <div className="space-y-5">
+          <div className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] overflow-x-auto">
+            <div className="p-4 border-b border-slate-100 dark:border-[#1F2937] font-black text-sm">
+              تقرير تسوية جاهز لكل مدرس
+            </div>
+            <table className="w-full text-xs text-right">
+              <thead className="bg-slate-50 dark:bg-[#1B253A] text-slate-500">
+                <tr>
+                  <th className="p-3">المدرس</th>
+                  <th className="p-3">طلاب مقبولون</th>
+                  <th className="p-3">إجمالي المبيعات</th>
+                  <th className="p-3">المتاح للتحويل (أونلاين)</th>
+                  <th className="p-3">تم تحويله</th>
+                  <th className="p-3">عمولة أوفلاين مستحقة</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-[#1F2937]">
+                {settlementRows.map((s) => {
+                  const avail = Math.max(0, s.onlinePayable - s.paidOut - s.pendingPayout);
+                  return (
+                    <tr key={s.teacherId}>
+                      <td className="p-3 font-bold">{s.teacherName}</td>
+                      <td className="p-3">{s.approvedCount}</td>
+                      <td className="p-3">{s.grossSales} {settings.currency}</td>
+                      <td className="p-3 font-black text-[#1D4ED8]">{avail} {settings.currency}</td>
+                      <td className="p-3 text-emerald-600">{s.paidOut} {settings.currency}</td>
+                      <td className="p-3 font-bold text-amber-600">{s.offlineCommissionDue} {settings.currency}</td>
+                    </tr>
+                  );
+                })}
+                {settlementRows.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="p-8 text-center text-slate-500">لا توجد تسويات مسجلة بعد.</td>
+                  </tr>
+                ) : null}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] overflow-x-auto">
+            <div className="p-4 border-b border-slate-100 dark:border-[#1F2937] font-black text-sm">
+              طلبات سحب الأرباح من المدرسين ({payouts.length})
+            </div>
+            <table className="w-full text-xs text-right">
+              <thead className="bg-slate-50 dark:bg-[#1B253A] text-slate-500">
+                <tr>
+                  <th className="p-3">المدرس</th>
+                  <th className="p-3">المبلغ</th>
+                  <th className="p-3">الطريقة / الحساب</th>
+                  <th className="p-3">الحالة</th>
+                  <th className="p-3">المرجع</th>
+                  <th className="p-3">إجراء</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-[#1F2937]">
+                {payouts.map((p) => (
+                  <tr key={p.id}>
+                    <td className="p-3 font-bold">{p.teacherName}</td>
+                    <td className="p-3 font-black">{p.amount} {p.currency}</td>
+                    <td className="p-3">
+                      {p.method} — <span dir="ltr">{p.destination}</span>
+                    </td>
+                    <td className="p-3">{p.status}</td>
+                    <td className="p-3 text-slate-500">{p.transferRef || p.adminNote || '—'}</td>
+                    <td className="p-3">
+                      {p.status === 'PENDING' ? (
+                        <div className="flex gap-1.5">
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => {
+                              setPayoutRef('');
+                              setPayoutNote('');
+                              setPayoutModal({ row: p, action: 'PAID' });
+                            }}
+                            className="rounded-lg bg-emerald-600 text-white px-2.5 py-1 font-bold disabled:opacity-40"
+                          >
+                            تأكيد التحويل
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => {
+                              setPayoutRef('');
+                              setPayoutNote('');
+                              setPayoutModal({ row: p, action: 'REJECTED' });
+                            }}
+                            className="rounded-lg bg-red-50 dark:bg-red-500/15 text-red-700 dark:text-red-300 px-2.5 py-1 font-bold disabled:opacity-40"
+                          >
+                            رفض
+                          </button>
+                        </div>
+                      ) : (
+                        '—'
+                      )}
+                    </td>
+                  </tr>
+                ))}
+                {payouts.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="p-8 text-center text-slate-500">لا توجد طلبات سحب أرباح بعد.</td>
+                  </tr>
+                ) : null}
+              </tbody>
+            </table>
+          </div>
         </div>
       ) : null}
 
@@ -555,6 +761,66 @@ export function MarketplacePage({ notify }: PageProps) {
                 className="rounded-xl bg-red-600 hover:bg-red-700 text-white px-4 py-2 font-bold disabled:opacity-60"
               >
                 تأكيد الرفض
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {payoutModal ? (
+        <div
+          dir="rtl"
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setPayoutModal(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] shadow-2xl p-5 space-y-3 text-xs"
+          >
+            <h3 className="text-base font-black text-slate-900 dark:text-white">
+              {payoutModal.action === 'PAID'
+                ? `تأكيد تحويل ${payoutModal.row.amount} ${payoutModal.row.currency}`
+                : 'رفض طلب سحب الأرباح'}
+            </h3>
+            <div className="text-slate-500">
+              {payoutModal.row.teacherName} • {payoutModal.row.method} • <span dir="ltr">{payoutModal.row.destination}</span>
+            </div>
+            {payoutModal.action === 'PAID' ? (
+              <div>
+                <label className="font-bold block mb-1">رقم مرجع التحويل (اختياري)</label>
+                <input
+                  value={payoutRef}
+                  onChange={(e) => setPayoutRef(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] text-slate-900 dark:text-slate-100 px-3 py-2 outline-none focus:border-[#1D4ED8]"
+                />
+              </div>
+            ) : null}
+            <div>
+              <label className="font-bold block mb-1">ملاحظة للمدرس</label>
+              <textarea
+                rows={2}
+                value={payoutNote}
+                onChange={(e) => setPayoutNote(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] text-slate-900 dark:text-slate-100 px-3 py-2 outline-none focus:border-[#1D4ED8]"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-[#1F2937]">
+              <button
+                type="button"
+                onClick={() => setPayoutModal(null)}
+                className="rounded-xl border border-slate-300 dark:border-[#1F2937] px-4 py-2 font-bold"
+              >
+                إلغاء
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleProcessPayout()}
+                className={`rounded-xl px-4 py-2 text-white font-bold disabled:opacity-60 ${
+                  payoutModal.action === 'PAID' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-red-600 hover:bg-red-700'
+                }`}
+              >
+                {busy ? 'جارٍ الحفظ...' : payoutModal.action === 'PAID' ? 'تأكيد التحويل' : 'تأكيد الرفض'}
               </button>
             </div>
           </div>

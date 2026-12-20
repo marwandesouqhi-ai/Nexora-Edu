@@ -150,3 +150,26 @@ test('SEC-03: submitEnrollmentRequest enforces duplicate and pending quota insid
   );
   assert.equal(txUsed, true);
 });
+
+test('summarizeTeacherSettlement separates online payable balance from offline commission due', () => {
+  const summary = MKT.summarizeTeacherSettlement(
+    [
+      { status: 'APPROVED', paymentMethod: 'INSTAPAY', paymentStatus: 'PAID', teacherPrice: 250, platformFee: 15, teacherNetAmount: 250, commissionStatus: 'UNPAID' },
+      { status: 'APPROVED', paymentMethod: 'WALLET_TRANSFER', paymentStatus: 'PAID', teacherPrice: 300, platformFee: 15, teacherNetAmount: 285, feeMode: 'DEDUCT_FROM_TEACHER', commissionStatus: 'COLLECTED' },
+      { status: 'APPROVED', paymentMethod: 'CASH_AT_CENTER', paymentStatus: 'PENDING_MANUAL', teacherPrice: 200, platformFee: 15, teacherNetAmount: 200, commissionStatus: 'UNPAID' },
+      { status: 'PENDING', paymentMethod: 'INSTAPAY', paymentStatus: 'PENDING_MANUAL', teacherPrice: 500, platformFee: 15, teacherNetAmount: 500, commissionStatus: 'UNPAID' },
+    ],
+    [
+      { status: 'PAID', amount: 200 },
+      { status: 'PENDING', amount: 100 },
+      { status: 'REJECTED', amount: 999 },
+    ]
+  );
+  assert.equal(summary.approvedCount, 3);
+  assert.equal(summary.grossTeacherSales, 750);
+  assert.equal(summary.onlineCollectedByPlatform, 535);
+  assert.equal(summary.paidOut, 200);
+  assert.equal(summary.pendingPayouts, 100);
+  assert.equal(summary.availableForPayout, 235);
+  assert.equal(summary.offlineCommissionDue, 15);
+});

@@ -2349,5 +2349,14 @@ service cloud.firestore {
       // markEnrollmentCommissionPaid, paymentWebhook).
       allow create, update, delete: if false;
     }
+
+    match /payout_requests/{payoutId} {
+      allow get, list: if isSignedIn() &&
+                          (existing().teacherId == request.auth.uid ||
+                           isOwnerOrPerm('canManageBilling') ||
+                           adminHasPerm('canViewOverview'));
+      // All mutations go through Admin SDK Cloud Functions (requestTeacherPayout, processTeacherPayout)
+      allow create, update, delete: if false;
+    }
   }
 }

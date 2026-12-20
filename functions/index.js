@@ -587,6 +587,34 @@ exports.updateEnrollmentCommission = onCall(
   }
 );
 
+/** Teacher requests a payout of their available online Marketplace balance (atomic transaction). */
+exports.requestTeacherPayout = onCall(
+  { region: REGION, timeoutSeconds: 30, cors: MARKETPLACE_ORIGINS },
+  async (request) => {
+    const uid = request.auth?.uid;
+    if (!uid) throw new HttpsError('unauthenticated', 'سجّل الدخول أولاً');
+    try {
+      return await MKT.requestTeacherPayout(db, { FieldValue }, uid, request.data || {});
+    } catch (e) {
+      throw mapMktError(e);
+    }
+  }
+);
+
+/** Owner / billing admin marks a PENDING teacher payout as PAID or REJECTED. */
+exports.processTeacherPayout = onCall(
+  { region: REGION, timeoutSeconds: 30, cors: ALLOWED_ADMIN_ORIGINS },
+  async (request) => {
+    const uid = request.auth?.uid;
+    if (!uid) throw new HttpsError('unauthenticated', 'سجّل الدخول أولاً');
+    try {
+      return await MKT.processTeacherPayout(db, { FieldValue }, uid, request.data || {});
+    } catch (e) {
+      throw mapMktError(e);
+    }
+  }
+);
+
 /**
  * Payment gateway webhook skeleton (Paymob / Fawry / Kashier).
  * Ready to connect once merchant credentials are configured in Firebase Secrets.

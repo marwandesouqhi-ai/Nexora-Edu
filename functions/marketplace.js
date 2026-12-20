@@ -527,6 +527,154 @@ async function syncTeacherOfferingsVisibility(db, { FieldValue }, teacherId, lis
   return updated;
 }
 
+/**
+ * Computes a teacher's live Marketplace settlement summary from APPROVED enrollment_requests
+ * and payout_requests. Pure helper so both server functions and unit tests share exact math.
+ */
+function summarizeTeacherSettlement(enrollments = [], payouts = []) {
+  let approvedCount = 0;
+  let grossTeacherSales = 0;
+  let platformFeesTotal = 0;
+  let onlineCollectedByPlatform = 0;
+  let offlineCommissionDue = 0;
+
+  for (const r of enrollments) {
+    if (r.status !== 'APPROVED') continue;
+    approvedCount += 1;
+    const teacherPrice = Number(r.teacherPrice || 0);
+    const platformFee = Number(r.platformFee || 0);
+    const teacherNet = Number(r.teacherNetAmount ?? (r.feeMode === 'DEDUCT_FROM_TEACHER' ? Math.max(0, teacherPrice - platformFee) : teacherPrice));
+    grossTeacherSales += teacherPrice;
+    platformFeesTotal += platformFee;
+
+    const isOnlineMethod = ['INSTAPAY', 'WALLET_TRANSFER', 'ONLINE_GATEWAY'].includes(String(r.paymentMethod || '').toUpperCase());
+    if (isOnlineMethod && r.paymentStatus === 'PAID') {
+      onlineCollectedByPlatform += teacherNet;
+    } else if (!isOnlineMethod && r.commissionStatus === 'UNPAID') {
+      offlineCommissionDue += platformFee;
+    }
+  }
+
+  let paidOut = 0;
+  let pendingPayouts = 0;
+  for (const p of payouts) {
+    const amt = Number(p.amount || 0);
+    if (p.status === 'PAID') paidOut += amt;
+    else if (p.status === 'PENDING') pendingPayouts += amt;
+  }
+
+  const availableForPayout = Math.max(0, onlineCollectedByPlatform - paidOut - pendingPayouts);
+  return {
+    approvedCount,
+    grossTeacherSales,
+    platformFeesTotal,
+    onlineCollectedByPlatform,
+    paidOut,
+    pendingPayouts,
+    availableForPayout,
+    offlineCommissionDue,
+  };
+}
+
+/**
+ * Teacher requests a payout of their available online Marketplace earnings.
+ * Runs inside a transaction so concurrent requests cannot double-spend balance.
+ */
+async function requestTeacherPayout(db, { FieldValue }, actorUid, payload = {}) {
+  if (!actorUid) throw makeError('unauthenticated', 'سجّل الدخول أولاً');
+  const amount = Math.round((Number(payload.amount) || 0) * 100) / 100;
+  if (amount <= 0) throw makeError('invalid-argument', 'أدخل مبلغاً صحيحاً أكبر من صفر');
+
+  const methodRaw = String(payload.method || 'INSTAPAY').toUpperCase();
+  const allowedMethods = new Set(['INSTAPAY', 'WALLET', 'BANK_TRANSFER']);
+  const method = allowedMethods.has(methodRaw) ? methodRaw : 'INSTAPAY';
+  const destination = sanitizeStr(payload.destination, 160);
+  if (destination.length < 4) throw makeError('invalid-argument', 'أدخل رقم المحفظة أو حساب InstaPay أو الحساب البنكي');
+  const note = sanitizeStr(payload.note, 400);
+
+  const userSnap = await db.collection('users').doc(actorUid).get();
+  if (!userSnap.exists || userSnap.data()?.accountMode !== 'TEACHER') {
+    throw makeError('permission-denied', 'طلب سحب الأرباح متاح لحسابات المدرسين فقط');
+  }
+  const teacherName = sanitizeStr(userSnap.data()?.displayName, 120);
+
+  const enrollQuery = db.collection('enrollment_requests').where('teacherId', '==', actorUid);
+  const payoutQuery = db.collection('payout_requests').where('teacherId', '==', actorUid);
+  const newRef = db.collection('payout_requests').doc();
+
+  return db.runTransaction(async (tx) => {
+    const [eSnap, pSnap] = await Promise.all([tx.get(enrollQuery), tx.get(payoutQuery)]);
+    const summary = summarizeTeacherSettlement(
+      eSnap.docs.map((d) => d.data()),
+      pSnap.docs.map((d) => d.data())
+    );
+    if (amount > summary.availableForPayout) {
+      throw makeError(
+        'failed-precondition',
+        `المبلغ المطلوب (${amount}) أكبر من الرصيد المتاح للسحب (${summary.availableForPayout})`
+      );
+    }
+
+    const docData = {
+      payoutId: newRef.id,
+      teacherId: actorUid,
+      teacherName,
+      amount,
+      currency: sanitizeStr(payload.currency || 'EGP', 10),
+      method,
+      destination,
+      note,
+      status: 'PENDING',
+      transferRef: '',
+      adminNote: '',
+      processedByUid: null,
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    };
+    tx.set(newRef, docData);
+    return {
+      ok: true,
+      payoutId: newRef.id,
+      amount,
+      status: 'PENDING',
+      remainingAvailable: Math.max(0, summary.availableForPayout - amount),
+    };
+  });
+}
+
+/**
+ * Platform owner / billing admin marks a PENDING teacher payout as PAID or REJECTED.
+ */
+async function processTeacherPayout(db, { FieldValue }, actorUid, payload = {}) {
+  if (!(await isOwnerOrAdminPerm(db, actorUid, 'canManageBilling'))) {
+    throw makeError('permission-denied', 'صلاحية مالك المنصة أو المحاسبة مطلوبة');
+  }
+  const payoutId = sanitizeStr(payload.payoutId, 128);
+  const nextStatus = String(payload.status || '').toUpperCase();
+  if (!payoutId || !['PAID', 'REJECTED'].includes(nextStatus)) {
+    throw makeError('invalid-argument', 'بيانات معالجة طلب السحب غير صحيحة');
+  }
+
+  const ref = db.collection('payout_requests').doc(payoutId);
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw makeError('not-found', 'طلب السحب غير موجود');
+    const cur = snap.data();
+    if (cur.status !== 'PENDING') {
+      throw makeError('failed-precondition', 'تمت معالجة هذا الطلب بالفعل');
+    }
+    tx.update(ref, {
+      status: nextStatus,
+      transferRef: sanitizeStr(payload.transferRef, 120),
+      adminNote: sanitizeStr(payload.adminNote, 400),
+      processedByUid: actorUid,
+      processedAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    return { ok: true, payoutId, status: nextStatus };
+  });
+}
+
 module.exports = {
   DEFAULT_MARKETPLACE_SETTINGS,
   MAX_PENDING_PER_STUDENT,
@@ -540,4 +688,7 @@ module.exports = {
   rejectEnrollmentRequest,
   updateCommissionStatus,
   syncTeacherOfferingsVisibility,
+  summarizeTeacherSettlement,
+  requestTeacherPayout,
+  processTeacherPayout,
 };

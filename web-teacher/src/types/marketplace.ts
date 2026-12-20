@@ -184,6 +184,38 @@ export const LISTING_STATUS_LABEL: Record<ListingStatus, { text: string; cls: st
   REJECTED: { text: 'مرفوض — يحتاج تعديل', cls: 'bg-red-100 text-red-800 dark:bg-red-500/15 dark:text-red-300' },
 };
 
+export type PayoutMethod = 'INSTAPAY' | 'WALLET' | 'BANK_TRANSFER';
+export type PayoutStatus = 'PENDING' | 'PAID' | 'REJECTED';
+
+export interface PayoutRequest {
+  id: string;
+  payoutId: string;
+  teacherId: string;
+  teacherName: string;
+  amount: number;
+  currency: string;
+  method: PayoutMethod;
+  destination: string;
+  note?: string;
+  status: PayoutStatus;
+  transferRef?: string;
+  adminNote?: string;
+  createdAt?: unknown;
+  processedAt?: unknown;
+}
+
+export const PAYOUT_METHOD_LABEL: Record<PayoutMethod, string> = {
+  INSTAPAY: 'InstaPay',
+  WALLET: 'محفظة إلكترونية',
+  BANK_TRANSFER: 'تحويل بنكي',
+};
+
+export const PAYOUT_STATUS_LABEL: Record<PayoutStatus, { text: string; cls: string }> = {
+  PENDING: { text: 'قيد المراجعة', cls: 'bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300' },
+  PAID: { text: 'تم التحويل', cls: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300' },
+  REJECTED: { text: 'مرفوض', cls: 'bg-red-100 text-red-800 dark:bg-red-500/15 dark:text-red-300' },
+};
+
 export function computeDisplayPrice(teacherPrice: number, settings: MarketplaceSettings) {
   const base = Math.max(0, Number(teacherPrice) || 0);
   const fee = Math.max(0, Number(settings.platformFeePerStudent) || 0);
