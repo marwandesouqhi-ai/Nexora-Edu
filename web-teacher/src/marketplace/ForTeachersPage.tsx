@@ -11,8 +11,10 @@ import {
   MapPin,
   MessageCircle,
   Moon,
+  Play,
   QrCode,
   Radio,
+  Share2,
   ShieldCheck,
   Sparkles,
   Star,
@@ -20,6 +22,8 @@ import {
   Users,
   Wallet,
   XCircle,
+  Gift,
+  Link2,
 } from 'lucide-react';
 import { useDarkMode } from '../hooks/useDarkMode';
 
@@ -33,6 +37,20 @@ interface SuccessPartner {
   logoUrl?: string;
 }
 const SUCCESS_PARTNERS: SuccessPartner[] = [];
+
+/**
+ * Add real Facebook Page tutorial videos/reels here later.
+ * Clicking any card opens the video directly on your Facebook Page in a new tab.
+ * The section renders automatically once at least one video is added.
+ */
+interface TutorialVideo {
+  title: string;
+  facebookUrl: string;
+  duration?: string;
+  thumbnailUrl?: string;
+  tag?: string;
+}
+const TUTORIAL_VIDEOS: TutorialVideo[] = [];
 
 const FAQS = [
   {
@@ -363,6 +381,115 @@ export function ForTeachersPage() {
             </div>
           </div>
         </section>
+
+        {/* Growth & Zero-Friction Access Section */}
+        <section className="space-y-5">
+          <div className="text-center space-y-1.5">
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/50 px-3 py-1 text-[11px] font-bold text-amber-800 dark:text-amber-300">
+              <Sparkles className="w-3.5 h-3.5" /> جديد — سهولة قصوى للطالب وولي الأمر ونمو أسرع للمدرس
+            </div>
+            <h2 className="text-2xl font-black text-slate-900 dark:text-white">
+              زوّد طلابك وسهّل دخولهم بضغطة واحدة
+            </h2>
+            <p className="text-sm text-slate-600 dark:text-slate-300 max-w-2xl mx-auto">
+              بدون تعقيد الأكواد أو كلمات المرور — أدوات عملية مصممة للسوق المصري عشان طلابك وأولياء أمورهم يستخدموا المنصة فوراً.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-5 flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-blue-100 dark:bg-blue-500/15 text-[#1D4ED8] dark:text-[#60A5FA] flex items-center justify-center shrink-0">
+                <Link2 className="w-5 h-5" />
+              </div>
+              <div className="space-y-1">
+                <h3 className="font-black text-sm text-slate-900 dark:text-white">رابط دعوة لمرة واحدة للطالب</h3>
+                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                  ابعت للطالب رابط تفعيل على الواتساب من صفه — يفتحه ويسجّل بحساب <b>Google</b> مرة واحدة فقط فيتربط بملفه وحضوره ودرجاته واشتراكه القديم تلقائياً.
+                </p>
+              </div>
+            </div>
+            <div className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-5 flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-amber-100 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
+                <MessageCircle className="w-5 h-5" />
+              </div>
+              <div className="space-y-1">
+                <h3 className="font-black text-sm text-slate-900 dark:text-white">رابط متابعة ولي الأمر (بدون تسجيل دخول)</h3>
+                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                  بضغطة واحدة ابعت رابط <b>للقراءة فقط</b> على رقم ولي الأمر بالواتساب — يتابع حضور وغياب ودرجات واشتراك ابنه مباشرة بدون باسورد أو كود، وتقدر توقفه أو تجدده أي وقت.
+                </p>
+              </div>
+            </div>
+            <div className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-5 flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-emerald-100 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
+                <Share2 className="w-5 h-5" />
+              </div>
+              <div className="space-y-1">
+                <h3 className="font-black text-sm text-slate-900 dark:text-white">صفحة حجز عامة + اقتراحك لطلاب نفس الصف</h3>
+                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                  شارك رابط صفحتك العامة على فيسبوك وتليجرام وواتساب عشان الطلاب تشوف مواعيدك وتقييماتك وتحجز فوراً — وكمان المنصة تقترحك تلقائياً لطلاب نفس الصف المشتركين في مواد تانية.
+                </p>
+              </div>
+            </div>
+            <div className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-5 flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-purple-100 dark:bg-purple-500/15 text-purple-700 dark:text-purple-300 flex items-center justify-center shrink-0">
+                <Gift className="w-5 h-5" />
+              </div>
+              <div className="space-y-1">
+                <h3 className="font-black text-sm text-slate-900 dark:text-white">ادعُ زميلك المدرس واكسبوا الاتنين</h3>
+                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                  كل مدرس له رابط دعوة خاص داخل لوحة التحكم. لما زميلك يسجّل من رابطك، تاخدوا الاتنين <b>إعفاء من عمولة المنصة لأول 10 طلاب</b>!
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Future Facebook Tutorial Videos Slot — auto-renders once videos are added to TUTORIAL_VIDEOS */}
+        {TUTORIAL_VIDEOS.length > 0 ? (
+          <section id="tutorials" className="space-y-4">
+            <div className="text-center space-y-1">
+              <h2 className="text-2xl font-black text-slate-900 dark:text-white">فيديوهات شرح المنصة</h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                اضغط على أي فيديو لمشاهدته مباشرة على صفحتنا في فيسبوك
+              </p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
+              {TUTORIAL_VIDEOS.map((v) => (
+                <a
+                  key={v.facebookUrl}
+                  href={v.facebookUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="group rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] overflow-hidden hover:border-[#1D4ED8] transition flex flex-col"
+                >
+                  <div className="relative aspect-video bg-gradient-to-br from-[#1D4ED8] to-[#0A0F1C] flex items-center justify-center overflow-hidden">
+                    {v.thumbnailUrl ? (
+                      <img src={v.thumbnailUrl} alt={v.title} className="w-full h-full object-cover opacity-85 group-hover:scale-105 transition" />
+                    ) : null}
+                    <div className="absolute inset-0 bg-black/25 group-hover:bg-black/15 transition flex items-center justify-center">
+                      <div className="w-12 h-12 rounded-full bg-white/95 text-[#1D4ED8] flex items-center justify-center shadow-lg group-hover:scale-110 transition">
+                        <Play className="w-5 h-5 fill-current mr-0.5" />
+                      </div>
+                    </div>
+                    {v.duration ? (
+                      <span className="absolute bottom-2 left-2 rounded-lg bg-black/75 text-white text-[10px] font-bold px-2 py-0.5">
+                        {v.duration}
+                      </span>
+                    ) : null}
+                  </div>
+                  <div className="p-3.5 space-y-1">
+                    {v.tag ? (
+                      <span className="inline-block rounded-full bg-blue-50 dark:bg-blue-500/15 text-[#1D4ED8] dark:text-[#60A5FA] text-[10px] font-bold px-2 py-0.5">
+                        {v.tag}
+                      </span>
+                    ) : null}
+                    <div className="font-bold text-sm text-slate-900 dark:text-white leading-snug">{v.title}</div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">مشاهدة على فيسبوك ↗</div>
+                  </div>
+                </a>
+              ))}
+            </div>
+          </section>
+        ) : null}
 
         {/* Future Success Partners Slot — auto-renders once real partners are added to SUCCESS_PARTNERS */}
         {SUCCESS_PARTNERS.length > 0 ? (
