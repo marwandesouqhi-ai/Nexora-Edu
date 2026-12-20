@@ -1740,6 +1740,11 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // --- 18B. PORTAL MAGIC LINKS (STRICTLY SERVER-ONLY VIA FIREBASE ADMIN SDK) ---
+    match /portal_magic_links/{tokenHash} {
+      allow read, write: if false;
+    }
+
     // --- STUDENT / PARENT PORTAL READ-MODEL (PII-FREE SNAPSHOT) ---
     // Portal cards are server-only for reads. Student/guardian access is mediated by the
     // rate-limited lookupStudentPortal callable after code + registered phone verification.

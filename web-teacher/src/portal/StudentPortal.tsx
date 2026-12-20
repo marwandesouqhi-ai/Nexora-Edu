@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { renderStudentCardPng, withTitle } from '../lib/utils';
 import {
   CalendarDays,
@@ -15,7 +15,15 @@ import {
   Sun,
   UserRound,
 } from 'lucide-react';
-import { fetchPortalCard, normalizePhone, type PortalCard } from '../lib/portalApi';
+import {
+  fetchPortalCard,
+  normalizePhone,
+  redeemStudentInviteLink,
+  resolveParentMagicLink,
+  type PortalCard,
+  type RedeemInviteResult,
+} from '../lib/portalApi';
+import { auth } from '../lib/firebase';
 import { logSecurityEvent } from '../lib/securityLog';
 import { useDarkMode } from '../hooks/useDarkMode';
 import { InstallAndNotifyBanner } from '../components/InstallAndNotifyBanner';
@@ -24,6 +32,10 @@ import { HelpCircle } from 'lucide-react';
 import { StudentExams } from './StudentExams';
 import { StudentRequestsSection } from '../marketplace/StudentRequestsSection';
 import { StudentLessons } from './StudentLessons';
+
+const StudentAuthModal = lazy(() =>
+  import('../marketplace/StudentAuthModal').then((m) => ({ default: m.StudentAuthModal }))
+);
 
 interface SavedProfile {
   id: string;
@@ -66,6 +78,74 @@ export function StudentPortal() {
   const [guideOpen, setGuideOpen] = useState(false);
 
   const urlCode = useMemo(() => new URLSearchParams(window.location.search).get('c')?.toUpperCase() ?? '', []);
+  const urlInvite = useMemo(() => new URLSearchParams(window.location.search).get('invite')?.trim() ?? '', []);
+  const urlParent = useMemo(() => new URLSearchParams(window.location.search).get('parent')?.trim() ?? '', []);
+
+  const [parentLoading, setParentLoading] = useState(Boolean(urlParent));
+  const [parentError, setParentError] = useState('');
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [inviteBusy, setInviteBusy] = useState(false);
+  const [inviteError, setInviteError] = useState('');
+  const [inviteDone, setInviteDone] = useState<RedeemInviteResult | null>(null);
+  const [inviteDismissed, setInviteDismissed] = useState(false);
+
+  // Auto-open view-only Parent Dashboard when arriving via ?parent=TOKEN
+  useEffect(() => {
+    if (!urlParent) return;
+    let alive = true;
+    setParentLoading(true);
+    setParentError('');
+    resolveParentMagicLink(urlParent)
+      .then((c) => {
+        if (!alive) return;
+        if (!c) {
+          setParentError('رابط المتابعة غير صالح أو تم إيقافه من المدرس.');
+          return;
+        }
+        setCard(c);
+        setActiveId(c.studentCode || null);
+        setAdding(false);
+      })
+      .catch(() => {
+        if (!alive) return;
+        setParentError('تعذر تحميل بيانات المتابعة — تحقق من الاتصال وحاول مرة أخرى.');
+      })
+      .finally(() => {
+        if (alive) setParentLoading(false);
+      });
+    return () => { alive = false; };
+  }, [urlParent]);
+
+  const finishInviteRedeem = async () => {
+    if (!urlInvite) return;
+    setInviteBusy(true);
+    setInviteError('');
+    try {
+      const res = await redeemStudentInviteLink(urlInvite);
+      setInviteDone(res);
+      setInviteOpen(false);
+      try {
+        const clean = new URL(window.location.href);
+        clean.searchParams.delete('invite');
+        window.history.replaceState({}, '', clean.toString());
+      } catch {
+        // Ignore history restriction
+      }
+    } catch (e) {
+      const msg = (e as { message?: string })?.message || 'تعذر تفعيل رابط الدعوة — اطلب رابطاً جديداً من مدرسك.';
+      setInviteError(msg);
+    } finally {
+      setInviteBusy(false);
+    }
+  };
+
+  const handleStartInvite = () => {
+    if (auth.currentUser) {
+      void finishInviteRedeem();
+    } else {
+      setInviteOpen(true);
+    }
+  };
 
   const onLoggedIn = (code: string, c: PortalCard, phone: string) => {
     const id = code.trim().toUpperCase();
@@ -118,6 +198,67 @@ export function StudentPortal() {
           externalGuideOpen={guideOpen}
           onCloseExternalGuide={() => setGuideOpen(false)}
         />
+        {parentLoading ? (
+          <div className={`${cardCls} flex flex-col items-center justify-center py-10 gap-3 text-slate-600 dark:text-slate-300`}>
+            <Loader2 className="w-7 h-7 animate-spin text-[var(--accent)]" />
+            <p className="text-sm font-bold">جاري فتح لوحة متابعة ولي الأمر...</p>
+          </div>
+        ) : null}
+        {parentError ? (
+          <div className="rounded-2xl border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/30 p-4 text-sm text-red-700 dark:text-red-300 font-bold text-center">
+            {parentError}
+          </div>
+        ) : null}
+        {inviteDone ? (
+          <div className="rounded-2xl border border-emerald-200 dark:border-emerald-800/60 bg-emerald-50 dark:bg-emerald-950/30 p-5 space-y-2 text-center">
+            <CheckCircle2 className="w-8 h-8 text-emerald-600 dark:text-emerald-400 mx-auto" />
+            <h2 className="font-black text-base text-emerald-800 dark:text-emerald-200">تم ربط حسابك بنجاح 🎉</h2>
+            <p className="text-sm text-emerald-700 dark:text-emerald-300">
+              أهلاً يا <b>{inviteDone.studentName}</b> — حسابك الآن مربوط بملفك عند <b>{inviteDone.teacherName || 'مدرسك'}</b>
+              {inviteDone.groupName ? ` (${inviteDone.groupName})` : ''}.
+            </p>
+            <p className="text-xs text-slate-600 dark:text-slate-400">
+              كودك الاحتياطي: <span dir="ltr" className="font-mono font-bold">{inviteDone.studentCode}</span>
+            </p>
+          </div>
+        ) : null}
+        {urlInvite && !inviteDone && !inviteDismissed ? (
+          <div className={`${cardCls} border-2 border-[var(--accent)]/40 space-y-3 text-center`}>
+            <div className="w-12 h-12 rounded-2xl bg-[var(--accent)]/15 text-[var(--accent)] flex items-center justify-center mx-auto">
+              <GraduationCap className="w-6 h-6" />
+            </div>
+            <h2 className="font-black text-lg">تفعيل حساب الطالب</h2>
+            <p className="text-sm text-slate-600 dark:text-slate-300">
+              سجّل بحساب <b>Google</b> مرة واحدة فقط لربط ملفك وحصصك ودرجاتك واشتراكك عند مدرسك تلقائياً.
+            </p>
+            {inviteError ? (
+              <p className="text-xs font-bold text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/30 rounded-xl p-2.5">{inviteError}</p>
+            ) : null}
+            <div className="flex items-center justify-center gap-2 flex-wrap pt-1">
+              <button
+                type="button"
+                onClick={handleStartInvite}
+                disabled={inviteBusy}
+                className="px-5 py-2.5 rounded-xl bg-[var(--accent)] text-white font-bold text-sm flex items-center gap-2 disabled:opacity-60"
+              >
+                {inviteBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
+                <span>المتابعة وربط الحساب</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setInviteDismissed(true)}
+                className="px-4 py-2.5 rounded-xl border border-[var(--glass-border)] text-sm font-bold text-slate-600 dark:text-slate-300"
+              >
+                الدخول بالكود بدلاً من ذلك
+              </button>
+            </div>
+          </div>
+        ) : null}
+        {card?.readOnly && card?.role === 'PARENT' ? (
+          <div className="rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/50 px-3.5 py-2 text-xs font-bold text-amber-800 dark:text-amber-300 text-center">
+            وضع متابعة ولي الأمر (للقراءة فقط) — بدون الحاجة لكلمة مرور أو كود
+          </div>
+        ) : null}
         {showLogin ? (
           <LoginForm
             initialCode={urlCode || sessionProfiles.find((p) => p.id === activeId)?.code || ''}
@@ -148,6 +289,18 @@ export function StudentPortal() {
           </>
         )}
         <StudentRequestsSection />
+        {inviteOpen ? (
+          <Suspense fallback={null}>
+            <StudentAuthModal
+              open={inviteOpen}
+              onClose={() => setInviteOpen(false)}
+              title="سجّل دخولك لربط حسابك بمدرسك"
+              onAuthenticated={() => {
+                void finishInviteRedeem();
+              }}
+            />
+          </Suspense>
+        ) : null}
         <p className="text-center text-[11px] pb-4 flex items-center justify-center gap-3">
           <button type="button" onClick={() => setGuideOpen(true)} className="text-[var(--accent)] font-bold hover:underline">
             طريقة تثبيت التطبيق والإشعارات

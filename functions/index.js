@@ -913,3 +913,63 @@ exports.onReviewWritten = onDocumentWritten(opts('teachers/{teacherId}/reviews/{
   const after = event.data?.after?.exists ? event.data.after.data() : null;
   await REVIEWS.applyReviewAggregate(db, { FieldValue }, event.params.teacherId, before, after);
 });
+
+// ---- Student One-Time Invite Links & Parent View-Only Magic Links ----
+const MAGIC = require('./magicLinks');
+
+exports.createStudentInviteLink = onCall(
+  { region: REGION, timeoutSeconds: 30, cors: PORTAL_ORIGINS },
+  async (request) => {
+    try {
+      return await MAGIC.createStudentInviteLink(db, { Timestamp }, request.auth?.uid, request.data || {});
+    } catch (e) {
+      throw mapMktError(e);
+    }
+  }
+);
+
+exports.redeemStudentInviteLink = onCall(
+  { region: REGION, timeoutSeconds: 30, cors: PORTAL_ORIGINS },
+  async (request) => {
+    try {
+      return await MAGIC.redeemStudentInviteLink(db, { Timestamp }, request.auth?.uid, request.data || {});
+    } catch (e) {
+      throw mapMktError(e);
+    }
+  }
+);
+
+exports.createParentMagicLink = onCall(
+  { region: REGION, timeoutSeconds: 30, cors: PORTAL_ORIGINS },
+  async (request) => {
+    try {
+      return await MAGIC.createParentMagicLink(db, { Timestamp }, request.auth?.uid, request.data || {});
+    } catch (e) {
+      throw mapMktError(e);
+    }
+  }
+);
+
+exports.revokeParentMagicLink = onCall(
+  { region: REGION, timeoutSeconds: 30, cors: PORTAL_ORIGINS },
+  async (request) => {
+    try {
+      return await MAGIC.revokeParentMagicLink(db, { Timestamp }, request.auth?.uid, request.data || {});
+    } catch (e) {
+      throw mapMktError(e);
+    }
+  }
+);
+
+exports.resolveParentMagicLink = onCall(
+  { region: REGION, timeoutSeconds: 30, cors: PORTAL_ORIGINS },
+  async (request) => {
+    const token = String(request.data?.token || '').trim();
+    examRateLimit(`parent:${token.slice(0, 16)}`);
+    const card = await MAGIC.resolveParentMagicLink(db, { token });
+    if (!card) {
+      throw new HttpsError('not-found', 'رابط المتابعة غير صالح أو تم إيقافه');
+    }
+    return card;
+  }
+);

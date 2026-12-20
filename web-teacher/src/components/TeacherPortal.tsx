@@ -113,7 +113,14 @@ const OnlineLessonsSection = lazy(() =>
   import('./OnlineLessonsSection').then((m) => ({ default: m.OnlineLessonsSection }))
 );
 import type { ImportRow } from '../lib/studentImport';
-import { portalLink, publishPortalCard } from '../lib/portalApi';
+import {
+  buildParentMagicUrl,
+  buildStudentInviteUrl,
+  createParentMagicLink,
+  createStudentInviteLink,
+  portalLink,
+  publishPortalCard,
+} from '../lib/portalApi';
 import { absenceMessage, examMessage, welcomeMessage, paymentReceiptMessage, paymentReminderMessage } from '../lib/whatsappTemplates';
 import { MyPlanSection } from './MyPlan';
 import { FeatureLockBadge, PlanUsageCard, TierLockPill, UpgradeModal, type UpgradeReason } from './PlanUsage';
@@ -428,6 +435,72 @@ export function TeacherPortal({
       }
     } catch {
       showToast('تعذر تجهيز رابط البوابة — حاول مرة أخرى');
+    }
+  };
+
+  const copyTextQuietly = async (text: string): Promise<boolean> => {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        return true;
+      } catch {
+        return false;
+      }
+    }
+  };
+
+  const sendStudentInviteViaWhatsApp = async (stu: Student) => {
+    try {
+      const { token } = await createStudentInviteLink(stu.id);
+      const url = buildStudentInviteUrl(token);
+      await copyTextQuietly(url);
+      const msg = [
+        `أهلاً يا ${stu.fullName} 👋`,
+        `معاك ${workspaceTeacherName}.`,
+        `اضغط على الرابط ده وسجّل بحساب Google مرة واحدة عشان تربط حسابك وتابع حصصك ودرجاتك وحضورك تلقائياً:`,
+        url,
+      ].join('\n');
+      if (stu.phone) {
+        openWhatsApp(stu.phone, msg);
+        showToast('تم تجهيز رابط دعوة الطالب ونسخه وفتح واتساب');
+      } else {
+        showToast('تم نسخ رابط دعوة الطالب لمرة واحدة (أضف رقم الهاتف لإرساله مباشرة عبر واتساب)');
+      }
+    } catch {
+      showToast('تعذر إنشاء رابط دعوة الطالب — حاول مرة أخرى');
+    }
+  };
+
+  const sendParentMagicLinkViaWhatsApp = async (stu: Student) => {
+    try {
+      const { token } = await createParentMagicLink(stu.id);
+      const url = buildParentMagicUrl(token);
+      await copyTextQuietly(url);
+      const msg = [
+        `أهلاً بحضرتك ولي أمر الطالب/ة ${stu.fullName} 👋`,
+        `معاك ${workspaceTeacherName}.`,
+        `تقدر تتابع حضور وغياب ودرجات وحالة اشتراك ابنك من الرابط ده مباشرة بدون تسجيل دخول أو باسورد:`,
+        url,
+      ].join('\n');
+      const targetPhone = stu.guardianPhone || stu.phone;
+      if (targetPhone) {
+        openWhatsApp(targetPhone, msg);
+        showToast('تم تجهيز رابط متابعة ولي الأمر ونسخه وفتح واتساب');
+      } else {
+        showToast('تم نسخ رابط متابعة ولي الأمر (أضف رقم الهاتف لإرساله مباشرة عبر واتساب)');
+      }
+    } catch {
+      showToast('تعذر إنشاء رابط متابعة ولي الأمر — حاول مرة أخرى');
     }
   };
 
@@ -1524,14 +1597,34 @@ export function TeacherPortal({
                         <span>QR</span>
                       </button>
                       {canManageStudents && (
-                        <button
-                          type="button"
-                          onClick={() => void copyPortalLinkFor(stu)}
-                          className="min-h-10 px-3 py-2 rounded-xl bg-[var(--accent)]/15 text-[var(--accent)] font-bold flex items-center gap-1.5"
-                        >
-                          <Link2 className="w-3.5 h-3.5" />
-                          <span>رابط البوابة</span>
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => void sendStudentInviteViaWhatsApp(stu)}
+                            className="min-h-10 px-3 py-2 rounded-xl bg-blue-600/15 text-blue-700 dark:text-blue-300 font-bold flex items-center gap-1.5"
+                            title="رابط دعوة لمرة واحدة لربط حساب Google للطالب"
+                          >
+                            <Link2 className="w-3.5 h-3.5" />
+                            <span>دعوة الطالب</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void sendParentMagicLinkViaWhatsApp(stu)}
+                            className="min-h-10 px-3 py-2 rounded-xl bg-amber-500/15 text-amber-700 dark:text-amber-300 font-bold flex items-center gap-1.5"
+                            title="رابط متابعة لولي الأمر بدون تسجيل دخول"
+                          >
+                            <Link2 className="w-3.5 h-3.5" />
+                            <span>رابط ولي الأمر</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void copyPortalLinkFor(stu)}
+                            className="min-h-10 px-3 py-2 rounded-xl bg-[var(--accent)]/15 text-[var(--accent)] font-bold flex items-center gap-1.5"
+                          >
+                            <Link2 className="w-3.5 h-3.5" />
+                            <span>رابط البوابة</span>
+                          </button>
+                        </>
                       )}
                       <button
                         type="button"
@@ -1630,14 +1723,32 @@ export function TeacherPortal({
                               <span>QR</span>
                             </button>
                             {canManageStudents && (
-                              <button
-                                onClick={() => void copyPortalLinkFor(stu)}
-                                className="px-2.5 py-1.5 rounded-lg bg-[var(--accent)]/15 text-[var(--accent)] font-bold flex items-center gap-1"
-                                title="رابط بوابة الطالب / ولي الأمر"
-                              >
-                                <Link2 className="w-3.5 h-3.5" />
-                                <span>نسخ رابط بوابة الطالب / ولي الأمر</span>
-                              </button>
+                              <>
+                                <button
+                                  onClick={() => void sendStudentInviteViaWhatsApp(stu)}
+                                  className="px-2.5 py-1.5 rounded-lg bg-blue-600/15 text-blue-700 dark:text-blue-300 font-bold flex items-center gap-1"
+                                  title="إرسال رابط دعوة لمرة واحدة للطالب لربط حساب Google"
+                                >
+                                  <Link2 className="w-3.5 h-3.5" />
+                                  <span>دعوة الطالب</span>
+                                </button>
+                                <button
+                                  onClick={() => void sendParentMagicLinkViaWhatsApp(stu)}
+                                  className="px-2.5 py-1.5 rounded-lg bg-amber-500/15 text-amber-700 dark:text-amber-300 font-bold flex items-center gap-1"
+                                  title="إرسال رابط متابعة مباشرة لولي الأمر بدون تسجيل دخول"
+                                >
+                                  <Link2 className="w-3.5 h-3.5" />
+                                  <span>رابط ولي الأمر</span>
+                                </button>
+                                <button
+                                  onClick={() => void copyPortalLinkFor(stu)}
+                                  className="px-2.5 py-1.5 rounded-lg bg-[var(--accent)]/15 text-[var(--accent)] font-bold flex items-center gap-1"
+                                  title="رابط بوابة الطالب / ولي الأمر"
+                                >
+                                  <Link2 className="w-3.5 h-3.5" />
+                                  <span>رابط البوابة</span>
+                                </button>
+                              </>
                             )}
                             <button
                               onClick={() => sendWelcome(stu, true)}

@@ -2,7 +2,6 @@ import {
   collection,
   deleteDoc,
   doc,
-  getDoc,
   getDocs,
   limit,
   query,
@@ -12,7 +11,8 @@ import {
   where,
   orderBy,
 } from 'firebase/firestore';
-import { db, PORTAL } from './firebase';
+import { db, functions, PORTAL } from './firebase';
+import { httpsCallable } from 'firebase/functions';
 import type { Student } from '../types/models';
 
 /**
@@ -60,6 +60,8 @@ export interface PortalCard {
   subs?: Record<string, PortalSub>;
   attendance?: Record<string, PortalAttendance>;
   exams?: Record<string, PortalExam>;
+  role?: 'STUDENT' | 'PARENT';
+  readOnly?: boolean;
   updatedAt?: { toDate?: () => Date } | null;
 }
 
@@ -107,9 +109,71 @@ export function portalLink(code: string): string {
   return `${origin}/portal?c=${encodeURIComponent(code)}`;
 }
 
-export async function fetchPortalCard(id: string): Promise<PortalCard | null> {
-  const snap = await getDoc(doc(db, 'portal_cards', id));
-  return snap.exists() ? (snap.data() as PortalCard) : null;
+function appOrigin(): string {
+  return PORTAL === 'admin'
+    ? window.location.origin.replace('nexora-edu-admin', 'nexora-edu-app')
+    : window.location.origin;
+}
+
+export function buildStudentInviteUrl(token: string): string {
+  return `${appOrigin()}/portal?invite=${encodeURIComponent(token)}`;
+}
+
+export function buildParentMagicUrl(token: string): string {
+  return `${appOrigin()}/portal?parent=${encodeURIComponent(token)}`;
+}
+
+export async function createStudentInviteLink(studentId: string): Promise<{ token: string; expiresAt: string }> {
+  const fn = httpsCallable<{ studentId: string }, { token: string; expiresAt: string }>(functions, 'createStudentInviteLink');
+  return (await fn({ studentId })).data;
+}
+
+export interface RedeemInviteResult {
+  ok: boolean;
+  teacherId: string;
+  teacherName: string;
+  studentId: string;
+  studentName: string;
+  studentCode: string;
+  groupName: string;
+}
+
+export async function redeemStudentInviteLink(token: string): Promise<RedeemInviteResult> {
+  const fn = httpsCallable<{ token: string }, RedeemInviteResult>(functions, 'redeemStudentInviteLink');
+  return (await fn({ token })).data;
+}
+
+export async function createParentMagicLink(studentId: string): Promise<{ token: string; expiresAt: string }> {
+  const fn = httpsCallable<{ studentId: string }, { token: string; expiresAt: string }>(functions, 'createParentMagicLink');
+  return (await fn({ studentId })).data;
+}
+
+export async function revokeParentMagicLink(studentId: string): Promise<{ ok: boolean; revoked: boolean }> {
+  const fn = httpsCallable<{ studentId: string }, { ok: boolean; revoked: boolean }>(functions, 'revokeParentMagicLink');
+  return (await fn({ studentId })).data;
+}
+
+export async function resolveParentMagicLink(token: string): Promise<PortalCard | null> {
+  const fn = httpsCallable<{ token: string }, PortalCard>(functions, 'resolveParentMagicLink');
+  try {
+    return (await fn({ token })).data;
+  } catch (error) {
+    const code = (error as { code?: string })?.code;
+    if (code === 'functions/not-found' || code === 'functions/invalid-argument') return null;
+    throw error;
+  }
+}
+
+export async function fetchPortalCard(code: string, phone: string): Promise<PortalCard | null> {
+  const lookup = httpsCallable<{ code: string; phone: string }, PortalCard>(functions, 'lookupStudentPortal');
+  try {
+    const result = await lookup({ code, phone });
+    return result.data;
+  } catch (error) {
+    const code = (error as { code?: string })?.code;
+    if (code === 'functions/not-found' || code === 'functions/invalid-argument') return null;
+    throw error;
+  }
 }
 
 const DAY_AR: Record<string, string> = {
