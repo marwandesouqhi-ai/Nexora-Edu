@@ -146,9 +146,6 @@ export function TeachersPage({ data, notify, search, openPayment, inspect, canEx
                 <th className="py-2 font-bold">المدرس / السنتر</th>
                 <th className="font-bold">بيانات التواصل</th>
                 <th className="font-bold">كود المساحة</th>
-                <th className="font-bold">الباقة</th>
-                <th className="font-bold">ينتهي في</th>
-                <th className="font-bold">الحالة</th>
                 <th className="font-bold">الطلاب</th>
                 <th className="font-bold">الحساب</th>
                 <th />
@@ -194,23 +191,11 @@ export function TeachersPage({ data, notify, search, openPayment, inspect, canEx
                         )}
                       </button>
                     </td>
-                    <td>{w.planName ?? '—'}</td>
-                    <td>
-                      {fmtDate(s.expiresAt)}
-                      {s.daysLeft !== null && s.daysLeft >= 0 ? (
-                        <div className="text-[10px] text-slate-500 dark:text-slate-400">متبقي {fmtNum(s.daysLeft)} يوم</div>
-                      ) : null}
-                    </td>
-                    <td><Badge tone={s.tone}>{s.label}</Badge></td>
                     <td>{w.ownerUid ? fmtNum(data.studentCounts[w.ownerUid] ?? 0) : '—'}</td>
                     <td>
                       <Badge tone={w.ownerUid ? 'ok' : 'muted'}>{w.ownerUid ? 'تم التفعيل' : 'لم يُفعّل بعد'}</Badge>
                     </td>
                     <td className="text-left whitespace-nowrap space-x-2 space-x-reverse">
-                      <button className={ghostBtn} onClick={() => setFeaturesTarget(w)}>
-                        <SlidersHorizontal className="w-3.5 h-3.5 inline me-1" />الميزات الخاصة
-                      </button>
-                      <button className={ghostBtn} onClick={() => openPayment(w.workspaceCode)}>اشتراك / تجديد</button>
                       {w.ownerUid && canInspect ? (
                         <button className={ghostBtn} onClick={() => inspect(w)}>
                           <Eye className="w-3.5 h-3.5 inline me-1" />معاينة

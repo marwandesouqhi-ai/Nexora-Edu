@@ -7,7 +7,7 @@ import {
   type User,
 } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
-import { Loader2, X } from 'lucide-react';
+import { Eye, EyeOff, Loader2, X } from 'lucide-react';
 import { auth, db } from '../lib/firebase';
 import { saveStudentProfile } from '../lib/marketplaceApi';
 import { EGYPT_GOVERNORATES, GRADE_LEVELS } from '../types/marketplace';
@@ -32,6 +32,8 @@ export interface StudentProfileDraft {
 export function StudentAuthModal({ open, onClose, onAuthenticated, title = 'سجّل دخولك كطالب' }: StudentAuthModalProps) {
   const [step, setStep] = useState<'auth' | 'profile'>('auth');
   const [mode, setMode] = useState<'signin' | 'signup'>('signin');
+  const [showEmailForm, setShowEmailForm] = useState(false);
+  const [showPw, setShowPw] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -206,58 +208,80 @@ export function StudentAuthModal({ open, onClose, onAuthenticated, title = 'سج
               <span>المتابعة بحساب Google</span>
             </button>
 
-            <div className="flex items-center gap-2 text-[11px] text-slate-400">
-              <div className="flex-1 h-px bg-slate-200 dark:bg-[#1F2937]" />
-              <span>أو بالبريد الإلكتروني</span>
-              <div className="flex-1 h-px bg-slate-200 dark:bg-[#1F2937]" />
-            </div>
-
-            <form onSubmit={handleEmailAuth} className="space-y-3">
-              <input
-                type="email"
-                required
-                dir="ltr"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="name@example.com"
-                className="w-full rounded-xl border border-slate-300 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] px-3 py-2.5 text-sm outline-none focus:border-[#1D4ED8]"
-              />
-              <input
-                type="password"
-                required
-                minLength={6}
-                dir="ltr"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="كلمة المرور (6 أحرف على الأقل)"
-                className="w-full rounded-xl border border-slate-300 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] px-3 py-2.5 text-sm outline-none focus:border-[#1D4ED8]"
-              />
+            {!showEmailForm ? (
               <button
-                type="submit"
-                disabled={busy}
-                className="w-full rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-bold py-2.5 text-sm transition disabled:opacity-60"
+                type="button"
+                onClick={() => setShowEmailForm(true)}
+                className="w-full text-center text-xs font-bold text-slate-500 dark:text-slate-400 hover:text-[#1D4ED8] py-1.5 cursor-pointer"
               >
-                {busy ? 'جارٍ التنفيذ...' : mode === 'signup' ? 'إنشاء حساب جديد' : 'تسجيل الدخول'}
+                أو استخدم البريد الإلكتروني وكلمة المرور
               </button>
-            </form>
+            ) : (
+              <>
+                <div className="flex items-center gap-2 text-[11px] text-slate-400">
+                  <div className="flex-1 h-px bg-slate-200 dark:bg-[#1F2937]" />
+                  <span>أو بالبريد الإلكتروني</span>
+                  <div className="flex-1 h-px bg-slate-200 dark:bg-[#1F2937]" />
+                </div>
 
-            <div className="text-center text-xs text-slate-500 dark:text-slate-400">
-              {mode === 'signin' ? (
-                <>
-                  معندكش حساب؟{' '}
-                  <button type="button" onClick={() => setMode('signup')} className="font-bold text-[#1D4ED8] hover:underline">
-                    إنشاء حساب طالب
+                <form onSubmit={handleEmailAuth} className="space-y-3">
+                  <input
+                    type="email"
+                    required
+                    dir="ltr"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="name@example.com"
+                    className="w-full rounded-xl border border-slate-300 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] px-3 py-2.5 text-sm outline-none focus:border-[#1D4ED8]"
+                  />
+                  <div className="relative">
+                    <input
+                      type={showPw ? 'text' : 'password'}
+                      required
+                      minLength={6}
+                      dir="ltr"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="كلمة المرور (6 أحرف على الأقل)"
+                      className="w-full rounded-xl border border-slate-300 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] pe-10 ps-3 py-2.5 text-sm outline-none focus:border-[#1D4ED8]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPw((v) => !v)}
+                      aria-label={showPw ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                    >
+                      {showPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="w-full rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-bold py-2.5 text-sm transition disabled:opacity-60 cursor-pointer"
+                  >
+                    {busy ? 'جارٍ التنفيذ...' : mode === 'signup' ? 'إنشاء حساب جديد' : 'تسجيل الدخول'}
                   </button>
-                </>
-              ) : (
-                <>
-                  عندك حساب بالفعل؟{' '}
-                  <button type="button" onClick={() => setMode('signin')} className="font-bold text-[#1D4ED8] hover:underline">
-                    تسجيل الدخول
-                  </button>
-                </>
-              )}
-            </div>
+                </form>
+
+                <div className="text-center text-xs text-slate-500 dark:text-slate-400">
+                  {mode === 'signin' ? (
+                    <>
+                      معندكش حساب؟{' '}
+                      <button type="button" onClick={() => setMode('signup')} className="font-bold text-[#1D4ED8] hover:underline cursor-pointer">
+                        إنشاء حساب طالب
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      عندك حساب بالفعل؟{' '}
+                      <button type="button" onClick={() => setMode('signin')} className="font-bold text-[#1D4ED8] hover:underline cursor-pointer">
+                        تسجيل الدخول
+                      </button>
+                    </>
+                  )}
+                </div>
+              </>
+            )}
           </div>
         ) : (
           <form onSubmit={handleSaveProfile} className="space-y-3">
