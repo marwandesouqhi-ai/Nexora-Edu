@@ -271,6 +271,7 @@ export function TeacherPortal({
   };
 
   const openAddStudent = async () => {
+    if (isOwnerInspecting) return;
     if (!isOwnerInspecting) {
       const u = await planUsage.fresh();
       if (isAtLimit(u.students, u.maxStudents)) {
@@ -689,7 +690,7 @@ export function TeacherPortal({
           </div>
 
           <div className="flex items-center gap-2">
-            {canManageStudents ? (
+            {canManageStudents && !isOwnerInspecting ? (
               <button
                 onClick={() => void openAddStudent()}
                 className="min-h-10 px-3 py-2 rounded-xl accent-btn text-xs font-bold flex items-center gap-1.5 cursor-pointer"
@@ -698,7 +699,7 @@ export function TeacherPortal({
                 <span className="hidden sm:inline">إضافة طالب</span>
               </button>
             ) : null}
-            {canScanQr ? (
+            {canScanQr && !isOwnerInspecting ? (
               <button
                 onClick={() => {
                   if (requireFeature('qrAttendance', 'تسجيل الحضور والانصراف بالـ QR', 'مسح كود QR بالكاميرا لتسجيل حضور وانصراف الطلاب تلقائياً متاح في باقة Pro وما فوق.', 'Pro')) {
@@ -858,7 +859,7 @@ export function TeacherPortal({
                     </button>
                   ))}
                 </div>
-                {canManageStudents ? (
+                {canManageStudents && !isOwnerInspecting ? (
                   <button
                     onClick={() => void openAddStudent()}
                     className="px-4 py-2 rounded-xl accent-btn text-xs font-bold flex items-center gap-1.5"
@@ -948,7 +949,7 @@ export function TeacherPortal({
                               {!hasFeature('whatsappAlerts') ? <Lock className="w-3 h-3" /> : null}
                               <span>واتساب الطالب</span>
                             </button>
-                            {canManageStudents ? (
+                            {canManageStudents && !isOwnerInspecting ? (
                               <>
                                 <button
                                   onClick={() => setStudentFormTarget(stu)}
@@ -1021,7 +1022,7 @@ export function TeacherPortal({
                 </div>
 
                 <div className="flex items-center gap-2">
-                  {canScanQr ? (
+                  {canScanQr && !isOwnerInspecting ? (
                     <button
                       onClick={() => {
                         if (requireFeature('qrAttendance', 'تسجيل الحضور والانصراف بالـ QR', 'مسح كود QR بالكاميرا لتسجيل حضور وانصراف الطلاب تلقائياً متاح في باقة Pro وما فوق.', 'Pro')) {
@@ -1072,7 +1073,7 @@ export function TeacherPortal({
                   const entry = attendanceSession.entries[stu.id];
                   const sub = subsByStudentId.get(stu.id);
                   const setStatus = async (status: AttendanceStatus) => {
-                    if (!canScanQr) return;
+                    if (!canScanQr || isOwnerInspecting) return;
                     await recordAttendanceEntry({
                       teacherId: workspaceTeacherId,
                       student: stu,
@@ -1123,7 +1124,7 @@ export function TeacherPortal({
                         ).map(([st, label]) => (
                           <button
                             key={st}
-                            disabled={!canScanQr}
+                            disabled={!canScanQr || isOwnerInspecting}
                             onClick={() => setStatus(st)}
                             className={`px-3 py-1.5 rounded-xl text-xs font-bold transition ${
                               entry?.status === st
@@ -1317,12 +1318,14 @@ export function TeacherPortal({
                             <span>إيصال واتساب</span>
                           </button>
                         )}
-                        <button
-                          onClick={() => setPaymentTarget({ student: stu, sub })}
-                          className="px-3.5 py-2 rounded-xl accent-btn text-xs font-bold"
-                        >
-                          {isPaid ? 'تعديل الدفع' : 'تسجيل الدفع'}
-                        </button>
+                        {!isOwnerInspecting ? (
+                          <button
+                            onClick={() => setPaymentTarget({ student: stu, sub })}
+                            className="px-3.5 py-2 rounded-xl accent-btn text-xs font-bold"
+                          >
+                            {isPaid ? 'تعديل الدفع' : 'تسجيل الدفع'}
+                          </button>
+                        ) : null}
                       </div>
                     </div>
                   );
@@ -1334,6 +1337,7 @@ export function TeacherPortal({
           {/* TAB: ASSISTANTS */}
           {tab === 'assistants' && canManageAssistants ? (
             <AssistantsSection
+              readOnly={isOwnerInspecting}
               teacherId={workspaceTeacherId}
               teacherName={workspaceTeacherName}
               staff={assistantsData?.staff || []}
@@ -1361,6 +1365,7 @@ export function TeacherPortal({
           {/* TAB: ANNOUNCEMENTS */}
           {tab === 'announcements' && canSendGroupMessages ? (
             <AnnouncementsSection
+              readOnly={isOwnerInspecting}
               teacherId={workspaceTeacherId}
               senderUid={profile.userId}
               senderName={profile.displayName}
@@ -1383,7 +1388,7 @@ export function TeacherPortal({
               exams={exams}
               schedules={schedules}
               materials={materials}
-              canEdit={canManageStudents}
+              canEdit={canManageStudents && !isOwnerInspecting}
               examsEnabled={hasFeature('examsModule')}
               whatsappEnabled={hasFeature('whatsappAlerts')}
               onLockedExams={() =>
@@ -1410,6 +1415,7 @@ export function TeacherPortal({
           {tab === 'finance' && canViewFinance ? (
             hasFeature('financialReports') ? (
               <FinanceSection
+                readOnly={isOwnerInspecting}
                 teacherId={workspaceTeacherId}
                 monthKey={monthKey}
                 totalCollected={totalCollected}
@@ -1568,7 +1574,7 @@ export function TeacherPortal({
       </div>
 
       {/* Modals */}
-      {showQrModal ? (
+      {showQrModal && !isOwnerInspecting ? (
         <Suspense fallback={null}>
         <QrScannerModal
           workspaceTeacherId={workspaceTeacherId}
@@ -1578,7 +1584,7 @@ export function TeacherPortal({
         </Suspense>
       ) : null}
 
-      {studentFormTarget !== undefined ? (
+      {studentFormTarget !== undefined && !isOwnerInspecting ? (
         <StudentFormModal
           initialStudent={studentFormTarget}
           onSave={async (data) => {
@@ -1624,7 +1630,7 @@ export function TeacherPortal({
         />
       ) : null}
 
-      {paymentTarget ? (
+      {paymentTarget && !isOwnerInspecting ? (
         <PaymentModal
           student={paymentTarget.student}
           existing={paymentTarget.sub}
@@ -1652,7 +1658,7 @@ export function TeacherPortal({
         />
       ) : null}
 
-      {deleteStudentTarget ? (
+      {deleteStudentTarget && !isOwnerInspecting ? (
         <ConfirmDialog
           title="تأكيد حذف الطالب"
           message={`هل تريد حذف / أرشفة سجل الطالب "${deleteStudentTarget.fullName}"؟`}
@@ -1717,6 +1723,7 @@ function KpiCard({
 }
 
 function AssistantsSection({
+  readOnly = false,
   teacherId,
   teacherName,
   staff,
@@ -1728,6 +1735,7 @@ function AssistantsSection({
   planName,
   checkCapacity,
 }: {
+  readOnly?: boolean;
   maxAssistants: number;
   usedAssistants: number | null;
   planName: string;
@@ -1841,6 +1849,7 @@ function AssistantsSection({
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      {!readOnly ? (
       <div className="lg:col-span-5 space-y-4">
         <form
           noValidate
@@ -2021,8 +2030,9 @@ function AssistantsSection({
           </div>
         ) : null}
       </div>
+      ) : null}
 
-      <div className="lg:col-span-7 space-y-3">
+      <div className={readOnly ? 'lg:col-span-12 space-y-3' : 'lg:col-span-7 space-y-3'}>
         <div className="flex items-center justify-between px-1">
           <h3 className="font-bold text-sm">المساعدون وصلاحياتهم</h3>
           <span className="text-[11px] text-slate-400">
@@ -2087,12 +2097,14 @@ function AssistantsSection({
                   <button
                     key={field}
                     type="button"
+                    disabled={readOnly}
                     onClick={async () => {
+                      if (readOnly) return;
                       await updateStaffPermissions(st.assistantUid, { [field]: !st[field] });
                       onChanged();
                       onToast('تم تحديث صلاحيات المساعد');
                     }}
-                    className={`px-3 py-1.5 rounded-xl font-bold transition cursor-pointer ${
+                    className={`px-3 py-1.5 rounded-xl font-bold transition ${readOnly ? 'cursor-default opacity-80' : 'cursor-pointer'} ${
                       st[field]
                         ? 'accent-btn'
                         : 'bg-[var(--glass-bg-soft)] text-slate-500 dark:text-slate-400'
@@ -2137,6 +2149,7 @@ function AssistantsSection({
 }
 
 function AnnouncementsSection({
+  readOnly = false,
   teacherId,
   senderUid,
   senderName,
@@ -2146,6 +2159,7 @@ function AnnouncementsSection({
   announcements,
   onSent,
 }: {
+  readOnly?: boolean;
   teacherId: string;
   senderUid: string;
   senderName: string;
@@ -2162,6 +2176,7 @@ function AnnouncementsSection({
 
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (readOnly) return;
     if (!title.trim() || !body.trim()) return;
     setSendError(null);
     try {
@@ -2186,6 +2201,7 @@ function AnnouncementsSection({
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      {!readOnly ? (
       <form
         onSubmit={handleSend}
         className="lg:col-span-5 p-5 rounded-2xl glass-card space-y-3"
@@ -2223,8 +2239,9 @@ function AnnouncementsSection({
           <span>إرسال فوري</span>
         </button>
       </form>
+      ) : null}
 
-      <div className="lg:col-span-7 space-y-2.5">
+      <div className={readOnly ? 'lg:col-span-12 space-y-2.5' : 'lg:col-span-7 space-y-2.5'}>
         {announcements.map((a) => (
           <div
             key={a.id}
@@ -2461,12 +2478,14 @@ const EXPENSE_LABELS: Record<TeacherExpense['category'], string> = {
 };
 
 function FinanceSection({
+  readOnly = false,
   teacherId,
   monthKey,
   totalCollected,
   expenses,
   onRefresh,
 }: {
+  readOnly?: boolean;
   teacherId: string;
   monthKey: string;
   totalCollected: number;
@@ -2482,6 +2501,7 @@ function FinanceSection({
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (readOnly) return;
     if (!title.trim() || !amount) return;
     await createTeacherExpense({
       teacherId,
@@ -2508,6 +2528,7 @@ function FinanceSection({
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        {!readOnly ? (
         <form
           onSubmit={handleAdd}
           className="lg:col-span-5 p-5 rounded-2xl glass-card space-y-3"
@@ -2542,8 +2563,9 @@ function FinanceSection({
             حفظ المصروف
           </button>
         </form>
+        ) : null}
 
-        <div className="lg:col-span-7 space-y-2.5">
+        <div className={readOnly ? 'lg:col-span-12 space-y-2.5' : 'lg:col-span-7 space-y-2.5'}>
           {expenses.map((ex) => (
             <div
               key={ex.id}
@@ -2557,18 +2579,20 @@ function FinanceSection({
               </div>
               <div className="flex items-center gap-3">
                 <span className="font-black text-red-500">{formatCurrency(ex.amount)}</span>
-                <button
-                  onClick={() => setDelExpense(ex)}
-                  className="text-red-500 p-1"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
+                {!readOnly ? (
+                  <button
+                    onClick={() => setDelExpense(ex)}
+                    className="text-red-500 p-1"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                ) : null}
               </div>
             </div>
           ))}
         </div>
       </div>
-      {delExpense ? (
+      {delExpense && !readOnly ? (
         <ConfirmDialog
           title="تأكيد حذف المصروف"
           message={`هل تريد حذف "${delExpense.title}"؟`}
