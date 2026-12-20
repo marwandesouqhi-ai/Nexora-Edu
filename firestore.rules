@@ -2436,5 +2436,78 @@ service cloud.firestore {
       // Written exclusively by Cloud Function `getLessonAccess` via Admin SDK.
       allow create, update, delete: if false;
     }
+
+    match /enrollments/{enrollmentId} {
+      function isValidEnrollment(data) {
+        return data.keys().hasOnly([
+                 'studentId', 'studentName', 'teacherId', 'teacherName',
+                 'groupId', 'groupName', 'status', 'subscriptionAmount',
+                 'gatewayFee', 'totalPaid', 'durationType', 'paidAt',
+                 'startDate', 'endDate', 'nextRenewalDate', 'referenceId',
+                 'gatewayName', 'rejectionReason', 'createdAt', 'updatedAt'
+               ]) &&
+               data.studentId is string && isValidId(data.studentId) &&
+               (!('studentName' in data) || data.studentName == null || (data.studentName is string && data.studentName.size() <= 120)) &&
+               data.teacherId is string && isValidId(data.teacherId) &&
+               (!('teacherName' in data) || data.teacherName == null || (data.teacherName is string && data.teacherName.size() <= 120)) &&
+               (!('groupId' in data) || data.groupId == null || (data.groupId is string && data.groupId.size() <= 128)) &&
+               (!('groupName' in data) || data.groupName == null || (data.groupName is string && data.groupName.size() <= 120)) &&
+               data.status in ['pending_approval', 'approved_awaiting_payment', 'paid', 'expired', 'rejected'] &&
+               data.subscriptionAmount is number && data.subscriptionAmount >= 0 && data.subscriptionAmount <= 1000000 &&
+               data.gatewayFee is number && data.gatewayFee >= 0 && data.gatewayFee <= 1000000 &&
+               data.totalPaid is number && data.totalPaid >= 0 && data.totalPaid <= 1000000 &&
+               data.durationType == 'monthly' &&
+               (!('paidAt' in data) || data.paidAt == null || data.paidAt is timestamp) &&
+               (!('startDate' in data) || data.startDate == null || data.startDate is timestamp) &&
+               (!('endDate' in data) || data.endDate == null || data.endDate is timestamp) &&
+               (!('nextRenewalDate' in data) || data.nextRenewalDate == null || data.nextRenewalDate is timestamp) &&
+               (!('referenceId' in data) || data.referenceId == null || (data.referenceId is string && data.referenceId.size() <= 160)) &&
+               (!('gatewayName' in data) || data.gatewayName == null || (data.gatewayName is string && data.gatewayName.size() <= 60)) &&
+               (!('rejectionReason' in data) || data.rejectionReason == null || (data.rejectionReason is string && data.rejectionReason.size() <= 500)) &&
+               (!('createdAt' in data) || isValidTimestamp(data.createdAt)) &&
+               (!('updatedAt' in data) || isValidTimestamp(data.updatedAt));
+      }
+
+      allow get, list: if isSignedIn() &&
+                          (existing().teacherId == request.auth.uid ||
+                           existing().studentId == request.auth.uid ||
+                           isOwnerOrPerm('canManageBilling') ||
+                           isOwnerOrPerm('canManageTeachers') ||
+                           adminHasPerm('canViewOverview'));
+
+      allow create: if isSignedIn() &&
+                       isValidId(enrollmentId) &&
+                       incoming().studentId == request.auth.uid &&
+                       incoming().status == 'pending_approval' &&
+                       !('paidAt' in incoming()) &&
+                       !('startDate' in incoming()) &&
+                       !('endDate' in incoming()) &&
+                       !('nextRenewalDate' in incoming()) &&
+                       !('referenceId' in incoming()) &&
+                       incoming().durationType == 'monthly' &&
+                       incoming().subscriptionAmount is number && incoming().subscriptionAmount >= 0 &&
+                       incoming().gatewayFee is number && incoming().gatewayFee >= 0 &&
+                       incoming().totalPaid is number &&
+                       isValidEnrollment(incoming()) &&
+                       isValidTimestamp(incoming().createdAt) &&
+                       isValidTimestamp(incoming().updatedAt);
+
+      allow update: if isSignedIn() &&
+                       isValidId(enrollmentId) &&
+                       existing().teacherId == request.auth.uid &&
+                       existing().status == 'pending_approval' &&
+                       incoming().status in ['approved_awaiting_payment', 'rejected'] &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'rejectionReason', 'updatedAt']) &&
+                       isValidEnrollment(incoming()) &&
+                       isValidTimestamp(incoming().updatedAt);
+
+      allow delete: if false;
+    }
+
+    match /transactions/{transactionId} {
+      // Immutable financial audit ledger — written exclusively by Cloud Functions (Admin SDK).
+      allow get, list: if isOwnerOrPerm('canManageBilling');
+      allow create, update, delete: if false;
+    }
   }
 }

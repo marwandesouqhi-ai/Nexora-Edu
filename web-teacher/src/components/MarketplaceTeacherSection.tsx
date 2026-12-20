@@ -2,6 +2,7 @@
 import { Check, Copy, ExternalLink, Loader2, MessageCircle, Plus, QrCode, Share2, Trash2, X } from 'lucide-react';
 import QRCode from 'qrcode';
 import { openWhatsApp } from '../lib/utils';
+import { TeacherPaymentsSection } from './TeacherPaymentsSection';
 import {
   approveEnrollmentRequestApi,
   deletePublicOffering,
@@ -49,7 +50,7 @@ export function MarketplaceTeacherSection({
   defaultSubject = '',
   isAssistant,
 }: MarketplaceTeacherSectionProps) {
-  const [subTab, setSubTab] = useState<'requests' | 'offerings' | 'earnings' | 'profile'>('requests');
+  const [subTab, setSubTab] = useState<'requests' | 'offerings' | 'earnings' | 'online_payments' | 'profile'>('requests');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<{ ok: boolean; text: string } | null>(null);
@@ -452,6 +453,17 @@ export function MarketplaceTeacherSection({
               }`}
             >
               أرباحي والتسويات
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubTab('online_payments')}
+              className={`rounded-xl px-4 py-2 text-xs font-bold transition ${
+                subTab === 'online_payments'
+                  ? 'bg-[#1D4ED8] text-white'
+                  : 'bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937]'
+              }`}
+            >
+              المدفوعات والمشتركين
             </button>
             <button
               type="button"
@@ -935,6 +947,10 @@ export function MarketplaceTeacherSection({
             </div>
           );
         })()
+      ) : null}
+
+      {subTab === 'online_payments' && !isAssistant ? (
+        <TeacherPaymentsSection teacherId={teacherId} />
       ) : null}
 
       {subTab === 'profile' && !isAssistant ? (

@@ -222,6 +222,7 @@ module.exports = {
   SUPPORTED_PROVIDERS,
   normalizeProvider,
   getProviderConfig,
+  safeHexEqual,
   computeHmacHex,
   createPaymentIntent,
   verifyWebhookSignature,

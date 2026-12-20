@@ -706,3 +706,88 @@ exports.getLessonAccess = onCall(
     }
   }
 );
+
+// ---- Hosted Checkout Payments & Monthly Subscriptions (EasyKash / Kashier) ----
+const HOSTED = require('./payments/hostedCheckout');
+
+/** Callable: verifies student & computes subscriptionAmount + gatewayFee server-side, returns Hosted Checkout URL. */
+exports.createPaymentSession = onCall(
+  {
+    region: REGION,
+    timeoutSeconds: 30,
+    cors: MARKETPLACE_ORIGINS,
+    secrets: ['EASYKASH_API_KEY', 'EASYKASH_HMAC_SECRET', 'KASHIER_MERCHANT_ID', 'KASHIER_API_KEY'],
+  },
+  async (request) => {
+    const uid = request.auth?.uid;
+    if (!uid) throw new HttpsError('unauthenticated', 'سجّل الدخول أولاً');
+    try {
+      return await HOSTED.createPaymentSession(db, { FieldValue }, uid, request.data || {});
+    } catch (e) {
+      throw mapMktError(e);
+    }
+  }
+);
+
+/** HTTP Webhook: verifies HMAC signature, atomically updates enrollment/dates/seats/wallet & creates immutable tx. */
+exports.paymentWebhook = onRequest(
+  {
+    region: REGION,
+    timeoutSeconds: 30,
+    secrets: ['EASYKASH_API_KEY', 'EASYKASH_HMAC_SECRET', 'KASHIER_MERCHANT_ID', 'KASHIER_API_KEY'],
+  },
+  async (req, res) => {
+    if (req.method !== 'POST') {
+      res.status(405).json({ ok: false, error: 'METHOD_NOT_ALLOWED' });
+      return;
+    }
+    const ip = req.headers['x-forwarded-for'] || req.ip || 'unknown';
+    if (!checkWebhookRateLimit(ip)) {
+      res.status(429).json({ ok: false, error: 'RATE_LIMITED' });
+      return;
+    }
+    const gatewayName = String(req.query?.gateway || req.headers['x-payment-gateway'] || '').trim();
+    const rawBody = req.rawBody ? req.rawBody.toString('utf8') : JSON.stringify(req.body || {});
+    const sig = HOSTED.verifyHostedWebhookSignature({
+      gatewayName,
+      headers: req.headers,
+      rawBody,
+    });
+    if (!sig.valid) {
+      const code = sig.reason === 'GATEWAY_NOT_CONFIGURED' ? 503 : 401;
+      res.status(code).json({ ok: false, error: sig.reason });
+      return;
+    }
+    let payload;
+    try {
+      payload = req.body && typeof req.body === 'object' ? req.body : JSON.parse(rawBody);
+    } catch {
+      res.status(400).json({ ok: false, error: 'INVALID_JSON' });
+      return;
+    }
+    try {
+      const result = await HOSTED.processHostedPaymentWebhook(db, { FieldValue, Timestamp }, {
+        gatewayName: sig.gatewayName,
+        referenceId: payload.referenceId || payload.merchantOrderId || payload.orderId,
+        enrollmentId: payload.enrollmentId || payload.metadata?.enrollmentId,
+        status: payload.status || (payload.success === true ? 'paid' : 'failed'),
+        paidAmount: payload.totalPaid ?? payload.amount ?? payload.paidAmount,
+        externalTransactionId: payload.transactionId || payload.id,
+        paidAt: payload.paidAt ? new Date(payload.paidAt) : new Date(),
+      });
+      res.status(result.httpStatus || 200).json(result);
+    } catch (e) {
+      console.error('paymentWebhook error', e);
+      res.status(500).json({ ok: false, error: 'INTERNAL_ERROR' });
+    }
+  }
+);
+
+/** Scheduled daily at 00:00 Cairo time: marks paid enrollments past `endDate` as `expired`. */
+exports.checkExpiredSubscriptions = onSchedule(
+  { schedule: '0 0 * * *', timeZone: 'Africa/Cairo', region: REGION, timeoutSeconds: 300 },
+  async () => {
+    const res = await HOSTED.expireDueSubscriptions(db, { FieldValue, Timestamp }, new Date());
+    console.log('checkExpiredSubscriptions', JSON.stringify(res));
+  }
+);

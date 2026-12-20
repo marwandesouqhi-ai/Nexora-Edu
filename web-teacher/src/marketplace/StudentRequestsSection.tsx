@@ -5,6 +5,7 @@ import { auth } from '../lib/firebase';
 import { cancelEnrollmentRequestApi, fetchMyEnrollmentRequests } from '../lib/marketplaceApi';
 import { DELIVERY_MODE_LABEL, ENROLLMENT_STATUS_LABEL, type EnrollmentRequest } from '../types/marketplace';
 import { StudentAuthModal } from './StudentAuthModal';
+import { StudentPaymentsSection } from './StudentPaymentsSection';
 
 export function StudentRequestsSection() {
   const [user, setUser] = useState<User | null>(null);
@@ -153,6 +154,7 @@ export function StudentRequestsSection() {
           void load(u.uid);
         }}
       />
+      {user ? <StudentPaymentsSection studentId={user.uid} /> : null}
     </section>
   );
 }
