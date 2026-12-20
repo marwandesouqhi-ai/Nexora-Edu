@@ -337,21 +337,59 @@ export function PlanModal({
   );
 }
 
+function printInvoiceHtml(title: string, rows: [string, string][]) {
+  const esc = (s: string) =>
+    s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const html = `<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>${esc(title)}</title>
+<style>
+  @page { size: A4; margin: 18mm; }
+  body { font-family: 'IBM Plex Sans Arabic', Arial, sans-serif; direction: rtl; color: #0f172a; margin: 0; }
+  .head { display: flex; align-items: center; justify-content: space-between; border-bottom: 2px solid #1d4ed8; padding-bottom: 14px; margin-bottom: 20px; }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand img { width: 42px; height: 42px; border-radius: 10px; }
+  .brand h1 { margin: 0; font-size: 20px; color: #1d4ed8; }
+  .brand p { margin: 2px 0 0; font-size: 12px; color: #64748b; }
+  table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+  td { padding: 12px 14px; border-bottom: 1px solid #e2e8f0; font-size: 13px; }
+  td.k { color: #64748b; width: 35%; font-weight: 600; }
+  td.v { color: #0f172a; font-weight: 800; }
+  .foot { margin-top: 28px; font-size: 11px; color: #64748b; text-align: center; }
+</style></head><body>
+<div class="head">
+  <div class="brand">
+    <img src="${window.location.origin}/icon-192.png" alt="NexoraEDU" />
+    <div><h1>NexoraEDU</h1><p>${esc(title)}</p></div>
+  </div>
+  <div style="font-size:12px;color:#475569">${new Date().toLocaleDateString('ar-EG')}</div>
+</div>
+<table>${rows.map(([k, v]) => `<tr><td class="k">${esc(k)}</td><td class="v">${esc(v)}</td></tr>`).join('')}</table>
+<div class="foot">مستند صادر من لوحة إدارة منصة NexoraEDU</div>
+<script>window.onload=function(){window.focus();window.print();};</script>
+</body></html>`;
+  const w = window.open('', '_blank', 'width=820,height=720');
+  if (!w) {
+    window.print();
+    return;
+  }
+  w.document.open();
+  w.document.write(html);
+  w.document.close();
+}
+
 export function InvoiceModal({ payment, onClose }: { payment: PlatformPayment; onClose: () => void }) {
   const rows: [string, string][] = [
     ['رقم الفاتورة', payment.invoiceNo],
     ['التاريخ', fmtDate(tsToDate(payment.createdAt))],
     ['المدرس / السنتر', payment.teacherName],
     ['كود المساحة', payment.workspaceCode],
-    ['الباقة', payment.planName],
-    ['فترة الاشتراك', `${fmtDate(tsToDate(payment.periodStart))} → ${fmtDate(tsToDate(payment.periodEnd))}`],
+    ['الفترة', `${fmtDate(tsToDate(payment.periodStart))} → ${fmtDate(tsToDate(payment.periodEnd))}`],
     ['طريقة الدفع', METHOD_LABEL[payment.method] ?? payment.method],
-    ['المبلغ', `${payment.amount.toLocaleString('ar-EG')} ${payment.currency}`],
+    ['المبلغ', `${payment.amount.toLocaleString('en-US')} ${payment.currency}`],
   ];
   if (payment.notes) rows.push(['ملاحظات', payment.notes]);
 
   return (
-    <Modal title="فاتورة اشتراك" onClose={onClose}>
+    <Modal title="فاتورة" onClose={onClose}>
       <div className="rounded-2xl border border-slate-200 dark:border-[#243447] divide-y divide-slate-100 dark:divide-[#243447]">
         {rows.map(([k, v]) => (
           <div key={k} className="flex items-start justify-between gap-4 px-4 py-2.5 text-xs">
@@ -362,7 +400,7 @@ export function InvoiceModal({ payment, onClose }: { payment: PlatformPayment; o
       </div>
       <div className="flex justify-end gap-2 no-print">
         <button className={ghostBtn} onClick={onClose}>إغلاق</button>
-        <button className={primaryBtn} onClick={() => window.print()}>
+        <button className={primaryBtn} onClick={() => printInvoiceHtml(`فاتورة رقم ${payment.invoiceNo}`, rows)}>
           <Printer className="w-4 h-4" /> طباعة
         </button>
       </div>
