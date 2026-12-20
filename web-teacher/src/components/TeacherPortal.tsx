@@ -633,16 +633,28 @@ export function TeacherPortal({
     staleTime: 60 * 1000,
   });
 
+  // Full roster for Attendance & Subscriptions so teachers never stop at the first 25 students.
+  // Cached for 5 minutes and only loaded when opening Attendance or Subscriptions.
+  const needsAllStudents = tab === 'attendance' || tab === 'subscriptions';
+  const { data: fullRosterData = null, isFetching: loadingAllStudents } = useQuery({
+    queryKey: ['ws-students-all', workspaceTeacherId, Boolean(cryptoKey)],
+    queryFn: () => fetchAllStudents(workspaceTeacherId, cryptoKey),
+    enabled: needsAllStudents && (!canManageStudents || keyFetched),
+    staleTime: 5 * 60 * 1000,
+  });
+
   const allLoadedStudents = useMemo(() => {
-    const base = firstPageData?.students || [];
+    const base = needsAllStudents && fullRosterData ? fullRosterData : (firstPageData?.students || []);
     const map = new Map<string, Student>();
     base.forEach((s) => map.set(s.id, s));
-    extraStudents.forEach((s) => map.set(s.id, s));
+    if (!needsAllStudents || !fullRosterData) {
+      extraStudents.forEach((s) => map.set(s.id, s));
+    }
     if (debouncedSearch.length >= 2) {
       searchedStudents.forEach((s) => map.set(s.id, s));
     }
     return Array.from(map.values());
-  }, [firstPageData, extraStudents, searchedStudents, debouncedSearch]);
+  }, [needsAllStudents, fullRosterData, firstPageData, extraStudents, searchedStudents, debouncedSearch]);
 
   const studentsForExport = async (): Promise<Student[]> => {
     if (debouncedSearch) return filteredStudents;
@@ -1806,6 +1818,11 @@ export function TeacherPortal({
           {/* TAB: ATTENDANCE */}
           {tab === 'attendance' ? (
             <div className="space-y-4">
+              {loadingAllStudents ? (
+                <div className="rounded-xl bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800/50 px-3 py-2 text-xs font-bold text-[#1D4ED8] dark:text-[#60A5FA]">
+                  جاري تحميل جميع الطلاب لتسجيل الحضور...
+                </div>
+              ) : null}
               <div className="flex flex-wrap items-center justify-between gap-2 px-1">
                 <div>
                   <h2 className="text-lg font-black text-[var(--text-main)]">كشف الحضور السريع</h2>
@@ -2065,6 +2082,11 @@ export function TeacherPortal({
           {/* TAB: SUBSCRIPTIONS */}
           {tab === 'subscriptions' && canManageSubscriptions ? (
             <div className="space-y-5">
+              {loadingAllStudents ? (
+                <div className="rounded-xl bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800/50 px-3 py-2 text-xs font-bold text-[#1D4ED8] dark:text-[#60A5FA]">
+                  جاري تحميل جميع الطلاب لتسجيل المدفوعات...
+                </div>
+              ) : null}
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
                 <div className="lg:col-span-5 p-5 rounded-2xl glass-card flex flex-col justify-between">
                   <div className="flex items-center justify-between gap-2 mb-3">
@@ -2860,6 +2882,7 @@ export function TeacherPortal({
             }
             await Promise.all([
               qc.invalidateQueries({ queryKey: ['ws-students-p1'] }),
+              qc.invalidateQueries({ queryKey: ['ws-students-all'] }),
               qc.invalidateQueries({ queryKey: ['ws-summary'] }),
               qc.invalidateQueries({ queryKey: ['ws-agg'] }),
               qc.invalidateQueries({ queryKey: ['dash-students'] }),
@@ -2972,6 +2995,7 @@ export function TeacherPortal({
               await deleteStudentRecord(deleteStudentTarget);
               await Promise.all([
                 qc.invalidateQueries({ queryKey: ['ws-students-p1'] }),
+              qc.invalidateQueries({ queryKey: ['ws-students-all'] }),
                 qc.invalidateQueries({ queryKey: ['ws-summary'] }),
                 qc.invalidateQueries({ queryKey: ['ws-agg'] }),
                 qc.invalidateQueries({ queryKey: ['dash-students'] }),
