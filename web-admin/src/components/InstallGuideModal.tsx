@@ -62,11 +62,11 @@ export function InstallGuideModal({
       <div
         dir="rtl"
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-lg bg-white dark:bg-[#131D27] rounded-3xl border border-slate-200 dark:border-[#243447] shadow-2xl overflow-hidden"
+        className="w-full max-w-lg glass-card rounded-3xl shadow-2xl overflow-hidden"
       >
-        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 dark:border-[#243447]">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-[var(--glass-border)]">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-[#10B981]/15 text-[#10B981] flex items-center justify-center">
+            <div className="w-9 h-9 rounded-xl bg-[var(--accent)]/15 text-[var(--accent)] flex items-center justify-center">
               <Smartphone className="w-5 h-5" />
             </div>
             <div>
@@ -82,7 +82,7 @@ export function InstallGuideModal({
             type="button"
             onClick={onClose}
             aria-label="إغلاق الدليل"
-            className="min-w-10 min-h-10 flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-[#1B2836] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 cursor-pointer"
+            className="min-w-10 min-h-10 flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:bg-[var(--glass-bg-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50 cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -90,13 +90,13 @@ export function InstallGuideModal({
 
         <div className="p-5 space-y-4 max-h-[78vh] overflow-y-auto">
           {/* OS Tabs */}
-          <div className="grid grid-cols-2 p-1 rounded-2xl bg-slate-100 dark:bg-[#0D1318] border border-slate-200 dark:border-[#243447]">
+          <div className="grid grid-cols-2 p-1 rounded-2xl bg-slate-100 dark:bg-[var(--bg-base)] border border-[var(--glass-border)]">
             <button
               type="button"
               onClick={() => setOsTab('android')}
               className={`py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
                 osTab === 'android'
-                  ? 'bg-white dark:bg-[#131D27] text-[#10B981] shadow-sm'
+                  ? 'bg-[var(--glass-bg)] backdrop-blur-xl text-[var(--accent)] shadow-sm'
                   : 'text-slate-500 dark:text-slate-400'
               }`}
             >
@@ -107,7 +107,7 @@ export function InstallGuideModal({
               onClick={() => setOsTab('ios')}
               className={`py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
                 osTab === 'ios'
-                  ? 'bg-white dark:bg-[#131D27] text-[#10B981] shadow-sm'
+                  ? 'bg-[var(--glass-bg)] backdrop-blur-xl text-[var(--accent)] shadow-sm'
                   : 'text-slate-500 dark:text-slate-400'
               }`}
             >
@@ -117,8 +117,8 @@ export function InstallGuideModal({
 
           {osTab === 'android' ? (
             <div className="space-y-3 text-xs text-slate-700 dark:text-slate-200">
-              <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-[#1B2836] flex gap-3">
-                <span className="w-6 h-6 rounded-full bg-[#10B981] text-white font-black flex items-center justify-center shrink-0">
+              <div className="p-3.5 rounded-2xl bg-[var(--glass-bg-soft)] flex gap-3">
+                <span className="w-6 h-6 rounded-full accent-btn font-black flex items-center justify-center shrink-0">
                   1
                 </span>
                 <div>
@@ -128,14 +128,14 @@ export function InstallGuideModal({
                   </div>
                 </div>
               </div>
-              <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-[#1B2836] flex gap-3">
-                <span className="w-6 h-6 rounded-full bg-[#10B981] text-white font-black flex items-center justify-center shrink-0">
+              <div className="p-3.5 rounded-2xl bg-[var(--glass-bg-soft)] flex gap-3">
+                <span className="w-6 h-6 rounded-full accent-btn font-black flex items-center justify-center shrink-0">
                   2
                 </span>
                 <div>
                   <div className="font-bold flex items-center gap-1 flex-wrap">
                     <span>اضغط على الثلاث نقاط</span>
-                    <MoreVertical className="w-3.5 h-3.5 inline text-[#10B981]" />
+                    <MoreVertical className="w-3.5 h-3.5 inline text-[var(--accent)]" />
                     <span>في أعلى المتصفح</span>
                   </div>
                   <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
@@ -143,13 +143,13 @@ export function InstallGuideModal({
                   </div>
                 </div>
               </div>
-              <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-[#1B2836] flex gap-3">
-                <span className="w-6 h-6 rounded-full bg-[#10B981] text-white font-black flex items-center justify-center shrink-0">
+              <div className="p-3.5 rounded-2xl bg-[var(--glass-bg-soft)] flex gap-3">
+                <span className="w-6 h-6 rounded-full accent-btn font-black flex items-center justify-center shrink-0">
                   3
                 </span>
                 <div>
                   <div className="font-bold flex items-center gap-1">
-                    <Bell className="w-3.5 h-3.5 text-[#06B6D4]" />
+                    <Bell className="w-3.5 h-3.5 text-[var(--accent)]" />
                     <span>افتح الأيقونة واضغط &quot;سماح&quot; (Allow) للإشعارات</span>
                   </div>
                   <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
@@ -160,8 +160,8 @@ export function InstallGuideModal({
             </div>
           ) : (
             <div className="space-y-3 text-xs text-slate-700 dark:text-slate-200">
-              <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-[#1B2836] flex gap-3">
-                <span className="w-6 h-6 rounded-full bg-[#06B6D4] text-white font-black flex items-center justify-center shrink-0">
+              <div className="p-3.5 rounded-2xl bg-[var(--glass-bg-soft)] flex gap-3">
+                <span className="w-6 h-6 rounded-full bg-[var(--accent)] text-white font-black flex items-center justify-center shrink-0">
                   1
                 </span>
                 <div>
@@ -171,14 +171,14 @@ export function InstallGuideModal({
                   </div>
                 </div>
               </div>
-              <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-[#1B2836] flex gap-3">
-                <span className="w-6 h-6 rounded-full bg-[#06B6D4] text-white font-black flex items-center justify-center shrink-0">
+              <div className="p-3.5 rounded-2xl bg-[var(--glass-bg-soft)] flex gap-3">
+                <span className="w-6 h-6 rounded-full bg-[var(--accent)] text-white font-black flex items-center justify-center shrink-0">
                   2
                 </span>
                 <div>
                   <div className="font-bold flex items-center gap-1">
                     <span>اضغط على زر المشاركة</span>
-                    <Share className="w-3.5 h-3.5 inline text-[#06B6D4]" />
+                    <Share className="w-3.5 h-3.5 inline text-[var(--accent)]" />
                     <span>أسفل الشاشة</span>
                   </div>
                   <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
@@ -186,13 +186,13 @@ export function InstallGuideModal({
                   </div>
                 </div>
               </div>
-              <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-[#1B2836] flex gap-3">
-                <span className="w-6 h-6 rounded-full bg-[#06B6D4] text-white font-black flex items-center justify-center shrink-0">
+              <div className="p-3.5 rounded-2xl bg-[var(--glass-bg-soft)] flex gap-3">
+                <span className="w-6 h-6 rounded-full bg-[var(--accent)] text-white font-black flex items-center justify-center shrink-0">
                   3
                 </span>
                 <div>
                   <div className="font-bold flex items-center gap-1">
-                    <Bell className="w-3.5 h-3.5 text-[#10B981]" />
+                    <Bell className="w-3.5 h-3.5 text-[var(--accent)]" />
                     <span>افتح التطبيق من الشاشة الرئيسية وفعّل الإشعارات</span>
                   </div>
                   <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">

@@ -119,7 +119,7 @@ export function AuthGateScreen({
         ) : null}
 
         {notice ? (
-          <div className="mt-5 p-3 rounded-xl bg-emerald-50 dark:bg-[#0B352A] text-emerald-800 dark:text-emerald-200 text-xs font-semibold">
+          <div className="mt-5 p-3 rounded-xl bg-emerald-50 dark:bg-[var(--accent-soft)] text-emerald-800 dark:text-emerald-200 text-xs font-semibold">
             {notice}
           </div>
         ) : null}

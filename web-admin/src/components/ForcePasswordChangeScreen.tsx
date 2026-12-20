@@ -89,25 +89,25 @@ export function ForcePasswordChangeScreen({
   };
 
   const inputClass =
-    'w-full py-3 px-4 rounded-2xl border border-slate-200 dark:border-[#243447] bg-white dark:bg-[#0D1318] text-slate-900 dark:text-white text-base outline-none focus:border-[#10B981]';
+    'w-full py-3 px-4 rounded-2xl border border-[var(--glass-border)] bg-white dark:bg-[var(--bg-base)] text-slate-900 dark:text-white text-base outline-none focus:border-[var(--accent-border)]';
 
   return (
-    <div dir="rtl" className="min-h-dvh w-full flex flex-col items-center py-8 px-4 bg-[#F4F7F9] dark:bg-[#0D1318] relative">
+    <div dir="rtl" className="min-h-dvh w-full flex flex-col items-center py-8 px-4 bg-[var(--bg-base)] relative">
       <button
         type="button"
         onClick={onToggleDark}
         aria-label="تبديل المظهر"
-        className="absolute top-5 end-5 min-w-10 min-h-10 flex items-center justify-center p-2.5 rounded-xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] text-slate-700 dark:text-slate-200 shadow-sm hover:border-[#10B981] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 cursor-pointer"
+        className="absolute top-5 end-5 min-w-10 min-h-10 flex items-center justify-center p-2.5 rounded-xl glass-card text-slate-700 dark:text-slate-200 shadow-sm hover:border-[var(--accent-border)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50 cursor-pointer"
         title="تبديل المظهر"
       >
         {isDark ? <Sun className="w-5 h-5 text-amber-400" /> : <Moon className="w-5 h-5" />}
       </button>
 
-      <div className="my-auto w-full max-w-md bg-white dark:bg-[#131D27] rounded-3xl border border-slate-200 dark:border-[#243447] shadow-xl p-8 text-center">
-        <div className="w-16 h-16 mx-auto rounded-2xl bg-[#10B981]/15 text-[#10B981] flex items-center justify-center mb-4">
+      <div className="my-auto w-full max-w-md glass-card rounded-3xl shadow-xl p-8 text-center">
+        <div className="w-16 h-16 mx-auto rounded-2xl bg-[var(--accent)]/15 text-[var(--accent)] flex items-center justify-center mb-4">
           <KeyRound className="w-8 h-8" />
         </div>
-        <div className="text-xs font-bold text-[#10B981] mb-1">{PRODUCT_NAME}</div>
+        <div className="text-xs font-bold text-[var(--accent)] mb-1">{PRODUCT_NAME}</div>
         <h1 className="text-xl font-black text-slate-900 dark:text-white">تعيين كلمة مرور جديدة (إلزامي)</h1>
         <p className="text-xs text-slate-500 dark:text-slate-400 mt-2 leading-relaxed">
           مرحباً <span className="font-bold text-slate-700 dark:text-slate-200">{profile.displayName}</span> — يجب تغيير كلمة المرور المؤقتة إلى كلمة مرور خاصة بك قبل الدخول إلى لوحة الإدارة.
@@ -192,7 +192,7 @@ export function ForcePasswordChangeScreen({
           <button
             type="button"
             onClick={() => setShowPasswords((v) => !v)}
-            className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500 dark:text-slate-400 hover:text-[#10B981] cursor-pointer"
+            className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500 dark:text-slate-400 hover:text-[var(--accent)] cursor-pointer"
           >
             {showPasswords ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
             <span>{showPasswords ? 'إخفاء كلمات المرور' : 'إظهار كلمات المرور'}</span>
@@ -201,7 +201,7 @@ export function ForcePasswordChangeScreen({
           <button
             type="submit"
             disabled={busy}
-            className="w-full min-h-12 py-3.5 px-6 rounded-2xl bg-[#10B981] hover:bg-[#059669] disabled:opacity-60 text-white font-bold text-sm shadow-lg shadow-[#10B981]/25 flex items-center justify-center gap-2 cursor-pointer"
+            className="w-full min-h-12 py-3.5 px-6 rounded-2xl bg-[var(--accent)] hover:bg-[var(--accent)] disabled:opacity-60 text-white font-bold text-sm shadow-lg shadow-[#10B981]/25 flex items-center justify-center gap-2 cursor-pointer"
           >
             <ShieldCheck className="w-5 h-5" />
             <span>{busy ? 'جارٍ حفظ كلمة المرور...' : 'حفظ كلمة المرور والدخول'}</span>
