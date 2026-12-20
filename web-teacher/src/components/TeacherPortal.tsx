@@ -254,15 +254,9 @@ export function TeacherPortal({
     multiTeacher: false,
   };
 
-  const hasFeature = (key: FeatureKey): boolean =>
-    isOwnerInspecting ||
-    isFeatureEnabled(
-      {
-        planFeatures: activeFeatures,
-        customFeatureOverrides: planUsage.usage?.customFeatureOverrides,
-      },
-      key
-    );
+  // Marketplace business model: all platform features are unlocked free for every teacher.
+  // Revenue comes strictly from the fixed per-student Marketplace fee (`DEDUCT_FROM_TEACHER`).
+  const hasFeature = (_key: FeatureKey): boolean => true;
 
   // Centre identity (customBranding add-on); falls back to the NexoraEDU look.
   const branding = hasFeature('customBranding') ? planUsage.usage?.branding ?? null : null;
@@ -742,11 +736,7 @@ export function TeacherPortal({
       : `تم تسجيل حضور ${stu.fullName} بنجاح`;
   };
 
-  const assistantsLocked =
-    !isOwnerInspecting &&
-    Boolean(planUsage.usage) &&
-    planUsage.usage!.maxAssistants === 0 &&
-    (planUsage.usage!.assistants ?? 0) === 0;
+  const assistantsLocked = false;
 
   const navItems: {
     id: PortalTab;
@@ -791,7 +781,7 @@ export function TeacherPortal({
         tier: 'Pro',
       },
     },
-    { id: 'myplan', label: 'اشتراكي والترقية', icon: <Rocket className="w-4 h-4" />, visible: !isAssistant && !isOwnerInspecting },
+    { id: 'myplan', label: 'اشتراكي والترقية', icon: <Rocket className="w-4 h-4" />, visible: false },
     { id: 'support', label: 'الدعم الفني', icon: <LifeBuoy className="w-4 h-4" />, visible: !isOwnerInspecting },
     { id: 'settings', label: 'الإعدادات', icon: <Settings className="w-4 h-4" />, visible: true },
   ];
@@ -937,7 +927,6 @@ export function TeacherPortal({
         </div>
 
         <div className="mt-auto shrink-0 space-y-2 pt-3 border-t border-[var(--glass-border)]">
-          {expanded ? <PlanUsageCard usage={planUsage.usage} showAssistants={canManageAssistants} /> : null}
           {expanded ? (
             <div className="px-3 py-2 rounded-full bg-[var(--glass-bg-soft)] border border-[var(--glass-border)] text-[11px] flex items-center justify-center gap-2 text-[var(--mint)] font-bold">
               <Lock className="w-3.5 h-3.5 shrink-0" />

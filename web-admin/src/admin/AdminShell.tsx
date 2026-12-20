@@ -61,9 +61,8 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
     title: 'الرئيسية والمالية',
     items: [
       { id: 'overview', label: 'لوحة التحكم الرئيسية', icon: Home },
-      { id: 'payments', label: 'المدفوعات والفواتير', icon: CreditCard },
-      { id: 'requests', label: 'طلبات الترقية', icon: Inbox },
       { id: 'marketplace', label: 'دليل المدرسين والعمولات', icon: GraduationCap },
+      { id: 'payments', label: 'المدفوعات والفواتير', icon: CreditCard },
       { id: 'reports', label: 'التقارير المالية والأرباح', icon: BarChart3 },
     ],
   },
@@ -71,7 +70,6 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
     title: 'العملاء والباقات',
     items: [
       { id: 'teachers', label: 'إدارة المدرسين والسناتر', icon: GraduationCap },
-      { id: 'plans', label: 'باقات الاشتراكات والخطط', icon: Package },
       { id: 'students', label: 'قاعدة الطلاب الإجمالية', icon: Users },
     ],
   },
