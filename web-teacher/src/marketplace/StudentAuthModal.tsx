@@ -1,0 +1,341 @@
+﻿import { useState } from 'react';
+import {
+  createUserWithEmailAndPassword,
+  GoogleAuthProvider,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  type User,
+} from 'firebase/auth';
+import { doc, getDoc } from 'firebase/firestore';
+import { Loader2, X } from 'lucide-react';
+import { auth, db } from '../lib/firebase';
+import { saveStudentProfile } from '../lib/marketplaceApi';
+import { EGYPT_GOVERNORATES, GRADE_LEVELS } from '../types/marketplace';
+
+interface StudentAuthModalProps {
+  open: boolean;
+  onClose: () => void;
+  onAuthenticated: (user: User, profile: StudentProfileDraft) => void;
+  title?: string;
+}
+
+export interface StudentProfileDraft {
+  displayName: string;
+  email: string;
+  gradeLevel: string;
+  phone: string;
+  guardianPhone: string;
+  governorate: string;
+  city: string;
+}
+
+export function StudentAuthModal({ open, onClose, onAuthenticated, title = 'سجّل دخولك كطالب' }: StudentAuthModalProps) {
+  const [step, setStep] = useState<'auth' | 'profile'>('auth');
+  const [mode, setMode] = useState<'signin' | 'signup'>('signin');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [pendingUser, setPendingUser] = useState<User | null>(null);
+  const [draft, setDraft] = useState<StudentProfileDraft>({
+    displayName: '',
+    email: '',
+    gradeLevel: 'تالتة ثانوي',
+    phone: '',
+    guardianPhone: '',
+    governorate: 'القاهرة',
+    city: '',
+  });
+
+  if (!open) return null;
+
+  async function afterAuth(u: User) {
+    const snap = await getDoc(doc(db, 'users', u.uid));
+    if (snap.exists()) {
+      const d = snap.data();
+      if (d.displayName && d.phone && d.gradeLevel) {
+        onAuthenticated(u, {
+          displayName: d.displayName || u.displayName || '',
+          email: d.email || u.email || '',
+          gradeLevel: d.gradeLevel || 'تالتة ثانوي',
+          phone: d.phone || '',
+          guardianPhone: d.guardianPhone || '',
+          governorate: d.governorate || 'القاهرة',
+          city: d.city || '',
+        });
+        onClose();
+        return;
+      }
+      setDraft({
+        displayName: d.displayName || u.displayName || '',
+        email: d.email || u.email || '',
+        gradeLevel: d.gradeLevel || 'تالتة ثانوي',
+        phone: d.phone || '',
+        guardianPhone: d.guardianPhone || '',
+        governorate: d.governorate || 'القاهرة',
+        city: d.city || '',
+      });
+    } else {
+      setDraft((prev) => ({
+        ...prev,
+        displayName: u.displayName || prev.displayName,
+        email: u.email || prev.email,
+      }));
+    }
+    setPendingUser(u);
+    setStep('profile');
+  }
+
+  async function handleGoogle() {
+    setBusy(true);
+    setError('');
+    try {
+      const res = await signInWithPopup(auth, new GoogleAuthProvider());
+      await afterAuth(res.user);
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : '';
+      setError(msg.includes('popup-closed') ? 'تم إغلاق نافذة تسجيل الدخول' : 'تعذر تسجيل الدخول عبر Google');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleEmailAuth(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      const res =
+        mode === 'signup'
+          ? await createUserWithEmailAndPassword(auth, email.trim(), password)
+          : await signInWithEmailAndPassword(auth, email.trim(), password);
+      await afterAuth(res.user);
+    } catch (err: unknown) {
+      const code = (err as { code?: string })?.code || '';
+      if (code === 'auth/email-already-in-use') setError('هذا البريد الإلكتروني مسجل بالفعل — جرّب تسجيل الدخول');
+      else if (code === 'auth/invalid-credential' || code === 'auth/wrong-password') setError('البريد الإلكتروني أو كلمة المرور غير صحيحة');
+      else if (code === 'auth/weak-password') setError('كلمة المرور يجب أن تكون 6 أحرف على الأقل');
+      else setError('تعذر إتمام العملية، تأكد من البيانات وحاول مرة أخرى');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSaveProfile(e: React.FormEvent) {
+    e.preventDefault();
+    if (!pendingUser) return;
+    if (draft.displayName.trim().length < 2) {
+      setError('اكتب اسمك الكامل');
+      return;
+    }
+    if (draft.phone.trim().length < 8) {
+      setError('اكتب رقم هاتف صحيح');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      await saveStudentProfile(pendingUser.uid, {
+        ...draft,
+        email: pendingUser.email || draft.email,
+      });
+      onAuthenticated(pendingUser, draft);
+      onClose();
+    } catch {
+      setError('تعذر حفظ بيانات حسابك، حاول مرة أخرى');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div dir="rtl" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4">
+      <div className="w-full max-w-md rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] shadow-2xl p-6 relative">
+        <button
+          type="button"
+          onClick={onClose}
+          className="absolute top-4 left-4 p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white"
+          aria-label="إغلاق"
+        >
+          <X className="w-5 h-5" />
+        </button>
+
+        {step === 'auth' ? (
+          <div className="space-y-4">
+            <div>
+              <h2 className="text-lg font-black text-slate-900 dark:text-white">{title}</h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                أنشئ حساب طالب واحد لمتابعة طلبات الاشتراك وكل مدرسينك (أونلاين وأوفلاين)
+              </p>
+            </div>
+
+            {error && (
+              <div className="text-xs rounded-xl bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-500/30 px-3 py-2">
+                {error}
+              </div>
+            )}
+
+            <button
+              type="button"
+              disabled={busy}
+              onClick={handleGoogle}
+              className="w-full flex items-center justify-center gap-2 rounded-xl border border-slate-300 dark:border-[#1F2937] bg-white dark:bg-[#1B253A] py-2.5 px-4 text-sm font-bold text-slate-800 dark:text-white hover:bg-slate-50 dark:hover:bg-[#223244] transition disabled:opacity-60"
+            >
+              {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
+              <span>المتابعة بحساب Google</span>
+            </button>
+
+            <div className="flex items-center gap-2 text-[11px] text-slate-400">
+              <div className="flex-1 h-px bg-slate-200 dark:bg-[#1F2937]" />
+              <span>أو بالبريد الإلكتروني</span>
+              <div className="flex-1 h-px bg-slate-200 dark:bg-[#1F2937]" />
+            </div>
+
+            <form onSubmit={handleEmailAuth} className="space-y-3">
+              <input
+                type="email"
+                required
+                dir="ltr"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="name@example.com"
+                className="w-full rounded-xl border border-slate-300 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] px-3 py-2.5 text-sm outline-none focus:border-[#1D4ED8]"
+              />
+              <input
+                type="password"
+                required
+                minLength={6}
+                dir="ltr"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="كلمة المرور (6 أحرف على الأقل)"
+                className="w-full rounded-xl border border-slate-300 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] px-3 py-2.5 text-sm outline-none focus:border-[#1D4ED8]"
+              />
+              <button
+                type="submit"
+                disabled={busy}
+                className="w-full rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-bold py-2.5 text-sm transition disabled:opacity-60"
+              >
+                {busy ? 'جارٍ التنفيذ...' : mode === 'signup' ? 'إنشاء حساب جديد' : 'تسجيل الدخول'}
+              </button>
+            </form>
+
+            <div className="text-center text-xs text-slate-500 dark:text-slate-400">
+              {mode === 'signin' ? (
+                <>
+                  معندكش حساب؟{' '}
+                  <button type="button" onClick={() => setMode('signup')} className="font-bold text-[#1D4ED8] hover:underline">
+                    إنشاء حساب طالب
+                  </button>
+                </>
+              ) : (
+                <>
+                  عندك حساب بالفعل؟{' '}
+                  <button type="button" onClick={() => setMode('signin')} className="font-bold text-[#1D4ED8] hover:underline">
+                    تسجيل الدخول
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        ) : (
+          <form onSubmit={handleSaveProfile} className="space-y-3">
+            <div>
+              <h2 className="text-lg font-black text-slate-900 dark:text-white">استكمل بيانات الطالب</h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">خطوة واحدة فقط لتسهيل قبول اشتراكاتك لدى المدرسين</p>
+            </div>
+
+            {error && (
+              <div className="text-xs rounded-xl bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-500/30 px-3 py-2">
+                {error}
+              </div>
+            )}
+
+            <div>
+              <label className="text-xs font-bold text-slate-600 dark:text-slate-300">الاسم الكامل *</label>
+              <input
+                required
+                value={draft.displayName}
+                onChange={(e) => setDraft({ ...draft, displayName: e.target.value })}
+                className="mt-1 w-full rounded-xl border border-slate-300 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] px-3 py-2 text-sm outline-none focus:border-[#1D4ED8]"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="text-xs font-bold text-slate-600 dark:text-slate-300">الصف الدراسي *</label>
+                <select
+                  value={draft.gradeLevel}
+                  onChange={(e) => setDraft({ ...draft, gradeLevel: e.target.value })}
+                  className="mt-1 w-full rounded-xl border border-slate-300 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] px-2.5 py-2 text-sm outline-none focus:border-[#1D4ED8]"
+                >
+                  {GRADE_LEVELS.map((g) => (
+                    <option key={g} value={g}>
+                      {g}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="text-xs font-bold text-slate-600 dark:text-slate-300">المحافظة *</label>
+                <select
+                  value={draft.governorate}
+                  onChange={(e) => setDraft({ ...draft, governorate: e.target.value })}
+                  className="mt-1 w-full rounded-xl border border-slate-300 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] px-2.5 py-2 text-sm outline-none focus:border-[#1D4ED8]"
+                >
+                  {EGYPT_GOVERNORATES.map((g) => (
+                    <option key={g} value={g}>
+                      {g}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="text-xs font-bold text-slate-600 dark:text-slate-300">رقم الهاتف / واتساب *</label>
+              <input
+                required
+                dir="ltr"
+                value={draft.phone}
+                onChange={(e) => setDraft({ ...draft, phone: e.target.value })}
+                placeholder="01xxxxxxxxx"
+                className="mt-1 w-full rounded-xl border border-slate-300 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] px-3 py-2 text-sm outline-none focus:border-[#1D4ED8]"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="text-xs font-bold text-slate-600 dark:text-slate-300">هاتف ولي الأمر (اختياري)</label>
+                <input
+                  dir="ltr"
+                  value={draft.guardianPhone}
+                  onChange={(e) => setDraft({ ...draft, guardianPhone: e.target.value })}
+                  placeholder="01xxxxxxxxx"
+                  className="mt-1 w-full rounded-xl border border-slate-300 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] px-3 py-2 text-sm outline-none focus:border-[#1D4ED8]"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-bold text-slate-600 dark:text-slate-300">المدينة / المنطقة</label>
+                <input
+                  value={draft.city}
+                  onChange={(e) => setDraft({ ...draft, city: e.target.value })}
+                  placeholder="مثال: مدينة نصر"
+                  className="mt-1 w-full rounded-xl border border-slate-300 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] px-3 py-2 text-sm outline-none focus:border-[#1D4ED8]"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={busy}
+              className="w-full rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-bold py-2.5 text-sm transition disabled:opacity-60"
+            >
+              {busy ? 'جارٍ الحفظ...' : 'حفظ البيانات والمتابعة'}
+            </button>
+          </form>
+        )}
+      </div>
+    </div>
+  );
+}

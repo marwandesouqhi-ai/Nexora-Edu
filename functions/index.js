@@ -134,6 +134,45 @@ function examCall(handler) {
     }
   });
 }
+const portalLookupHits = new Map();
+function portalLookupRateLimit(keys) {
+  const now = Date.now();
+  const windowMs = 60_000;
+  for (const [key, maxRequests] of keys) {
+    const recent = (portalLookupHits.get(key) || []).filter((t) => now - t < windowMs);
+    if (recent.length >= maxRequests) throw new HttpsError('resource-exhausted', 'محاولات كثيرة، انتظر قليلاً');
+    recent.push(now);
+    portalLookupHits.set(key, recent);
+  }
+  if (portalLookupHits.size > 10_000) {
+    for (const [entry, timestamps] of portalLookupHits) {
+      if (timestamps.every((t) => now - t >= windowMs)) portalLookupHits.delete(entry);
+    }
+  }
+}
+
+exports.lookupStudentPortal = onCall(
+  { region: REGION, timeoutSeconds: 30, cors: PORTAL_ORIGINS, enforceAppCheck: false },
+  async (request) => {
+    const code = typeof request.data?.code === 'string' ? request.data.code.trim().toUpperCase() : '';
+    const phone = typeof request.data?.phone === 'string' ? request.data.phone : '';
+    const ip = String(request.rawRequest?.ip || 'unknown').slice(0, 64);
+    portalLookupRateLimit([
+      [`portal-ip:${ip}`, 60],
+      [`portal-code:${code}`, 12],
+    ]);
+    try {
+      const card = await P.lookupStudentPortal(db, code, phone);
+      if (!card) throw new HttpsError('not-found', 'البيانات غير مطابقة');
+      return card;
+    } catch (e) {
+      if (e instanceof HttpsError) throw e;
+      console.error('lookupStudentPortal failed:', e?.message || 'unknown');
+      throw new HttpsError('internal', 'تعذر إكمال التحقق');
+    }
+  }
+);
+
 exports.listStudentExams = examCall((r) => EXAM.listStudentExams(db, r.data));
 exports.startExamAttempt = examCall((r) => EXAM.startExamAttempt(db, r.data));
 exports.logExamViolation = examCall((r) => EXAM.logExamViolation(db, r.data));
@@ -431,4 +470,141 @@ exports.inboxMailDelivery = onDocumentWritten(opts('mail/{mailId}'), async (even
       deliveryError: state === 'ERROR' ? String(after.delivery?.error || '').slice(0, 300) : null,
     })
     .catch(() => {});
+});
+
+// ---- Marketplace (Web-First teacher directory, enrollment requests, flexible fee & payment gateway hook) ----
+const MKT = require('./marketplace');
+const PAY = require('./payments/provider');
+const MARKETPLACE_ORIGINS = Array.from(new Set([...PORTAL_ORIGINS, ...ALLOWED_ADMIN_ORIGINS]));
+
+function mapMktError(err) {
+  const allowed = new Set([
+    'unauthenticated',
+    'permission-denied',
+    'invalid-argument',
+    'not-found',
+    'already-exists',
+    'failed-precondition',
+    'resource-exhausted',
+  ]);
+  if (err?.code && allowed.has(err.code)) {
+    return new HttpsError(err.code, err.message);
+  }
+  console.error('marketplace error', err);
+  return new HttpsError('internal', 'حدث خطأ غير متوقع، حاول مرة أخرى');
+}
+
+/** Keeps public_offerings.teacherPublished synchronized whenever a teacher profile status changes. */
+exports.marketplaceOnTeacherWritten = onDocumentWritten(opts('public_teachers/{teacherId}'), async (event) => {
+  const after = event.data?.after?.exists ? event.data.after.data() : null;
+  const listingStatus = after ? after.listingStatus : 'HIDDEN';
+  await MKT.syncTeacherOfferingsVisibility(db, { FieldValue }, event.params.teacherId, listingStatus);
+});
+
+/** Student submits a subscription request for a published offering (server computes fee & prevents spoofing). */
+exports.submitEnrollmentRequest = onCall(
+  { region: REGION, timeoutSeconds: 30, cors: MARKETPLACE_ORIGINS },
+  async (request) => {
+    const uid = request.auth?.uid;
+    if (!uid) throw new HttpsError('unauthenticated', 'سجّل الدخول أولاً');
+    try {
+      return await MKT.submitEnrollmentRequest(db, { FieldValue }, uid, request.data || {});
+    } catch (e) {
+      throw mapMktError(e);
+    }
+  }
+);
+
+/** Student cancels their own pending enrollment request. */
+exports.cancelEnrollmentRequest = onCall(
+  { region: REGION, timeoutSeconds: 30, cors: MARKETPLACE_ORIGINS },
+  async (request) => {
+    const uid = request.auth?.uid;
+    if (!uid) throw new HttpsError('unauthenticated', 'سجّل الدخول أولاً');
+    try {
+      return await MKT.cancelEnrollmentRequest(db, { FieldValue }, uid, request.data?.requestId);
+    } catch (e) {
+      throw mapMktError(e);
+    }
+  }
+);
+
+/** Teacher / authorized assistant / owner approves a request & auto-onboards the student atomically. */
+exports.approveEnrollmentRequest = onCall(
+  { region: REGION, timeoutSeconds: 60, cors: MARKETPLACE_ORIGINS },
+  async (request) => {
+    const uid = request.auth?.uid;
+    if (!uid) throw new HttpsError('unauthenticated', 'سجّل الدخول أولاً');
+    try {
+      return await MKT.approveEnrollmentRequest(db, { FieldValue }, uid, request.data?.requestId, {
+        teacherReply: request.data?.teacherReply,
+        markPaidNow: request.data?.markPaidNow === true,
+        monthKey: request.data?.monthKey,
+      });
+    } catch (e) {
+      throw mapMktError(e);
+    }
+  }
+);
+
+/** Teacher / authorized assistant / owner rejects a pending enrollment request. */
+exports.rejectEnrollmentRequest = onCall(
+  { region: REGION, timeoutSeconds: 30, cors: MARKETPLACE_ORIGINS },
+  async (request) => {
+    const uid = request.auth?.uid;
+    if (!uid) throw new HttpsError('unauthenticated', 'سجّل الدخول أولاً');
+    try {
+      return await MKT.rejectEnrollmentRequest(
+        db,
+        { FieldValue },
+        uid,
+        request.data?.requestId,
+        request.data?.reason
+      );
+    } catch (e) {
+      throw mapMktError(e);
+    }
+  }
+);
+
+/** Owner / billing admin updates commission collection status (UNPAID / COLLECTED / WAIVED). */
+exports.updateEnrollmentCommission = onCall(
+  { region: REGION, timeoutSeconds: 30, cors: ALLOWED_ADMIN_ORIGINS },
+  async (request) => {
+    const uid = request.auth?.uid;
+    if (!uid) throw new HttpsError('unauthenticated', 'سجّل الدخول أولاً');
+    try {
+      return await MKT.updateCommissionStatus(
+        db,
+        { FieldValue },
+        uid,
+        request.data?.requestId,
+        request.data?.status
+      );
+    } catch (e) {
+      throw mapMktError(e);
+    }
+  }
+);
+
+/**
+ * Payment gateway webhook skeleton (Paymob / Fawry / Kashier).
+ * Ready to connect once merchant credentials are configured in Firebase Secrets.
+ */
+exports.marketplacePaymentWebhook = onRequest({ region: REGION, timeoutSeconds: 30 }, async (req, res) => {
+  if (req.method !== 'POST') {
+    res.status(405).json({ ok: false, error: 'METHOD_NOT_ALLOWED' });
+    return;
+  }
+  const providerName = String(req.query?.provider || req.headers['x-payment-provider'] || 'MANUAL').toUpperCase();
+  const verification = PAY.verifyWebhookSignature({
+    providerName,
+    headers: req.headers,
+    rawBody: req.rawBody ? req.rawBody.toString('utf8') : JSON.stringify(req.body || {}),
+  });
+  if (!verification.valid) {
+    res.status(503).json({ ok: false, error: verification.reason });
+    return;
+  }
+  res.status(200).json({ ok: true });
 });

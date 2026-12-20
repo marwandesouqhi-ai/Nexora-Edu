@@ -1,0 +1,158 @@
+﻿import { useEffect, useState } from 'react';
+import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
+import { Compass, Loader2, LogOut, UserRound, XCircle } from 'lucide-react';
+import { auth } from '../lib/firebase';
+import { cancelEnrollmentRequestApi, fetchMyEnrollmentRequests } from '../lib/marketplaceApi';
+import { DELIVERY_MODE_LABEL, ENROLLMENT_STATUS_LABEL, type EnrollmentRequest } from '../types/marketplace';
+import { StudentAuthModal } from './StudentAuthModal';
+
+export function StudentRequestsSection() {
+  const [user, setUser] = useState<User | null>(null);
+  const [requests, setRequests] = useState<EnrollmentRequest[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [authOpen, setAuthOpen] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [msg, setMsg] = useState('');
+
+  async function load(uid: string) {
+    setLoading(true);
+    try {
+      const list = await fetchMyEnrollmentRequests(uid);
+      setRequests(list);
+    } catch {
+      setMsg('تعذر تحميل طلبات الاشتراك حالياً');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    return onAuthStateChanged(auth, (u) => {
+      setUser(u);
+      if (u) void load(u.uid);
+      else setRequests([]);
+    });
+  }, []);
+
+  async function handleCancel(id: string) {
+    setBusyId(id);
+    setMsg('');
+    try {
+      await cancelEnrollmentRequestApi(id);
+      if (user) await load(user.uid);
+    } catch {
+      setMsg('تعذر إلغاء الطلب');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  return (
+    <section className="rounded-2xl glass-card p-5 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="font-black text-base text-slate-900 dark:text-white">دليل المدرسين وطلبات الاشتراك</h2>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            تصفح المدرسين المعتمدين (أونلاين وأوفلاين) أو تابع حالة طلباتك
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <a
+            href="/explore"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-bold px-3.5 py-2 transition"
+          >
+            <Compass className="w-4 h-4" />
+            <span>تصفح المدرسين</span>
+          </a>
+          {user ? (
+            <button
+              type="button"
+              onClick={() => void signOut(auth)}
+              className="p-2 rounded-xl border border-slate-200 dark:border-[#1F2937] text-slate-500 hover:text-red-500"
+              title="تسجيل خروج من حساب الطالب"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setAuthOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 dark:border-[#1F2937] text-xs font-bold px-3 py-2"
+            >
+              <UserRound className="w-4 h-4" />
+              <span>دخول بحساب طالب</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {msg ? <div className="text-xs text-red-600 dark:text-red-300">{msg}</div> : null}
+
+      {user ? (
+        loading ? (
+          <div className="py-6 flex justify-center">
+            <Loader2 className="w-5 h-5 animate-spin text-[#1D4ED8]" />
+          </div>
+        ) : requests.length === 0 ? (
+          <div className="rounded-xl bg-slate-50 dark:bg-[#1B253A] p-4 text-center text-xs text-slate-500 dark:text-slate-400">
+            لا توجد طلبات اشتراك مرسلة بعد من حسابك ({user.email || user.displayName}).
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            {requests.map((r) => {
+              const badge = ENROLLMENT_STATUS_LABEL[r.status];
+              return (
+                <div
+                  key={r.id}
+                  className="rounded-xl border border-slate-200 dark:border-[#1F2937] bg-white/70 dark:bg-[#1B253A] p-3.5 flex flex-col gap-2"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="font-bold text-sm">{r.teacherName} — {r.offeringTitle}</div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                        {DELIVERY_MODE_LABEL[r.deliveryMode]} • الإجمالي: {r.totalAmount} {r.currency}
+                      </div>
+                    </div>
+                    <span className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-bold ${badge.cls}`}>
+                      {badge.text}
+                    </span>
+                  </div>
+                  {r.createdJoinCode ? (
+                    <div className="text-xs text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-500/10 rounded-lg px-2.5 py-1.5">
+                      كود الطالب الخاص بك: <strong dir="ltr">{r.createdJoinCode}</strong> — يمكنك استخدامه للدخول للبطاقة والامتحانات أعلى الصفحة.
+                    </div>
+                  ) : null}
+                  {r.teacherReply ? (
+                    <div className="text-xs text-slate-600 dark:text-slate-300">رد المدرس: {r.teacherReply}</div>
+                  ) : null}
+                  {r.status === 'PENDING' || r.status === 'AWAITING_PAYMENT' ? (
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        disabled={busyId === r.id}
+                        onClick={() => void handleCancel(r.id)}
+                        className="inline-flex items-center gap-1 text-[11px] font-bold text-red-600 hover:underline disabled:opacity-50"
+                      >
+                        <XCircle className="w-3.5 h-3.5" />
+                        <span>إلغاء الطلب</span>
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+        )
+      ) : null}
+
+      <StudentAuthModal
+        open={authOpen}
+        onClose={() => setAuthOpen(false)}
+        onAuthenticated={(u) => {
+          setUser(u);
+          void load(u.uid);
+        }}
+      />
+    </section>
+  );
+}

@@ -12,6 +12,10 @@ import { logSecurityEvent } from './lib/securityLog';
 const TeacherPortal = lazy(() => import('./components/TeacherPortal').then((m) => ({ default: m.TeacherPortal })));
 const StudentPortal = lazy(() => import('./portal/StudentPortal').then((m) => ({ default: m.StudentPortal })));
 const PrivacyPolicy = lazy(() => import('./portal/PrivacyPolicy').then((m) => ({ default: m.PrivacyPolicy })));
+const ExplorePage = lazy(() => import('./marketplace/ExplorePage').then((m) => ({ default: m.ExplorePage })));
+const TeacherPublicPage = lazy(() =>
+  import('./marketplace/TeacherPublicPage').then((m) => ({ default: m.TeacherPublicPage }))
+);
 const ResetPasswordScreen = lazy(() =>
   import('./components/ResetPasswordScreen').then((m) => ({ default: m.ResetPasswordScreen }))
 );
@@ -203,11 +207,34 @@ function PortalRoot() {
 
 export function App() {
   const path = window.location.pathname.replace(/\/+$/, '') || '/';
+  const teacherMatch = path.match(/^\/teacher\/([^/]+)$/);
+  const isStudentRoute = path === '/explore' || path === '/portal' || Boolean(teacherMatch);
+
+  useEffect(() => {
+    if (!isStudentRoute) return;
+    const setAttr = (selector: string, attr: string, value: string) => {
+      const el = document.querySelector(selector);
+      if (el) el.setAttribute(attr, value);
+    };
+    setAttr('link[rel="manifest"]', 'href', '/manifest-student.webmanifest');
+    setAttr('link[rel="icon"]', 'href', '/student-icon-192.png');
+    setAttr('link[rel="apple-touch-icon"]', 'href', '/student-icon-192.png');
+    setAttr('meta[name="theme-color"]', 'content', '#1D4ED8');
+    document.title = path === '/explore' ? 'NexoraEDU للطلاب | دليل المدرسين' : 'NexoraEDU للطلاب | بوابة الطالب';
+  }, [isStudentRoute, path]);
 
   const content =
     path === '/privacy' ? (
       <Suspense fallback={<RouteFallback />}>
         <PrivacyPolicy />
+      </Suspense>
+    ) : path === '/explore' ? (
+      <Suspense fallback={<RouteFallback />}>
+        <ExplorePage />
+      </Suspense>
+    ) : teacherMatch ? (
+      <Suspense fallback={<RouteFallback />}>
+        <TeacherPublicPage teacherId={decodeURIComponent(teacherMatch[1])} />
       </Suspense>
     ) : path === '/portal' ? (
       <Suspense fallback={<RouteFallback />}>

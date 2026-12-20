@@ -104,6 +104,9 @@ import { ParentDailyDigestModal } from './addons/ParentDailyDigestModal';
 const QuestionBankSection = lazy(() =>
   import('./addons/QuestionBankSection').then((m) => ({ default: m.QuestionBankSection }))
 );
+const MarketplaceTeacherSection = lazy(() =>
+  import('./MarketplaceTeacherSection').then((m) => ({ default: m.MarketplaceTeacherSection }))
+);
 import type { ImportRow } from '../lib/studentImport';
 import { portalLink, publishPortalCard } from '../lib/portalApi';
 import { absenceMessage, examMessage, welcomeMessage, paymentReceiptMessage, paymentReminderMessage } from '../lib/whatsappTemplates';
@@ -125,6 +128,7 @@ type PortalTab =
   | 'subscriptions'
   | 'assistants'
   | 'announcements'
+  | 'marketplace'
   | 'academics'
   | 'finance'
   | 'myplan'
@@ -766,6 +770,7 @@ export function TeacherPortal({
       lockedLimitKind: assistantsLocked ? 'assistants' : undefined,
     },
     { id: 'announcements', label: 'رسائل المجموعات', icon: <Megaphone className="w-4 h-4" />, visible: canSendGroupMessages },
+    { id: 'marketplace', label: 'دليل المنصة والطلبات', icon: <LayoutGrid className="w-4 h-4" />, visible: !isAssistant || canManageStudents },
     {
       id: 'academics',
       label: 'الامتحانات والجدول',
@@ -2347,6 +2352,17 @@ export function TeacherPortal({
           ) : null}
 
           {/* TAB: SUPPORT */}
+          {tab === 'marketplace' ? (
+            <Suspense fallback={<div className="py-12 text-center text-xs text-slate-400">جارٍ التحميل...</div>}>
+              <MarketplaceTeacherSection
+                teacherId={workspaceTeacherId}
+                teacherName={workspaceTeacherName}
+                defaultSubject={workspaceSubject || ''}
+                isAssistant={isAssistant}
+              />
+            </Suspense>
+          ) : null}
+
           {tab === 'support' && !isOwnerInspecting ? (
             <SupportSection
               profile={profile}

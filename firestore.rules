@@ -320,6 +320,10 @@ service cloud.firestore {
              (!('email' in data) || data.email == null || (data.email is string && data.email.size() <= 160)) &&
              (!('educationalStage' in data) || data.educationalStage == null || (data.educationalStage is string && data.educationalStage.size() <= 80)) &&
              (!('phone' in data) || data.phone == null || (data.phone is string && data.phone.size() <= 30)) &&
+             (!('gradeLevel' in data) || data.gradeLevel == null || (data.gradeLevel is string && data.gradeLevel.size() <= 80)) &&
+             (!('guardianPhone' in data) || data.guardianPhone == null || (data.guardianPhone is string && data.guardianPhone.size() <= 30)) &&
+             (!('governorate' in data) || data.governorate == null || (data.governorate is string && data.governorate.size() <= 60)) &&
+             (!('city' in data) || data.city == null || (data.city is string && data.city.size() <= 60)) &&
              (!('workspaceCode' in data) || data.workspaceCode == null || (data.workspaceCode is string && data.workspaceCode.size() <= 24)) &&
              (!('assignedTeacherId' in data) || data.assignedTeacherId == null || (data.assignedTeacherId is string && data.assignedTeacherId.size() <= 128)) &&
              (!('assignedTeacherName' in data) || data.assignedTeacherName == null || (data.assignedTeacherName is string && data.assignedTeacherName.size() <= 80)) &&
@@ -646,7 +650,7 @@ service cloud.firestore {
                        ((request.auth.uid == userId && incoming().userId == request.auth.uid) ||
                         (isPlatformOwner() && incoming().accountMode == 'ADMIN_STAFF' && incoming().userId == userId)) &&
                        incoming().keys().hasAll(['userId', 'displayName', 'accountMode', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'accountMode', 'webPortalAllowed', 'subject', 'educationalStage', 'phone', 'workspaceCode', 'assignedTeacherId', 'assignedTeacherName', 'assistantCode', 'mustChangePassword', 'username', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'accountMode', 'webPortalAllowed', 'subject', 'educationalStage', 'phone', 'gradeLevel', 'guardianPhone', 'governorate', 'city', 'workspaceCode', 'assignedTeacherId', 'assignedTeacherName', 'assistantCode', 'mustChangePassword', 'username', 'createdAt', 'updatedAt']) &&
                        (incoming().get('workspaceCode', null) == null || isPlatformOwner() ||
                         getAfter(/databases/$(database)/documents/teacher_workspaces/$(incoming().workspaceCode)).data.get('ownerUid', null) == request.auth.uid) &&
                        isValidUserProfile(incoming());
@@ -665,7 +669,7 @@ service cloud.firestore {
                          get(/databases/$(database)/documents/teacher_workspaces/$(incoming().workspaceCode)).data.get('ownerUid', null) == request.auth.uid &&
                          (existing().get('workspaceCode', null) == null ||
                           get(/databases/$(database)/documents/teacher_workspaces/$(incoming().workspaceCode)).data.get('createdByUid', null) != request.auth.uid))) &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'accountMode', 'webPortalAllowed', 'subject', 'educationalStage', 'phone', 'workspaceCode', 'assignedTeacherId', 'assignedTeacherName', 'assistantCode', 'mustChangePassword', 'username', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'accountMode', 'webPortalAllowed', 'subject', 'educationalStage', 'phone', 'gradeLevel', 'guardianPhone', 'governorate', 'city', 'workspaceCode', 'assignedTeacherId', 'assignedTeacherName', 'assistantCode', 'mustChangePassword', 'username', 'updatedAt']);
 
       allow delete: if isPlatformOwner();
     }
@@ -1737,9 +1741,9 @@ service cloud.firestore {
     }
 
     // --- STUDENT / PARENT PORTAL READ-MODEL (PII-FREE SNAPSHOT) ---
-    // Doc id = SHA-256("nexora-portal:" + studentCode + ":" + last10DigitsOfPhone). Anyone may GET a card
-    // only if they can compute its id (i.e. they know the code AND a registered phone); LIST is denied, so
-    // the collection can never be enumerated. Only the owning teacher / their assistants / the owner write.
+    // Portal cards are server-only for reads. Student/guardian access is mediated by the
+    // rate-limited lookupStudentPortal callable after code + registered phone verification.
+    // Only the owning teacher / their assistants / the owner may write.
     match /portal_cards/{proofId} {
       function isCardOwner(tId) {
         return isSignedIn() && (tId == request.auth.uid || isPlatformOwner());
@@ -1776,8 +1780,7 @@ service cloud.firestore {
                isValidTimestamp(d.updatedAt);
       }
 
-      allow get: if proofId.matches('^[a-f0-9]{64}$');
-      allow list: if false;
+      allow read: if false;
 
       allow create: if proofId.matches('^[a-f0-9]{64}$') &&
                        canWritePortalCard(incoming().teacherId, incoming().keys()) &&
@@ -1888,15 +1891,31 @@ service cloud.firestore {
     }
 
     // --- PLATFORM PAYMENT INSTRUCTIONS (owner writes, any signed-in user reads) ---
+    // --- MARKETPLACE SETTINGS (owner writes, public get for /explore pre-login) ---
     match /platform_settings/{docId} {
-      allow get: if isSignedIn() && docId == 'payment';
+      allow get: if (isSignedIn() && docId == 'payment') || docId == 'marketplace';
       allow list: if false;
-      allow create, update: if isOwnerOrPerm('canManageBilling') && docId == 'payment' &&
-                               incoming().keys().hasOnly(['instapay', 'vodafoneCash', 'gatewayUrl', 'instructions', 'updatedAt']) &&
-                               (!('instapay' in incoming()) || (incoming().instapay is string && incoming().instapay.size() <= 120)) &&
-                               (!('vodafoneCash' in incoming()) || (incoming().vodafoneCash is string && incoming().vodafoneCash.size() <= 40)) &&
-                               (!('gatewayUrl' in incoming()) || (incoming().gatewayUrl is string && incoming().gatewayUrl.size() <= 300 && (incoming().gatewayUrl == '' || incoming().gatewayUrl.matches('^https://.+')))) &&
-                               (!('instructions' in incoming()) || (incoming().instructions is string && incoming().instructions.size() <= 1000));
+      allow create, update: if (isOwnerOrPerm('canManageBilling') && docId == 'payment' &&
+                                incoming().keys().hasOnly(['instapay', 'vodafoneCash', 'gatewayUrl', 'instructions', 'updatedAt']) &&
+                                (!('instapay' in incoming()) || (incoming().instapay is string && incoming().instapay.size() <= 120)) &&
+                                (!('vodafoneCash' in incoming()) || (incoming().vodafoneCash is string && incoming().vodafoneCash.size() <= 40)) &&
+                                (!('gatewayUrl' in incoming()) || (incoming().gatewayUrl is string && incoming().gatewayUrl.size() <= 300 && (incoming().gatewayUrl == '' || incoming().gatewayUrl.matches('^https://.+')))) &&
+                                (!('instructions' in incoming()) || (incoming().instructions is string && incoming().instructions.size() <= 1000))) ||
+                               (isOwnerOrPerm('canManageBilling') && docId == 'marketplace' &&
+                                incoming().keys().hasOnly(['platformFeePerStudent', 'currency', 'feeMode', 'defaultPaymentMode', 'manualPaymentInstructions', 'instapay', 'vodafoneCash', 'gatewayEnabled', 'gatewayProvider', 'updatedAt']) &&
+                                incoming().platformFeePerStudent is number &&
+                                incoming().platformFeePerStudent >= 0 &&
+                                incoming().platformFeePerStudent <= 5000 &&
+                                incoming().currency is string &&
+                                incoming().currency in ['EGP', 'SAR', 'USD'] &&
+                                incoming().feeMode in ['ADD_TO_PRICE', 'DEDUCT_FROM_TEACHER'] &&
+                                incoming().defaultPaymentMode in ['MANUAL', 'GATEWAY'] &&
+                                (!('manualPaymentInstructions' in incoming()) || (incoming().manualPaymentInstructions is string && incoming().manualPaymentInstructions.size() <= 1000)) &&
+                                (!('instapay' in incoming()) || (incoming().instapay is string && incoming().instapay.size() <= 120)) &&
+                                (!('vodafoneCash' in incoming()) || (incoming().vodafoneCash is string && incoming().vodafoneCash.size() <= 40)) &&
+                                (!('gatewayEnabled' in incoming()) || incoming().gatewayEnabled is bool) &&
+                                (!('gatewayProvider' in incoming()) || incoming().gatewayProvider in ['NONE', 'PAYMOB', 'FAWRY', 'KASHIER']) &&
+                                (!('updatedAt' in incoming()) || isValidTimestamp(incoming().updatedAt)));
       allow delete: if false;
     }
 
@@ -2164,6 +2183,111 @@ service cloud.firestore {
                             teacherWs(request.auth.uid).planMaxAssistants > 0)))) ||
                         ((incoming().template.name == 'plan_upgraded' && isOwnerOrPerm('canManageBilling')) ||
                          (incoming().template.name == 'password_reset' && isPlatformOwner())));
+    }
+
+    // --- 23. WEB-FIRST MARKETPLACE: PUBLIC TEACHERS, OFFERINGS & ENROLLMENT REQUESTS ---
+    match /public_teachers/{teacherId} {
+      function isValidPublicTeacher(data) {
+        return data.teacherId is string && isValidId(data.teacherId) &&
+               data.listingStatus in ['DRAFT', 'PENDING_REVIEW', 'PUBLISHED', 'HIDDEN', 'REJECTED'] &&
+               (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 120)) &&
+               (!('bio' in data) || (data.bio is string && data.bio.size() <= 1000)) &&
+               (!('subjects' in data) || (data.subjects is list && data.subjects.size() <= 20)) &&
+               (!('gradeLevels' in data) || (data.gradeLevels is list && data.gradeLevels.size() <= 20)) &&
+               (!('serviceModes' in data) || (data.serviceModes is list && data.serviceModes.size() <= 3)) &&
+               (!('verified' in data) || data.verified is bool) &&
+               (!('featured' in data) || data.featured is bool) &&
+               (!('reviewNote' in data) || data.reviewNote == null || (data.reviewNote is string && data.reviewNote.size() <= 500)) &&
+               (!('updatedAt' in data) || isValidTimestamp(data.updatedAt));
+      }
+
+      allow get, list: if existing().listingStatus == 'PUBLISHED' ||
+                           (isSignedIn() &&
+                            (request.auth.uid == teacherId ||
+                             isOwnerOrPerm('canManageTeachers') ||
+                             adminHasPerm('canViewOverview')));
+
+      allow create: if isSignedIn() &&
+                       isValidId(teacherId) &&
+                       request.auth.uid == teacherId &&
+                       incoming().teacherId == request.auth.uid &&
+                       incoming().listingStatus in ['DRAFT', 'PENDING_REVIEW', 'HIDDEN'] &&
+                       incoming().get('verified', false) == false &&
+                       incoming().get('featured', false) == false &&
+                       isValidPublicTeacher(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(teacherId) &&
+                       isValidPublicTeacher(incoming()) &&
+                       ((isOwnerOrPerm('canManageTeachers') &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['listingStatus', 'verified', 'reviewNote', 'featured', 'updatedAt'])) ||
+                        (request.auth.uid == teacherId &&
+                         incoming().teacherId == existing().teacherId &&
+                         !incoming().diff(existing()).affectedKeys().hasAny(['teacherId', 'verified', 'featured', 'reviewNote']) &&
+                         (incoming().listingStatus in ['DRAFT', 'PENDING_REVIEW', 'HIDDEN'] ||
+                          incoming().listingStatus == existing().listingStatus)));
+
+      allow delete: if isPlatformOwner();
+    }
+
+    match /public_offerings/{offeringId} {
+      function isTeacherPublished(tId) {
+        let p = /databases/$(database)/documents/public_teachers/$(tId);
+        return exists(p) && get(p).data.listingStatus == 'PUBLISHED';
+      }
+
+      function isValidPublicOffering(data) {
+        return data.teacherId is string && isValidId(data.teacherId) &&
+               data.price is number && data.price >= 0 && data.price <= 100000 &&
+               data.deliveryMode in ['ONLINE', 'OFFLINE', 'HYBRID'] &&
+               data.billingCycle in ['MONTHLY', 'TERM', 'PER_SESSION', 'COURSE'] &&
+               (!('isOpenForEnrollment' in data) || data.isOpenForEnrollment is bool) &&
+               (!('teacherPublished' in data) || data.teacherPublished is bool) &&
+               (!('seatsTaken' in data) || (data.seatsTaken is int && data.seatsTaken >= 0 && data.seatsTaken <= 10000)) &&
+               (!('updatedAt' in data) || isValidTimestamp(data.updatedAt));
+      }
+
+      allow get, list: if (existing().isOpenForEnrollment == true && existing().teacherPublished == true) ||
+                           (isSignedIn() &&
+                            (existing().teacherId == request.auth.uid ||
+                             isOwnerOrPerm('canManageTeachers') ||
+                             adminHasPerm('canViewOverview')));
+
+      allow create: if isSignedIn() &&
+                       isValidId(offeringId) &&
+                       incoming().teacherId == request.auth.uid &&
+                       incoming().get('seatsTaken', 0) == 0 &&
+                       isValidPublicOffering(incoming()) &&
+                       incoming().get('teacherPublished', false) == isTeacherPublished(request.auth.uid);
+
+      allow update: if isSignedIn() &&
+                       isValidId(offeringId) &&
+                       isValidPublicOffering(incoming()) &&
+                       ((existing().teacherId == request.auth.uid &&
+                         incoming().teacherId == existing().teacherId &&
+                         incoming().get('seatsTaken', 0) == existing().get('seatsTaken', 0) &&
+                         !incoming().diff(existing()).affectedKeys().hasAny(['teacherId', 'seatsTaken']) &&
+                         (incoming().get('teacherPublished', false) == existing().get('teacherPublished', false) ||
+                          incoming().get('teacherPublished', false) == isTeacherPublished(existing().teacherId))) ||
+                        (isOwnerOrPerm('canManageTeachers') &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['teacherPublished', 'isOpenForEnrollment', 'updatedAt'])));
+
+      allow delete: if isSignedIn() &&
+                       (existing().teacherId == request.auth.uid || isOwnerOrPerm('canManageTeachers'));
+    }
+
+    match /enrollment_requests/{requestId} {
+      allow get, list: if isSignedIn() &&
+                          (existing().studentUid == request.auth.uid ||
+                           existing().teacherId == request.auth.uid ||
+                           assistantCanManageStudents(existing().teacherId) ||
+                           isOwnerOrPerm('canManageTeachers') ||
+                           adminHasPerm('canManageBilling') ||
+                           adminHasPerm('canViewOverview'));
+      // All mutations go through Admin SDK Cloud Functions (submitEnrollmentRequest,
+      // cancelEnrollmentRequest, approveEnrollmentRequest, rejectEnrollmentRequest,
+      // markEnrollmentCommissionPaid, paymentWebhook).
+      allow create, update, delete: if false;
     }
   }
 }

@@ -15,37 +15,19 @@ import {
   Sun,
   UserRound,
 } from 'lucide-react';
-import { fetchPortalCard, proofId, type PortalCard } from '../lib/portalApi';
+import { fetchPortalCard, normalizePhone, type PortalCard } from '../lib/portalApi';
 import { logSecurityEvent } from '../lib/securityLog';
 import { useDarkMode } from '../hooks/useDarkMode';
 import { InstallAndNotifyBanner } from '../components/InstallAndNotifyBanner';
 import { AdBannerSlot } from '../components/ads/AdBannerSlot';
 import { HelpCircle } from 'lucide-react';
 import { StudentExams } from './StudentExams';
+import { StudentRequestsSection } from '../marketplace/StudentRequestsSection';
 
 interface SavedProfile {
-  id: string; // proof id (hash) — the phone number itself is never stored
+  id: string;
   code: string;
   name: string;
-}
-
-const PROFILES_KEY = 'nexora_portal_profiles';
-const ACTIVE_KEY = 'nexora_portal_active';
-
-function loadProfiles(): SavedProfile[] {
-  try {
-    const raw = JSON.parse(localStorage.getItem(PROFILES_KEY) || '[]');
-    return Array.isArray(raw) ? raw : [];
-  } catch {
-    return [];
-  }
-}
-function saveProfiles(list: SavedProfile[]) {
-  try {
-    localStorage.setItem(PROFILES_KEY, JSON.stringify(list));
-  } catch {
-    /* private mode */
-  }
 }
 
 const monthKeyNow = () => {
@@ -67,86 +49,35 @@ const cardCls = 'rounded-2xl glass-card p-5';
 
 export function StudentPortal() {
   const [isDark, toggleDark] = useDarkMode();
-  const [profiles, setProfiles] = useState<SavedProfile[]>(loadProfiles);
-  const [activeId, setActiveId] = useState<string | null>(() => {
+  useEffect(() => {
     try {
-      return localStorage.getItem(ACTIVE_KEY);
+      localStorage.removeItem('nexora_portal_profiles');
+      localStorage.removeItem('nexora_portal_active');
     } catch {
-      return null;
+      // Ignore storage restrictions; the portal no longer reads or writes these values.
     }
-  });
+  }, []);
+  const [sessionProfiles, setSessionProfiles] = useState<SavedProfile[]>([]);
+  const [activeId, setActiveId] = useState<string | null>(null);
   const [card, setCard] = useState<PortalCard | null>(null);
-  const [loading, setLoading] = useState(false);
   const [adding, setAdding] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
-  const [lastPhone, setLastPhone] = useState('');
 
   const urlCode = useMemo(() => new URLSearchParams(window.location.search).get('c')?.toUpperCase() ?? '', []);
 
-  const open = async (id: string) => {
-    setLoading(true);
-    try {
-      const found = await fetchPortalCard(id);
-      const code = profiles.find((p) => p.id === id)?.code;
-      const c = found && (!code || String(found.studentCode).toUpperCase() === code.toUpperCase()) ? found : null;
-      if (c) {
-        setCard(c);
-        setActiveId(id);
-        try {
-          localStorage.setItem(ACTIVE_KEY, id);
-        } catch {
-          /* ignore */
-        }
-      } else {
-        // card removed / phone changed → forget this profile
-        setProfiles((prev) => {
-          const next = prev.filter((p) => p.id !== id);
-          saveProfiles(next);
-          return next;
-        });
-        setCard(null);
-        setActiveId(null);
-      }
-    } catch {
-      /* offline: keep whatever is shown */
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // Auto-open: the profile matching ?c= if saved, otherwise the last active one.
-  useEffect(() => {
-    const match = urlCode ? profiles.find((p) => p.code === urlCode) : null;
-    const target = match?.id ?? (urlCode ? null : activeId);
-    if (target) void open(target);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  const onLoggedIn = (id: string, c: PortalCard, phone: string) => {
-    const next = [...profiles.filter((p) => p.id !== id), { id, code: c.studentCode, name: c.studentName }];
-    setProfiles(next);
-    saveProfiles(next);
+  const onLoggedIn = (code: string, c: PortalCard, _phone: string) => {
+    const id = code.trim().toUpperCase();
+    setSessionProfiles((prev) => [...prev.filter((p) => p.id !== id), { id, code: id, name: c.studentName }]);
     setCard(c);
     setActiveId(id);
-    setLastPhone(phone);
     setAdding(false);
-    try {
-      localStorage.setItem(ACTIVE_KEY, id);
-    } catch {
-      /* ignore */
-    }
   };
 
   const logout = () => {
-    setProfiles([]);
-    saveProfiles([]);
+    setSessionProfiles([]);
+    setAdding(false);
     setCard(null);
     setActiveId(null);
-    try {
-      localStorage.removeItem(ACTIVE_KEY);
-    } catch {
-      /* ignore */
-    }
   };
 
   const showLogin = !card || adding;
@@ -155,14 +86,14 @@ export function StudentPortal() {
     <div dir="rtl" className="min-h-screen bg-[var(--bg-base)] text-[var(--text-main)]">
       <header className="sticky top-0 z-20 bg-white/90 dark:bg-[var(--glass-bg)]/90 backdrop-blur border-b border-[var(--glass-border)]">
         <div className="max-w-2xl mx-auto px-4 h-14 flex items-center gap-3">
-          <img src="/icon-192.png" alt="NexoraEDU" className="w-8 h-8 rounded-lg" />
+          <img src="/student-icon-192.png" alt="NexoraEDU" className="w-8 h-8 rounded-lg shadow-sm" />
           <div className="flex-1 min-w-0">
             <div className="font-black text-sm text-[var(--accent)] leading-tight">NexoraEDU</div>
             <div className="text-[10px] text-slate-500 dark:text-slate-400">بوابة الطالب وولي الأمر</div>
           </div>
           {card && !adding ? (
-            <button onClick={() => activeId && open(activeId)} className="p-2 rounded-lg text-slate-500" title="تحديث">
-              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+            <button onClick={() => setAdding(true)} className="p-2 rounded-lg text-slate-500" title="إعادة التحقق">
+              <RefreshCw className="w-4 h-4" />
             </button>
           ) : null}
           <button onClick={() => setGuideOpen(true)} className="p-2 rounded-lg text-[var(--accent)]" title="تثبيت التطبيق والإشعارات">
@@ -171,7 +102,7 @@ export function StudentPortal() {
           <button onClick={toggleDark} className="p-2 rounded-lg text-slate-500" title="تبديل المظهر">
             {isDark ? <Sun className="w-4 h-4 text-amber-300" /> : <Moon className="w-4 h-4" />}
           </button>
-          {profiles.length > 0 ? (
+          {card ? (
             <button onClick={logout} className="p-2 rounded-lg text-red-500" title="خروج">
               <LogOut className="w-4 h-4" />
             </button>
@@ -186,36 +117,21 @@ export function StudentPortal() {
         />
         {showLogin ? (
           <LoginForm
-            initialCode={urlCode}
-            initialPhone={lastPhone}
+            initialCode={urlCode || sessionProfiles.find((p) => p.id === activeId)?.code || ''}
+            initialPhone=""
             canCancel={Boolean(card)}
             onCancel={() => setAdding(false)}
             onLoggedIn={onLoggedIn}
           />
         ) : (
           <>
-            {profiles.length > 1 || profiles.length === 1 ? (
-              <div className="flex items-center gap-2 overflow-x-auto pb-1">
-                {profiles.map((p) => (
-                  <button
-                    key={p.id}
-                    onClick={() => open(p.id)}
-                    className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-bold border ${
-                      p.id === activeId
-                        ? 'bg-[var(--accent)] border-[var(--accent-border)] text-white'
-                        : 'bg-[var(--glass-bg)] backdrop-blur-xl border-[var(--glass-border)] text-slate-600 dark:text-slate-300'
-                    }`}
-                  >
-                    {p.name}
-                  </button>
-                ))}
-                <button
-                  onClick={() => setAdding(true)}
-                  className="shrink-0 px-3 py-1.5 rounded-full text-xs font-bold border border-dashed border-[var(--glass-border)] text-slate-500 flex items-center gap-1"
-                >
-                  <Plus className="w-3.5 h-3.5" /> طالب آخر
-                </button>
-              </div>
+            {card && !adding ? (
+              <button
+                onClick={() => setAdding(true)}
+                className="px-3 py-1.5 rounded-full text-xs font-bold border border-dashed border-[var(--glass-border)] text-slate-500 flex items-center gap-1"
+              >
+                <Plus className="w-3.5 h-3.5" /> طالب آخر
+              </button>
             ) : null}
             {card ? (
               <>
@@ -225,6 +141,7 @@ export function StudentPortal() {
             ) : null}
           </>
         )}
+        <StudentRequestsSection />
         <p className="text-center text-[11px] pb-4 flex items-center justify-center gap-3">
           <button type="button" onClick={() => setGuideOpen(true)} className="text-[var(--accent)] font-bold hover:underline">
             طريقة تثبيت التطبيق والإشعارات
@@ -259,19 +176,16 @@ function LoginForm({
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
-    const id = await proofId(code, phone);
-    if (!code.trim() || !id) {
+    const typed = code.trim().toUpperCase();
+    if (!typed || !normalizePhone(phone)) {
       setError('أدخل كود الطالب أو ولي الأمر ورقم هاتف صحيح (10 أرقام على الأقل).');
       return;
     }
     setBusy(true);
     try {
-      const found = await fetchPortalCard(id);
-      // The card id already proves the typed code + phone. A student code (STU-) must also match the card;
-      // a guardian code (PAR-) opens the card of the student it was issued for.
-      const typed = code.trim().toUpperCase();
-      const c = found && (typed.startsWith('PAR-') || String(found.studentCode).toUpperCase() === typed) ? found : null;
-      if (!c) {
+      const c = await fetchPortalCard(typed, phone);
+      const verified = c;
+      if (!verified) {
         failCountRef.current += 1;
         void logSecurityEvent({
           eventType: 'PORTAL_LOOKUP_FAILED',
@@ -284,7 +198,7 @@ function LoginForm({
         setError('البيانات غير مطابقة، أو لم يتم تفعيل البوابة لهذا الطالب بعد. تأكد من الكود والرقم أو اطلب من المدرس إرسال الرابط.');
       } else {
         failCountRef.current = 0;
-        onLoggedIn(id, c, phone);
+        onLoggedIn(typed, verified, phone);
       }
     } catch {
       setError('تعذر الاتصال. تحقق من الإنترنت وحاول مرة أخرى.');

@@ -1,0 +1,32 @@
+{
+  "name": "NexoraEDU للطلاب",
+  "short_name": "Nexora للطلاب",
+  "description": "دليل المدرسين وطلب الاشتراك ومتابعة الحضور والامتحانات للطلاب وأولياء الأمور",
+  "start_url": "/explore",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#0A0F1C",
+  "theme_color": "#1D4ED8",
+  "dir": "rtl",
+  "lang": "ar",
+  "icons": [
+    {
+      "src": "/student-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/student-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/student-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

@@ -3,88 +3,88 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 /* =====================================================================
- * NexoraEDU Control — Apple / Linear Liquid Glass • Sunset Coral System
- * Light Mode (Pearl Coral) on :root • Dark Mode (default) on .dark
+ * NexoraEDU Control — Apple / Linear Liquid Glass • Royal Blue × Amber
+ * Light Mode (Academic Slate) on :root • Dark Mode on .dark
  * ===================================================================== */
 :root {
-  --bg-base: #F9F4F2;
-  --orb-a: rgba(251, 146, 60, 0.24);
-  --orb-b: rgba(248, 113, 113, 0.20);
-  --orb-c: rgba(253, 186, 116, 0.26);
+  --bg-base: #F8FAFC;
+  --orb-a: rgba(29, 78, 216, 0.18);
+  --orb-b: rgba(59, 130, 246, 0.14);
+  --orb-c: rgba(217, 119, 6, 0.12);
 
-  --glass-bg: rgba(255, 255, 255, 0.78);
-  --glass-bg-strong: rgba(255, 255, 255, 0.92);
-  --glass-bg-soft: rgba(24, 24, 27, 0.035);
-  --glass-border: rgba(24, 24, 27, 0.13);
+  --glass-bg: rgba(255, 255, 255, 0.84);
+  --glass-bg-strong: rgba(255, 255, 255, 0.96);
+  --glass-bg-soft: rgba(15, 23, 42, 0.035);
+  --glass-border: rgba(15, 23, 42, 0.11);
   --glass-shadow:
-    0 12px 32px -14px rgba(24, 24, 27, 0.12),
-    0 2px 6px -2px rgba(24, 24, 27, 0.05),
+    0 12px 32px -14px rgba(15, 23, 42, 0.12),
+    0 2px 6px -2px rgba(15, 23, 42, 0.05),
     inset 0 1px 0 rgba(255, 255, 255, 0.95);
 
-  --text-main: #18181B;
-  --text-muted: #5C5C62;
-  --text-subtle: #8A8A91;
+  --text-main: #0F172A;
+  --text-muted: #475569;
+  --text-subtle: #64748B;
 
-  --accent: #EA580C;
-  --accent-from: #EA580C;
-  --accent-to: #E11D48;
+  --accent: #1D4ED8;
+  --accent-from: #1D4ED8;
+  --accent-to: #1E40AF;
   --accent-text: #FFFFFF;
-  --accent-soft: rgba(234, 88, 12, 0.10);
-  --accent-border: rgba(234, 88, 12, 0.22);
+  --accent-soft: rgba(29, 78, 216, 0.10);
+  --accent-border: rgba(29, 78, 216, 0.24);
 
-  --mint: #15803D;
-  --mint-soft: rgba(22, 163, 74, 0.11);
+  --mint: #047857;
+  --mint-soft: rgba(16, 185, 129, 0.12);
 
-  --chart-primary: #EA580C;
-  --chart-primary-fill: rgba(234, 88, 12, 0.18);
-  --chart-secondary: #52525B;
-  --chart-secondary-fill: rgba(82, 82, 91, 0.10);
-  --chart-grid: rgba(24, 24, 27, 0.06);
+  --chart-primary: #1D4ED8;
+  --chart-primary-fill: rgba(29, 78, 216, 0.18);
+  --chart-secondary: #D97706;
+  --chart-secondary-fill: rgba(217, 119, 6, 0.14);
+  --chart-grid: rgba(15, 23, 42, 0.06);
 
-  --nx-primary: #EA580C;
-  --nx-primary-strong: #E11D48;
-  --nx-accent: #FB7185;
-  --nx-dark-bg: #0E0B0B;
+  --nx-primary: #1D4ED8;
+  --nx-primary-strong: #1E40AF;
+  --nx-accent: #D97706;
+  --nx-dark-bg: #0A0F1C;
 }
 
 .dark {
-  --bg-base: #0E0B0B;
-  --orb-a: rgba(251, 146, 60, 0.16);
-  --orb-b: rgba(244, 63, 94, 0.13);
-  --orb-c: rgba(253, 186, 116, 0.06);
+  --bg-base: #0A0F1C;
+  --orb-a: rgba(59, 130, 246, 0.18);
+  --orb-b: rgba(30, 58, 138, 0.22);
+  --orb-c: rgba(251, 191, 36, 0.08);
 
-  --glass-bg: rgba(255, 255, 255, 0.045);
-  --glass-bg-strong: rgba(28, 25, 25, 0.84);
-  --glass-bg-soft: rgba(255, 255, 255, 0.03);
-  --glass-border: rgba(255, 255, 255, 0.09);
+  --glass-bg: rgba(17, 24, 39, 0.72);
+  --glass-bg-strong: rgba(17, 24, 39, 0.92);
+  --glass-bg-soft: rgba(255, 255, 255, 0.04);
+  --glass-border: rgba(148, 163, 184, 0.14);
   --glass-shadow:
-    0 22px 54px -20px rgba(0, 0, 0, 0.72),
-    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    0 22px 54px -20px rgba(0, 0, 0, 0.75),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
 
-  --text-main: #F4F4F5;
-  --text-muted: #A1A1AA;
-  --text-subtle: #71717A;
+  --text-main: #F9FAFB;
+  --text-muted: #9CA3AF;
+  --text-subtle: #6B7280;
 
-  --accent: #FB923C;
-  --accent-from: #FB923C;
-  --accent-to: #FB7185;
-  --accent-text: #190E0B;
-  --accent-soft: rgba(251, 146, 60, 0.13);
-  --accent-border: rgba(251, 146, 60, 0.28);
+  --accent: #3B82F6;
+  --accent-from: #3B82F6;
+  --accent-to: #1D4ED8;
+  --accent-text: #FFFFFF;
+  --accent-soft: rgba(59, 130, 246, 0.16);
+  --accent-border: rgba(59, 130, 246, 0.34);
 
-  --mint: #86EFAC;
-  --mint-soft: rgba(74, 222, 128, 0.12);
+  --mint: #34D399;
+  --mint-soft: rgba(16, 185, 129, 0.14);
 
-  --chart-primary: #FB923C;
-  --chart-primary-fill: rgba(251, 146, 60, 0.22);
-  --chart-secondary: #D4D4D8;
-  --chart-secondary-fill: rgba(212, 212, 216, 0.10);
+  --chart-primary: #3B82F6;
+  --chart-primary-fill: rgba(59, 130, 246, 0.24);
+  --chart-secondary: #FBBF24;
+  --chart-secondary-fill: rgba(251, 191, 36, 0.14);
   --chart-grid: rgba(255, 255, 255, 0.06);
 
-  --nx-primary: #FB923C;
-  --nx-primary-strong: #FB7185;
-  --nx-accent: #FB7185;
-  --nx-dark-bg: #0E0B0B;
+  --nx-primary: #3B82F6;
+  --nx-primary-strong: #60A5FA;
+  --nx-accent: #FBBF24;
+  --nx-dark-bg: #0A0F1C;
 }
 
 @layer base {
