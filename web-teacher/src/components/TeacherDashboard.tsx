@@ -619,13 +619,6 @@ export function TeacherDashboard({
             </div>
           </section>
 
-          {addonChips ? (
-            <section className={`${glassCard} space-y-2.5`}>
-              <div className="text-xs font-bold text-[var(--text-muted)]">الميزات المفعّلة لحسابك</div>
-              {addonChips}
-            </section>
-          ) : null}
-
           {alerts.length ? (
             <section className={`${glassCard} space-y-2`}>
               <h2 className="font-bold text-xs text-[var(--text-muted)] flex items-center gap-1.5">

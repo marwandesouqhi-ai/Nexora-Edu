@@ -173,3 +173,64 @@ test('summarizeTeacherSettlement separates online payable balance from offline c
   assert.equal(summary.availableForPayout, 235);
   assert.equal(summary.offlineCommissionDue, 15);
 });
+
+test('payment webhook HMAC verification accepts valid signature and rejects tampered/missing', () => {
+  const env = { PAYMOB_API_KEY: 'k', PAYMOB_INTEGRATION_ID: '1', PAYMOB_HMAC_SECRET: 'super_secret_hmac' };
+  const rawBody = JSON.stringify({ merchantOrderId: 'req_1', amount: 250, currency: 'EGP', success: true });
+  const goodSig = PAY.computeHmacHex('sha512', env.PAYMOB_HMAC_SECRET, rawBody);
+
+  assert.deepEqual(
+    PAY.verifyWebhookSignature({ providerName: 'PAYMOB', headers: { hmac: goodSig }, rawBody, env }),
+    { valid: true, provider: 'PAYMOB' }
+  );
+  assert.deepEqual(
+    PAY.verifyWebhookSignature({ providerName: 'PAYMOB', headers: { hmac: goodSig }, rawBody: rawBody + ' ', env }),
+    { valid: false, reason: 'INVALID_SIGNATURE' }
+  );
+  assert.deepEqual(
+    PAY.verifyWebhookSignature({ providerName: 'PAYMOB', headers: {}, rawBody, env }),
+    { valid: false, reason: 'MISSING_SIGNATURE' }
+  );
+});
+
+test('processVerifiedPaymentEvent enforces amount/currency match and idempotent replay handling', async () => {
+  const store = new Map([
+    ['enrollment_requests/req_1', { totalAmount: 250, currency: 'EGP', paymentStatus: 'AWAITING_GATEWAY', status: 'AWAITING_PAYMENT', platformFee: 15, teacherId: 't1', studentUid: 's1' }],
+  ]);
+  const fakeDb = {
+    collection: (col) => ({ doc: (id) => ({ path: `${col}/${id}` }) }),
+    runTransaction: async (fn) => {
+      const tx = {
+        get: async (ref) => ({ exists: store.has(ref.path), data: () => store.get(ref.path) }),
+        set: (ref, data) => store.set(ref.path, data),
+        update: (ref, patch) => store.set(ref.path, { ...store.get(ref.path), ...patch }),
+      };
+      return fn(tx);
+    },
+  };
+  const fv = { serverTimestamp: () => 'TS' };
+
+  // Tampered amount must fail closed
+  const bad = await PAY.processVerifiedPaymentEvent(fakeDb, { FieldValue: fv }, {
+    provider: 'PAYMOB', requestId: 'req_1', externalTxId: 'tx_bad', paidAmount: 1, currency: 'EGP', status: 'PAID',
+  });
+  assert.equal(bad.ok, false);
+  assert.equal(bad.httpStatus, 400);
+  assert.equal(store.get('enrollment_requests/req_1').paymentStatus, 'AWAITING_GATEWAY');
+
+  // Valid payment succeeds once
+  const ok1 = await PAY.processVerifiedPaymentEvent(fakeDb, { FieldValue: fv }, {
+    provider: 'PAYMOB', requestId: 'req_1', externalTxId: 'tx_100', paidAmount: 250, currency: 'EGP', status: 'PAID',
+  });
+  assert.equal(ok1.ok, true);
+  assert.equal(ok1.duplicate, false);
+  assert.equal(store.get('enrollment_requests/req_1').paymentStatus, 'PAID');
+  assert.equal(store.get('enrollment_requests/req_1').commissionStatus, 'COLLECTED');
+
+  // Duplicate webhook replay is safely ignored
+  const ok2 = await PAY.processVerifiedPaymentEvent(fakeDb, { FieldValue: fv }, {
+    provider: 'PAYMOB', requestId: 'req_1', externalTxId: 'tx_100', paidAmount: 250, currency: 'EGP', status: 'PAID',
+  });
+  assert.equal(ok2.ok, true);
+  assert.equal(ok2.duplicate, true);
+});

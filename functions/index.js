@@ -615,24 +615,63 @@ exports.processTeacherPayout = onCall(
   }
 );
 
+const webhookHits = new Map();
+function checkWebhookRateLimit(ip) {
+  const now = Date.now();
+  const key = String(ip || 'unknown');
+  const recent = (webhookHits.get(key) || []).filter((t) => now - t < 60_000);
+  if (recent.length >= 120) return false;
+  recent.push(now);
+  webhookHits.set(key, recent);
+  return true;
+}
+
 /**
- * Payment gateway webhook skeleton (Paymob / Fawry / Kashier).
- * Ready to connect once merchant credentials are configured in Firebase Secrets.
+ * Payment gateway webhook (Paymob / Fawry / Kashier).
+ * Enforces: POST-only, rate limit, constant-time HMAC signature verification,
+ * exact amount/currency match, idempotency, and immutable `/payment_transactions` ledger.
  */
 exports.marketplacePaymentWebhook = onRequest({ region: REGION, timeoutSeconds: 30 }, async (req, res) => {
   if (req.method !== 'POST') {
     res.status(405).json({ ok: false, error: 'METHOD_NOT_ALLOWED' });
     return;
   }
+  const ip = req.headers['x-forwarded-for'] || req.ip || 'unknown';
+  if (!checkWebhookRateLimit(ip)) {
+    res.status(429).json({ ok: false, error: 'RATE_LIMITED' });
+    return;
+  }
   const providerName = String(req.query?.provider || req.headers['x-payment-provider'] || 'MANUAL').toUpperCase();
+  const rawBody = req.rawBody ? req.rawBody.toString('utf8') : JSON.stringify(req.body || {});
   const verification = PAY.verifyWebhookSignature({
     providerName,
     headers: req.headers,
-    rawBody: req.rawBody ? req.rawBody.toString('utf8') : JSON.stringify(req.body || {}),
+    rawBody,
   });
   if (!verification.valid) {
-    res.status(503).json({ ok: false, error: verification.reason });
+    const code = verification.reason === 'GATEWAY_NOT_CONFIGURED' ? 503 : 401;
+    res.status(code).json({ ok: false, error: verification.reason });
     return;
   }
-  res.status(200).json({ ok: true });
+  let payload;
+  try {
+    payload = req.body && typeof req.body === 'object' ? req.body : JSON.parse(rawBody);
+  } catch {
+    res.status(400).json({ ok: false, error: 'INVALID_JSON' });
+    return;
+  }
+  try {
+    const result = await PAY.processVerifiedPaymentEvent(db, { FieldValue }, {
+      provider: verification.provider,
+      requestId: payload.merchantOrderId || payload.requestId,
+      externalTxId: payload.transactionId || payload.externalTxId || payload.id,
+      paidAmount: payload.amount ?? payload.paidAmount,
+      currency: payload.currency || 'EGP',
+      status: payload.status || (payload.success === true ? 'PAID' : 'FAILED'),
+    });
+    res.status(result.httpStatus || 200).json(result);
+  } catch (e) {
+    console.error('payment webhook error', e);
+    res.status(500).json({ ok: false, error: 'INTERNAL_ERROR' });
+  }
 });
