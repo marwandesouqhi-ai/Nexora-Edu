@@ -7,8 +7,8 @@ import ffmpegPath from 'ffmpeg-static';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-const BASE = 'http://localhost:5173';
-const OUT = (process.env.PROMO_OUT || 'C:/Users/marwa/AppData/Local/Temp/claude/s/141527021253/scratchpad/promo-out') + '/';
+const BASE = 'http://127.0.0.1:5173';
+const OUT = (process.env.PROMO_OUT || 'D:/My Projects/Nexora-Edu/promo-videos/latest') + '/';
 fs.mkdirSync(OUT, { recursive: true });
 const STAGE = process.argv[2];
 const tab = (p, n) => p.getByRole('button', { name: n }).first();
@@ -31,7 +31,7 @@ if (STAGE === 'teacher-a') {
   await t.type(f.nth(4), `sara.${Date.now() % 1000000}@demo.test`, { delay: 35 });
   await t.type(f.nth(5), 'Demo@123456', { delay: 40 });
   await t.click(p.getByRole('button', { name: /إنشاء حساب معلم مجاني/ }));
-  await p.waitForSelector('text=لوحة الإحصائيات المتقدمة', { timeout: 60000 });
+  await p.waitForSelector('text=حضور اليوم المباشر', { timeout: 60000 });
   t.caption('تم إنشاء حسابك — لوحة التحكم جاهزة، وكل شيء يبدأ من هنا');
   await sleep(2500);
 
@@ -43,7 +43,7 @@ if (STAGE === 'teacher-a') {
     ];
     for (let i = 0; i < students.length; i++) {
       const [name, ph, gph, grp] = students[i];
-      await t.click(p.getByRole('button', { name: 'إضافة طالب' }));
+      await t.click(p.getByRole('button', { name: 'إضافة طالب' }).first());
       await sleep(500);
       await t.type(p.getByPlaceholder('مثال: أحمد خالد عبد الرحمن'), name);
       await t.type(p.getByPlaceholder('010XXXXXXXX'), ph, { delay: 35 });
@@ -58,14 +58,12 @@ if (STAGE === 'teacher-a') {
       await sleep(500);
     }
     t.caption('ممكن كمان تستورد قائمة طلابك كاملة من ملف Excel بضغطة واحدة');
-    await t.click(tab(p, 'الطلاب والتحضير'), { zoom: 1.3 });
+    await t.click(tab(p, 'الطلاب والمجموعات'), { zoom: 1.3 });
     await sleep(2600);
   });
 
   await scene(p, 'assistant', async () => {
     t.caption('الخطوة ٣: أضف مساعدين لسنترك وحدّد صلاحيات كل واحد منهم');
-    await t.click(tab(p, 'المزيد'), { zoom: 1.3 });
-    await sleep(700);
     await t.click(p.getByRole('button', { name: 'إدارة المساعدين' }), { zoom: 1.3 });
     await sleep(900);
     await t.type(p.getByPlaceholder('مثال: أحمد محمود'), 'منى حسين');
@@ -78,6 +76,16 @@ if (STAGE === 'teacher-a') {
     for (let i = 0; i < Math.min(n, 3); i++) { await t.click(checks.nth(i), { zoom: 1.5 }); }
     await t.click(p.getByRole('button', { name: 'إنشاء حساب المساعد' }), { zoom: 1.5 });
     await sleep(3200);
+  });
+
+  await scene(p, 'settings', async () => {
+    t.caption('صفحة الإعدادات: تحكّم في الثيم (داكن / فاتح / حسب الجهاز) وتخصيص الهوية');
+    await t.click(tab(p, 'الإعدادات'), { zoom: 1.3 });
+    await sleep(1600);
+    await t.click(p.getByRole('button', { name: 'فاتح' }), { zoom: 1.4 });
+    await sleep(1600);
+    await t.click(p.getByRole('button', { name: 'داكن' }), { zoom: 1.4 });
+    await sleep(1400);
   });
   await t.finish(OUT + 'v1-teacher-a.mp4');
 }
@@ -107,12 +115,12 @@ if (STAGE === 'teacher-b') {
   await t.type(p.getByPlaceholder('البريد الإلكتروني'), 'teacher@demo.test');
   await t.type(p.getByPlaceholder('كلمة المرور'), 'Demo@123456');
   await t.click(p.locator('button[type=submit]'));
-  await p.waitForSelector('text=حضور اليوم', { timeout: 60000 });
+  await p.waitForSelector('text=حضور اليوم المباشر', { timeout: 60000 });
   await sleep(1800);
 
   await scene(p, 'attendance', async () => {
     t.caption('الحضور اليدوي: حاضر، متأخر، غائب أو بعذر — بضغطة واحدة لكل طالب');
-    await t.click(tab(p, 'الطلاب والتحضير'), { zoom: 1.3 });
+    await t.click(tab(p, 'كشف الحضور السريع'), { zoom: 1.3 });
     await sleep(1500);
     await t.click(p.getByRole('button', { name: 'حاضر', exact: true }).first(), { zoom: 1.8 });
     await sleep(500);
@@ -135,7 +143,7 @@ if (STAGE === 'teacher-b') {
   const EXAM = 'امتحان الباب الثاني';
   await scene(p, 'exam', async () => {
     t.caption('إنشاء امتحان في ثوانٍ: اختر مجموعتك والباب وعدد الأسئلة من بنك الأسئلة');
-    await t.click(tab(p, 'الامتحانات والأداء'), { zoom: 1.3 });
+    await t.click(tab(p, 'الامتحانات والجدول'), { zoom: 1.3 });
     await sleep(1200);
     await t.click(p.getByRole('button', { name: /بنك الأسئلة والامتحانات الذكي/ }).first(), { zoom: 1.3 });
     await sleep(900);
@@ -156,7 +164,7 @@ if (STAGE === 'teacher-b') {
 
   await scene(p, 'collect', async () => {
     t.caption('تحصيل الاشتراكات: اعرف مين دفع ومين متأخر وسجّل الدفع كاش أو محفظة');
-    await t.click(tab(p, 'الاشتراكات والمالية'), { zoom: 1.3 });
+    await t.click(tab(p, 'الاشتراكات والمدفوعات'), { zoom: 1.3 });
     await sleep(1800);
     await t.click(p.getByRole('button', { name: 'تسجيل الدفع' }).first(), { zoom: 1.7 });
     await sleep(800);
@@ -167,14 +175,14 @@ if (STAGE === 'teacher-b') {
 
   await scene(p, 'messages', async () => {
     t.caption('أرسل رسائل وإعلانات لمجموعاتك — واتساب وإشعارات داخل المنصة');
-    await t.click(tab(p, 'البث والواتساب'), { zoom: 1.3 });
+    await t.click(tab(p, 'رسائل المجموعات'), { zoom: 1.3 });
     await sleep(1300);
     await t.type(p.getByPlaceholder('عنوان الإعلان'), 'موعد حصة المراجعة');
     await t.type(p.getByPlaceholder('نص الرسالة...'), 'حصة المراجعة النهائية يوم السبت الساعة ٤ م — برجاء الالتزام بالموعد وإحضار الأدوات.', { delay: 28 });
     await t.click(p.getByRole('button', { name: 'إرسال فوري' }), { zoom: 1.6 });
     await sleep(2800);
     t.caption('وكل ده من مكان واحد — راجع لوحة الإحصائيات لحظة بلحظة');
-    await t.click(tab(p, 'الرئيسية'), { zoom: 1.3 });
+    await t.click(tab(p, 'لوحة التحكم'), { zoom: 1.3 });
     await sleep(1500); await t.scroll(500, 1400); await sleep(1500);
   });
   await t.finish(OUT + 'v1-teacher-b.mp4');

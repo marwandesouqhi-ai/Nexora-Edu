@@ -20,7 +20,7 @@ const INIT = `
     c.innerHTML = '<svg width="30" height="30" viewBox="0 0 24 24"><path d="M3 2l7 19 2.8-7.7L21 10.5z" fill="#fff" stroke="#111" stroke-width="1.6" stroke-linejoin="round"/></svg>';
     const r = document.createElement('div');
     r.id = '__ring';
-    r.style.cssText = 'position:fixed;z-index:2147483646;pointer-events:none;width:54px;height:54px;border-radius:50%;border:3px solid #10B981;background:rgba(16,185,129,.28);left:-100px;top:-100px;transform:translate(-50%,-50%) scale(.3);opacity:0';
+    r.style.cssText = 'position:fixed;z-index:2147483646;pointer-events:none;width:54px;height:54px;border-radius:50%;border:3px solid #FB923C;background:rgba(251,146,60,.28);left:-100px;top:-100px;transform:translate(-50%,-50%) scale(.3);opacity:0';
     document.body.append(r, c);
   };
   const tick = () => { mk(); requestAnimationFrame(tick); };
