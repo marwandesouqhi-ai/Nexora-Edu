@@ -435,7 +435,8 @@ export function TeacherPortal({
   const searchRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.code === 'KeyK') {
+      const isK = e.code === 'KeyK' || e.key === 'k' || e.key === 'K' || e.key === 'ن';
+      if ((e.ctrlKey || e.metaKey) && isK) {
         e.preventDefault();
         setSearchOpen(true);
         requestAnimationFrame(() => searchRef.current?.focus());
