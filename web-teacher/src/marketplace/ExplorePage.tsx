@@ -5,14 +5,24 @@ import {
   GraduationCap,
   Laptop,
   Loader2,
+  LocateFixed,
   MapPin,
   Moon,
+  Navigation,
   Search,
   Sun,
   UserRound,
+  X,
 } from 'lucide-react';
 import { auth } from '../lib/firebase';
 import { fetchMarketplaceSettings, fetchPublishedTeachers } from '../lib/marketplaceApi';
+import {
+  buildDirectionsUrl,
+  formatDistanceAr,
+  haversineDistanceKm,
+  isValidGeoPoint,
+  type GeoPoint,
+} from '../lib/geo';
 import { useDarkMode } from '../hooks/useDarkMode';
 import {
   computeDisplayPrice,
@@ -38,6 +48,57 @@ export function ExplorePage() {
   const [gradeFilter, setGradeFilter] = useState('ALL');
   const [modeFilter, setModeFilter] = useState<'ALL' | 'ONLINE' | 'OFFLINE'>('ALL');
   const [govFilter, setGovFilter] = useState('ALL');
+  const [userLoc, setUserLoc] = useState<GeoPoint | null>(() => {
+    try {
+      const raw = sessionStorage.getItem('nexora_student_geo');
+      if (!raw) return null;
+      const p = JSON.parse(raw) as Partial<GeoPoint>;
+      return isValidGeoPoint(p.lat, p.lng) ? { lat: p.lat as number, lng: p.lng as number } : null;
+    } catch {
+      return null;
+    }
+  });
+  const [radiusKm, setRadiusKm] = useState<number | null>(null); // null = all distances
+  const [locLoading, setLocLoading] = useState(false);
+  const [locMessage, setLocMessage] = useState('');
+
+  function requestUserLocation() {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setLocMessage('المتصفح لا يدعم تحديد الموقع. يمكنك اختيار المحافظة يدوياً.');
+      return;
+    }
+    setLocLoading(true);
+    setLocMessage('');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const pt: GeoPoint = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        setUserLoc(pt);
+        setLocMessage('تم تحديد موقعك محلياً — المدرسين الحضوري مرتبين من الأقرب ليك، وكل مدرسين الأونلاين ظاهرين دائماً.');
+        try {
+          sessionStorage.setItem('nexora_student_geo', JSON.stringify(pt));
+        } catch {
+          // ignore storage errors
+        }
+        setLocLoading(false);
+      },
+      () => {
+        setLocMessage('لم يتم السماح بالوصول للموقع. يمكنك البحث واختيار المحافظة يدوياً.');
+        setLocLoading(false);
+      },
+      { enableHighAccuracy: false, timeout: 10000 }
+    );
+  }
+
+  function clearUserLocation() {
+    setUserLoc(null);
+    setRadiusKm(null);
+    setLocMessage('');
+    try {
+      sessionStorage.removeItem('nexora_student_geo');
+    } catch {
+      // ignore
+    }
+  }
 
   useEffect(() => onAuthStateChanged(auth, (u) => setUser(u)), []);
 
@@ -69,18 +130,48 @@ export function ExplorePage() {
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return teachers.filter((t) => {
-      if (subjectFilter !== 'ALL' && !t.subjects?.includes(subjectFilter)) return false;
-      if (gradeFilter !== 'ALL' && !t.gradeLevels?.includes(gradeFilter)) return false;
-      if (modeFilter !== 'ALL' && !t.serviceModes?.includes(modeFilter)) return false;
-      if (govFilter !== 'ALL' && t.governorate !== govFilter) return false;
-      if (q) {
-        const hay = `${t.displayName} ${t.bio} ${(t.subjects || []).join(' ')} ${t.city} ${t.centerName}`.toLowerCase();
-        if (!hay.includes(q)) return false;
+    const rows = teachers
+      .map((t) => {
+        const hasCoords = isValidGeoPoint(t.locationLat, t.locationLng);
+        const distanceKm =
+          userLoc && hasCoords
+            ? haversineDistanceKm(userLoc, { lat: t.locationLat as number, lng: t.locationLng as number })
+            : null;
+        return { teacher: t, distanceKm };
+      })
+      .filter(({ teacher: t, distanceKm }) => {
+        if (subjectFilter !== 'ALL' && !t.subjects?.includes(subjectFilter)) return false;
+        if (gradeFilter !== 'ALL' && !t.gradeLevels?.includes(gradeFilter)) return false;
+        if (modeFilter !== 'ALL' && !t.serviceModes?.includes(modeFilter)) return false;
+        if (govFilter !== 'ALL' && t.governorate !== govFilter) {
+          // Always keep ONLINE teachers visible even when a governorate filter is picked
+          if (!t.serviceModes?.includes('ONLINE')) return false;
+        }
+        if (userLoc && radiusKm !== null) {
+          const isOnline = Boolean(t.serviceModes?.includes('ONLINE'));
+          // STRICT user requirement: ALL online teachers stay visible even when filtering by distance!
+          if (!isOnline && (distanceKm === null || distanceKm > radiusKm)) return false;
+        }
+        if (q) {
+          const hay = `${t.displayName} ${t.bio} ${(t.subjects || []).join(' ')} ${t.city} ${t.centerName}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+
+    rows.sort((a, b) => {
+      if (userLoc) {
+        const aHas = a.distanceKm !== null;
+        const bHas = b.distanceKm !== null;
+        if (aHas && bHas && a.distanceKm !== b.distanceKm) {
+          return (a.distanceKm as number) - (b.distanceKm as number);
+        }
+        if (aHas !== bHas) return aHas ? -1 : 1;
       }
-      return true;
+      return Number(Boolean(b.teacher.featured)) - Number(Boolean(a.teacher.featured));
     });
-  }, [teachers, search, subjectFilter, gradeFilter, modeFilter, govFilter]);
+    return rows;
+  }, [teachers, search, subjectFilter, gradeFilter, modeFilter, govFilter, userLoc, radiusKm]);
 
   return (
     <div dir="rtl" className="min-h-screen bg-[#F8FAFC] dark:bg-[#0A0F1C] text-slate-900 dark:text-slate-100">
@@ -151,62 +242,130 @@ export function ExplorePage() {
           ) : null}
         </section>
 
-        <section className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-          <div className="relative lg:col-span-2">
-            <Search className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 right-3" />
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="ابحث باسم المدرس، المادة، السنتر أو المنطقة..."
-              className="w-full rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] pr-9 pl-3 py-2.5 text-sm outline-none focus:border-[#1D4ED8]"
-            />
+        <section className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-4 space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            <div className="relative lg:col-span-2">
+              <Search className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 right-3" />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="ابحث باسم المدرس، المادة، السنتر أو المنطقة..."
+                className="w-full rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] pr-9 pl-3 py-2.5 text-sm outline-none focus:border-[#1D4ED8]"
+              />
+            </div>
+            <div>
+              <label className="sr-only">المرحلة الدراسية</label>
+              <select
+                value={gradeFilter}
+                onChange={(e) => setGradeFilter(e.target.value)}
+                aria-label="المرحلة الدراسية"
+                className="w-full rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] px-3 py-2.5 text-sm font-bold outline-none focus:border-[#1D4ED8]"
+              >
+                <option value="ALL">كل المراحل الدراسية</option>
+                {GRADE_LEVELS.map((g) => (
+                  <option key={g} value={g}>
+                    {g}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="sr-only">المادة</label>
+              <select
+                value={subjectFilter}
+                onChange={(e) => setSubjectFilter(e.target.value)}
+                aria-label="المادة"
+                className="w-full rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] px-3 py-2.5 text-sm font-bold outline-none focus:border-[#1D4ED8]"
+              >
+                <option value="ALL">كل المواد</option>
+                {allSubjects.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <select
+                value={modeFilter}
+                onChange={(e) => setModeFilter(e.target.value as 'ALL' | 'ONLINE' | 'OFFLINE')}
+                aria-label="نظام الدراسة"
+                className="rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] px-2 py-2.5 text-xs font-bold outline-none focus:border-[#1D4ED8]"
+              >
+                <option value="ALL">الكل (أونلاين/حضوري)</option>
+                <option value="ONLINE">أونلاين فقط</option>
+                <option value="OFFLINE">حضوري فقط</option>
+              </select>
+              <select
+                value={govFilter}
+                onChange={(e) => setGovFilter(e.target.value)}
+                aria-label="المحافظة"
+                className="rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] px-2 py-2.5 text-xs font-bold outline-none focus:border-[#1D4ED8]"
+              >
+                <option value="ALL">كل المحافظات</option>
+                {EGYPT_GOVERNORATES.map((g) => (
+                  <option key={g} value={g}>
+                    {g}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
-          <select
-            value={modeFilter}
-            onChange={(e) => setModeFilter(e.target.value as 'ALL' | 'ONLINE' | 'OFFLINE')}
-            className="rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] px-3 py-2.5 text-sm outline-none focus:border-[#1D4ED8]"
-          >
-            <option value="ALL">كل الأنظمة (أونلاين وأوفلاين)</option>
-            <option value="ONLINE">أونلاين فقط</option>
-            <option value="OFFLINE">حضوري / سنتر فقط</option>
-          </select>
-          <select
-            value={subjectFilter}
-            onChange={(e) => setSubjectFilter(e.target.value)}
-            className="rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] px-3 py-2.5 text-sm outline-none focus:border-[#1D4ED8]"
-          >
-            <option value="ALL">كل المواد</option>
-            {allSubjects.map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </select>
-          <div className="grid grid-cols-2 gap-2">
-            <select
-              value={gradeFilter}
-              onChange={(e) => setGradeFilter(e.target.value)}
-              className="rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] px-2 py-2.5 text-xs outline-none focus:border-[#1D4ED8]"
-            >
-              <option value="ALL">كل الصفوف</option>
-              {GRADE_LEVELS.map((g) => (
-                <option key={g} value={g}>
-                  {g}
-                </option>
-              ))}
-            </select>
-            <select
-              value={govFilter}
-              onChange={(e) => setGovFilter(e.target.value)}
-              className="rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] px-2 py-2.5 text-xs outline-none focus:border-[#1D4ED8]"
-            >
-              <option value="ALL">كل المحافظات</option>
-              {EGYPT_GOVERNORATES.map((g) => (
-                <option key={g} value={g}>
-                  {g}
-                </option>
-              ))}
-            </select>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-[#1F2937]">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={locLoading}
+                onClick={userLoc ? clearUserLocation : requestUserLocation}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${
+                  userLoc
+                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30'
+                    : 'bg-[#1D4ED8] hover:bg-[#1E40AF] text-white'
+                }`}
+              >
+                {locLoading ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : userLoc ? (
+                  <X className="w-3.5 h-3.5" />
+                ) : (
+                  <LocateFixed className="w-3.5 h-3.5" />
+                )}
+                <span>{userLoc ? 'إلغاء فلتر الموقع' : 'الأقرب ليا'}</span>
+              </button>
+
+              {userLoc ? (
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
+                  {[
+                    { label: 'الكل', val: null },
+                    { label: '5 كم', val: 5 },
+                    { label: '10 كم', val: 10 },
+                    { label: '25 كم', val: 25 },
+                  ].map((opt) => (
+                    <button
+                      key={opt.label}
+                      type="button"
+                      onClick={() => setRadiusKm(opt.val)}
+                      className={`rounded-full px-3 py-1 border transition ${
+                        radiusKm === opt.val
+                          ? 'bg-[#D97706] text-white border-transparent'
+                          : 'border-slate-200 dark:border-[#1F2937] text-slate-600 dark:text-slate-300 hover:border-[#1D4ED8]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+
+            {locMessage ? (
+              <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300">{locMessage}</span>
+            ) : (
+              <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                كل مدرسين الأونلاين يظهرون دائماً مع أقرب المدرسين الحضوريين ليك
+              </span>
+            )}
           </div>
         </section>
 
@@ -229,8 +388,9 @@ export function ExplorePage() {
           </div>
         ) : (
           <section className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {filtered.map((t) => {
+            {filtered.map(({ teacher: t, distanceKm }) => {
               const priceInfo = computeDisplayPrice(t.minMonthlyFee || 0, settings);
+              const hasCoords = isValidGeoPoint(t.locationLat, t.locationLng);
               return (
                 <article
                   key={t.teacherId}
@@ -263,7 +423,7 @@ export function ExplorePage() {
                     {t.serviceModes?.includes('ONLINE') ? (
                       <span className="inline-flex items-center gap-1 rounded-full bg-sky-50 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300 px-2.5 py-1 text-[11px] font-bold">
                         <Laptop className="w-3 h-3" />
-                        أونلاين
+                        أونلاين — متاح من أي مكان
                       </span>
                     ) : null}
                     {t.serviceModes?.includes('OFFLINE') ? (
@@ -271,6 +431,22 @@ export function ExplorePage() {
                         <MapPin className="w-3 h-3" />
                         حضوري {t.governorate ? `— ${t.governorate}` : ''}
                       </span>
+                    ) : null}
+                    {distanceKm !== null ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 px-2.5 py-1 text-[11px] font-bold">
+                        <Navigation className="w-3 h-3" />
+                        {formatDistanceAr(distanceKm)}
+                      </span>
+                    ) : null}
+                    {hasCoords ? (
+                      <a
+                        href={buildDirectionsUrl(t.locationLat as number, t.locationLng as number)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 rounded-full border border-slate-200 dark:border-[#1F2937] text-[#1D4ED8] dark:text-[#60A5FA] hover:border-[#1D4ED8] px-2.5 py-1 text-[11px] font-bold"
+                      >
+                        الخريطة
+                      </a>
                     ) : null}
                   </div>
 

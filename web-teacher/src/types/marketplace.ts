@@ -43,6 +43,8 @@ export interface PublicTeacher {
   area: string;
   centerName: string;
   addressHint: string;
+  locationLat?: number | null;
+  locationLng?: number | null;
   onlinePlatform: string;
   sampleVideoUrl?: string;
   minMonthlyFee: number;

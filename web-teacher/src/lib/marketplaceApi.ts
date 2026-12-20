@@ -75,6 +75,14 @@ export async function saveTeacherPublicProfile(
     sampleVideoUrl: String(payload.sampleVideoUrl || '').trim().slice(0, 300),
     minMonthlyFee: Math.max(0, Number(payload.minMonthlyFee) || 0),
     currency: payload.currency || 'EGP',
+    locationLat:
+      typeof payload.locationLat === 'number' && Number.isFinite(payload.locationLat) && payload.locationLat >= -90 && payload.locationLat <= 90
+        ? Math.round(payload.locationLat * 10000) / 10000
+        : null,
+    locationLng:
+      typeof payload.locationLng === 'number' && Number.isFinite(payload.locationLng) && payload.locationLng >= -180 && payload.locationLng <= 180
+        ? Math.round(payload.locationLng * 10000) / 10000
+        : null,
     listingStatus: allowedStatus,
     updatedAt: serverTimestamp(),
   };

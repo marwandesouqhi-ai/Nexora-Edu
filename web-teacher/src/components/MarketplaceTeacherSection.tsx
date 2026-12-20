@@ -2,6 +2,7 @@
 import { Check, Copy, ExternalLink, Loader2, MessageCircle, Plus, QrCode, Share2, Trash2, X } from 'lucide-react';
 import QRCode from 'qrcode';
 import { openWhatsApp } from '../lib/utils';
+import { buildDirectionsUrl, parseLatLngFromMapsUrl, roundCoord } from '../lib/geo';
 import { TeacherPaymentsSection } from './TeacherPaymentsSection';
 import {
   approveEnrollmentRequestApi,
@@ -78,6 +79,10 @@ export function MarketplaceTeacherSection({
   const [area, setArea] = useState('');
   const [centerName, setCenterName] = useState('');
   const [addressHint, setAddressHint] = useState('');
+  const [locationLat, setLocationLat] = useState<number | null>(null);
+  const [locationLng, setLocationLng] = useState<number | null>(null);
+  const [mapsUrlInput, setMapsUrlInput] = useState('');
+  const [locBusy, setLocBusy] = useState(false);
   const [onlinePlatform, setOnlinePlatform] = useState('Zoom / بث مباشر');
   const [minMonthlyFee, setMinMonthlyFee] = useState('200');
 
@@ -120,6 +125,8 @@ export function MarketplaceTeacherSection({
         setArea(prof.area || '');
         setCenterName(prof.centerName || '');
         setAddressHint(prof.addressHint || '');
+        setLocationLat(typeof prof.locationLat === 'number' ? prof.locationLat : null);
+        setLocationLng(typeof prof.locationLng === 'number' ? prof.locationLng : null);
         setOnlinePlatform(prof.onlinePlatform || '');
         setMinMonthlyFee(String(prof.minMonthlyFee || 0));
       }
@@ -170,6 +177,8 @@ export function MarketplaceTeacherSection({
           area,
           centerName,
           addressHint,
+          locationLat,
+          locationLng,
           onlinePlatform,
           minMonthlyFee: Number(minMonthlyFee) || 0,
           currency: settings.currency,
@@ -1064,6 +1073,97 @@ export function MarketplaceTeacherSection({
                 className="w-full rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] text-slate-900 dark:text-slate-100 px-3 py-2 outline-none focus:border-[#1D4ED8]"
               />
             </div>
+          </div>
+
+          <div className="rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50/70 dark:bg-[#1B253A]/60 p-3.5 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="font-bold text-slate-800 dark:text-white">موقع السنتر على الخريطة (اختياري — للظهور ضمن الأقرب للطلاب)</div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                  أضف موقع السنتر أو أقرب معلم رئيسي فقط وليس عنوان سكنك الخاص. يتم تقريب الإحداثيات لحماية الخصوصية.
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={locBusy}
+                  onClick={() => {
+                    if (!navigator.geolocation) {
+                      setToast({ ok: false, text: 'متصفحك لا يدعم تحديد الموقع الجغرافي' });
+                      return;
+                    }
+                    setLocBusy(true);
+                    navigator.geolocation.getCurrentPosition(
+                      (pos) => {
+                        setLocationLat(roundCoord(pos.coords.latitude));
+                        setLocationLng(roundCoord(pos.coords.longitude));
+                        setToast({ ok: true, text: 'تم التقاط موقع السنتر الحالي — لا تنسَ الضغط على حفظ التعديلات.' });
+                        setLocBusy(false);
+                      },
+                      () => {
+                        setToast({ ok: false, text: 'تعذر الوصول للموقع. اسمح بالإذن أو الصق رابط Google Maps.' });
+                        setLocBusy(false);
+                      },
+                      { enableHighAccuracy: false, timeout: 10000 }
+                    );
+                  }}
+                  className="rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white px-3 py-1.5 font-bold disabled:opacity-60"
+                >
+                  {locBusy ? 'جارٍ التحديد...' : 'استخدام موقعي الحالي'}
+                </button>
+                {locationLat !== null && locationLng !== null ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLocationLat(null);
+                      setLocationLng(null);
+                      setMapsUrlInput('');
+                    }}
+                    className="rounded-xl border border-red-300 dark:border-red-500/40 text-red-600 dark:text-red-300 px-2.5 py-1.5 font-bold"
+                  >
+                    مسح
+                  </button>
+                ) : null}
+              </div>
+            </div>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                dir="ltr"
+                value={mapsUrlInput}
+                onChange={(e) => setMapsUrlInput(e.target.value)}
+                placeholder="أو الصق رابط Google Maps أو الإحداثيات مثل: 30.0444, 31.2357"
+                className="flex-1 rounded-xl border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#0A0F1C] px-3 py-2 text-xs outline-none focus:border-[#1D4ED8]"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  const pt = parseLatLngFromMapsUrl(mapsUrlInput);
+                  if (!pt) {
+                    setToast({ ok: false, text: 'تعذر استخراج الإحداثيات من الرابط — تأكد أنه رابط Google Maps يحتوي على @lat,lng أو اكتب الإحداثيات مباشرة.' });
+                    return;
+                  }
+                  setLocationLat(pt.lat);
+                  setLocationLng(pt.lng);
+                  setToast({ ok: true, text: `تم تحديد الموقع بنجاح (${pt.lat}, ${pt.lng}) — اضغط حفظ التعديلات.` });
+                }}
+                className="rounded-xl border border-[#1D4ED8] text-[#1D4ED8] dark:text-[#60A5FA] px-3 py-2 font-bold hover:bg-[#1D4ED8]/10"
+              >
+                استخراج الإحداثيات
+              </button>
+            </div>
+            {locationLat !== null && locationLng !== null ? (
+              <div className="flex flex-wrap items-center gap-3 text-[11px] text-emerald-700 dark:text-emerald-300 font-bold">
+                <span dir="ltr">الإحداثيات المحفوظة: {locationLat}, {locationLng}</span>
+                <a
+                  href={buildDirectionsUrl(locationLat, locationLng)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-[#1D4ED8] dark:text-[#60A5FA] underline"
+                >
+                  معاينة على Google Maps
+                </a>
+              </div>
+            ) : null}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

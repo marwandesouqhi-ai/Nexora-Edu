@@ -2197,6 +2197,7 @@ service cloud.firestore {
                  'teacherId', 'displayName', 'bio', 'subjects', 'gradeLevels',
                  'serviceModes', 'governorate', 'city', 'area', 'centerName',
                  'addressHint', 'onlinePlatform', 'sampleVideoUrl',
+                 'locationLat', 'locationLng',
                  'minMonthlyFee', 'currency', 'listingStatus', 'verified',
                  'featured', 'totalActiveOfferings', 'reviewNote',
                  'createdAt', 'updatedAt'
@@ -2215,6 +2216,8 @@ service cloud.firestore {
                (!('addressHint' in data) || (data.addressHint is string && data.addressHint.size() <= 200)) &&
                (!('onlinePlatform' in data) || (data.onlinePlatform is string && data.onlinePlatform.size() <= 120)) &&
                (!('sampleVideoUrl' in data) || (data.sampleVideoUrl is string && data.sampleVideoUrl.size() <= 300)) &&
+               (!('locationLat' in data) || data.locationLat == null || (data.locationLat is number && data.locationLat >= -90 && data.locationLat <= 90)) &&
+               (!('locationLng' in data) || data.locationLng == null || (data.locationLng is number && data.locationLng >= -180 && data.locationLng <= 180)) &&
                (!('minMonthlyFee' in data) || (data.minMonthlyFee is number && data.minMonthlyFee >= 0 && data.minMonthlyFee <= 100000)) &&
                (!('currency' in data) || (data.currency is string && data.currency.size() <= 12)) &&
                (!('verified' in data) || data.verified is bool) &&
@@ -2253,7 +2256,8 @@ service cloud.firestore {
                            'displayName', 'bio', 'subjects', 'gradeLevels',
                            'serviceModes', 'governorate', 'city', 'area',
                            'centerName', 'addressHint', 'onlinePlatform',
-                           'sampleVideoUrl', 'minMonthlyFee', 'currency',
+                           'sampleVideoUrl', 'locationLat', 'locationLng',
+                           'minMonthlyFee', 'currency',
                            'listingStatus', 'updatedAt'
                          ]) &&
                          (incoming().listingStatus in ['DRAFT', 'PENDING_REVIEW', 'HIDDEN'] ||
