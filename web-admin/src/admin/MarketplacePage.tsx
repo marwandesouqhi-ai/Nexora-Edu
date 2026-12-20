@@ -78,7 +78,7 @@ interface MarketplaceSettingsDoc {
 const DEFAULT_SETTINGS: MarketplaceSettingsDoc = {
   platformFeePerStudent: 15,
   currency: 'EGP',
-  feeMode: 'ADD_TO_PRICE',
+  feeMode: 'DEDUCT_FROM_TEACHER',
   defaultPaymentMode: 'MANUAL',
   manualPaymentInstructions: '',
   instapay: '',

@@ -6,7 +6,7 @@ const { createPaymentIntent } = require('./payments/provider');
 const DEFAULT_MARKETPLACE_SETTINGS = {
   platformFeePerStudent: 15,
   currency: 'EGP',
-  feeMode: 'ADD_TO_PRICE', // 'ADD_TO_PRICE' | 'DEDUCT_FROM_TEACHER'
+  feeMode: 'DEDUCT_FROM_TEACHER', // 'ADD_TO_PRICE' | 'DEDUCT_FROM_TEACHER'
   defaultPaymentMode: 'MANUAL', // 'MANUAL' | 'GATEWAY'
   manualPaymentInstructions: '',
   instapay: '',
