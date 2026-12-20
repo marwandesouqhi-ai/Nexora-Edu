@@ -29,6 +29,7 @@ import {
   type PublicTeacher,
 } from '../types/marketplace';
 import { StudentAuthModal, type StudentProfileDraft } from './StudentAuthModal';
+import { TeacherReviewsSection } from './TeacherReviewsSection';
 
 interface TeacherPublicPageProps {
   teacherId: string;
@@ -294,6 +295,13 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
             </div>
           )}
         </section>
+
+        <TeacherReviewsSection
+          teacherId={teacher.teacherId}
+          averageRating={Number(teacher.averageRating || 0)}
+          ratingsCount={Number(teacher.ratingsCount || 0)}
+          studentUid={user?.uid || null}
+        />
       </main>
 
       {selectedOffering && user && profile ? (

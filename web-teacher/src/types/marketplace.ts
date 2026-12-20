@@ -51,6 +51,9 @@ export interface PublicTeacher {
   currency: string;
   verified: boolean;
   featured?: boolean;
+  averageRating?: number;
+  ratingsCount?: number;
+  ratingsSum?: number;
   listingStatus: ListingStatus;
   reviewNote?: string;
   totalActiveOfferings?: number;

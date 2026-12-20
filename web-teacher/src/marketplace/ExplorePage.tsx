@@ -410,11 +410,24 @@ export function ExplorePage() {
                         {(t.subjects || []).join(' • ') || 'مواد متنوعة'}
                       </div>
                     </div>
-                    {t.featured ? (
-                      <span className="shrink-0 rounded-full bg-amber-100 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 text-[10px] font-bold px-2.5 py-1">
-                        مميز
-                      </span>
-                    ) : null}
+                    <div className="flex flex-col items-end gap-1 shrink-0">
+                      {t.featured ? (
+                        <span className="rounded-full bg-amber-100 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 text-[10px] font-bold px-2.5 py-0.5">
+                          مميز
+                        </span>
+                      ) : null}
+                      {Number(t.ratingsCount || 0) > 0 ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-300 text-[11px] font-black px-2 py-0.5">
+                          <span>★</span>
+                          <span>{Number(t.averageRating || 0).toFixed(1)}</span>
+                          <span className="text-slate-500 dark:text-slate-400 font-bold">({t.ratingsCount})</span>
+                        </span>
+                      ) : (
+                        <span className="rounded-full bg-slate-100 dark:bg-[#1B253A] text-slate-500 dark:text-slate-400 text-[10px] font-bold px-2 py-0.5">
+                          جديد
+                        </span>
+                      )}
+                    </div>
                   </div>
 
                   {t.bio ? <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2 leading-relaxed">{t.bio}</p> : null}

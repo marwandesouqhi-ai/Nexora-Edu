@@ -889,3 +889,27 @@ exports.settleTeacherPayout = onCall(
     }
   }
 );
+
+// ---- Teacher Ratings & Reviews (`teachers/{teacherId}/reviews/{studentId}`) ----
+const REVIEWS = require('./reviews');
+
+/** Callable: subscribed student (paid or expired) creates/updates their single review for a teacher. */
+exports.submitTeacherReview = onCall(
+  { region: REGION, timeoutSeconds: 30, cors: MARKETPLACE_ORIGINS },
+  async (request) => {
+    const uid = request.auth?.uid;
+    if (!uid) throw new HttpsError('unauthenticated', 'سجّل الدخول أولاً');
+    try {
+      return await REVIEWS.submitTeacherReview(db, { FieldValue }, uid, request.data || {});
+    } catch (e) {
+      throw mapMktError(e);
+    }
+  }
+);
+
+/** Trigger: atomically updates `averageRating`, `ratingsCount`, and `ratingsSum` on teachers & public_teachers. */
+exports.onReviewWritten = onDocumentWritten(opts('teachers/{teacherId}/reviews/{studentId}'), async (event) => {
+  const before = event.data?.before?.exists ? event.data.before.data() : null;
+  const after = event.data?.after?.exists ? event.data.after.data() : null;
+  await REVIEWS.applyReviewAggregate(db, { FieldValue }, event.params.teacherId, before, after);
+});

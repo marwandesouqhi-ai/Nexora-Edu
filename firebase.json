@@ -69,7 +69,7 @@
             },
             {
               "key": "Permissions-Policy",
-              "value": "geolocation=(), microphone=(), camera=(self)"
+              "value": "geolocation=(self), microphone=(self \"https://meet.jit.si\"), camera=(self \"https://meet.jit.si\")"
             },
             {
               "key": "Strict-Transport-Security",

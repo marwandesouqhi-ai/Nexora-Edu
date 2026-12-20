@@ -2527,5 +2527,18 @@ service cloud.firestore {
       // Strictly server-side only (written by registerStudentPushToken, read by lesson push dispatcher via Admin SDK).
       allow read, write: if false;
     }
+
+    match /teachers/{teacherId} {
+      // Public rating aggregates (`averageRating`, `ratingsCount`, `ratingsSum`) — written exclusively by Cloud Function `onReviewWritten`.
+      allow get: if isValidId(teacherId);
+      allow list: if false;
+      allow create, update, delete: if false;
+
+      match /reviews/{studentId} {
+        // Publicly readable reviews for teacher profile page; written exclusively by `submitTeacherReview` after enrollment verification.
+        allow get, list: if isValidId(teacherId);
+        allow create, update, delete: if false;
+      }
+    }
   }
 }
