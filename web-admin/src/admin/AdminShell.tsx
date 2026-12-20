@@ -24,6 +24,7 @@ import {
   ShieldAlert,
   UserCog,
   Users,
+  Video,
   Workflow,
   X,
 } from 'lucide-react';
@@ -52,6 +53,7 @@ import { SecurityLogsPage } from './SecurityLogsPage';
 import { TeamPage } from './TeamPage';
 import { InboxPage } from './InboxPage';
 const AutomationsPage = lazy(() => import('./AutomationsPage').then((m) => ({ default: m.AutomationsPage })));
+const LandingContentPage = lazy(() => import('./LandingContentPage').then((m) => ({ default: m.LandingContentPage })));
 import type { AdminPage, PageProps } from './pageTypes';
 import { AdminSkeleton } from './ui';
 import { useOwnerData } from './useOwnerData';
@@ -83,6 +85,7 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
       { id: 'support', label: 'الدعم الفني', icon: LifeBuoy },
       { id: 'inbox', label: 'بريد الدعم', icon: Mail },
       { id: 'ads', label: 'إدارة الإعلانات', icon: Megaphone },
+      { id: 'landing', label: 'محتوى صفحة الشرح والفيديوهات', icon: Video },
       { id: 'broadcasts', label: 'إرسال الإشعارات', icon: Send },
     ],
   },
@@ -131,6 +134,8 @@ function canAccessPage(
       return false;
     case 'automations':
       return Boolean(permissions.canManageAutomations);
+    case 'landing':
+      return isSuperAdmin;
     case 'security':
       return permissions.canViewSecurity;
     case 'status':
@@ -481,6 +486,10 @@ export function AdminShell({
             <StudentsPage {...props} />
           ) : page === 'ads' ? (
             <AdsPage {...props} />
+          ) : page === 'landing' && isSuperAdmin ? (
+            <Suspense fallback={<AdminSkeleton />}>
+              <LandingContentPage {...props} />
+            </Suspense>
           ) : page === 'broadcasts' ? (
             <BroadcastsPage {...props} />
           ) : page === 'support' ? (

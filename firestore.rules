@@ -1911,8 +1911,9 @@ service cloud.firestore {
 
     // --- PLATFORM PAYMENT INSTRUCTIONS (owner writes, any signed-in user reads) ---
     // --- MARKETPLACE SETTINGS (owner writes, public get for /explore pre-login) ---
+    // --- LANDING CONTENT SETTINGS (platform owner writes, public get for /for-teachers pre-login) ---
     match /platform_settings/{docId} {
-      allow get: if (isSignedIn() && docId == 'payment') || docId == 'marketplace';
+      allow get: if (isSignedIn() && docId == 'payment') || docId == 'marketplace' || docId == 'landing_content';
       allow list: if false;
       allow create, update: if (isOwnerOrPerm('canManageBilling') && docId == 'payment' &&
                                 incoming().keys().hasOnly(['instapay', 'vodafoneCash', 'gatewayUrl', 'instructions', 'updatedAt']) &&
@@ -1934,7 +1935,11 @@ service cloud.firestore {
                                 (!('vodafoneCash' in incoming()) || (incoming().vodafoneCash is string && incoming().vodafoneCash.size() <= 40)) &&
                                 (!('gatewayEnabled' in incoming()) || incoming().gatewayEnabled is bool) &&
                                 (!('gatewayProvider' in incoming()) || incoming().gatewayProvider in ['NONE', 'PAYMOB', 'FAWRY', 'KASHIER']) &&
-                                (!('updatedAt' in incoming()) || isValidTimestamp(incoming().updatedAt)));
+                                (!('updatedAt' in incoming()) || isValidTimestamp(incoming().updatedAt))) ||
+                               (isPlatformOwner() && docId == 'landing_content' &&
+                                incoming().keys().hasOnly(['tutorialVideos', 'successPartners', 'updatedAt']) &&
+                                (!('tutorialVideos' in incoming()) || (incoming().tutorialVideos is list && incoming().tutorialVideos.size() <= 50)) &&
+                                (!('successPartners' in incoming()) || (incoming().successPartners is list && incoming().successPartners.size() <= 50)));
       allow delete: if false;
     }
 

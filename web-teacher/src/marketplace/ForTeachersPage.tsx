@@ -1,4 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { doc, getDoc } from 'firebase/firestore';
+import { db } from '../lib/firebase';
 import {
   ArrowLeft,
   BadgeCheck,
@@ -35,13 +37,13 @@ interface SuccessPartner {
   name: string;
   role: string;
   logoUrl?: string;
+  active?: boolean;
 }
-const SUCCESS_PARTNERS: SuccessPartner[] = [];
+const DEFAULT_SUCCESS_PARTNERS: SuccessPartner[] = [];
 
 /**
- * Add real Facebook Page tutorial videos/reels here later.
- * Clicking any card opens the video directly on your Facebook Page in a new tab.
- * The section renders automatically once at least one video is added.
+ * Tutorial videos & success partners are managed dynamically from Admin Web (`platform_settings/landing_content`).
+ * Each section renders automatically once at least one active item is configured.
  */
 interface TutorialVideo {
   title: string;
@@ -49,8 +51,9 @@ interface TutorialVideo {
   duration?: string;
   thumbnailUrl?: string;
   tag?: string;
+  active?: boolean;
 }
-const TUTORIAL_VIDEOS: TutorialVideo[] = [];
+const DEFAULT_TUTORIAL_VIDEOS: TutorialVideo[] = [];
 
 const FAQS = [
   {
@@ -74,6 +77,29 @@ const FAQS = [
 export function ForTeachersPage() {
   const [isDark, toggleDark] = useDarkMode();
   const [openFaq, setOpenFaq] = useState<number | null>(0);
+  const [tutorialVideos, setTutorialVideos] = useState<TutorialVideo[]>(DEFAULT_TUTORIAL_VIDEOS);
+  const [successPartners, setSuccessPartners] = useState<SuccessPartner[]>(DEFAULT_SUCCESS_PARTNERS);
+
+  useEffect(() => {
+    let alive = true;
+    getDoc(doc(db, 'platform_settings', 'landing_content'))
+      .then((snap) => {
+        if (!alive || !snap.exists()) return;
+        const d = snap.data() || {};
+        if (Array.isArray(d.tutorialVideos)) {
+          setTutorialVideos(
+            d.tutorialVideos.filter((v: TutorialVideo) => v && v.active !== false && v.title && /^https:\/\/.+/.test(String(v.facebookUrl || '')))
+          );
+        }
+        if (Array.isArray(d.successPartners)) {
+          setSuccessPartners(
+            d.successPartners.filter((p: SuccessPartner) => p && p.active !== false && p.name)
+          );
+        }
+      })
+      .catch(() => { /* keep defaults silently */ });
+    return () => { alive = false; };
+  }, []);
 
   return (
     <div dir="rtl" className="min-h-screen bg-[#F8FAFC] dark:bg-[#0A0F1C] text-slate-900 dark:text-slate-100">
@@ -443,8 +469,8 @@ export function ForTeachersPage() {
           </div>
         </section>
 
-        {/* Future Facebook Tutorial Videos Slot — auto-renders once videos are added to TUTORIAL_VIDEOS */}
-        {TUTORIAL_VIDEOS.length > 0 ? (
+        {/* Future Facebook Tutorial Videos Slot — auto-renders once videos are added in Admin Web */}
+        {tutorialVideos.length > 0 ? (
           <section id="tutorials" className="space-y-4">
             <div className="text-center space-y-1">
               <h2 className="text-2xl font-black text-slate-900 dark:text-white">فيديوهات شرح المنصة</h2>
@@ -453,7 +479,7 @@ export function ForTeachersPage() {
               </p>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
-              {TUTORIAL_VIDEOS.map((v) => (
+              {tutorialVideos.map((v) => (
                 <a
                   key={v.facebookUrl}
                   href={v.facebookUrl}
@@ -491,12 +517,12 @@ export function ForTeachersPage() {
           </section>
         ) : null}
 
-        {/* Future Success Partners Slot — auto-renders once real partners are added to SUCCESS_PARTNERS */}
-        {SUCCESS_PARTNERS.length > 0 ? (
+        {/* Future Success Partners Slot — auto-renders once real partners are added in Admin Web */}
+        {successPartners.length > 0 ? (
           <section className="space-y-4 text-center">
             <h2 className="text-xl font-black text-slate-900 dark:text-white">شركاء النجاح</h2>
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
-              {SUCCESS_PARTNERS.map((p) => (
+              {successPartners.map((p) => (
                 <div
                   key={p.name}
                   className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-4 flex flex-col items-center justify-center gap-2"
