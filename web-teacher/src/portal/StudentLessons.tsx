@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import { httpsCallable } from 'firebase/functions';
-import { CalendarClock, ExternalLink, Loader2, Lock, PlayCircle, Radio, X } from 'lucide-react';
-import { functions } from '../lib/firebase';
+import { getMessaging, getToken, isSupported } from 'firebase/messaging';
+import { Bell, BellRing, CalendarClock, ExternalLink, Loader2, Lock, PlayCircle, Radio, X } from 'lucide-react';
+import { app, functions } from '../lib/firebase';
+import { VAPID_KEY } from '../lib/pushNotifications';
 
 interface StudentLessonItem {
   id: string;
@@ -35,6 +37,65 @@ export function StudentLessons({ code, phone }: { code: string; phone: string })
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [active, setActive] = useState<LessonAccessResult | null>(null);
+  const [pushState, setPushState] = useState<'idle' | 'loading' | 'enabled' | 'denied'>('idle');
+  const [wmShift, setWmShift] = useState(0);
+
+  // Periodically move watermark position so cropping/masking it is impractical
+  useEffect(() => {
+    if (!active) return;
+    const t = window.setInterval(() => setWmShift((s) => (s + 1) % 4), 7000);
+    return () => window.clearInterval(t);
+  }, [active]);
+
+  async function enableLivePush() {
+    if (typeof window === 'undefined' || !('Notification' in window) || !('serviceWorker' in navigator)) {
+      setError('المتصفح الحالي لا يدعم إشعارات الخلفية.');
+      return;
+    }
+    setPushState('loading');
+    setError('');
+    try {
+      const perm = await Notification.requestPermission();
+      if (perm !== 'granted') {
+        setPushState('denied');
+        setError('يرجى السماح بالإشعارات من إعدادات المتصفح ليصلك تنبيه البث المباشر.');
+        return;
+      }
+      const supported = await isSupported().catch(() => false);
+      if (!supported || !VAPID_KEY) {
+        setPushState('idle');
+        setError('إشعارات الخلفية غير مدعومة على هذا الجهاز.');
+        return;
+      }
+      const reg = await navigator.serviceWorker.ready;
+      const messaging = getMessaging(app);
+      const token = await getToken(messaging, { vapidKey: VAPID_KEY, serviceWorkerRegistration: reg });
+      if (!token) {
+        setPushState('idle');
+        setError('تعذر إنشاء رمز الإشعار.');
+        return;
+      }
+      let deviceId = '';
+      try {
+        deviceId = localStorage.getItem('nexora_stu_push_did') || '';
+        if (!deviceId) {
+          deviceId = Array.from(crypto.getRandomValues(new Uint8Array(10)), (b) => b.toString(16).padStart(2, '0')).join('');
+          localStorage.setItem('nexora_stu_push_did', deviceId);
+        }
+      } catch {
+        deviceId = `d${Date.now()}`;
+      }
+      const fn = httpsCallable<
+        { code: string; phone: string; token: string; deviceId: string },
+        { ok: boolean }
+      >(functions, 'registerStudentPushToken');
+      await fn({ code, phone, token, deviceId });
+      setPushState('enabled');
+    } catch {
+      setPushState('idle');
+      setError('تعذر تفعيل الإشعارات حالياً، حاول مرة أخرى.');
+    }
+  }
 
   async function load() {
     setLoading(true);
@@ -97,13 +158,32 @@ export function StudentLessons({ code, phone }: { code: string; phone: string })
 
   return (
     <section className="rounded-2xl glass-card p-5 space-y-3">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="font-black text-base text-slate-900 dark:text-white">حصصي الأونلاين</h2>
           <p className="text-[11px] text-slate-500 dark:text-slate-400">
             يتم تسجيل حضورك تلقائياً عند دخول الحصة
           </p>
         </div>
+        <button
+          type="button"
+          disabled={pushState === 'loading' || pushState === 'enabled'}
+          onClick={() => void enableLivePush()}
+          className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] font-bold transition ${
+            pushState === 'enabled'
+              ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30'
+              : 'border border-[#1D4ED8]/40 text-[#1D4ED8] dark:text-[#60A5FA] hover:bg-[#1D4ED8]/10'
+          }`}
+        >
+          {pushState === 'loading' ? (
+            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+          ) : pushState === 'enabled' ? (
+            <BellRing className="w-3.5 h-3.5" />
+          ) : (
+            <Bell className="w-3.5 h-3.5" />
+          )}
+          <span>{pushState === 'enabled' ? 'الإشعارات مفعّلة ✓' : 'تفعيل تنبيهات البث المباشر'}</span>
+        </button>
       </div>
 
       {error ? (
@@ -241,15 +321,32 @@ export function StudentLessons({ code, phone }: { code: string; phone: string })
                 />
               ) : null}
 
-              {/* Dynamic semi-transparent watermark overlay (discourages screen recording leaks) */}
+              {/* Dynamic repeating diagonal watermark overlay on BOTH YouTube & Jitsi live streams */}
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-0 select-none overflow-hidden"
+                className="pointer-events-none absolute inset-0 select-none overflow-hidden z-10"
               >
-                <span className="absolute top-[18%] right-[12%] text-white/25 font-black text-xs sm:text-sm tracking-wider animate-pulse">
-                  {active.watermarkText}
-                </span>
-                <span className="absolute bottom-[22%] left-[10%] text-white/20 font-black text-xs sm:text-sm tracking-wider">
+                <div className="absolute -inset-12 grid grid-cols-3 gap-12 place-items-center -rotate-12 opacity-25">
+                  {Array.from({ length: 9 }).map((_, idx) => (
+                    <span
+                      key={idx}
+                      className="text-white font-black text-[11px] sm:text-xs tracking-wider whitespace-nowrap drop-shadow"
+                    >
+                      {active.watermarkText}
+                    </span>
+                  ))}
+                </div>
+                <span
+                  className={`absolute text-white/40 font-black text-xs sm:text-sm tracking-wider px-2 py-0.5 rounded bg-black/20 transition-all duration-1000 ${
+                    wmShift === 0
+                      ? 'top-[14%] right-[10%]'
+                      : wmShift === 1
+                      ? 'bottom-[18%] left-[10%]'
+                      : wmShift === 2
+                      ? 'top-[48%] left-[32%]'
+                      : 'bottom-[16%] right-[14%]'
+                  }`}
+                >
                   {active.watermarkText}
                 </span>
               </div>

@@ -277,6 +277,176 @@ async function getLessonAccess(db, { FieldValue }, data, nowMs = Date.now()) {
   };
 }
 
+const DEAD_PUSH_CODES = new Set([
+  'messaging/registration-token-not-registered',
+  'messaging/invalid-registration-token',
+  'messaging/invalid-argument',
+]);
+
+/**
+ * Registers an FCM Web Push token for a verified student.
+ * Strictly binds the token to `{ studentId, teacherId, groupName }` so live-lesson
+ * notifications NEVER leak to students of other teachers or groups.
+ */
+async function registerStudentPushToken(db, { FieldValue }, data) {
+  const token = String(data?.token || '').trim();
+  const deviceId = String(data?.deviceId || '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48);
+  if (!token || token.length < 20 || token.length > 4096) {
+    throw makeErr('invalid-argument', 'رمز الإشعار غير صالح');
+  }
+  if (!deviceId || deviceId.length < 6) {
+    throw makeErr('invalid-argument', 'معرّف الجهاز غير صالح');
+  }
+
+  const verified = await verifyStudent(db, data);
+  const { card, student } = verified;
+  const studentId = card.studentId;
+  const teacherId = card.teacherId;
+  const groupName = String(student.groupName || '').trim();
+  const docId = `${studentId}_${deviceId}`;
+
+  await db.collection('student_push_tokens').doc(docId).set({
+    studentId,
+    teacherId,
+    groupName,
+    joinCode: student.joinCode || '',
+    token,
+    updatedAt: FieldValue.serverTimestamp(),
+  });
+
+  return { ok: true, docId };
+}
+
+/**
+ * Sends Web Push notifications (works even when the app is closed) STRICTLY to:
+ * 1) Students belonging to `lesson.teacherId`
+ * 2) Matching `lesson.groupId` (or 'ALL'/'الكل' within that teacher)
+ * 3) With an active PAID subscription for the current month when `requiresActiveSubscription !== false`
+ *
+ * Unique `tag: lesson_${teacherId}_${lessonId}` prevents collisions when multiple teachers are live.
+ */
+async function sendLiveLessonNotifications(
+  db,
+  { FieldValue, messaging },
+  lessonId,
+  lesson,
+  { nowMs = Date.now(), force = false } = {}
+) {
+  if (!lesson || lesson.isPublished !== true) {
+    return { status: 'SKIPPED_UNPUBLISHED', sent: 0, targeted: 0 };
+  }
+  if (!lesson.teacherId) {
+    return { status: 'SKIPPED_NO_TEACHER', sent: 0, targeted: 0 };
+  }
+  if (!force && lesson.liveNotifiedAt) {
+    return { status: 'SKIPPED_ALREADY_NOTIFIED', sent: 0, targeted: 0 };
+  }
+
+  const teacherId = String(lesson.teacherId);
+  const tokensSnap = await db
+    .collection('student_push_tokens')
+    .where('teacherId', '==', teacherId)
+    .get();
+
+  const matchingDocs = tokensSnap.docs.filter((d) =>
+    groupMatches(lesson.groupId, d.data()?.groupName || '')
+  );
+  if (matchingDocs.length === 0) {
+    return { status: 'NO_RECIPIENTS', sent: 0, targeted: 0 };
+  }
+
+  const requiresSub = lesson.requiresActiveSubscription !== false;
+  const subCache = new Map();
+  const tokenToRef = new Map();
+
+  for (const docSnap of matchingDocs) {
+    const tData = docSnap.data() || {};
+    const sid = tData.studentId;
+    const tok = tData.token;
+    if (!sid || !tok || typeof tok !== 'string') continue;
+
+    if (requiresSub) {
+      let hasSub = subCache.get(sid);
+      if (hasSub === undefined) {
+        hasSub = await hasCurrentSubscription(db, sid, nowMs);
+        subCache.set(sid, hasSub);
+      }
+      if (!hasSub) continue; // STRICT: unsubscribed/unpaid students NEVER receive the notification
+    }
+
+    tokenToRef.set(tok, docSnap.ref);
+  }
+
+  const tokens = Array.from(tokenToRef.keys());
+  if (tokens.length === 0) {
+    return { status: 'NO_SUBSCRIBED_RECIPIENTS', sent: 0, targeted: 0 };
+  }
+
+  const teacherSnap = await db.collection('public_teachers').doc(teacherId).get().catch(() => null);
+  const teacherName = teacherSnap?.exists ? String(teacherSnap.data()?.displayName || '').trim() : '';
+  const isLive = lesson.type === 'LIVE';
+  const title = isLive
+    ? `بث مباشر الآن${teacherName ? ` — ${teacherName}` : ''}`
+    : `حصة جديدة متاحة${teacherName ? ` — ${teacherName}` : ''}`;
+  const body = `${String(lesson.title || 'حصة أونلاين').slice(0, 120)} — اضغط للدخول المباشر`;
+  const tag = `lesson_${teacherId}_${lessonId}`;
+  const dataPayload = {
+    title,
+    body,
+    tag,
+    url: `/portal?lessonId=${encodeURIComponent(lessonId)}`,
+    teacherId,
+    lessonId,
+  };
+
+  let sent = 0;
+  let failed = 0;
+  const deadTokens = [];
+
+  for (let i = 0; i < tokens.length; i += 500) {
+    const part = tokens.slice(i, i + 500);
+    const res = await messaging.sendEachForMulticast({
+      tokens: part,
+      data: dataPayload,
+      webpush: { headers: { Urgency: 'high', TTL: '3600' } },
+    });
+    sent += res.successCount;
+    failed += res.failureCount;
+    res.responses.forEach((r, idx) => {
+      if (!r.success && r.error && DEAD_PUSH_CODES.has(r.error.code)) {
+        deadTokens.push(part[idx]);
+      }
+    });
+  }
+
+  for (let i = 0; i < deadTokens.length; i += 400) {
+    const batch = db.batch();
+    for (const deadTok of deadTokens.slice(i, i + 400)) {
+      const ref = tokenToRef.get(deadTok);
+      if (ref) batch.delete(ref);
+    }
+    await batch.commit();
+  }
+
+  await db
+    .collection('online_lessons')
+    .doc(lessonId)
+    .update({
+      liveNotifiedAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    })
+    .catch(() => {});
+
+  return {
+    status: sent > 0 ? 'SENT' : 'FAILED',
+    targeted: tokens.length,
+    sent,
+    failed,
+    pruned: deadTokens.length,
+    tag,
+  };
+}
+
 module.exports = {
   LIVE_EARLY_MS,
   LIVE_GRACE_MS,
@@ -287,4 +457,6 @@ module.exports = {
   computeLessonStatus,
   listStudentLessons,
   getLessonAccess,
+  registerStudentPushToken,
+  sendLiveLessonNotifications,
 };

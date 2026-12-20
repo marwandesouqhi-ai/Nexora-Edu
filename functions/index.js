@@ -707,6 +707,73 @@ exports.getLessonAccess = onCall(
   }
 );
 
+/** Registers a verified student's FCM Web Push token strictly scoped to their teacherId + groupName. */
+exports.registerStudentPushToken = onCall(
+  { region: REGION, timeoutSeconds: 30, cors: PORTAL_ORIGINS },
+  async (request) => {
+    const code = String(request.data?.code || '').trim().toUpperCase();
+    examRateLimit(`lessons_push_${code || 'anon'}`);
+    try {
+      return await LESSONS.registerStudentPushToken(db, { FieldValue }, request.data || {});
+    } catch (e) {
+      throw mapMktError(e);
+    }
+  }
+);
+
+/** Teacher / authorized assistant / owner manually sends a live-lesson Web Push reminder to subscribed group students. */
+exports.notifyLessonLive = onCall(
+  { region: REGION, timeoutSeconds: 60, cors: PORTAL_ORIGINS },
+  async (request) => {
+    const uid = request.auth?.uid;
+    if (!uid) throw new HttpsError('unauthenticated', 'سجّل الدخول أولاً');
+    const lessonId = String(request.data?.lessonId || '').trim();
+    if (!lessonId) throw new HttpsError('invalid-argument', 'معرّف الحصة مطلوب');
+    const lessonSnap = await db.collection('online_lessons').doc(lessonId).get();
+    if (!lessonSnap.exists) throw new HttpsError('not-found', 'الحصة غير موجودة');
+    const lesson = lessonSnap.data() || {};
+    const [ownerSnap, staffSnap] = await Promise.all([
+      db.collection('platform_owners').doc(uid).get(),
+      db.collection('staff_access').doc(uid).get(),
+    ]);
+    const isOwner = ownerSnap.exists;
+    const isTeacher = lesson.teacherId === uid;
+    const isAuthorizedAssistant =
+      staffSnap.exists &&
+      staffSnap.data()?.active === true &&
+      staffSnap.data()?.teacherId === lesson.teacherId &&
+      (staffSnap.data()?.canManageStudents === true || staffSnap.data()?.canSendGroupMessages === true);
+    if (!isOwner && !isTeacher && !isAuthorizedAssistant) {
+      throw new HttpsError('permission-denied', 'غير مصرح لك بإرسال إشعار لهذه الحصة');
+    }
+    const { getMessaging } = require('firebase-admin/messaging');
+    return LESSONS.sendLiveLessonNotifications(
+      db,
+      { FieldValue, messaging: getMessaging() },
+      lessonId,
+      lesson,
+      { force: true }
+    );
+  }
+);
+
+/** Automatically sends scoped Web Push when a LIVE lesson is newly published (idempotent via liveNotifiedAt). */
+exports.lessonOnWritten = onDocumentWritten(opts('online_lessons/{lessonId}'), async (event) => {
+  const before = event.data?.before?.exists ? event.data.before.data() : null;
+  const after = event.data?.after?.exists ? event.data.after.data() : null;
+  if (!after || after.type !== 'LIVE' || after.isPublished !== true) return;
+  const newlyPublished = !before || before.isPublished !== true;
+  if (!newlyPublished || after.liveNotifiedAt) return;
+  const { getMessaging } = require('firebase-admin/messaging');
+  await LESSONS.sendLiveLessonNotifications(
+    db,
+    { FieldValue, messaging: getMessaging() },
+    event.params.lessonId,
+    after,
+    { force: false }
+  );
+});
+
 // ---- Hosted Checkout Payments & Monthly Subscriptions (EasyKash / Kashier) ----
 const HOSTED = require('./payments/hostedCheckout');
 

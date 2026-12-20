@@ -2509,5 +2509,10 @@ service cloud.firestore {
       allow get, list: if isOwnerOrPerm('canManageBilling');
       allow create, update, delete: if false;
     }
+
+    match /student_push_tokens/{tokenId} {
+      // Strictly server-side only (written by registerStudentPushToken, read by lesson push dispatcher via Admin SDK).
+      allow read, write: if false;
+    }
   }
 }

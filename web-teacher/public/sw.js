@@ -1,4 +1,4 @@
-const CACHE_NAME = 'nexoraedu-pwa-v4';
+const CACHE_NAME = 'nexoraedu-pwa-v5';
 const PRECACHE_URLS = [
   '/',
   '/manifest.webmanifest',
@@ -92,4 +92,50 @@ self.addEventListener('fetch', (event) => {
       })
     );
   }
+});
+
+// Web Push notifications (works even when the app tab is closed)
+self.addEventListener('push', (event) => {
+  let data = {};
+  try {
+    data = event.data ? event.data.json() : {};
+  } catch {
+    data = { body: event.data ? event.data.text() : '' };
+  }
+  const payload = data.data && typeof data.data === 'object' ? data.data : data;
+  const title = payload.title || 'NexoraEDU';
+  const body = payload.body || 'يوجد إشعار جديد لك';
+  const url = typeof payload.url === 'string' && payload.url.startsWith('/') ? payload.url : '/portal';
+  const tag = payload.tag || payload.messageId || 'nexora-notification';
+
+  event.waitUntil(
+    self.registration.showNotification(title, {
+      body,
+      icon: '/student-icon-192.png',
+      badge: '/student-icon-192.png',
+      tag,
+      renotify: true,
+      dir: 'rtl',
+      lang: 'ar',
+      data: { url },
+    })
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const targetUrl = (event.notification.data && event.notification.data.url) || '/portal';
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
+      for (const client of clients) {
+        if ('focus' in client && client.url.includes(targetUrl.split('?')[0])) {
+          return client.focus();
+        }
+      }
+      if (self.clients.openWindow) {
+        return self.clients.openWindow(targetUrl);
+      }
+      return undefined;
+    })
+  );
 });

@@ -24,6 +24,10 @@ function makeFakeDb(initial) {
             exists: store.has(path),
             data: () => store.get(path),
           }),
+          update: async (patch) => {
+            const cur = store.get(path) || {};
+            store.set(path, { ...cur, ...patch });
+          },
         };
       },
       where: (field, _op, val) => ({
@@ -212,4 +216,70 @@ test('listStudentLessons never leaks lesson url', async () => {
   assert.equal(res.lessons.length, 1);
   assert.equal(res.lessons[0].url, undefined);
   assert.equal(res.lessons[0].status, 'AVAILABLE');
+});
+
+test('sendLiveLessonNotifications isolates strictly by teacherId, groupId, and PAID subscription', async () => {
+  const now = Date.now();
+  const mk = new Date(now).toISOString().slice(0, 7);
+  const db = makeFakeDb({
+    'public_teachers/t1': { displayName: 'أستاذ أحمد' },
+    'public_teachers/t2': { displayName: 'أستاذ محمد' },
+    'online_lessons/l1': {
+      teacherId: 't1',
+      title: 'مراجعة جبر',
+      groupId: 'جروب 1',
+      type: 'LIVE',
+      isPublished: true,
+      requiresActiveSubscription: true,
+    },
+    'online_lessons/l2': {
+      teacherId: 't2',
+      title: 'مراجعة فيزياء',
+      groupId: 'جروب أ',
+      type: 'LIVE',
+      isPublished: true,
+      requiresActiveSubscription: true,
+    },
+    // Subscribed student of t1 / جروب 1 -> SHOULD receive l1 ONLY
+    'student_push_tokens/s1_d1': { studentId: 's1', teacherId: 't1', groupName: 'جروب 1', token: 'tok_t1_paid_g1' },
+    [`subscriptions/s1_${mk}`]: { status: 'PAID' },
+    // Unpaid student of t1 / جروب 1 -> MUST NOT receive l1
+    'student_push_tokens/s2_d1': { studentId: 's2', teacherId: 't1', groupName: 'جروب 1', token: 'tok_t1_unpaid_g1' },
+    [`subscriptions/s2_${mk}`]: { status: 'UNPAID' },
+    // Paid student of t1 / جروب 2 (different group) -> MUST NOT receive l1
+    'student_push_tokens/s3_d1': { studentId: 's3', teacherId: 't1', groupName: 'جروب 2', token: 'tok_t1_paid_g2' },
+    [`subscriptions/s3_${mk}`]: { status: 'PAID' },
+    // Paid student of t2 / جروب أ (different teacher) -> SHOULD receive l2 ONLY
+    'student_push_tokens/s4_d1': { studentId: 's4', teacherId: 't2', groupName: 'جروب أ', token: 'tok_t2_paid_ga' },
+    [`subscriptions/s4_${mk}`]: { status: 'PAID' },
+  });
+
+  const sentBatches = [];
+  const fakeMessaging = {
+    async sendEachForMulticast(msg) {
+      sentBatches.push(msg);
+      return {
+        successCount: msg.tokens.length,
+        failureCount: 0,
+        responses: msg.tokens.map(() => ({ success: true })),
+      };
+    },
+  };
+
+  const r1 = await LESSONS.sendLiveLessonNotifications(db, { FieldValue: fv, messaging: fakeMessaging }, 'l1', db.store.get('online_lessons/l1'), { nowMs: now });
+  const r2 = await LESSONS.sendLiveLessonNotifications(db, { FieldValue: fv, messaging: fakeMessaging }, 'l2', db.store.get('online_lessons/l2'), { nowMs: now });
+
+  assert.equal(r1.status, 'SENT');
+  assert.equal(r1.targeted, 1);
+  assert.deepEqual(sentBatches[0].tokens, ['tok_t1_paid_g1']);
+  assert.equal(sentBatches[0].data.tag, 'lesson_t1_l1');
+
+  assert.equal(r2.status, 'SENT');
+  assert.equal(r2.targeted, 1);
+  assert.deepEqual(sentBatches[1].tokens, ['tok_t2_paid_ga']);
+  assert.equal(sentBatches[1].data.tag, 'lesson_t2_l2');
+
+  // Re-sending without force must be skipped (idempotent liveNotifiedAt guard)
+  const r1Again = await LESSONS.sendLiveLessonNotifications(db, { FieldValue: fv, messaging: fakeMessaging }, 'l1', db.store.get('online_lessons/l1'), { nowMs: now });
+  assert.equal(r1Again.status, 'SKIPPED_ALREADY_NOTIFIED');
 });

@@ -12,7 +12,10 @@ import {
   where,
 } from 'firebase/firestore';
 import {
+  Bell,
   CalendarClock,
+  Copy,
+  ExternalLink,
   Eye,
   EyeOff,
   Loader2,
@@ -24,7 +27,8 @@ import {
   Video,
   X,
 } from 'lucide-react';
-import { db } from '../lib/firebase';
+import { httpsCallable } from 'firebase/functions';
+import { db, functions } from '../lib/firebase';
 
 export type LessonType = 'LIVE' | 'RECORDED';
 export type LessonProvider = 'YOUTUBE' | 'JITSI' | 'ZOOM' | 'GOOGLE_MEET' | 'EXTERNAL';
@@ -228,6 +232,37 @@ export function OnlineLessonsSection({
     }
   }
 
+  async function handleCopyUrl(l: LessonDoc) {
+    try {
+      await navigator.clipboard.writeText(l.url);
+      setToast({ ok: true, text: 'تم نسخ رابط الحصة بنجاح' });
+    } catch {
+      setToast({ ok: false, text: 'تعذر نسخ الرابط تلقائياً' });
+    }
+  }
+
+  async function handleNotifyStudents(l: LessonDoc) {
+    setBusy(true);
+    setToast(null);
+    try {
+      const fn = httpsCallable<
+        { lessonId: string },
+        { status: string; targeted: number; sent: number }
+      >(functions, 'notifyLessonLive');
+      const res = await fn({ lessonId: l.id });
+      const d = res.data;
+      if (d.sent > 0) {
+        setToast({ ok: true, text: `تم إرسال إشعار البث إلى ${d.sent} جهاز للطلاب المشتركين فقط` });
+      } else {
+        setToast({ ok: false, text: 'لا يوجد طلاب مشتركون مفعّلون لإشعارات المتصفح في هذه المجموعة حالياً' });
+      }
+    } catch {
+      setToast({ ok: false, text: 'تعذر إرسال الإشعار حالياً' });
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleOpenLogs(l: LessonDoc) {
     setLogsTarget(l);
     setLogs([]);
@@ -339,7 +374,36 @@ export function OnlineLessonsSection({
                   <Users className="w-3.5 h-3.5" />
                   <span>الحضور التلقائي: {l.attendanceCount || 0}</span>
                 </button>
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <a
+                    href={l.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 rounded-lg bg-[#1D4ED8] hover:bg-[#1E40AF] text-white px-2.5 py-1.5 text-[11px] font-bold transition"
+                    title={l.type === 'LIVE' ? 'ابدأ / افتح البث المباشر' : 'فتح رابط الحصة'}
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>{l.type === 'LIVE' ? 'ابدأ البث' : 'فتح'}</span>
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyUrl(l)}
+                    className="p-1.5 rounded-lg border border-slate-200 dark:border-[#1F2937] text-slate-600 dark:text-slate-300 hover:border-[#1D4ED8]"
+                    title="نسخ الرابط"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                  </button>
+                  {l.type === 'LIVE' && l.isPublished ? (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleNotifyStudents(l)}
+                      className="p-1.5 rounded-lg border border-amber-300 dark:border-amber-500/40 text-[#D97706] dark:text-[#FBBF24] hover:bg-amber-50 dark:hover:bg-amber-500/10 disabled:opacity-50"
+                      title="إرسال إشعار فوري للطلاب المشتركين في هذه المجموعة"
+                    >
+                      <Bell className="w-3.5 h-3.5" />
+                    </button>
+                  ) : null}
                   <button
                     type="button"
                     onClick={() => void handleTogglePublish(l)}
@@ -437,7 +501,7 @@ export function OnlineLessonsSection({
                 <button
                   type="button"
                   onClick={createQuickJitsiRoom}
-                  className="text-[11px] font-bold text-[#1D4ED8] hover:underline"
+                  className="text-[11px] font-bold text-[#1D4ED8] dark:text-[#60A5FA] rounded-lg px-2 py-1 hover:bg-[#1D4ED8]/10 transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8]/50"
                 >
                   + إنشاء غرفة بث مجانية فورية (Jitsi)
                 </button>
