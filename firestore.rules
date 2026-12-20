@@ -2364,5 +2364,77 @@ service cloud.firestore {
       allow get, list: if isOwnerOrPerm('canManageBilling');
       allow create, update, delete: if false;
     }
+
+    match /online_lessons/{lessonId} {
+      function isValidLesson(data) {
+        return data.keys().hasOnly([
+                 'teacherId', 'title', 'groupId', 'type', 'provider', 'url',
+                 'startsAt', 'durationMinutes', 'notes',
+                 'requiresActiveSubscription', 'isPublished',
+                 'attendanceCount', 'createdAt', 'updatedAt'
+               ]) &&
+               data.teacherId is string && isValidId(data.teacherId) &&
+               data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+               data.groupId is string && data.groupId.size() >= 1 && data.groupId.size() <= 120 &&
+               data.type in ['LIVE', 'RECORDED'] &&
+               data.provider in ['YOUTUBE', 'JITSI', 'ZOOM', 'GOOGLE_MEET', 'EXTERNAL'] &&
+               data.url is string && data.url.size() >= 8 && data.url.size() <= 500 && data.url.matches('^https://.+') &&
+               (!('startsAt' in data) || data.startsAt == null || data.startsAt is timestamp) &&
+               (!('durationMinutes' in data) || (data.durationMinutes is number && data.durationMinutes >= 5 && data.durationMinutes <= 360)) &&
+               (!('notes' in data) || data.notes == null || (data.notes is string && data.notes.size() <= 1000)) &&
+               data.requiresActiveSubscription is bool &&
+               data.isPublished is bool &&
+               (!('attendanceCount' in data) || (data.attendanceCount is number && data.attendanceCount >= 0)) &&
+               (!('createdAt' in data) || isValidTimestamp(data.createdAt)) &&
+               (!('updatedAt' in data) || isValidTimestamp(data.updatedAt));
+      }
+
+      // NEVER readable by students/guardians/public so `url` cannot leak.
+      allow get, list: if isSignedIn() &&
+                          (existing().teacherId == request.auth.uid ||
+                           assistantCanManageStudents(existing().teacherId) ||
+                           assistantCanSendGroupMessages(existing().teacherId) ||
+                           isPlatformOwner() ||
+                           canInspectWs());
+
+      allow create: if isSignedIn() &&
+                       isValidId(lessonId) &&
+                       incoming().get('attendanceCount', 0) == 0 &&
+                       (incoming().teacherId == request.auth.uid ||
+                        assistantCanManageStudents(incoming().teacherId) ||
+                        assistantCanSendGroupMessages(incoming().teacherId) ||
+                        isPlatformOwner()) &&
+                       isValidLesson(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(lessonId) &&
+                       incoming().teacherId == existing().teacherId &&
+                       incoming().get('attendanceCount', 0) == existing().get('attendanceCount', 0) &&
+                       (existing().teacherId == request.auth.uid ||
+                        assistantCanManageStudents(existing().teacherId) ||
+                        assistantCanSendGroupMessages(existing().teacherId) ||
+                        isPlatformOwner()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'title', 'groupId', 'type', 'provider', 'url',
+                         'startsAt', 'durationMinutes', 'notes',
+                         'requiresActiveSubscription', 'isPublished', 'updatedAt'
+                       ]) &&
+                       isValidLesson(incoming());
+
+      allow delete: if isSignedIn() &&
+                       (existing().teacherId == request.auth.uid ||
+                        isPlatformOwner());
+    }
+
+    match /lesson_attendance_logs/{logId} {
+      allow get, list: if isSignedIn() &&
+                          (existing().teacherId == request.auth.uid ||
+                           assistantCanManageStudents(existing().teacherId) ||
+                           assistantCanSendGroupMessages(existing().teacherId) ||
+                           isPlatformOwner() ||
+                           canInspectWs());
+      // Written exclusively by Cloud Function `getLessonAccess` via Admin SDK.
+      allow create, update, delete: if false;
+    }
   }
 }

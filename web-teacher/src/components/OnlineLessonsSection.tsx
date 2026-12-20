@@ -1,0 +1,606 @@
+import { useEffect, useState } from 'react';
+import {
+  addDoc,
+  collection,
+  deleteDoc,
+  doc,
+  getDocs,
+  query,
+  serverTimestamp,
+  Timestamp,
+  updateDoc,
+  where,
+} from 'firebase/firestore';
+import {
+  CalendarClock,
+  Eye,
+  EyeOff,
+  Loader2,
+  Pencil,
+  Plus,
+  Radio,
+  Trash2,
+  Users,
+  Video,
+  X,
+} from 'lucide-react';
+import { db } from '../lib/firebase';
+
+export type LessonType = 'LIVE' | 'RECORDED';
+export type LessonProvider = 'YOUTUBE' | 'JITSI' | 'ZOOM' | 'GOOGLE_MEET' | 'EXTERNAL';
+
+interface LessonDoc {
+  id: string;
+  teacherId: string;
+  title: string;
+  groupId: string;
+  type: LessonType;
+  provider: LessonProvider;
+  url: string;
+  startsAt?: Timestamp | null;
+  durationMinutes: number;
+  notes?: string;
+  requiresActiveSubscription: boolean;
+  isPublished: boolean;
+  attendanceCount?: number;
+}
+
+interface AttendanceLog {
+  id: string;
+  studentName: string;
+  groupId: string;
+  joinedAt?: Timestamp | null;
+}
+
+const PROVIDER_LABEL: Record<LessonProvider, string> = {
+  YOUTUBE: 'YouTube (مدمج + علامة مائية)',
+  JITSI: 'Jitsi Meet (لايف مدمج مجاني)',
+  ZOOM: 'Zoom (رابط مباشر)',
+  GOOGLE_MEET: 'Google Meet (رابط مباشر)',
+  EXTERNAL: 'رابط خارجي',
+};
+
+function detectProvider(rawUrl: string): LessonProvider {
+  const lower = rawUrl.trim().toLowerCase();
+  if (lower.includes('youtube.com') || lower.includes('youtu.be')) return 'YOUTUBE';
+  if (lower.includes('meet.jit.si')) return 'JITSI';
+  if (lower.includes('zoom.us')) return 'ZOOM';
+  if (lower.includes('meet.google.com')) return 'GOOGLE_MEET';
+  return 'EXTERNAL';
+}
+
+function toDatetimeLocal(ts?: Timestamp | null): string {
+  if (!ts || typeof ts.toDate !== 'function') return '';
+  const d = ts.toDate();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+export function OnlineLessonsSection({
+  teacherId,
+  groupNames,
+}: {
+  teacherId: string;
+  groupNames: string[];
+}) {
+  const [lessons, setLessons] = useState<LessonDoc[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [toast, setToast] = useState<{ ok: boolean; text: string } | null>(null);
+
+  // Add / Edit modal
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [title, setTitle] = useState('');
+  const [groupId, setGroupId] = useState('ALL');
+  const [type, setType] = useState<LessonType>('LIVE');
+  const [provider, setProvider] = useState<LessonProvider>('JITSI');
+  const [url, setUrl] = useState('');
+  const [startsAtInput, setStartsAtInput] = useState('');
+  const [durationMinutes, setDurationMinutes] = useState('60');
+  const [notes, setNotes] = useState('');
+  const [requiresActiveSubscription, setRequiresActiveSubscription] = useState(true);
+  const [isPublished, setIsPublished] = useState(true);
+
+  // Delete modal
+  const [deleteTarget, setDeleteTarget] = useState<LessonDoc | null>(null);
+
+  // Attendance logs modal
+  const [logsTarget, setLogsTarget] = useState<LessonDoc | null>(null);
+  const [logs, setLogs] = useState<AttendanceLog[]>([]);
+  const [logsLoading, setLogsLoading] = useState(false);
+
+  async function loadLessons() {
+    setLoading(true);
+    try {
+      const q = query(collection(db, 'online_lessons'), where('teacherId', '==', teacherId));
+      const snap = await getDocs(q);
+      const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<LessonDoc, 'id'>) }));
+      list.sort((a, b) => (b.startsAt?.toMillis?.() || 0) - (a.startsAt?.toMillis?.() || 0));
+      setLessons(list);
+    } catch {
+      setToast({ ok: false, text: 'تعذر تحميل الحصص الأونلاين' });
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void loadLessons();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [teacherId]);
+
+  function openNew() {
+    setEditingId(null);
+    setTitle('');
+    setGroupId(groupNames[0] || 'ALL');
+    setType('LIVE');
+    setProvider('JITSI');
+    setUrl('');
+    setStartsAtInput('');
+    setDurationMinutes('60');
+    setNotes('');
+    setRequiresActiveSubscription(true);
+    setIsPublished(true);
+    setFormOpen(true);
+  }
+
+  function openEdit(l: LessonDoc) {
+    setEditingId(l.id);
+    setTitle(l.title);
+    setGroupId(l.groupId || 'ALL');
+    setType(l.type);
+    setProvider(l.provider);
+    setUrl(l.url);
+    setStartsAtInput(toDatetimeLocal(l.startsAt));
+    setDurationMinutes(String(l.durationMinutes || 60));
+    setNotes(l.notes || '');
+    setRequiresActiveSubscription(l.requiresActiveSubscription !== false);
+    setIsPublished(l.isPublished !== false);
+    setFormOpen(true);
+  }
+
+  function createQuickJitsiRoom() {
+    const slug = `Nexora${teacherId.slice(0, 6).replace(/[^a-zA-Z0-9]/g, '')}${Date.now().toString(36)}`;
+    setProvider('JITSI');
+    setType('LIVE');
+    setUrl(`https://meet.jit.si/${slug}`);
+  }
+
+  async function handleSave(e: React.FormEvent) {
+    e.preventDefault();
+    const cleanUrl = url.trim();
+    if (!cleanUrl.startsWith('https://')) {
+      setToast({ ok: false, text: 'الرابط يجب أن يبدأ بـ https://' });
+      return;
+    }
+    if (type === 'LIVE' && !startsAtInput) {
+      setToast({ ok: false, text: 'حدد موعد بدء الحصة المباشرة' });
+      return;
+    }
+    setBusy(true);
+    setToast(null);
+    try {
+      const payload = {
+        teacherId,
+        title: title.trim().slice(0, 140),
+        groupId: groupId.trim() || 'ALL',
+        type,
+        provider,
+        url: cleanUrl.slice(0, 500),
+        startsAt: type === 'LIVE' && startsAtInput ? Timestamp.fromDate(new Date(startsAtInput)) : null,
+        durationMinutes: Math.min(360, Math.max(5, Number(durationMinutes) || 60)),
+        notes: notes.trim().slice(0, 1000),
+        requiresActiveSubscription,
+        isPublished,
+        updatedAt: serverTimestamp(),
+      };
+      if (editingId) {
+        const { teacherId: _t, ...updateFields } = payload;
+        await updateDoc(doc(db, 'online_lessons', editingId), updateFields);
+        setToast({ ok: true, text: 'تم تحديث الحصة بنجاح' });
+      } else {
+        await addDoc(collection(db, 'online_lessons'), {
+          ...payload,
+          attendanceCount: 0,
+          createdAt: serverTimestamp(),
+        });
+        setToast({ ok: true, text: 'تمت إضافة الحصة الأونلاين بنجاح' });
+      }
+      setFormOpen(false);
+      await loadLessons();
+    } catch {
+      setToast({ ok: false, text: 'تعذر حفظ الحصة — تأكد من البيانات وحاول مرة أخرى' });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleTogglePublish(l: LessonDoc) {
+    try {
+      await updateDoc(doc(db, 'online_lessons', l.id), {
+        isPublished: !l.isPublished,
+        updatedAt: serverTimestamp(),
+      });
+      await loadLessons();
+    } catch {
+      setToast({ ok: false, text: 'تعذر تغيير حالة النشر' });
+    }
+  }
+
+  async function handleOpenLogs(l: LessonDoc) {
+    setLogsTarget(l);
+    setLogs([]);
+    setLogsLoading(true);
+    try {
+      const q = query(collection(db, 'lesson_attendance_logs'), where('lessonId', '==', l.id));
+      const snap = await getDocs(q);
+      setLogs(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AttendanceLog, 'id'>) })));
+    } finally {
+      setLogsLoading(false);
+    }
+  }
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-black text-slate-900 dark:text-white">الحصص الأونلاين</h2>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            بث مباشر مجاني داخل المنصة (Jitsi / YouTube Live) أو مسجل (YouTube Unlisted) أو روابط Zoom / Meet مع تسجيل حضور تلقائي
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={openNew}
+          className="inline-flex items-center gap-1.5 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white px-4 py-2.5 text-xs font-bold shadow-sm transition"
+        >
+          <Plus className="w-4 h-4" />
+          <span>إضافة حصة أونلاين</span>
+        </button>
+      </div>
+
+      {toast ? (
+        <div
+          className={`rounded-xl px-4 py-3 text-xs font-bold border ${
+            toast.ok
+              ? 'bg-emerald-50 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/30 text-emerald-800 dark:text-emerald-300'
+              : 'bg-red-50 dark:bg-red-500/10 border-red-200 dark:border-red-500/30 text-red-700 dark:text-red-300'
+          }`}
+        >
+          {toast.text}
+        </div>
+      ) : null}
+
+      {loading ? (
+        <div className="py-16 flex justify-center">
+          <Loader2 className="w-7 h-7 animate-spin text-[#1D4ED8]" />
+        </div>
+      ) : lessons.length === 0 ? (
+        <div className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-10 text-center space-y-2">
+          <Video className="w-10 h-10 mx-auto text-slate-300 dark:text-slate-600" />
+          <div className="font-bold text-sm text-slate-800 dark:text-white">لا توجد حصص أونلاين بعد</div>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            أضف أول حصة بث مباشر أو فيديو مسجل — الروابط تبقى محمية ولا تظهر إلا للطالب المشترك، ويسجَّل حضوره تلقائياً.
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+          {lessons.map((l) => (
+            <article
+              key={l.id}
+              className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-4 flex flex-col gap-3 text-xs"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                        l.type === 'LIVE'
+                          ? 'bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300'
+                          : 'bg-blue-100 text-blue-800 dark:bg-blue-500/15 dark:text-blue-300'
+                      }`}
+                    >
+                      {l.type === 'LIVE' ? <Radio className="w-3 h-3" /> : <Video className="w-3 h-3" />}
+                      {l.type === 'LIVE' ? 'بث مباشر' : 'مسجلة'}
+                    </span>
+                    <span className="font-black text-sm text-slate-900 dark:text-white">{l.title}</span>
+                  </div>
+                  <div className="text-slate-500 dark:text-slate-400 mt-1">
+                    المجموعة: <strong>{l.groupId === 'ALL' ? 'جميع المجموعات' : l.groupId}</strong> • {PROVIDER_LABEL[l.provider]}
+                  </div>
+                </div>
+                <span
+                  className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                    l.isPublished
+                      ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300'
+                      : 'bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-300'
+                  }`}
+                >
+                  {l.isPublished ? 'منشورة' : 'مخفية'}
+                </span>
+              </div>
+
+              {l.type === 'LIVE' && l.startsAt ? (
+                <div className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
+                  <CalendarClock className="w-3.5 h-3.5 text-[#1D4ED8]" />
+                  <span>
+                    {l.startsAt.toDate().toLocaleString('ar-EG', { dateStyle: 'medium', timeStyle: 'short' })} • {l.durationMinutes} دقيقة
+                  </span>
+                </div>
+              ) : null}
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 mt-auto border-t border-slate-100 dark:border-[#1F2937]">
+                <button
+                  type="button"
+                  onClick={() => void handleOpenLogs(l)}
+                  className="inline-flex items-center gap-1 font-bold text-[#1D4ED8] dark:text-[#60A5FA] hover:underline"
+                >
+                  <Users className="w-3.5 h-3.5" />
+                  <span>الحضور التلقائي: {l.attendanceCount || 0}</span>
+                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => void handleTogglePublish(l)}
+                    className="p-1.5 rounded-lg border border-slate-200 dark:border-[#1F2937] text-slate-600 dark:text-slate-300 hover:border-[#1D4ED8]"
+                    title={l.isPublished ? 'إخفاء' : 'نشر'}
+                  >
+                    {l.isPublished ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openEdit(l)}
+                    className="p-1.5 rounded-lg border border-slate-200 dark:border-[#1F2937] text-slate-600 dark:text-slate-300 hover:border-[#1D4ED8]"
+                    title="تعديل"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDeleteTarget(l)}
+                    className="p-1.5 rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
+                    title="حذف"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
+
+      {formOpen ? (
+        <div
+          dir="rtl"
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setFormOpen(false)}
+        >
+          <form
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={(e) => void handleSave(e)}
+            className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] shadow-2xl p-5 space-y-3 text-xs"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-black text-slate-900 dark:text-white">
+                {editingId ? 'تعديل الحصة الأونلاين' : 'إضافة حصة أونلاين جديدة'}
+              </h3>
+              <button type="button" onClick={() => setFormOpen(false)} className="p-1 text-slate-400">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div>
+              <label className="font-bold block mb-1">عنوان الحصة *</label>
+              <input
+                required
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="مثال: مراجعة الفصل الأول — فيزياء"
+                className="w-full rounded-xl border border-slate-300 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] text-slate-900 dark:text-slate-100 px-3 py-2 outline-none focus:border-[#1D4ED8]"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="font-bold block mb-1">المجموعة المستهدفة</label>
+                <select
+                  value={groupId}
+                  onChange={(e) => setGroupId(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] text-slate-900 dark:text-slate-100 px-3 py-2 outline-none focus:border-[#1D4ED8]"
+                >
+                  <option value="ALL">جميع المجموعات</option>
+                  {groupNames.map((g) => (
+                    <option key={g} value={g}>
+                      {g}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="font-bold block mb-1">نوع الحصة</label>
+                <select
+                  value={type}
+                  onChange={(e) => setType(e.target.value as LessonType)}
+                  className="w-full rounded-xl border border-slate-300 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] text-slate-900 dark:text-slate-100 px-3 py-2 outline-none focus:border-[#1D4ED8]"
+                >
+                  <option value="LIVE">بث مباشر (LIVE)</option>
+                  <option value="RECORDED">حصة مسجلة (RECORDED)</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="font-bold">رابط الحصة (HTTPS) *</label>
+                <button
+                  type="button"
+                  onClick={createQuickJitsiRoom}
+                  className="text-[11px] font-bold text-[#1D4ED8] hover:underline"
+                >
+                  + إنشاء غرفة بث مجانية فورية (Jitsi)
+                </button>
+              </div>
+              <input
+                required
+                dir="ltr"
+                value={url}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setUrl(v);
+                  if (v.length > 10) setProvider(detectProvider(v));
+                }}
+                placeholder="https://youtu.be/... أو https://meet.jit.si/... أو Zoom/Meet"
+                className="w-full rounded-xl border border-slate-300 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] text-slate-900 dark:text-slate-100 px-3 py-2 outline-none focus:border-[#1D4ED8]"
+              />
+              <div className="text-[10px] text-slate-500 mt-1">
+                المنصة المكتشفة تلقائياً: <strong>{PROVIDER_LABEL[provider]}</strong>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              {type === 'LIVE' ? (
+                <div>
+                  <label className="font-bold block mb-1">موعد البدء *</label>
+                  <input
+                    required
+                    type="datetime-local"
+                    value={startsAtInput}
+                    onChange={(e) => setStartsAtInput(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] text-slate-900 dark:text-slate-100 px-3 py-2 outline-none focus:border-[#1D4ED8]"
+                  />
+                </div>
+              ) : null}
+              <div>
+                <label className="font-bold block mb-1">المدة (دقيقة)</label>
+                <input
+                  type="number"
+                  min={5}
+                  max={360}
+                  value={durationMinutes}
+                  onChange={(e) => setDurationMinutes(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] text-slate-900 dark:text-slate-100 px-3 py-2 outline-none focus:border-[#1D4ED8]"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="font-bold block mb-1">ملاحظات للطلاب (اختياري)</label>
+              <textarea
+                rows={2}
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] text-slate-900 dark:text-slate-100 px-3 py-2 outline-none focus:border-[#1D4ED8]"
+              />
+            </div>
+
+            <div className="flex flex-wrap gap-4 pt-1">
+              <label className="flex items-center gap-2 font-bold">
+                <input
+                  type="checkbox"
+                  checked={requiresActiveSubscription}
+                  onChange={(e) => setRequiresActiveSubscription(e.target.checked)}
+                />
+                <span>يتطلب اشتراكاً فعالاً للشهر الحالي</span>
+              </label>
+              <label className="flex items-center gap-2 font-bold">
+                <input
+                  type="checkbox"
+                  checked={isPublished}
+                  onChange={(e) => setIsPublished(e.target.checked)}
+                />
+                <span>نشر للطلاب فوراً</span>
+              </label>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-3 border-t border-slate-100 dark:border-[#1F2937]">
+              <button
+                type="button"
+                onClick={() => setFormOpen(false)}
+                className="rounded-xl border border-slate-300 dark:border-[#1F2937] px-4 py-2 font-bold"
+              >
+                إلغاء
+              </button>
+              <button
+                type="submit"
+                disabled={busy}
+                className="rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white px-5 py-2 font-bold disabled:opacity-60"
+              >
+                {busy ? 'جارٍ الحفظ...' : 'حفظ الحصة'}
+              </button>
+            </div>
+          </form>
+        </div>
+      ) : null}
+
+      {deleteTarget ? (
+        <div
+          dir="rtl"
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setDeleteTarget(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-5 space-y-4 text-xs shadow-2xl"
+          >
+            <h3 className="text-base font-black">حذف الحصة: {deleteTarget.title}</h3>
+            <p className="text-slate-500">سيتم حذف الحصة ولن تظهر للطلاب بعد الآن.</p>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setDeleteTarget(null)} className="rounded-xl border border-slate-300 dark:border-[#1F2937] px-4 py-2 font-bold">
+                إلغاء
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = deleteTarget;
+                  setDeleteTarget(null);
+                  void deleteDoc(doc(db, 'online_lessons', target.id)).then(() => loadLessons());
+                }}
+                className="rounded-xl bg-red-600 text-white px-4 py-2 font-bold"
+              >
+                حذف
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {logsTarget ? (
+        <div
+          dir="rtl"
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setLogsTarget(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md max-h-[80vh] overflow-y-auto rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-5 space-y-3 text-xs shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-black">حضور: {logsTarget.title}</h3>
+              <button type="button" onClick={() => setLogsTarget(null)} className="text-slate-400">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            {logsLoading ? (
+              <div className="py-8 flex justify-center">
+                <Loader2 className="w-5 h-5 animate-spin text-[#1D4ED8]" />
+              </div>
+            ) : logs.length === 0 ? (
+              <div className="py-6 text-center text-slate-500">لم يدخل أي طالب الحصة بعد.</div>
+            ) : (
+              <ul className="divide-y divide-slate-100 dark:divide-[#1F2937]">
+                {logs.map((row) => (
+                  <li key={row.id} className="py-2 flex items-center justify-between">
+                    <span className="font-bold">{row.studentName}</span>
+                    <span className="text-slate-500">{row.groupId}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}

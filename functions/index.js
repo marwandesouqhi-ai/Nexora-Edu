@@ -675,3 +675,34 @@ exports.marketplacePaymentWebhook = onRequest({ region: REGION, timeoutSeconds: 
     res.status(500).json({ ok: false, error: 'INTERNAL_ERROR' });
   }
 });
+
+// ---- Online Lessons Phase 1 (YouTube / Jitsi / Zoom / Google Meet with gate + idempotent auto-attendance) ----
+const LESSONS = require('./lessons');
+
+/** Lists published lessons for a verified student's group WITHOUT exposing secret lesson URLs. */
+exports.listStudentLessons = onCall(
+  { region: REGION, timeoutSeconds: 30, cors: PORTAL_ORIGINS },
+  async (request) => {
+    const code = String(request.data?.code || '').trim().toUpperCase();
+    examRateLimit(`lessons_list_${code || 'anon'}`);
+    try {
+      return await LESSONS.listStudentLessons(db, request.data || {});
+    } catch (e) {
+      throw mapMktError(e);
+    }
+  }
+);
+
+/** Verifies group, subscription, and LIVE timing window, logs idempotent attendance, then returns access URL/ID. */
+exports.getLessonAccess = onCall(
+  { region: REGION, timeoutSeconds: 30, cors: PORTAL_ORIGINS },
+  async (request) => {
+    const code = String(request.data?.code || '').trim().toUpperCase();
+    examRateLimit(`lessons_access_${code || 'anon'}`);
+    try {
+      return await LESSONS.getLessonAccess(db, { FieldValue }, request.data || {});
+    } catch (e) {
+      throw mapMktError(e);
+    }
+  }
+);

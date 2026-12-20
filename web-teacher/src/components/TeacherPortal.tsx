@@ -107,6 +107,9 @@ const QuestionBankSection = lazy(() =>
 const MarketplaceTeacherSection = lazy(() =>
   import('./MarketplaceTeacherSection').then((m) => ({ default: m.MarketplaceTeacherSection }))
 );
+const OnlineLessonsSection = lazy(() =>
+  import('./OnlineLessonsSection').then((m) => ({ default: m.OnlineLessonsSection }))
+);
 import type { ImportRow } from '../lib/studentImport';
 import { portalLink, publishPortalCard } from '../lib/portalApi';
 import { absenceMessage, examMessage, welcomeMessage, paymentReceiptMessage, paymentReminderMessage } from '../lib/whatsappTemplates';
@@ -129,6 +132,7 @@ type PortalTab =
   | 'assistants'
   | 'announcements'
   | 'marketplace'
+  | 'lessons'
   | 'academics'
   | 'finance'
   | 'myplan'
@@ -761,6 +765,7 @@ export function TeacherPortal({
     },
     { id: 'announcements', label: 'رسائل المجموعات', icon: <Megaphone className="w-4 h-4" />, visible: canSendGroupMessages },
     { id: 'marketplace', label: 'دليل المنصة والطلبات', icon: <LayoutGrid className="w-4 h-4" />, visible: !isAssistant || canManageStudents },
+    { id: 'lessons', label: 'الحصص الأونلاين', icon: <Monitor className="w-4 h-4" />, visible: !isAssistant || canManageStudents || canSendGroupMessages },
     {
       id: 'academics',
       label: 'الامتحانات والجدول',
@@ -2341,6 +2346,15 @@ export function TeacherPortal({
           ) : null}
 
           {/* TAB: SUPPORT */}
+          {tab === 'lessons' ? (
+            <Suspense fallback={<div className="py-12 text-center text-xs text-slate-400">جارٍ التحميل...</div>}>
+              <OnlineLessonsSection
+                teacherId={workspaceTeacherId}
+                groupNames={groups}
+              />
+            </Suspense>
+          ) : null}
+
           {tab === 'marketplace' ? (
             <Suspense fallback={<div className="py-12 text-center text-xs text-slate-400">جارٍ التحميل...</div>}>
               <MarketplaceTeacherSection
