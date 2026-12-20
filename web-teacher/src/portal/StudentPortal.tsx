@@ -23,6 +23,7 @@ import { AdBannerSlot } from '../components/ads/AdBannerSlot';
 import { HelpCircle } from 'lucide-react';
 import { StudentExams } from './StudentExams';
 import { StudentRequestsSection } from '../marketplace/StudentRequestsSection';
+import { StudentLessons } from './StudentLessons';
 
 interface SavedProfile {
   id: string;
@@ -59,17 +60,19 @@ export function StudentPortal() {
   }, []);
   const [sessionProfiles, setSessionProfiles] = useState<SavedProfile[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
+  const [activePhone, setActivePhone] = useState<string>('');
   const [card, setCard] = useState<PortalCard | null>(null);
   const [adding, setAdding] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
 
   const urlCode = useMemo(() => new URLSearchParams(window.location.search).get('c')?.toUpperCase() ?? '', []);
 
-  const onLoggedIn = (code: string, c: PortalCard, _phone: string) => {
+  const onLoggedIn = (code: string, c: PortalCard, phone: string) => {
     const id = code.trim().toUpperCase();
     setSessionProfiles((prev) => [...prev.filter((p) => p.id !== id), { id, code: id, name: c.studentName }]);
     setCard(c);
     setActiveId(id);
+    setActivePhone(phone);
     setAdding(false);
   };
 
@@ -136,6 +139,9 @@ export function StudentPortal() {
             {card ? (
               <>
                 <Dashboard card={card} />
+                {activeId && activePhone && activeId.startsWith('STU-') ? (
+                  <StudentLessons code={activeId} phone={activePhone} />
+                ) : null}
                 <AdBannerSlot placement="student_portal" />
               </>
             ) : null}
