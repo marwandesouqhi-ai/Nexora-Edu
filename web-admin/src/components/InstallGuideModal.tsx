@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Bell, Check, Copy, MoreVertical, Share, Smartphone, X } from 'lucide-react';
+import { Bell, Check, Copy, Download, Monitor, MoreVertical, Share, Smartphone, X } from 'lucide-react';
 
 interface InstallGuideModalProps {
   open: boolean;
@@ -14,9 +14,12 @@ export function InstallGuideModal({
   showTeacherShareButton = false,
   portalUrl = 'https://nexora-edu-app.web.app/portal',
 }: InstallGuideModalProps) {
-  const [osTab, setOsTab] = useState<'android' | 'ios'>(() => {
-    if (typeof navigator !== 'undefined' && /iPhone|iPad|iPod/i.test(navigator.userAgent)) {
-      return 'ios';
+  const [osTab, setOsTab] = useState<'android' | 'ios' | 'desktop'>(() => {
+    if (typeof navigator !== 'undefined') {
+      const ua = navigator.userAgent;
+      if (/iPhone|iPad|iPod/i.test(ua)) return 'ios';
+      if (/Android/i.test(ua)) return 'android';
+      return 'desktop';
     }
     return 'android';
   });
@@ -29,7 +32,8 @@ export function InstallGuideModal({
     `📌 رابط البوابة: ${portalUrl}\n\n` +
     `📱 لتثبيت التطبيق على موبايلك وتفعيل الإشعارات:\n` +
     `1️⃣ للأندرويد (Chrome): افتح الرابط من متصفح Chrome ← اضغط على الثلاث نقاط (⋮) ← اختر "تثبيت التطبيق" (Install App) ← افتح التطبيق واضغط "سماح" للإشعارات.\n` +
-    `2️⃣ للآيفون (Safari): افتح الرابط من متصفح Safari ← اضغط زر المشاركة (⬆️) ← اختر "إضافة إلى الصفحة الرئيسية" (Add to Home Screen) ← افتح التطبيق من الشاشة الرئيسية واضغط "تفعيل الإشعارات" ثم "سماح".`;
+    `2️⃣ للآيفون (Safari): افتح الرابط من متصفح Safari ← اضغط زر المشاركة (⬆️) ← اختر "إضافة إلى الصفحة الرئيسية" (Add to Home Screen) ← افتح التطبيق من الشاشة الرئيسية واضغط "تفعيل الإشعارات" ثم "سماح".\n` +
+    `3️⃣ للكمبيوتر (Chrome / Edge / Safari): افتح الرابط في Chrome أو Edge ← اضغط أيقونة التثبيت (⊕ / 📥) داخل شريط العنوان بالأعلى ثم "تثبيت" (Install). في Mac Safari اختر File ← Add to Dock.`;
 
   const handleCopy = async () => {
     try {
@@ -90,28 +94,39 @@ export function InstallGuideModal({
 
         <div className="p-5 space-y-4 max-h-[78vh] overflow-y-auto">
           {/* OS Tabs */}
-          <div className="grid grid-cols-2 p-1 rounded-2xl bg-slate-100 dark:bg-[var(--bg-base)] border border-[var(--glass-border)]">
+          <div className="grid grid-cols-3 p-1 rounded-2xl bg-slate-100 dark:bg-[var(--bg-base)] border border-[var(--glass-border)] gap-1">
             <button
               type="button"
               onClick={() => setOsTab('android')}
-              className={`py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
+              className={`py-2 px-1 rounded-xl text-[11px] font-bold transition cursor-pointer ${
                 osTab === 'android'
                   ? 'bg-[var(--glass-bg)] backdrop-blur-xl text-[var(--accent)] shadow-sm'
                   : 'text-slate-500 dark:text-slate-400'
               }`}
             >
-              هواتف الأندرويد (Android / Chrome)
+              الأندرويد (Chrome)
             </button>
             <button
               type="button"
               onClick={() => setOsTab('ios')}
-              className={`py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
+              className={`py-2 px-1 rounded-xl text-[11px] font-bold transition cursor-pointer ${
                 osTab === 'ios'
                   ? 'bg-[var(--glass-bg)] backdrop-blur-xl text-[var(--accent)] shadow-sm'
                   : 'text-slate-500 dark:text-slate-400'
               }`}
             >
-              هواتف الآيفون (iPhone / Safari)
+              الآيفون (Safari)
+            </button>
+            <button
+              type="button"
+              onClick={() => setOsTab('desktop')}
+              className={`py-2 px-1 rounded-xl text-[11px] font-bold transition cursor-pointer ${
+                osTab === 'desktop'
+                  ? 'bg-[var(--glass-bg)] backdrop-blur-xl text-[var(--accent)] shadow-sm'
+                  : 'text-slate-500 dark:text-slate-400'
+              }`}
+            >
+              الكمبيوتر (Desktop)
             </button>
           </div>
 
@@ -124,7 +139,7 @@ export function InstallGuideModal({
                 <div>
                   <div className="font-bold">افتح الموقع من متصفح Google Chrome</div>
                   <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5" dir="ltr">
-                    https://nexora-edu-app.web.app
+                    {typeof window !== 'undefined' ? window.location.origin : 'https://nexora-edu-app.web.app'}
                   </div>
                 </div>
               </div>
@@ -154,6 +169,52 @@ export function InstallGuideModal({
                   </div>
                   <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                     إذا رفضت الإشعارات بالخطأ: اضغط مطولاً على أيقونة التطبيق ← معلومات التطبيق (App Info) ← الإشعارات (Notifications) ← تفعيل.
+                  </div>
+                </div>
+              </div>
+            </div>
+          ) : osTab === 'desktop' ? (
+            <div className="space-y-3 text-xs text-slate-700 dark:text-slate-200">
+              <div className="p-3.5 rounded-2xl bg-[var(--glass-bg-soft)] flex gap-3">
+                <span className="w-6 h-6 rounded-full bg-[var(--accent)] text-white font-black flex items-center justify-center shrink-0">
+                  1
+                </span>
+                <div>
+                  <div className="font-bold flex items-center gap-1">
+                    <Monitor className="w-3.5 h-3.5 text-[var(--accent)]" />
+                    <span>افتح المنصة من متصفح Chrome أو Edge</span>
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                    على ويندوز أو ماك، يمكنك تثبيت NexoraEDU كبرنامج مستقل على سطح المكتب.
+                  </div>
+                </div>
+              </div>
+              <div className="p-3.5 rounded-2xl bg-[var(--glass-bg-soft)] flex gap-3">
+                <span className="w-6 h-6 rounded-full bg-[var(--accent)] text-white font-black flex items-center justify-center shrink-0">
+                  2
+                </span>
+                <div>
+                  <div className="font-bold flex items-center gap-1">
+                    <Download className="w-3.5 h-3.5 text-[var(--accent)]" />
+                    <span>اضغط أيقونة التثبيت في شريط العنوان بالأعلى</span>
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                    أو افتح القائمة <b>(⋮)</b> واختر <b>&quot;تثبيت التطبيق&quot; (Install NexoraEDU)</b>.
+                    في <b>Safari (macOS)</b> اختر <b>File ← Add to Dock</b>.
+                  </div>
+                </div>
+              </div>
+              <div className="p-3.5 rounded-2xl bg-[var(--glass-bg-soft)] flex gap-3">
+                <span className="w-6 h-6 rounded-full bg-[var(--accent)] text-white font-black flex items-center justify-center shrink-0">
+                  3
+                </span>
+                <div>
+                  <div className="font-bold flex items-center gap-1">
+                    <Bell className="w-3.5 h-3.5 text-[var(--accent)]" />
+                    <span>افتحه من سطح المكتب وفعّل الإشعارات</span>
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                    سيعمل بنافذة مستقلة سريعة بدون شريط المتصفح، ولن يظهر إشعار التثبيت مرة أخرى بعد التثبيت.
                   </div>
                 </div>
               </div>

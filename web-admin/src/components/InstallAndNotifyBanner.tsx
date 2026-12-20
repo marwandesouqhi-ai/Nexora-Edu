@@ -8,6 +8,7 @@ interface BeforeInstallPromptEvent extends Event {
 }
 
 const INSTALL_DISMISS_KEY = 'nexora_pwa_install_dismissed';
+const INSTALLED_KEY = 'nexora_pwa_installed';
 const NOTIFY_DISMISS_KEY = 'nexora_pwa_notify_dismissed';
 
 function isStandaloneMode(): boolean {
@@ -43,11 +44,34 @@ export function InstallAndNotifyBanner({
 
   const [installDismissed, setInstallDismissed] = useState<boolean>(() => {
     try {
-      return localStorage.getItem(INSTALL_DISMISS_KEY) === '1';
+      return (
+        localStorage.getItem(INSTALL_DISMISS_KEY) === '1' ||
+        localStorage.getItem(INSTALLED_KEY) === '1'
+      );
     } catch {
       return false;
     }
   });
+  const [alreadyInstalled, setAlreadyInstalled] = useState<boolean>(() => {
+    if (isStandaloneMode()) return true;
+    try {
+      return localStorage.getItem(INSTALLED_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  const markInstalled = () => {
+    setAlreadyInstalled(true);
+    setInstallDismissed(true);
+    setDeferredPrompt(null);
+    try {
+      localStorage.setItem(INSTALLED_KEY, '1');
+      localStorage.setItem(INSTALL_DISMISS_KEY, '1');
+    } catch {
+      /* ignore */
+    }
+  };
 
   const [notifyDismissed, setNotifyDismissed] = useState<boolean>(() => {
     try {
@@ -67,13 +91,26 @@ export function InstallAndNotifyBanner({
   useEffect(() => {
     const onBeforeInstall = (e: Event) => {
       e.preventDefault();
+      if (alreadyInstalled) return;
       setDeferredPrompt(e as BeforeInstallPromptEvent);
     };
-    const onInstalled = () => setDeferredPrompt(null);
+    const onInstalled = () => markInstalled();
     const onSwUpdate = (e: Event) => {
       const reg = (e as CustomEvent<ServiceWorkerRegistration>).detail;
       setWaitingReg(reg);
     };
+
+    const navWithApps = navigator as Navigator & {
+      getInstalledRelatedApps?: () => Promise<Array<{ platform?: string }>>;
+    };
+    if (typeof navWithApps.getInstalledRelatedApps === 'function') {
+      navWithApps
+        .getInstalledRelatedApps()
+        .then((apps) => {
+          if (Array.isArray(apps) && apps.length > 0) markInstalled();
+        })
+        .catch(() => undefined);
+    }
 
     window.addEventListener('beforeinstallprompt', onBeforeInstall);
     window.addEventListener('appinstalled', onInstalled);
@@ -83,11 +120,12 @@ export function InstallAndNotifyBanner({
       window.removeEventListener('appinstalled', onInstalled);
       window.removeEventListener('nexora-sw-update', onSwUpdate);
     };
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [alreadyInstalled]);
 
   const standalone = isStandaloneMode();
   const ios = isIosSafari();
-  const showInstallCard = !standalone && !installDismissed && (Boolean(deferredPrompt) || ios || true);
+  const showInstallCard = !standalone && !alreadyInstalled && !installDismissed && (Boolean(deferredPrompt) || ios);
   // Push delivery (FCM + server sender) is not built yet; do not ask for permission we cannot use.
   const PUSH_READY = false;
   const showNotifyCard =
@@ -119,7 +157,7 @@ export function InstallAndNotifyBanner({
     if (deferredPrompt) {
       await deferredPrompt.prompt();
       const choice = await deferredPrompt.userChoice;
-      if (choice.outcome === 'accepted') setDeferredPrompt(null);
+      if (choice.outcome === 'accepted') markInstalled();
       return;
     }
     setGuideOpen(true);

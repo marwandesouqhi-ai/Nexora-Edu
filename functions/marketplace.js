@@ -57,13 +57,19 @@ function sanitizeStr(val, maxLen) {
 /**
  * Encrypts plaintext using the exact Nexora-Edu AES-256-GCM wire format:
  *   enc:v1:<Base64(12-byte IV)>:<Base64(Ciphertext + 128-bit GCM Auth Tag)>
+ *
+ * Security (SEC-02): NEVER silently fall back to plaintext when key material is missing or invalid.
  */
 function encryptWorkspaceField(keyMaterialB64, plaintext) {
   const clean = String(plaintext ?? '');
   if (!clean) return '';
-  if (!keyMaterialB64) return clean;
+  if (!keyMaterialB64 || typeof keyMaterialB64 !== 'string') {
+    throw makeError('failed-precondition', 'مفتاح تشفير مساحة المعلم غير متوفر');
+  }
   const key = Buffer.from(keyMaterialB64, 'base64');
-  if (key.length !== 32) return clean;
+  if (key.length !== 32) {
+    throw makeError('failed-precondition', 'مفتاح تشفير مساحة المعلم غير صالح');
+  }
   const iv = crypto.randomBytes(12);
   const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
   const encrypted = Buffer.concat([cipher.update(clean, 'utf8'), cipher.final()]);
@@ -148,101 +154,105 @@ async function submitEnrollmentRequest(db, { FieldValue }, uid, payload = {}, en
   if (studentName.length < 2) throw makeError('invalid-argument', 'اكتب اسمك الكامل');
   if (studentPhone.length < 8) throw makeError('invalid-argument', 'اكتب رقم هاتف صحيح');
 
-  const offeringSnap = await db.collection('public_offerings').doc(offeringId).get();
-  if (!offeringSnap.exists) throw makeError('not-found', 'العرض غير متاح حالياً');
-  const offering = offeringSnap.data();
-
-  if (!offering.teacherPublished || !offering.isOpenForEnrollment) {
-    throw makeError('failed-precondition', 'هذا العرض غير مفتوح للاشتراك حالياً');
-  }
-  const seatsTotal = Number(offering.seatsTotal || 0);
-  const seatsTaken = Number(offering.seatsTaken || 0);
-  if (seatsTotal > 0 && seatsTaken >= seatsTotal) {
-    throw makeError('resource-exhausted', 'اكتمل عدد المقاعد في هذه المجموعة');
-  }
-
-  // Prevent duplicate active request for the same student + offering
   const reqId = deterministicRequestKey(uid, offeringId);
   const existingRef = db.collection('enrollment_requests').doc(reqId);
-  const existingSnap = await existingRef.get();
-  if (existingSnap.exists && ['PENDING', 'AWAITING_PAYMENT', 'APPROVED'].includes(existingSnap.data()?.status)) {
-    throw makeError('already-exists', 'لديك طلب سابق قائم بالفعل على هذه المجموعة');
-  }
-
-  // Spam protection: limit simultaneous pending requests per student
-  const pendingSnap = await db
-    .collection('enrollment_requests')
-    .where('studentUid', '==', uid)
-    .get();
-  const pendingCount = pendingSnap.docs.filter((d) =>
-    ['PENDING', 'AWAITING_PAYMENT'].includes(d.data()?.status)
-  ).length;
-  if (pendingCount >= MAX_PENDING_PER_STUDENT) {
-    throw makeError('resource-exhausted', `لا يمكنك إرسال أكثر من ${MAX_PENDING_PER_STUDENT} طلبات معلقة في نفس الوقت`);
-  }
+  const offeringRef = db.collection('public_offerings').doc(offeringId);
+  const pendingQuery = db.collection('enrollment_requests').where('studentUid', '==', uid);
 
   const settings = await loadMarketplaceSettings(db);
-  const fee = calculateFee(offering.price, settings);
-
-  const chosenProvider =
-    settings.gatewayEnabled && paymentMethod === 'ONLINE_GATEWAY' ? settings.gatewayProvider : 'MANUAL';
-  const intent = await createPaymentIntent({
-    providerName: chosenProvider,
-    requestId: reqId,
-    totalAmount: fee.totalAmount,
-    currency: fee.currency,
-    env,
-  });
-
   const paymentRef = sanitizeStr(payload.paymentRef, 120);
-  const docData = {
-    requestId: reqId,
-    studentUid: uid,
-    studentEmail: sanitizeStr(payload.studentEmail || userData.email, 160),
-    studentName,
-    studentPhone,
-    guardianPhone,
-    gradeLevel: gradeLevel || offering.gradeLevel || '',
-    teacherId: offering.teacherId,
-    teacherName: offering.teacherName || '',
-    offeringId,
-    offeringTitle: offering.title || '',
-    subject: offering.subject || '',
-    linkedGroupName: offering.linkedGroupName || offering.title || 'عام',
-    deliveryMode: offering.deliveryMode || 'OFFLINE',
-    billingCycle: offering.billingCycle || 'MONTHLY',
-    teacherPrice: fee.teacherPrice,
-    platformFee: fee.platformFee,
-    totalAmount: fee.totalAmount,
-    teacherNetAmount: fee.teacherNetAmount,
-    feeMode: fee.feeMode,
-    currency: fee.currency,
-    paymentMethod,
-    paymentRef,
-    paymentProvider: intent.paymentProvider,
-    paymentStatus: intent.paymentStatus,
-    externalPaymentRef: intent.externalRef,
-    commissionStatus: fee.platformFee > 0 ? 'UNPAID' : 'WAIVED',
-    status: intent.paymentStatus === 'AWAITING_GATEWAY' ? 'AWAITING_PAYMENT' : 'PENDING',
-    studentNote,
-    teacherReply: '',
-    handledByUid: null,
-    createdStudentId: null,
-    createdAt: FieldValue.serverTimestamp(),
-    updatedAt: FieldValue.serverTimestamp(),
-  };
 
-  await existingRef.set(docData);
-  return {
-    requestId: reqId,
-    status: docData.status,
-    totalAmount: fee.totalAmount,
-    platformFee: fee.platformFee,
-    teacherPrice: fee.teacherPrice,
-    currency: fee.currency,
-    paymentStatus: intent.paymentStatus,
-    checkoutUrl: intent.checkoutUrl,
-  };
+  // SEC-03: Run duplicate check, pending quota check, seat check, and write atomically in a single transaction.
+  return db.runTransaction(async (tx) => {
+    const [offeringSnap, existingSnap, pendingSnap] = await Promise.all([
+      tx.get(offeringRef),
+      tx.get(existingRef),
+      tx.get(pendingQuery),
+    ]);
+
+    if (!offeringSnap.exists) throw makeError('not-found', 'العرض غير متاح حالياً');
+    const offering = offeringSnap.data();
+
+    if (!offering.teacherPublished || !offering.isOpenForEnrollment) {
+      throw makeError('failed-precondition', 'هذا العرض غير مفتوح للاشتراك حالياً');
+    }
+    const seatsTotal = Number(offering.seatsTotal || 0);
+    const seatsTaken = Number(offering.seatsTaken || 0);
+    if (seatsTotal > 0 && seatsTaken >= seatsTotal) {
+      throw makeError('resource-exhausted', 'اكتمل عدد المقاعد في هذه المجموعة');
+    }
+
+    if (existingSnap.exists && ['PENDING', 'AWAITING_PAYMENT', 'APPROVED'].includes(existingSnap.data()?.status)) {
+      throw makeError('already-exists', 'لديك طلب سابق قائم بالفعل على هذه المجموعة');
+    }
+
+    const pendingCount = pendingSnap.docs.filter((d) =>
+      ['PENDING', 'AWAITING_PAYMENT'].includes(d.data()?.status)
+    ).length;
+    if (pendingCount >= MAX_PENDING_PER_STUDENT) {
+      throw makeError('resource-exhausted', `لا يمكنك إرسال أكثر من ${MAX_PENDING_PER_STUDENT} طلبات معلقة في نفس الوقت`);
+    }
+
+    const fee = calculateFee(offering.price, settings);
+    const chosenProvider =
+      settings.gatewayEnabled && paymentMethod === 'ONLINE_GATEWAY' ? settings.gatewayProvider : 'MANUAL';
+    const intent = await createPaymentIntent({
+      providerName: chosenProvider,
+      requestId: reqId,
+      totalAmount: fee.totalAmount,
+      currency: fee.currency,
+      env,
+    });
+
+    const docData = {
+      requestId: reqId,
+      studentUid: uid,
+      studentEmail: sanitizeStr(payload.studentEmail || userData.email, 160),
+      studentName,
+      studentPhone,
+      guardianPhone,
+      gradeLevel: gradeLevel || offering.gradeLevel || '',
+      teacherId: offering.teacherId,
+      teacherName: offering.teacherName || '',
+      offeringId,
+      offeringTitle: offering.title || '',
+      subject: offering.subject || '',
+      linkedGroupName: offering.linkedGroupName || offering.title || 'عام',
+      deliveryMode: offering.deliveryMode || 'OFFLINE',
+      billingCycle: offering.billingCycle || 'MONTHLY',
+      teacherPrice: fee.teacherPrice,
+      platformFee: fee.platformFee,
+      totalAmount: fee.totalAmount,
+      teacherNetAmount: fee.teacherNetAmount,
+      feeMode: fee.feeMode,
+      currency: fee.currency,
+      paymentMethod,
+      paymentRef,
+      paymentProvider: intent.paymentProvider,
+      paymentStatus: intent.paymentStatus,
+      externalPaymentRef: intent.externalRef,
+      commissionStatus: fee.platformFee > 0 ? 'UNPAID' : 'WAIVED',
+      status: intent.paymentStatus === 'AWAITING_GATEWAY' ? 'AWAITING_PAYMENT' : 'PENDING',
+      studentNote,
+      teacherReply: '',
+      handledByUid: null,
+      createdStudentId: null,
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    };
+
+    tx.set(existingRef, docData);
+    return {
+      requestId: reqId,
+      status: docData.status,
+      totalAmount: fee.totalAmount,
+      platformFee: fee.platformFee,
+      teacherPrice: fee.teacherPrice,
+      currency: fee.currency,
+      paymentStatus: intent.paymentStatus,
+      checkoutUrl: intent.checkoutUrl,
+    };
+  });
 }
 
 /**
@@ -292,9 +302,17 @@ async function approveEnrollmentRequest(db, { FieldValue }, actorUid, requestId,
     throw makeError('permission-denied', 'لا تملك صلاحية قبول هذا الطلب');
   }
 
-  // Load teacher AES-256-GCM key material (or generate none if missing)
-  const keySnap = await db.collection('workspace_keys').doc(peekData.teacherId).get();
-  const keyMaterial = keySnap.exists ? keySnap.data()?.keyMaterial : null;
+  // SEC-02: Load teacher AES-256-GCM key material inside approval; fail closed if invalid,
+  // or refuse cleanly if missing so no phone/note is ever stored as plaintext.
+  const keyRef = db.collection('workspace_keys').doc(peekData.teacherId);
+  const keySnap = await keyRef.get();
+  if (!keySnap.exists) {
+    throw makeError('failed-precondition', 'مفتاح تشفير مساحة المعلم غير مهيأ — افتح لوحة المعلم أولاً ثم أعد المحاولة');
+  }
+  const keyMaterial = keySnap.data()?.keyMaterial;
+  if (!keyMaterial || Buffer.from(keyMaterial, 'base64').length !== 32) {
+    throw makeError('failed-precondition', 'مفتاح تشفير مساحة المعلم غير صالح');
+  }
 
   const monthKey = options.monthKey || currentMonthKey();
   const reply = sanitizeStr(options.teacherReply, 500);
@@ -356,7 +374,7 @@ async function approveEnrollmentRequest(db, { FieldValue }, actorUid, requestId,
       joinCode,
       guardianCode,
       status: 'ACTIVE',
-      encrypted: Boolean(keyMaterial),
+      encrypted: true,
       studentUid: r.studentUid,
       guardianUid: null,
       deliveryMode: r.deliveryMode || 'OFFLINE',

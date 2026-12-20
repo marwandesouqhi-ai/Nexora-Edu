@@ -150,7 +150,7 @@ const W = 1000;
 const H = 820;
 const NW = 190;
 const NH = 66;
-const Z: Record<Kind, number> = { trigger: 26, auto: 64, external: 40, sink: 26 };
+const Z: Record<Kind, number> = { trigger: 26, auto: 64, external: 44, sink: 48 };
 const byId = new Map(NODES.map((n) => [n.id, n]));
 const INTERVALS = [1, 6, 12, 24, 72, 168];
 const isAuto = (id: string): id is AutoId => id in AUTOS;
@@ -274,8 +274,8 @@ export function AutomationsPage({ notify, isDark }: PageProps) {
   };
 
   const sel = byId.get(selected);
-  const accentHex = isDark ? '#FB923C' : '#EA580C';
-  const roseHex = isDark ? '#FB7185' : '#E11D48';
+  const accentHex = isDark ? '#3B82F6' : '#1D4ED8';
+  const roseHex = isDark ? '#FBBF24' : '#D97706';
   const warmHex = isDark ? '#FDBA74' : '#F97316';
   const mutedHex = isDark ? '#71717A' : '#A1A1AA';
   const stroke = { on: accentHex, off: isDark ? 'rgba(255,255,255,0.16)' : 'rgba(24,24,27,0.14)', bad: '#F43F5E' };
@@ -525,8 +525,8 @@ export function AutomationsPage({ notify, isDark }: PageProps) {
         );
       })}
       {Object.entries(EXTERNAL).map(([id, ext]) => (
-        <button key={id} type="button" onClick={() => setSelected(id)} className={`${cardCls} p-3 text-start flex items-center gap-3 cursor-pointer ${selected === id ? 'ring-2 ring-[#FB7185]' : ''}`}>
-          <ext.icon className="w-5 h-5 text-[#FB7185]" />
+        <button key={id} type="button" onClick={() => setSelected(id)} className={`${cardCls} p-3 text-start flex items-center gap-3 cursor-pointer ${selected === id ? 'ring-2 ring-[#FBBF24]' : ''}`}>
+          <ext.icon className="w-5 h-5 text-[#FBBF24]" />
           <span className="flex-1 min-w-0">
             <span className="block text-sm font-extrabold">{ext.label}</span>
             <span className="block text-[11px] opacity-70">على GitHub</span>

@@ -22,7 +22,7 @@ export default function CollectionPie({
           outerRadius={68}
           dataKey="value"
         >
-          <Cell fill={isDark ? '#FB923C' : '#EA580C'} />
+          <Cell fill={isDark ? '#3B82F6' : '#1D4ED8'} />
           <Cell fill={isDark ? 'rgba(244, 63, 94, 0.28)' : '#FFE4E6'} />
         </Pie>
         <Tooltip

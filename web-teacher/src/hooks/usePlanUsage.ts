@@ -108,6 +108,7 @@ export function usePlanUsage(
 
   return {
     usage: queryResult.data ?? null,
+    isLoading: queryResult.isLoading,
     fresh,
     invalidate: () => qc.invalidateQueries({ queryKey: [KEY] }),
   };

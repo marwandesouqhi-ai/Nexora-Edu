@@ -9,6 +9,7 @@ interface BeforeInstallPromptEvent extends Event {
 }
 
 const INSTALL_DISMISS_KEY = 'nexora_pwa_install_dismissed';
+const INSTALLED_KEY = 'nexora_pwa_installed';
 const NOTIFY_DISMISS_KEY = 'nexora_pwa_notify_dismissed';
 
 function isStandaloneMode(): boolean {
@@ -48,11 +49,34 @@ export function InstallAndNotifyBanner({
 
   const [installDismissed, setInstallDismissed] = useState<boolean>(() => {
     try {
-      return localStorage.getItem(INSTALL_DISMISS_KEY) === '1';
+      return (
+        localStorage.getItem(INSTALL_DISMISS_KEY) === '1' ||
+        localStorage.getItem(INSTALLED_KEY) === '1'
+      );
     } catch {
       return false;
     }
   });
+  const [alreadyInstalled, setAlreadyInstalled] = useState<boolean>(() => {
+    if (isStandaloneMode()) return true;
+    try {
+      return localStorage.getItem(INSTALLED_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  const markInstalled = () => {
+    setAlreadyInstalled(true);
+    setInstallDismissed(true);
+    setDeferredPrompt(null);
+    try {
+      localStorage.setItem(INSTALLED_KEY, '1');
+      localStorage.setItem(INSTALL_DISMISS_KEY, '1');
+    } catch {
+      /* ignore */
+    }
+  };
 
   const [notifyDismissed, setNotifyDismissed] = useState<boolean>(() => {
     try {
@@ -72,13 +96,27 @@ export function InstallAndNotifyBanner({
   useEffect(() => {
     const onBeforeInstall = (e: Event) => {
       e.preventDefault();
+      if (alreadyInstalled) return;
       setDeferredPrompt(e as BeforeInstallPromptEvent);
     };
-    const onInstalled = () => setDeferredPrompt(null);
+    const onInstalled = () => markInstalled();
     const onSwUpdate = (e: Event) => {
       const reg = (e as CustomEvent<ServiceWorkerRegistration>).detail;
       setWaitingReg(reg);
     };
+
+    // Detect already-installed PWA when supported (Chrome/Edge)
+    const navWithApps = navigator as Navigator & {
+      getInstalledRelatedApps?: () => Promise<Array<{ platform?: string }>>;
+    };
+    if (typeof navWithApps.getInstalledRelatedApps === 'function') {
+      navWithApps
+        .getInstalledRelatedApps()
+        .then((apps) => {
+          if (Array.isArray(apps) && apps.length > 0) markInstalled();
+        })
+        .catch(() => undefined);
+    }
 
     window.addEventListener('beforeinstallprompt', onBeforeInstall);
     window.addEventListener('appinstalled', onInstalled);
@@ -88,11 +126,12 @@ export function InstallAndNotifyBanner({
       window.removeEventListener('appinstalled', onInstalled);
       window.removeEventListener('nexora-sw-update', onSwUpdate);
     };
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [alreadyInstalled]);
 
   const standalone = isStandaloneMode();
   const ios = isIosSafari();
-  const showInstallCard = !standalone && !installDismissed && (Boolean(deferredPrompt) || ios || true);
+  const showInstallCard = !standalone && !alreadyInstalled && !installDismissed && (Boolean(deferredPrompt) || ios);
   const PUSH_READY = Boolean(pushContext) && hasVapidKey();
 
   useEffect(() => {
@@ -129,7 +168,7 @@ export function InstallAndNotifyBanner({
     if (deferredPrompt) {
       await deferredPrompt.prompt();
       const choice = await deferredPrompt.userChoice;
-      if (choice.outcome === 'accepted') setDeferredPrompt(null);
+      if (choice.outcome === 'accepted') markInstalled();
       return;
     }
     setGuideOpen(true);
@@ -180,7 +219,7 @@ export function InstallAndNotifyBanner({
       {waitingReg ? (
         <div
           dir="rtl"
-          className="no-print fixed bottom-20 md:bottom-5 right-5 z-[75] px-4 py-3 rounded-2xl glass-strong text-[var(--text-main)] border border-[var(--accent-border)] shadow-2xl flex items-center gap-3"
+          className="no-print fixed bottom-20 md:bottom-5 left-5 z-[120] px-4 py-3 rounded-2xl glass-strong text-[var(--text-main)] border border-[var(--accent-border)] shadow-2xl flex items-center gap-3"
         >
           <RefreshCw className="w-4 h-4 text-[var(--accent)] shrink-0" />
           <span className="text-xs font-bold">يتوفر تحديث جديد للمنصة</span>

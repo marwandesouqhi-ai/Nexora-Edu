@@ -62,3 +62,91 @@ test('payment provider falls back cleanly to MANUAL when gateway credentials are
   assert.equal(verify.valid, false);
   assert.equal(verify.reason, 'GATEWAY_NOT_CONFIGURED');
 });
+
+test('SEC-02: encryptWorkspaceField rejects missing or invalid key instead of returning plaintext', () => {
+  assert.throws(() => MKT.encryptWorkspaceField('', '01012345678'), (err) => err.code === 'failed-precondition');
+  assert.throws(() => MKT.encryptWorkspaceField(null, '01012345678'), (err) => err.code === 'failed-precondition');
+  const shortKey = Buffer.alloc(16).toString('base64');
+  assert.throws(() => MKT.encryptWorkspaceField(shortKey, '01012345678'), (err) => err.code === 'failed-precondition');
+  // Empty plaintext stays empty (no unnecessary error)
+  assert.equal(MKT.encryptWorkspaceField('', ''), '');
+});
+
+test('SEC-02: approveEnrollmentRequest fails closed if workspace key is missing', async () => {
+  const docs = new Map([
+    [
+      'enrollment_requests/req_1',
+      {
+        teacherId: 't1',
+        studentUid: 's1',
+        offeringId: 'off_1',
+        status: 'PENDING',
+        studentPhone: '01012345678',
+      },
+    ],
+  ]);
+  const makeSnap = (path) => ({
+    exists: docs.has(path),
+    data: () => docs.get(path),
+  });
+  const fakeDb = {
+    collection: (col) => ({
+      doc: (id) => ({
+        get: async () => makeSnap(`${col}/${id}`),
+      }),
+    }),
+  };
+  const fakeFv = { serverTimestamp: () => 'TS', increment: (n) => n };
+  await assert.rejects(
+    () => MKT.approveEnrollmentRequest(fakeDb, { FieldValue: fakeFv }, 't1', 'req_1'),
+    (err) => err.code === 'failed-precondition'
+  );
+});
+
+test('SEC-03: submitEnrollmentRequest enforces duplicate and pending quota inside a transaction', async () => {
+  let txUsed = false;
+  const pendingDocs = Array.from({ length: MKT.MAX_PENDING_PER_STUDENT }, (_, i) => ({
+    data: () => ({ status: 'PENDING', studentUid: 's1', offeringId: `other_${i}` }),
+  }));
+  const fakeDb = {
+    collection: (col) => ({
+      doc: (id) => ({ path: `${col}/${id}`, get: async () => {
+        if (col === 'users') return { exists: true, data: () => ({ displayName: 'طالب تجريبي', phone: '01012345678' }) };
+        if (col === 'platform_settings') return { exists: true, data: () => ({ platformFeePerStudent: 15, feeMode: 'ADD_TO_PRICE', currency: 'EGP' }) };
+        return { exists: false, data: () => null };
+      }}),
+      where: () => ({ query: true, col }),
+    }),
+    runTransaction: async (fn) => {
+      txUsed = true;
+      const tx = {
+        get: async (ref) => {
+          if (ref.query) return { docs: pendingDocs };
+          if (ref.path === 'public_offerings/off_1') {
+            return {
+              exists: true,
+              data: () => ({
+                teacherId: 't1',
+                teacherName: 'أ. اختبار',
+                teacherPublished: true,
+                isOpenForEnrollment: true,
+                seatsTotal: 10,
+                seatsTaken: 2,
+                price: 200,
+              }),
+            };
+          }
+          return { exists: false, data: () => null };
+        },
+        set: () => { throw new Error('Should not write when quota exceeded'); },
+      };
+      return fn(tx);
+    },
+  };
+  const fakeFv = { serverTimestamp: () => 'TS' };
+  await assert.rejects(
+    () => MKT.submitEnrollmentRequest(fakeDb, { FieldValue: fakeFv }, 's1', { offeringId: 'off_1', paymentMethod: 'CASH_AT_CENTER' }),
+    (err) => err.code === 'resource-exhausted'
+  );
+  assert.equal(txUsed, true);
+});

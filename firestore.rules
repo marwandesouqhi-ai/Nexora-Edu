@@ -2186,18 +2186,42 @@ service cloud.firestore {
     }
 
     // --- 23. WEB-FIRST MARKETPLACE: PUBLIC TEACHERS, OFFERINGS & ENROLLMENT REQUESTS ---
+    function isTeacherAccount(uid) {
+      let u = /databases/$(database)/documents/users/$(uid);
+      return exists(u) && get(u).data.accountMode == 'TEACHER';
+    }
+
     match /public_teachers/{teacherId} {
       function isValidPublicTeacher(data) {
-        return data.teacherId is string && isValidId(data.teacherId) &&
+        return data.keys().hasOnly([
+                 'teacherId', 'displayName', 'bio', 'subjects', 'gradeLevels',
+                 'serviceModes', 'governorate', 'city', 'area', 'centerName',
+                 'addressHint', 'onlinePlatform', 'sampleVideoUrl',
+                 'minMonthlyFee', 'currency', 'listingStatus', 'verified',
+                 'featured', 'totalActiveOfferings', 'reviewNote',
+                 'createdAt', 'updatedAt'
+               ]) &&
+               data.teacherId is string && isValidId(data.teacherId) &&
                data.listingStatus in ['DRAFT', 'PENDING_REVIEW', 'PUBLISHED', 'HIDDEN', 'REJECTED'] &&
                (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 120)) &&
                (!('bio' in data) || (data.bio is string && data.bio.size() <= 1000)) &&
                (!('subjects' in data) || (data.subjects is list && data.subjects.size() <= 20)) &&
                (!('gradeLevels' in data) || (data.gradeLevels is list && data.gradeLevels.size() <= 20)) &&
                (!('serviceModes' in data) || (data.serviceModes is list && data.serviceModes.size() <= 3)) &&
+               (!('governorate' in data) || (data.governorate is string && data.governorate.size() <= 60)) &&
+               (!('city' in data) || (data.city is string && data.city.size() <= 60)) &&
+               (!('area' in data) || (data.area is string && data.area.size() <= 80)) &&
+               (!('centerName' in data) || (data.centerName is string && data.centerName.size() <= 120)) &&
+               (!('addressHint' in data) || (data.addressHint is string && data.addressHint.size() <= 200)) &&
+               (!('onlinePlatform' in data) || (data.onlinePlatform is string && data.onlinePlatform.size() <= 120)) &&
+               (!('sampleVideoUrl' in data) || (data.sampleVideoUrl is string && data.sampleVideoUrl.size() <= 300)) &&
+               (!('minMonthlyFee' in data) || (data.minMonthlyFee is number && data.minMonthlyFee >= 0 && data.minMonthlyFee <= 100000)) &&
+               (!('currency' in data) || (data.currency is string && data.currency.size() <= 12)) &&
                (!('verified' in data) || data.verified is bool) &&
                (!('featured' in data) || data.featured is bool) &&
+               (!('totalActiveOfferings' in data) || (data.totalActiveOfferings is int && data.totalActiveOfferings >= 0 && data.totalActiveOfferings <= 1000)) &&
                (!('reviewNote' in data) || data.reviewNote == null || (data.reviewNote is string && data.reviewNote.size() <= 500)) &&
+               (!('createdAt' in data) || isValidTimestamp(data.createdAt)) &&
                (!('updatedAt' in data) || isValidTimestamp(data.updatedAt));
       }
 
@@ -2209,6 +2233,7 @@ service cloud.firestore {
 
       allow create: if isSignedIn() &&
                        isValidId(teacherId) &&
+                       isTeacherAccount(request.auth.uid) &&
                        request.auth.uid == teacherId &&
                        incoming().teacherId == request.auth.uid &&
                        incoming().listingStatus in ['DRAFT', 'PENDING_REVIEW', 'HIDDEN'] &&
@@ -2224,6 +2249,13 @@ service cloud.firestore {
                         (request.auth.uid == teacherId &&
                          incoming().teacherId == existing().teacherId &&
                          !incoming().diff(existing()).affectedKeys().hasAny(['teacherId', 'verified', 'featured', 'reviewNote']) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'displayName', 'bio', 'subjects', 'gradeLevels',
+                           'serviceModes', 'governorate', 'city', 'area',
+                           'centerName', 'addressHint', 'onlinePlatform',
+                           'sampleVideoUrl', 'minMonthlyFee', 'currency',
+                           'listingStatus', 'updatedAt'
+                         ]) &&
                          (incoming().listingStatus in ['DRAFT', 'PENDING_REVIEW', 'HIDDEN'] ||
                           incoming().listingStatus == existing().listingStatus)));
 
@@ -2237,13 +2269,33 @@ service cloud.firestore {
       }
 
       function isValidPublicOffering(data) {
-        return data.teacherId is string && isValidId(data.teacherId) &&
+        return data.keys().hasOnly([
+                 'teacherId', 'teacherName', 'teacherPublished', 'subject',
+                 'gradeLevel', 'title', 'description', 'deliveryMode',
+                 'billingCycle', 'price', 'currency', 'seatsTotal',
+                 'seatsTaken', 'isOpenForEnrollment', 'scheduleSummary',
+                 'locationLabel', 'linkedGroupName', 'requiresPaymentProof',
+                 'createdAt', 'updatedAt'
+               ]) &&
+               data.teacherId is string && isValidId(data.teacherId) &&
+               (!('teacherName' in data) || (data.teacherName is string && data.teacherName.size() <= 120)) &&
+               (!('subject' in data) || (data.subject is string && data.subject.size() <= 80)) &&
+               (!('gradeLevel' in data) || (data.gradeLevel is string && data.gradeLevel.size() <= 80)) &&
+               (!('title' in data) || (data.title is string && data.title.size() <= 120)) &&
+               (!('description' in data) || (data.description is string && data.description.size() <= 500)) &&
                data.price is number && data.price >= 0 && data.price <= 100000 &&
+               (!('currency' in data) || (data.currency is string && data.currency.size() <= 12)) &&
+               (!('seatsTotal' in data) || (data.seatsTotal is int && data.seatsTotal >= 0 && data.seatsTotal <= 10000)) &&
                data.deliveryMode in ['ONLINE', 'OFFLINE', 'HYBRID'] &&
                data.billingCycle in ['MONTHLY', 'TERM', 'PER_SESSION', 'COURSE'] &&
                (!('isOpenForEnrollment' in data) || data.isOpenForEnrollment is bool) &&
                (!('teacherPublished' in data) || data.teacherPublished is bool) &&
                (!('seatsTaken' in data) || (data.seatsTaken is int && data.seatsTaken >= 0 && data.seatsTaken <= 10000)) &&
+               (!('scheduleSummary' in data) || (data.scheduleSummary is string && data.scheduleSummary.size() <= 200)) &&
+               (!('locationLabel' in data) || (data.locationLabel is string && data.locationLabel.size() <= 160)) &&
+               (!('linkedGroupName' in data) || (data.linkedGroupName is string && data.linkedGroupName.size() <= 120)) &&
+               (!('requiresPaymentProof' in data) || data.requiresPaymentProof is bool) &&
+               (!('createdAt' in data) || isValidTimestamp(data.createdAt)) &&
                (!('updatedAt' in data) || isValidTimestamp(data.updatedAt));
       }
 
@@ -2255,6 +2307,7 @@ service cloud.firestore {
 
       allow create: if isSignedIn() &&
                        isValidId(offeringId) &&
+                       isTeacherAccount(request.auth.uid) &&
                        incoming().teacherId == request.auth.uid &&
                        incoming().get('seatsTaken', 0) == 0 &&
                        isValidPublicOffering(incoming()) &&
@@ -2267,8 +2320,15 @@ service cloud.firestore {
                          incoming().teacherId == existing().teacherId &&
                          incoming().get('seatsTaken', 0) == existing().get('seatsTaken', 0) &&
                          !incoming().diff(existing()).affectedKeys().hasAny(['teacherId', 'seatsTaken']) &&
-                         (incoming().get('teacherPublished', false) == existing().get('teacherPublished', false) ||
-                          incoming().get('teacherPublished', false) == isTeacherPublished(existing().teacherId))) ||
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'teacherName', 'teacherPublished', 'subject',
+                           'gradeLevel', 'title', 'description', 'deliveryMode',
+                           'billingCycle', 'price', 'currency', 'seatsTotal',
+                           'isOpenForEnrollment', 'scheduleSummary',
+                           'locationLabel', 'linkedGroupName',
+                           'requiresPaymentProof', 'updatedAt'
+                         ]) &&
+                         incoming().get('teacherPublished', false) == isTeacherPublished(existing().teacherId)) ||
                         (isOwnerOrPerm('canManageTeachers') &&
                          incoming().diff(existing()).affectedKeys().hasOnly(['teacherPublished', 'isOpenForEnrollment', 'updatedAt'])));
 

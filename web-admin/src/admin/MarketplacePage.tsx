@@ -85,6 +85,8 @@ export function MarketplacePage({ notify }: PageProps) {
   const [teachers, setTeachers] = useState<TeacherListingRow[]>([]);
   const [enrollments, setEnrollments] = useState<EnrollmentRow[]>([]);
   const [settings, setSettings] = useState<MarketplaceSettingsDoc>(DEFAULT_SETTINGS);
+  const [rejectTarget, setRejectTarget] = useState<TeacherListingRow | null>(null);
+  const [rejectNote, setRejectNote] = useState('يرجى استكمال النبذة وأسعار المجموعات');
 
   async function loadAll() {
     setLoading(true);
@@ -299,8 +301,8 @@ export function MarketplacePage({ notify }: PageProps) {
                     type="button"
                     disabled={busy}
                     onClick={() => {
-                      const note = window.prompt('سبب الرفض / التعديل المطلوب:', 'يرجى استكمال النبذة وأسعار المجموعات');
-                      if (note !== null) void updateTeacherListing(t, { listingStatus: 'REJECTED', reviewNote: note });
+                      setRejectNote('يرجى استكمال النبذة وأسعار المجموعات');
+                      setRejectTarget(t);
                     }}
                     className="inline-flex items-center gap-1 rounded-xl bg-red-50 dark:bg-red-500/15 text-red-700 dark:text-red-300 px-3 py-1.5 font-bold disabled:opacity-60"
                   >
@@ -508,6 +510,55 @@ export function MarketplacePage({ notify }: PageProps) {
             </button>
           </div>
         </form>
+      ) : null}
+
+      {rejectTarget ? (
+        <div
+          dir="rtl"
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setRejectTarget(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] shadow-2xl p-5 space-y-4 text-xs"
+          >
+            <h3 className="text-base font-black text-slate-900 dark:text-white">
+              رفض نشر المدرس: {rejectTarget.displayName}
+            </h3>
+            <div>
+              <label className="font-bold block mb-1 text-slate-700 dark:text-slate-300">
+                سبب الرفض / التعديل المطلوب
+              </label>
+              <textarea
+                rows={3}
+                value={rejectNote}
+                onChange={(e) => setRejectNote(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] text-slate-900 dark:text-slate-100 px-3 py-2 outline-none focus:border-[#1D4ED8]"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-[#1F2937]">
+              <button
+                type="button"
+                onClick={() => setRejectTarget(null)}
+                className="rounded-xl border border-slate-300 dark:border-[#1F2937] px-4 py-2 font-bold"
+              >
+                إلغاء
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  const target = rejectTarget;
+                  setRejectTarget(null);
+                  void updateTeacherListing(target, { listingStatus: 'REJECTED', reviewNote: rejectNote });
+                }}
+                className="rounded-xl bg-red-600 hover:bg-red-700 text-white px-4 py-2 font-bold disabled:opacity-60"
+              >
+                تأكيد الرفض
+              </button>
+            </div>
+          </div>
+        </div>
       ) : null}
     </div>
   );
