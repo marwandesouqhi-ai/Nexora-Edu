@@ -135,6 +135,38 @@ export function ForTeachersPage() {
           </article>
         </section>
 
+        {/* Simple 3-Step Live & Security Guide for Teachers */}
+        <section className="rounded-3xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-6 sm:p-8 space-y-5">
+          <div className="space-y-1">
+            <h2 className="text-xl font-black text-slate-900 dark:text-white">
+              إزاي تشغّل وتأمّن حصتك الأونلاين في 3 خطوات بسيطة؟
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+              بدون أي خبرة تقنية — كل طالب بيشوف حصتك جوه المنصة بعلامة مائية باسمه وكوده
+            </p>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs sm:text-sm">
+            <div className="rounded-2xl bg-[#F8FAFC] dark:bg-[#0A0F1C] border border-slate-200 dark:border-[#1F2937] p-4 space-y-1.5">
+              <div className="font-black text-[#1D4ED8] dark:text-[#60A5FA]">1. أضف الحصة بضغطة واحدة</div>
+              <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
+                للمجموعات الصغيرة (حتى 30 طالب): اضغط <strong>«+ إنشاء غرفة بث مجانية فورية (Jitsi)»</strong>. للأعداد الكبيرة أو المسجل: الصق رابط <strong>YouTube (غير مدرج / Unlisted)</strong>.
+              </p>
+            </div>
+            <div className="rounded-2xl bg-[#F8FAFC] dark:bg-[#0A0F1C] border border-slate-200 dark:border-[#1F2937] p-4 space-y-1.5">
+              <div className="font-black text-[#D97706] dark:text-[#FBBF24]">2. امنع دخول الغرباء</div>
+              <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
+                لو استخدمت <strong>Jitsi</strong>: افتح زر الأمان جوه الغرفة وفعّل <strong>Lobby</strong> (أو كلمة مرور) علشان مايدخلش غير طلاب مجموعتك اللي توافق عليهم.
+              </p>
+            </div>
+            <div className="rounded-2xl bg-[#F8FAFC] dark:bg-[#0A0F1C] border border-slate-200 dark:border-[#1F2937] p-4 space-y-1.5">
+              <div className="font-black text-emerald-600 dark:text-emerald-400">3. المنصة بتعمل الباقي</div>
+              <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
+                تبعت إشعار البث للمشتركين فقط، تمنع غير المشتركين من الدخول، تسجّل الحضور تلقائياً، وتحط <strong>علامة مائية</strong> باسم وكود كل طالب على الفيديو.
+              </p>
+            </div>
+          </div>
+        </section>
+
         {/* Bottom Trust Strip */}
         <section className="rounded-3xl bg-gradient-to-l from-[#0F172A] to-[#1E3A8A] text-white p-8 flex flex-col md:flex-row items-center justify-between gap-6">
           <div className="space-y-2 text-center md:text-right">
