@@ -112,19 +112,19 @@ async function readPaymentSettings(db) {
 async function readPlatformFeeForSubscription(db, subscriptionAmount) {
   try {
     const snap = await db.collection('platform_settings').doc('marketplace').get();
-    if (!snap.exists) return 0;
+    if (!snap.exists) return round2(Math.min(subscriptionAmount, 15));
     const d = snap.data() || {};
-    const flat = Number(d.feeAmount || 0);
+    const flat = Number(d.feeAmount ?? d.platformFeePerStudent ?? 15);
     const pct = Number(d.feePercent || 0);
     if (d.feeType === 'PERCENT' && Number.isFinite(pct) && pct > 0) {
       return round2(Math.min(subscriptionAmount, (subscriptionAmount * Math.min(pct, 50)) / 100));
     }
-    if (Number.isFinite(flat) && flat > 0) {
+    if (Number.isFinite(flat) && flat >= 0) {
       return round2(Math.min(subscriptionAmount, flat));
     }
-    return 0;
+    return round2(Math.min(subscriptionAmount, 15));
   } catch {
-    return 0;
+    return round2(Math.min(subscriptionAmount, 15));
   }
 }
 
@@ -462,14 +462,17 @@ async function processHostedPaymentWebhook(
       paidAt: toTs(paidAtDate),
     });
 
-    // 4. Credit teacher walletBalance atomically.
-    if (enr.teacherId && teacherNetAmount > 0) {
+    // 4. Credit teacher atomic wallet counters (single-read KPI cards on Teacher Wallet UI).
+    if (enr.teacherId && subscriptionAmount > 0) {
       const walletRef = db.collection('teacher_wallets').doc(String(enr.teacherId));
       tx.set(
         walletRef,
         {
           teacherId: String(enr.teacherId),
+          grossRevenue: FieldValue.increment(subscriptionAmount),
+          totalPlatformFee: FieldValue.increment(platformFee),
           walletBalance: FieldValue.increment(teacherNetAmount),
+          paidStudentsCount: FieldValue.increment(1),
           updatedAt: FieldValue.serverTimestamp(),
         },
         { merge: true }

@@ -9,6 +9,7 @@ export type AdminPage =
   | 'requests'
   | 'marketplace'
   | 'transactions'
+  | 'payouts'
   | 'students'
   | 'ads'
   | 'broadcasts'

@@ -5,6 +5,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  limit,
   orderBy,
   query,
   serverTimestamp,
@@ -33,7 +34,7 @@ export async function fetchMarketplaceSettings(): Promise<MarketplaceSettings> {
 }
 
 export async function fetchPublishedTeachers(): Promise<PublicTeacher[]> {
-  const q = query(collection(db, 'public_teachers'), where('listingStatus', '==', 'PUBLISHED'));
+  const q = query(collection(db, 'public_teachers'), where('listingStatus', '==', 'PUBLISHED'), limit(100));
   const snap = await getDocs(q);
   return snap.docs.map((d) => ({ teacherId: d.id, ...(d.data() as Omit<PublicTeacher, 'teacherId'>) }));
 }
@@ -107,9 +108,10 @@ export async function fetchTeacherOfferings(teacherId: string, onlyOpenPublic = 
         collection(db, 'public_offerings'),
         where('teacherId', '==', teacherId),
         where('teacherPublished', '==', true),
-        where('isOpenForEnrollment', '==', true)
+        where('isOpenForEnrollment', '==', true),
+        limit(50)
       )
-    : query(collection(db, 'public_offerings'), where('teacherId', '==', teacherId));
+    : query(collection(db, 'public_offerings'), where('teacherId', '==', teacherId), limit(50));
   const snap = await getDocs(q);
   return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PublicOffering, 'id'>) }));
 }
@@ -171,7 +173,8 @@ export async function fetchTeacherEnrollmentRequests(teacherId: string): Promise
   const q = query(
     collection(db, 'enrollment_requests'),
     where('teacherId', '==', teacherId),
-    orderBy('createdAt', 'desc')
+    orderBy('createdAt', 'desc'),
+    limit(50)
   );
   const snap = await getDocs(q);
   return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<EnrollmentRequest, 'id'>) }));
@@ -181,7 +184,8 @@ export async function fetchMyEnrollmentRequests(studentUid: string): Promise<Enr
   const q = query(
     collection(db, 'enrollment_requests'),
     where('studentUid', '==', studentUid),
-    orderBy('createdAt', 'desc')
+    orderBy('createdAt', 'desc'),
+    limit(30)
   );
   const snap = await getDocs(q);
   return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<EnrollmentRequest, 'id'>) }));
@@ -277,7 +281,7 @@ export async function saveStudentProfile(
 }
 
 export async function fetchTeacherPayouts(teacherId: string): Promise<PayoutRequest[]> {
-  const q = query(collection(db, 'payout_requests'), where('teacherId', '==', teacherId));
+  const q = query(collection(db, 'payout_requests'), where('teacherId', '==', teacherId), limit(30));
   const snap = await getDocs(q);
   return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PayoutRequest, 'id'>) }));
 }

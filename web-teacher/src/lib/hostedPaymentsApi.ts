@@ -1,4 +1,4 @@
-import { collection, getDocs, orderBy, query, where, type Timestamp } from 'firebase/firestore';
+import { collection, getDocs, limit, orderBy, query, where, type Timestamp } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { db, functions } from './firebase';
 
@@ -81,7 +81,7 @@ export function formatDateAr(v: unknown): string {
 }
 
 export async function fetchStudentEnrollments(studentId: string): Promise<MonthlyEnrollment[]> {
-  const q = query(collection(db, 'enrollments'), where('studentId', '==', studentId));
+  const q = query(collection(db, 'enrollments'), where('studentId', '==', studentId), limit(25));
   const snap = await getDocs(q);
   return snap.docs
     .map((d) => ({ id: d.id, ...(d.data() as Omit<MonthlyEnrollment, 'id'>) }))
@@ -93,14 +93,15 @@ export async function fetchTeacherPaidEnrollments(teacherId: string): Promise<Mo
     collection(db, 'enrollments'),
     where('teacherId', '==', teacherId),
     where('status', '==', 'paid'),
-    orderBy('paidAt', 'desc')
+    orderBy('paidAt', 'desc'),
+    limit(50)
   );
   try {
     const snap = await getDocs(q);
     return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<MonthlyEnrollment, 'id'>) }));
   } catch {
-    // Fallback without composite index requirement (filters client-side after single where).
-    const qFallback = query(collection(db, 'enrollments'), where('teacherId', '==', teacherId));
+    // Fallback without composite index requirement (bounded by limit(100)).
+    const qFallback = query(collection(db, 'enrollments'), where('teacherId', '==', teacherId), limit(100));
     const snap = await getDocs(qFallback);
     return snap.docs
       .map((d) => ({ id: d.id, ...(d.data() as Omit<MonthlyEnrollment, 'id'>) }))

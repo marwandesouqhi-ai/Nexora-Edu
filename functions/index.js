@@ -858,3 +858,34 @@ exports.checkExpiredSubscriptions = onSchedule(
     console.log('checkExpiredSubscriptions', JSON.stringify(res));
   }
 );
+
+// ---- Teacher Wallet & Admin Payout Settlement (15 EGP flat platform fee per paid student) ----
+const WALLET = require('./payments/wallet');
+
+/** Teacher requests payout of their available walletBalance (atomic transaction). */
+exports.requestWalletPayout = onCall(
+  { region: REGION, timeoutSeconds: 30, cors: MARKETPLACE_ORIGINS },
+  async (request) => {
+    const uid = request.auth?.uid;
+    if (!uid) throw new HttpsError('unauthenticated', 'سجّل الدخول أولاً');
+    try {
+      return await WALLET.requestWalletPayout(db, { FieldValue }, uid, request.data || {});
+    } catch (e) {
+      throw mapMktError(e);
+    }
+  }
+);
+
+/** Owner / billing admin confirms transfer and settles a teacher payout atomically. */
+exports.settleTeacherPayout = onCall(
+  { region: REGION, timeoutSeconds: 60, cors: ALLOWED_ADMIN_ORIGINS },
+  async (request) => {
+    const uid = request.auth?.uid;
+    if (!uid) throw new HttpsError('unauthenticated', 'سجّل الدخول أولاً');
+    try {
+      return await WALLET.settleTeacherPayout(db, { FieldValue }, uid, request.data || {});
+    } catch (e) {
+      throw mapMktError(e);
+    }
+  }
+);

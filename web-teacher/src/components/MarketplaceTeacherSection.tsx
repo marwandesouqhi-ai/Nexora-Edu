@@ -4,6 +4,7 @@ import QRCode from 'qrcode';
 import { openWhatsApp } from '../lib/utils';
 import { buildDirectionsUrl, parseLatLngFromMapsUrl, roundCoord } from '../lib/geo';
 import { TeacherPaymentsSection } from './TeacherPaymentsSection';
+import { TeacherWalletSection } from './TeacherWalletSection';
 import {
   approveEnrollmentRequestApi,
   deletePublicOffering,
@@ -51,7 +52,7 @@ export function MarketplaceTeacherSection({
   defaultSubject = '',
   isAssistant,
 }: MarketplaceTeacherSectionProps) {
-  const [subTab, setSubTab] = useState<'requests' | 'offerings' | 'earnings' | 'online_payments' | 'profile'>('requests');
+  const [subTab, setSubTab] = useState<'requests' | 'offerings' | 'earnings' | 'online_payments' | 'wallet' | 'profile'>('requests');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<{ ok: boolean; text: string } | null>(null);
@@ -473,6 +474,17 @@ export function MarketplaceTeacherSection({
               }`}
             >
               المدفوعات والمشتركين
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubTab('wallet')}
+              className={`rounded-xl px-4 py-2 text-xs font-bold transition ${
+                subTab === 'wallet'
+                  ? 'bg-[#1D4ED8] text-white'
+                  : 'bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937]'
+              }`}
+            >
+              الماليات والمحفظة
             </button>
             <button
               type="button"
@@ -960,6 +972,10 @@ export function MarketplaceTeacherSection({
 
       {subTab === 'online_payments' && !isAssistant ? (
         <TeacherPaymentsSection teacherId={teacherId} />
+      ) : null}
+
+      {subTab === 'wallet' && !isAssistant ? (
+        <TeacherWalletSection teacherId={teacherId} />
       ) : null}
 
       {subTab === 'profile' && !isAssistant ? (

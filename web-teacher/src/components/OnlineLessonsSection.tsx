@@ -5,6 +5,7 @@ import {
   deleteDoc,
   doc,
   getDocs,
+  limit,
   query,
   serverTimestamp,
   Timestamp,
@@ -117,7 +118,7 @@ export function OnlineLessonsSection({
   async function loadLessons() {
     setLoading(true);
     try {
-      const q = query(collection(db, 'online_lessons'), where('teacherId', '==', teacherId));
+      const q = query(collection(db, 'online_lessons'), where('teacherId', '==', teacherId), limit(50));
       const snap = await getDocs(q);
       const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<LessonDoc, 'id'>) }));
       list.sort((a, b) => (b.startsAt?.toMillis?.() || 0) - (a.startsAt?.toMillis?.() || 0));
@@ -268,7 +269,7 @@ export function OnlineLessonsSection({
     setLogs([]);
     setLogsLoading(true);
     try {
-      const q = query(collection(db, 'lesson_attendance_logs'), where('lessonId', '==', l.id));
+      const q = query(collection(db, 'lesson_attendance_logs'), where('lessonId', '==', l.id), limit(200));
       const snap = await getDocs(q);
       setLogs(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AttendanceLog, 'id'>) })));
     } finally {

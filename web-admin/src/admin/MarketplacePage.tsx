@@ -4,6 +4,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  limit,
   orderBy,
   query,
   serverTimestamp,
@@ -114,11 +115,11 @@ export function MarketplacePage({ notify }: PageProps) {
     setLoading(true);
     try {
       const [tSnap, eSnap, pSnap, sSnap] = await Promise.all([
-        getDocs(collection(db, 'public_teachers')),
-        getDocs(query(collection(db, 'enrollment_requests'), orderBy('createdAt', 'desc'))).catch(() =>
-          getDocs(collection(db, 'enrollment_requests'))
+        getDocs(query(collection(db, 'public_teachers'), limit(100))),
+        getDocs(query(collection(db, 'enrollment_requests'), orderBy('createdAt', 'desc'), limit(50))).catch(() =>
+          getDocs(query(collection(db, 'enrollment_requests'), limit(50)))
         ),
-        getDocs(collection(db, 'payout_requests')).catch(() => null),
+        getDocs(query(collection(db, 'payout_requests'), limit(50))).catch(() => null),
         getDoc(doc(db, 'platform_settings', 'marketplace')),
       ]);
       setTeachers(tSnap.docs.map((d) => ({ teacherId: d.id, ...(d.data() as Omit<TeacherListingRow, 'teacherId'>) })));

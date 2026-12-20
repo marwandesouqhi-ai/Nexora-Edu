@@ -1,5 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
-import { collection, getDocs, orderBy, query, type Timestamp } from 'firebase/firestore';
+import {
+  collection,
+  getDocs,
+  limit,
+  orderBy,
+  query,
+  startAfter,
+  type QueryDocumentSnapshot,
+  type Timestamp,
+} from 'firebase/firestore';
 import { CheckCircle2, Loader2, ReceiptText, Search, XCircle } from 'lucide-react';
 import { db } from '../lib/firebase';
 import type { PageProps } from './pageTypes';
@@ -50,9 +59,14 @@ function formatDateTime(v: unknown): string {
   }).format(d);
 }
 
+const PAGE_SIZE = 25;
+
 export function TransactionsLedgerPage({ search: globalSearch }: PageProps) {
   const [rows, setRows] = useState<LedgerTransaction[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
+  const [lastDoc, setLastDoc] = useState<QueryDocumentSnapshot | null>(null);
   const [err, setErr] = useState('');
   const [localSearch, setLocalSearch] = useState('');
   const [teacherFilter, setTeacherFilter] = useState('ALL');
@@ -63,11 +77,13 @@ export function TransactionsLedgerPage({ search: globalSearch }: PageProps) {
     let active = true;
     setLoading(true);
     setErr('');
-    const q = query(collection(db, 'transactions'), orderBy('paidAt', 'desc'));
+    const q = query(collection(db, 'transactions'), orderBy('paidAt', 'desc'), limit(PAGE_SIZE));
     getDocs(q)
       .then((snap) => {
         if (!active) return;
         setRows(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<LedgerTransaction, 'id'>) })));
+        setLastDoc(snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null);
+        setHasMore(snap.docs.length === PAGE_SIZE);
       })
       .catch(() => {
         if (active) setErr('تعذر تحميل سجل المعاملات المالية. تأكد من صلاحية إدارة الفواتير.');
@@ -79,6 +95,28 @@ export function TransactionsLedgerPage({ search: globalSearch }: PageProps) {
       active = false;
     };
   }, []);
+
+  async function handleLoadMore() {
+    if (!lastDoc || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const q = query(
+        collection(db, 'transactions'),
+        orderBy('paidAt', 'desc'),
+        startAfter(lastDoc),
+        limit(PAGE_SIZE)
+      );
+      const snap = await getDocs(q);
+      const next = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<LedgerTransaction, 'id'>) }));
+      setRows((prev) => [...prev, ...next]);
+      setLastDoc(snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null);
+      setHasMore(snap.docs.length === PAGE_SIZE);
+    } catch {
+      setErr('تعذر تحميل المزيد من المعاملات حالياً.');
+    } finally {
+      setLoadingMore(false);
+    }
+  }
 
   const teachers = useMemo(() => {
     const s = new Set<string>();
@@ -272,6 +310,20 @@ export function TransactionsLedgerPage({ search: globalSearch }: PageProps) {
           </table>
         </div>
       )}
+
+      {hasMore && !loading ? (
+        <div className="flex justify-center pt-2">
+          <button
+            type="button"
+            disabled={loadingMore}
+            onClick={() => void handleLoadMore()}
+            className="inline-flex items-center gap-2 rounded-xl border border-[#1D4ED8]/40 text-[#1D4ED8] dark:text-[#60A5FA] hover:bg-[#1D4ED8]/10 px-5 py-2 text-xs font-bold transition disabled:opacity-60"
+          >
+            {loadingMore ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
+            <span>تحميل المزيد ({PAGE_SIZE} معاملة)</span>
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }

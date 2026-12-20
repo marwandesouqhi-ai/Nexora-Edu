@@ -44,6 +44,7 @@ import { StatusPage } from './StatusPage';
 import { RequestsPage } from './RequestsPage';
 const MarketplacePage = lazy(() => import('./MarketplacePage').then((m) => ({ default: m.MarketplacePage })));
 const TransactionsLedgerPage = lazy(() => import('./TransactionsLedgerPage').then((m) => ({ default: m.TransactionsLedgerPage })));
+const AdminPayoutsPage = lazy(() => import('./AdminPayoutsPage').then((m) => ({ default: m.AdminPayoutsPage })));
 import { ReportsPage, StudentsPage, SupportPage } from './InsightPages';
 import { AdsPage } from './AdsPage';
 import { BroadcastsPage } from './BroadcastsPage';
@@ -64,6 +65,7 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
       { id: 'overview', label: 'لوحة التحكم الرئيسية', icon: Home },
       { id: 'marketplace', label: 'دليل المدرسين والعمولات', icon: GraduationCap },
       { id: 'transactions', label: 'سجل المعاملات والاشتراكات', icon: CreditCard },
+      { id: 'payouts', label: 'تسويات المدرسين', icon: CreditCard },
       { id: 'payments', label: 'المدفوعات والفواتير', icon: CreditCard },
       { id: 'reports', label: 'التقارير المالية والأرباح', icon: BarChart3 },
     ],
@@ -112,6 +114,7 @@ function canAccessPage(
     case 'plans':
     case 'payments':
     case 'transactions':
+    case 'payouts':
     case 'requests':
       return permissions.canManageBilling;
     case 'students':
@@ -452,6 +455,10 @@ export function AdminShell({
           ) : page === 'transactions' ? (
             <Suspense fallback={<AdminSkeleton />}>
               <TransactionsLedgerPage {...props} />
+            </Suspense>
+          ) : page === 'payouts' ? (
+            <Suspense fallback={<AdminSkeleton />}>
+              <AdminPayoutsPage {...props} />
             </Suspense>
           ) : page === 'status' ? (
             <StatusPage {...props} />
