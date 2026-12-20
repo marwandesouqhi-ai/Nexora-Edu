@@ -396,6 +396,21 @@ export function AuthGateScreen({
           ) : null}
         </form>
 
+        <div className="mt-4 pt-4 border-t border-[var(--glass-border)] space-y-2">
+          <a
+            href="/explore"
+            className="w-full min-h-11 py-3 px-4 rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent)] hover:bg-[var(--accent)] hover:text-white font-bold text-xs flex items-center justify-center gap-2 transition"
+          >
+            <span>🎓 أنا طالب — تصفح المدرسين واطلب اشتراك</span>
+          </a>
+          <a
+            href="/portal"
+            className="inline-block text-[11px] font-bold text-[var(--text-muted)] hover:text-[var(--accent)] hover:underline"
+          >
+            لدي كود انضمام بالفعل — دخول بوابة الطالب
+          </a>
+        </div>
+
         <p className="mt-4 text-xs text-[var(--text-muted)]">{footer}</p>
         <a
           href="/privacy"

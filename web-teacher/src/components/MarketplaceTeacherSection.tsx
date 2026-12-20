@@ -1,5 +1,7 @@
 ﻿import { useEffect, useState } from 'react';
-import { Check, ExternalLink, Loader2, Plus, Trash2, X } from 'lucide-react';
+import { Check, Copy, ExternalLink, Loader2, MessageCircle, Plus, QrCode, Share2, Trash2, X } from 'lucide-react';
+import QRCode from 'qrcode';
+import { openWhatsApp } from '../lib/utils';
 import {
   approveEnrollmentRequestApi,
   deletePublicOffering,
@@ -288,6 +290,51 @@ export function MarketplaceTeacherSection({
     setPendingAction({ kind: 'reject', request: r });
   }
 
+  const publicUrl = `${typeof window !== 'undefined' ? window.location.origin : 'https://nexora-edu-app.web.app'}/teacher/${encodeURIComponent(teacherId)}`;
+
+  async function handleCopyShareLink() {
+    try {
+      await navigator.clipboard.writeText(publicUrl);
+      setToast({ ok: true, text: 'تم نسخ رابط صفحة الاشتراك الخاص بك!' });
+    } catch {
+      setToast({ ok: false, text: 'تعذر نسخ الرابط تلقائياً — انسخه من شريط العنوان' });
+    }
+  }
+
+  function handleShareWhatsApp() {
+    const msg =
+      `أهلاً بطلابنا الأعزاء! 🎓\n` +
+      `يمكنكم الآن تصفح مجموعاتي (أونلاين وحضوري) وإرسال طلب الاشتراك مباشرة عبر منصة NexoraEDU:\n${publicUrl}`;
+    openWhatsApp('', msg);
+  }
+
+  async function handleDownloadShareQr() {
+    try {
+      const dataUrl = await QRCode.toDataURL(publicUrl, {
+        width: 600,
+        margin: 2,
+        color: { dark: '#1E3A8A', light: '#FFFFFF' },
+      });
+      const a = document.createElement('a');
+      a.href = dataUrl;
+      a.download = `nexora-teacher-qr-${teacherId}.png`;
+      a.click();
+      setToast({ ok: true, text: 'تم تحميل صورة الـ QR جاهزة للنشر أو الطباعة!' });
+    } catch {
+      setToast({ ok: false, text: 'تعذر توليد صورة الـ QR' });
+    }
+  }
+
+  function handleSendWelcomeWhatsApp(r: EnrollmentRequest) {
+    const portalUrl = `${typeof window !== 'undefined' ? window.location.origin : 'https://nexora-edu-app.web.app'}/portal`;
+    const msg =
+      `أهلاً ${r.studentName} 👋\n` +
+      `تم قبول اشتراكك في "${r.offeringTitle}" مع ${r.teacherName || teacherName}!\n` +
+      (r.createdJoinCode ? `كود الطالب الخاص بك: ${r.createdJoinCode}\n` : '') +
+      `يمكنك متابعة الحضور والاشتراكات والامتحانات من بوابة الطالب:\n${portalUrl}`;
+    openWhatsApp(r.studentPhone, msg);
+  }
+
   const filteredRequests = requests.filter((r) => {
     if (reqFilter === 'ALL') return true;
     if (reqFilter === 'PENDING') return r.status === 'PENDING' || r.status === 'AWAITING_PAYMENT';
@@ -319,15 +366,41 @@ export function MarketplaceTeacherSection({
             <span className={`rounded-full px-3 py-1 text-xs font-bold ${statusInfo.cls}`}>{statusInfo.text}</span>
           ) : null}
           {profile?.listingStatus === 'PUBLISHED' ? (
-            <a
-              href={`/teacher/${encodeURIComponent(teacherId)}`}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-[#1F2937] px-3 py-1.5 text-xs font-bold hover:border-[#1D4ED8]"
-            >
-              <ExternalLink className="w-3.5 h-3.5" />
-              <span>معاينة صفحتي العامة</span>
-            </a>
+            <>
+              <button
+                type="button"
+                onClick={() => void handleCopyShareLink()}
+                className="inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-[#1F2937] px-3 py-1.5 text-xs font-bold hover:border-[#1D4ED8]"
+              >
+                <Copy className="w-3.5 h-3.5" />
+                <span>نسخ رابط الاشتراك</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleShareWhatsApp}
+                className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 text-xs font-bold"
+              >
+                <Share2 className="w-3.5 h-3.5" />
+                <span>مشاركة واتساب</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleDownloadShareQr()}
+                className="inline-flex items-center gap-1 rounded-xl border border-[#1D4ED8] text-[#1D4ED8] px-3 py-1.5 text-xs font-bold hover:bg-blue-50 dark:hover:bg-blue-500/10"
+              >
+                <QrCode className="w-3.5 h-3.5" />
+                <span>تحميل QR</span>
+              </button>
+              <a
+                href={`/teacher/${encodeURIComponent(teacherId)}`}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-[#1F2937] px-3 py-1.5 text-xs font-bold hover:border-[#1D4ED8]"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>معاينة</span>
+              </a>
+            </>
           ) : null}
         </div>
       </div>
@@ -474,9 +547,23 @@ export function MarketplaceTeacherSection({
                           <span>رفض</span>
                         </button>
                       </div>
-                    ) : r.createdJoinCode ? (
-                      <div className="text-xs text-emerald-700 dark:text-emerald-300 font-bold" dir="ltr">
-                        {r.createdJoinCode}
+                    ) : r.status === 'APPROVED' ? (
+                      <div className="flex flex-col items-end gap-2 shrink-0">
+                        {r.createdJoinCode ? (
+                          <div className="text-xs text-emerald-700 dark:text-emerald-300 font-bold" dir="ltr">
+                            {r.createdJoinCode}
+                          </div>
+                        ) : null}
+                        {r.studentPhone ? (
+                          <button
+                            type="button"
+                            onClick={() => handleSendWelcomeWhatsApp(r)}
+                            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 text-[11px] font-bold"
+                          >
+                            <MessageCircle className="w-3.5 h-3.5" />
+                            <span>إرسال الترحيب والكود واتساب</span>
+                          </button>
+                        ) : null}
                       </div>
                     ) : null}
                   </div>
