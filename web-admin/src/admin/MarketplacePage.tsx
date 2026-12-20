@@ -12,13 +12,15 @@ import {
   updateDoc,
 } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
-import { BadgeCheck, Check, EyeOff, Loader2, Save, Star, X } from 'lucide-react';
+import { BadgeCheck, Check, EyeOff, Loader2, MessageCircle, Save, Star, X } from 'lucide-react';
 import { db, functions } from '../lib/firebase';
 import type { PageProps } from './pageTypes';
 
 interface TeacherListingRow {
   teacherId: string;
   displayName: string;
+  phone?: string;
+  email?: string;
   subjects?: string[];
   gradeLevels?: string[];
   serviceModes?: string[];
@@ -28,8 +30,24 @@ interface TeacherListingRow {
   currency?: string;
   verified?: boolean;
   featured?: boolean;
+  totalActiveOfferings?: number;
+  approvalStatus?: 'draft' | 'pending' | 'approved' | 'rejected';
+  isPubliclyVisible?: boolean;
+  rejectionReason?: string | null;
+  submittedForReviewAt?: unknown;
+  reviewedAt?: unknown;
   listingStatus: 'DRAFT' | 'PENDING_REVIEW' | 'PUBLISHED' | 'HIDDEN' | 'REJECTED';
   reviewNote?: string;
+}
+
+function normalizeEgPhoneForWa(raw?: string): string {
+  let digits = String(raw || '')
+    .replace(/[٠-٩]/g, (c) => String(c.charCodeAt(0) - 0x0660))
+    .replace(/\D/g, '');
+  if (digits.startsWith('0020')) digits = `0${digits.slice(4)}`;
+  else if (digits.startsWith('20') && digits.length === 12) digits = `0${digits.slice(2)}`;
+  else if (/^1[0125]\d{8}$/.test(digits)) digits = `0${digits}`;
+  return digits;
 }
 
 interface EnrollmentRow {
@@ -216,7 +234,18 @@ export function MarketplacePage({ notify }: PageProps) {
 
   async function updateTeacherListing(
     t: TeacherListingRow,
-    patch: Partial<Pick<TeacherListingRow, 'listingStatus' | 'verified' | 'featured' | 'reviewNote'>>
+    patch: Partial<
+      Pick<
+        TeacherListingRow,
+        | 'listingStatus'
+        | 'verified'
+        | 'featured'
+        | 'reviewNote'
+        | 'approvalStatus'
+        | 'isPubliclyVisible'
+        | 'rejectionReason'
+      >
+    > & { reviewedAt?: unknown }
   ) {
     setBusy(true);
     try {
@@ -370,15 +399,43 @@ export function MarketplacePage({ notify }: PageProps) {
                   </div>
                   <div className="text-slate-500 dark:text-slate-400">
                     {(t.subjects || []).join(' • ')} | {(t.serviceModes || []).join(' + ')} | {t.governorate || '—'}
+                    {t.phone ? <span dir="ltr" className="mr-2 font-mono text-slate-700 dark:text-slate-200">{t.phone}</span> : null}
                   </div>
-                  {t.reviewNote ? <div className="text-amber-700 dark:text-amber-300">ملاحظة: {t.reviewNote}</div> : null}
+                  {t.rejectionReason || t.reviewNote ? (
+                    <div className="text-amber-700 dark:text-amber-300">
+                      ملاحظة: {t.rejectionReason || t.reviewNote}
+                    </div>
+                  ) : null}
                 </div>
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  {t.listingStatus !== 'PUBLISHED' ? (
+                  {t.phone ? (
+                    <a
+                      href={`https://wa.me/2${normalizeEgPhoneForWa(t.phone)}?text=${encodeURIComponent(
+                        `أهلاً بحضرتك يا أستاذ ${t.displayName}، معاك فريق إدارة منصة Nexora EDU. وصلنا طلب حضرتك لنشر حسابك ومجموعاتك للطلاب، حابين نؤكد بيانات حضرتك ونفعل الحساب فوراً.`
+                      )}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 rounded-xl bg-[#22C55E] hover:bg-[#16A34A] text-white px-3 py-1.5 font-bold"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      <span>تواصل واتساب</span>
+                    </a>
+                  ) : null}
+                  {t.approvalStatus !== 'approved' || !t.isPubliclyVisible ? (
                     <button
                       type="button"
                       disabled={busy}
-                      onClick={() => void updateTeacherListing(t, { listingStatus: 'PUBLISHED', verified: true, reviewNote: '' })}
+                      onClick={() =>
+                        void updateTeacherListing(t, {
+                          approvalStatus: 'approved',
+                          isPubliclyVisible: true,
+                          listingStatus: 'PUBLISHED',
+                          verified: true,
+                          rejectionReason: null,
+                          reviewNote: '',
+                          reviewedAt: serverTimestamp(),
+                        })
+                      }
                       className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 font-bold disabled:opacity-60"
                     >
                       <Check className="w-3.5 h-3.5" />
@@ -395,7 +452,7 @@ export function MarketplacePage({ notify }: PageProps) {
                     className="inline-flex items-center gap-1 rounded-xl bg-red-50 dark:bg-red-500/15 text-red-700 dark:text-red-300 px-3 py-1.5 font-bold disabled:opacity-60"
                   >
                     <X className="w-3.5 h-3.5" />
-                    <span>رفض</span>
+                    <span>رفض / طلب تعديل</span>
                   </button>
                   <button
                     type="button"
@@ -638,7 +695,14 @@ export function MarketplacePage({ notify }: PageProps) {
                 onClick={() => {
                   const target = rejectTarget;
                   setRejectTarget(null);
-                  void updateTeacherListing(target, { listingStatus: 'REJECTED', reviewNote: rejectNote });
+                  void updateTeacherListing(target, {
+                    approvalStatus: 'rejected',
+                    isPubliclyVisible: false,
+                    listingStatus: 'REJECTED',
+                    rejectionReason: rejectNote.trim() || 'يرجى استكمال البيانات وإعادة إرسال الطلب',
+                    reviewNote: rejectNote.trim(),
+                    reviewedAt: serverTimestamp(),
+                  });
                 }}
                 className="rounded-xl bg-red-600 hover:bg-red-700 text-white px-4 py-2 font-bold disabled:opacity-60"
               >

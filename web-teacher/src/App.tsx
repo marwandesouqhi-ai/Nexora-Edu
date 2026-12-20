@@ -16,6 +16,9 @@ const ExplorePage = lazy(() => import('./marketplace/ExplorePage').then((m) => (
 const TeacherPublicPage = lazy(() =>
   import('./marketplace/TeacherPublicPage').then((m) => ({ default: m.TeacherPublicPage }))
 );
+const ForTeachersPage = lazy(() =>
+  import('./marketplace/ForTeachersPage').then((m) => ({ default: m.ForTeachersPage }))
+);
 const ResetPasswordScreen = lazy(() =>
   import('./components/ResetPasswordScreen').then((m) => ({ default: m.ResetPasswordScreen }))
 );
@@ -205,6 +208,28 @@ function PortalRoot() {
   );
 }
 
+const TEACHER_ROUTES = new Set([
+  '/',
+  '/signup',
+  '/dashboard',
+  '/students',
+  '/attendance',
+  '/subscriptions',
+  '/assistants',
+  '/announcements',
+  '/marketplace',
+  '/lessons',
+  '/online-classes',
+  '/academics',
+  '/exams',
+  '/finance',
+  '/expenses',
+  '/myplan',
+  '/support',
+  '/settings',
+  '/messages',
+]);
+
 export function App() {
   const path = window.location.pathname.replace(/\/+$/, '') || '/';
   const teacherMatch = path.match(/^\/teacher\/([^/]+)$/);
@@ -228,6 +253,10 @@ export function App() {
       <Suspense fallback={<RouteFallback />}>
         <PrivacyPolicy />
       </Suspense>
+    ) : path === '/for-teachers' ? (
+      <Suspense fallback={<RouteFallback />}>
+        <ForTeachersPage />
+      </Suspense>
     ) : path === '/explore' ? (
       <Suspense fallback={<RouteFallback />}>
         <ExplorePage />
@@ -244,7 +273,7 @@ export function App() {
       <Suspense fallback={<RouteFallback />}>
         <ResetPasswordScreen mode={path === '/reset' ? 'request' : 'confirm'} />
       </Suspense>
-    ) : path === '/' || path === '/signup' ? (
+    ) : TEACHER_ROUTES.has(path) ? (
       <QueryClientProvider client={queryClient}>
         <Suspense fallback={<RouteFallback />}>
           <PortalRoot />

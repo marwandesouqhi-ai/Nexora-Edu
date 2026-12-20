@@ -9,10 +9,12 @@ const fieldCls =
 
 export function StudentFormModal({
   initialStudent,
+  existingGroups = [],
   onSave,
   onClose,
 }: {
   initialStudent: Student | null;
+  existingGroups?: string[];
   onSave: (data: {
     fullName: string;
     gradeLevel: string;
@@ -24,15 +26,19 @@ export function StudentFormModal({
   }) => Promise<void>;
   onClose: () => void;
 }) {
+  const cleanGroups = existingGroups.filter((g) => g && g !== 'الكل');
+  const initialIsCustom = Boolean(initialStudent?.groupName && !cleanGroups.includes(initialStudent.groupName));
   const [fullName, setFullName] = useState(initialStudent?.fullName || '');
   const [gradeLevel, setGradeLevel] = useState(initialStudent?.gradeLevel || '');
-  const [groupName, setGroupName] = useState(initialStudent?.groupName || '');
+  const [groupName, setGroupName] = useState(initialStudent?.groupName || (cleanGroups[0] || ''));
+  const [customGroupMode, setCustomGroupMode] = useState(cleanGroups.length === 0 || initialIsCustom);
   const [phone, setPhone] = useState(initialStudent?.phone || '');
   const [guardianPhone, setGuardianPhone] = useState(initialStudent?.guardianPhone || '');
   const [monthlyFee, setMonthlyFee] = useState(String(initialStudent?.monthlyFee ?? 300));
   const [notes, setNotes] = useState(initialStudent?.notes || '');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -42,25 +48,59 @@ export function StudentFormModal({
     return () => window.removeEventListener('keydown', onKey);
   }, [busy, onClose]);
 
+  const normalizePhone = (v: string) =>
+    v
+      .replace(/[٠-٩]/g, (c) => String(c.charCodeAt(0) - 0x0660))
+      .replace(/\D/g, '');
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const errs: Record<string, string> = {};
     const fee = Number(monthlyFee);
-    if (!fullName.trim() || !gradeLevel.trim() || !groupName.trim() || Number.isNaN(fee) || fee < 0) {
-      setErr('يرجى إدخال اسم الطالب والصف والمجموعة وقيمة الاشتراك بشكل صحيح');
+    const pDigits = normalizePhone(phone);
+    const gDigits = normalizePhone(guardianPhone);
+
+    if (!fullName.trim() || fullName.trim().length < 2) {
+      errs.fullName = 'أدخل اسم الطالب بالكامل (حرفين على الأقل).';
+    }
+    if (!gradeLevel.trim()) {
+      errs.gradeLevel = 'أدخل الصف الدراسي.';
+    }
+    if (!groupName.trim()) {
+      errs.groupName = 'اختر المجموعة الدراسية أو اكتب اسماً لمجموعة جديدة.';
+    }
+    if (monthlyFee === '' || Number.isNaN(fee) || fee < 0 || fee > 100000) {
+      errs.monthlyFee = 'أدخل قيمة اشتراك صحيحة (من 0 إلى 100000).';
+    }
+    if (!initialStudent && !pDigits && !gDigits) {
+      errs.phone = 'أدخل رقم هاتف الطالب أو ولي الأمر (واحد على الأقل).';
+    } else {
+      if (pDigits && !/^01[0125]\d{8}$/.test(pDigits)) {
+        errs.phone = 'رقم هاتف غير صحيح (مثال: 010XXXXXXXX).';
+      }
+      if (gDigits && !/^01[0125]\d{8}$/.test(gDigits)) {
+        errs.guardianPhone = 'رقم ولي الأمر غير صحيح (مثال: 011XXXXXXXX).';
+      }
+    }
+
+    setFieldErrors(errs);
+    const firstKey = Object.keys(errs)[0];
+    if (firstKey) {
+      setErr('يرجى مراجعة الحقول المطلوبة المظللة باللون الأحمر.');
+      const el = document.getElementById(`stu-field-${firstKey}`);
+      el?.focus();
       return;
     }
-    if (!initialStudent && !phone.trim() && !guardianPhone.trim()) {
-      setErr('اكتب رقم الطالب أو رقم ولي الأمر (واحد على الأقل) عشان يوصله الكود والرابط على واتساب');
-      return;
-    }
+
+    setErr(null);
     setBusy(true);
     try {
       await onSave({
-        fullName,
-        gradeLevel,
-        groupName,
-        phone,
-        guardianPhone,
+        fullName: fullName.trim(),
+        gradeLevel: gradeLevel.trim(),
+        groupName: groupName.trim(),
+        phone: phone.trim(),
+        guardianPhone: guardianPhone.trim(),
         monthlyFee: fee,
         notes,
       });
@@ -71,6 +111,8 @@ export function StudentFormModal({
       setBusy(false);
     }
   };
+
+  const errRing = 'border-red-500 dark:border-red-400 focus:border-red-500 focus-visible:ring-red-500/30';
 
   return (
     <div
@@ -104,71 +146,159 @@ export function StudentFormModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-6 space-y-3.5 max-h-[80vh] overflow-y-auto">
+        <form noValidate onSubmit={handleSubmit} className="p-6 space-y-3.5 max-h-[80vh] overflow-y-auto">
           <div>
-            <label className="block text-xs font-bold mb-1">اسم الطالب بالكامل</label>
+            <label htmlFor="stu-field-fullName" className="block text-xs font-bold mb-1">
+              اسم الطالب بالكامل <span className="text-red-500">*</span>
+            </label>
             <input
+              id="stu-field-fullName"
+              required
               type="text"
               value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
+              onChange={(e) => {
+                setFullName(e.target.value);
+                if (fieldErrors.fullName) setFieldErrors((p) => ({ ...p, fullName: '' }));
+              }}
               placeholder="مثال: أحمد خالد عبد الرحمن"
-              className={fieldCls}
+              className={`${fieldCls} ${fieldErrors.fullName ? errRing : ''}`}
             />
+            {fieldErrors.fullName ? <p className="text-[11px] text-red-600 dark:text-red-400 mt-1 font-bold">{fieldErrors.fullName}</p> : null}
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-bold mb-1">رقم الهاتف / واتساب</label>
+              <label htmlFor="stu-field-phone" className="block text-xs font-bold mb-1">
+                رقم الهاتف / واتساب {!initialStudent ? <span className="text-red-500">*</span> : null}
+              </label>
               <input
+                id="stu-field-phone"
                 type="tel"
                 dir="ltr"
                 value={phone}
-                onChange={(e) => setPhone(e.target.value)}
+                onChange={(e) => {
+                  setPhone(e.target.value);
+                  if (fieldErrors.phone) setFieldErrors((p) => ({ ...p, phone: '' }));
+                }}
                 placeholder="010XXXXXXXX"
-                className={`${fieldCls} text-right`}
+                className={`${fieldCls} text-right ${fieldErrors.phone ? errRing : ''}`}
               />
+              {fieldErrors.phone ? <p className="text-[11px] text-red-600 dark:text-red-400 mt-1 font-bold">{fieldErrors.phone}</p> : null}
             </div>
             <div>
-              <label className="block text-xs font-bold mb-1">رقم ولي الأمر</label>
+              <label htmlFor="stu-field-guardianPhone" className="block text-xs font-bold mb-1">
+                رقم ولي الأمر
+              </label>
               <input
+                id="stu-field-guardianPhone"
                 type="tel"
                 dir="ltr"
                 value={guardianPhone}
-                onChange={(e) => setGuardianPhone(e.target.value)}
+                onChange={(e) => {
+                  setGuardianPhone(e.target.value);
+                  if (fieldErrors.guardianPhone) setFieldErrors((p) => ({ ...p, guardianPhone: '' }));
+                }}
                 placeholder="011XXXXXXXX"
-                className={`${fieldCls} text-right`}
+                className={`${fieldCls} text-right ${fieldErrors.guardianPhone ? errRing : ''}`}
               />
+              {fieldErrors.guardianPhone ? <p className="text-[11px] text-red-600 dark:text-red-400 mt-1 font-bold">{fieldErrors.guardianPhone}</p> : null}
             </div>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-bold mb-1">الصف الدراسي</label>
+              <label htmlFor="stu-field-gradeLevel" className="block text-xs font-bold mb-1">
+                الصف الدراسي <span className="text-red-500">*</span>
+              </label>
               <input
+                id="stu-field-gradeLevel"
+                required
                 type="text"
                 value={gradeLevel}
-                onChange={(e) => setGradeLevel(e.target.value)}
+                onChange={(e) => {
+                  setGradeLevel(e.target.value);
+                  if (fieldErrors.gradeLevel) setFieldErrors((p) => ({ ...p, gradeLevel: '' }));
+                }}
                 placeholder="الصف الثالث الثانوي"
-                className={fieldCls}
+                className={`${fieldCls} ${fieldErrors.gradeLevel ? errRing : ''}`}
               />
+              {fieldErrors.gradeLevel ? <p className="text-[11px] text-red-600 dark:text-red-400 mt-1 font-bold">{fieldErrors.gradeLevel}</p> : null}
             </div>
             <div>
-              <label className="block text-xs font-bold mb-1">المجموعة الدراسية</label>
-              <input
-                type="text"
-                value={groupName}
-                onChange={(e) => setGroupName(e.target.value)}
-                placeholder="جروب 1 - السبت 4م"
-                className={fieldCls}
-              />
+              <div className="flex items-center justify-between mb-1">
+                <label htmlFor="stu-field-groupName" className="block text-xs font-bold">
+                  المجموعة الدراسية <span className="text-red-500">*</span>
+                </label>
+                {cleanGroups.length > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextCustom = !customGroupMode;
+                      setCustomGroupMode(nextCustom);
+                      if (!nextCustom) setGroupName(cleanGroups[0] || '');
+                      else setGroupName('');
+                    }}
+                    className="text-[10px] font-bold text-[var(--accent)] hover:underline cursor-pointer"
+                  >
+                    {customGroupMode ? 'اختر من المجموعات' : '+ مجموعة جديدة'}
+                  </button>
+                ) : null}
+              </div>
+              {cleanGroups.length > 0 && !customGroupMode ? (
+                <select
+                  id="stu-field-groupName"
+                  required
+                  value={groupName}
+                  onChange={(e) => {
+                    if (e.target.value === '__NEW__') {
+                      setCustomGroupMode(true);
+                      setGroupName('');
+                    } else {
+                      setGroupName(e.target.value);
+                    }
+                    if (fieldErrors.groupName) setFieldErrors((p) => ({ ...p, groupName: '' }));
+                  }}
+                  className={`${fieldCls} ${fieldErrors.groupName ? errRing : ''}`}
+                >
+                  <option value="">اختر المجموعة...</option>
+                  {cleanGroups.map((g) => (
+                    <option key={g} value={g}>{g}</option>
+                  ))}
+                  <option value="__NEW__">+ إضافة مجموعة جديدة...</option>
+                </select>
+              ) : (
+                <input
+                  id="stu-field-groupName"
+                  required
+                  type="text"
+                  value={groupName}
+                  onChange={(e) => {
+                    setGroupName(e.target.value);
+                    if (fieldErrors.groupName) setFieldErrors((p) => ({ ...p, groupName: '' }));
+                  }}
+                  placeholder="جروب 1 - السبت 4م"
+                  className={`${fieldCls} ${fieldErrors.groupName ? errRing : ''}`}
+                />
+              )}
+              {fieldErrors.groupName ? <p className="text-[11px] text-red-600 dark:text-red-400 mt-1 font-bold">{fieldErrors.groupName}</p> : null}
             </div>
           </div>
           <div>
-            <label className="block text-xs font-bold mb-1">الاشتراك الشهري (ج.م)</label>
+            <label htmlFor="stu-field-monthlyFee" className="block text-xs font-bold mb-1">
+              الاشتراك الشهري (ج.م) <span className="text-red-500">*</span>
+            </label>
             <input
+              id="stu-field-monthlyFee"
+              required
+              min={0}
+              max={100000}
               type="number"
               value={monthlyFee}
-              onChange={(e) => setMonthlyFee(e.target.value)}
-              className={fieldCls}
+              onChange={(e) => {
+                setMonthlyFee(e.target.value);
+                if (fieldErrors.monthlyFee) setFieldErrors((p) => ({ ...p, monthlyFee: '' }));
+              }}
+              className={`${fieldCls} ${fieldErrors.monthlyFee ? errRing : ''}`}
             />
+            {fieldErrors.monthlyFee ? <p className="text-[11px] text-red-600 dark:text-red-400 mt-1 font-bold">{fieldErrors.monthlyFee}</p> : null}
           </div>
           <div>
             <label className="block text-xs font-bold mb-1">ملاحظات (مشفرة)</label>

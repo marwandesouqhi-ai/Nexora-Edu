@@ -507,7 +507,7 @@ export function TeacherDashboard({
                   <TrendingUp className="w-4 h-4 text-[var(--accent)]" />
                   <span>حضور آخر 7 أيام</span>
                 </h2>
-                <p className={`text-xs mt-0.5 ${muted}`}>معدل الحضور حسب الأيام أو المجموعات</p>
+                <p className={`text-xs mt-0.5 ${muted}`}>إجمالي سجلات الحضور حسب الأيام أو المجموعات</p>
               </div>
               <div className="glass-soft inline-flex p-1 rounded-full text-xs font-semibold">
                 {([['days', 'الأيام'], ['groups', 'المجموعات']] as const).map(([id, label]) => (
@@ -541,7 +541,8 @@ export function TeacherDashboard({
                       tick={axisTick}
                       axisLine={false}
                       tickLine={false}
-                      tickFormatter={(v: string) => (v.length > 10 ? `${v.slice(0, 9)}…` : v)}
+                      interval={0}
+                      tickFormatter={(v: string) => (v.length > 22 ? `${v.slice(0, 21)}…` : v)}
                     />
                     <YAxis tick={axisTick} axisLine={false} tickLine={false} allowDecimals={false} />
                     <Tooltip
@@ -563,6 +564,7 @@ export function TeacherDashboard({
                       strokeWidth={2.5}
                       fill="url(#teacher-att-grad)"
                       isAnimationActive={false}
+                      dot={{ r: 4, fill: chartColor, strokeWidth: 0 }}
                       activeDot={{ r: 5, fill: chartColor }}
                     />
                   </AreaChart>
@@ -596,7 +598,14 @@ export function TeacherDashboard({
               </button>
               <button
                 type="button"
-                onClick={() => onNavigate('subscriptions')}
+                onClick={() => {
+                  try {
+                    window.history.replaceState(null, '', '/subscriptions?filter=unpaid');
+                  } catch {
+                    // ignore
+                  }
+                  onNavigate('subscriptions');
+                }}
                 className="w-full min-h-11 px-4 rounded-full glass-pill-btn text-xs font-bold flex items-center justify-between transition cursor-pointer"
               >
                 <span className="flex items-center gap-2">
@@ -607,7 +616,14 @@ export function TeacherDashboard({
               </button>
               <button
                 type="button"
-                onClick={() => onNavigate('subscriptions')}
+                onClick={() => {
+                  try {
+                    window.history.replaceState(null, '', '/subscriptions?filter=unpaid');
+                  } catch {
+                    // ignore
+                  }
+                  onNavigate('subscriptions');
+                }}
                 className="w-full min-h-11 px-4 rounded-full glass-pill-btn text-xs font-bold flex items-center justify-between transition cursor-pointer"
               >
                 <span className="flex items-center gap-2">

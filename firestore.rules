@@ -2194,18 +2194,21 @@ service cloud.firestore {
     match /public_teachers/{teacherId} {
       function isValidPublicTeacher(data) {
         return data.keys().hasOnly([
-                 'teacherId', 'displayName', 'bio', 'subjects', 'gradeLevels',
+                 'teacherId', 'displayName', 'bio', 'phone', 'subjects', 'gradeLevels',
                  'serviceModes', 'governorate', 'city', 'area', 'centerName',
                  'addressHint', 'onlinePlatform', 'sampleVideoUrl',
                  'locationLat', 'locationLng',
                  'minMonthlyFee', 'currency', 'listingStatus', 'verified',
                  'featured', 'totalActiveOfferings', 'reviewNote',
+                 'approvalStatus', 'isPubliclyVisible', 'rejectionReason',
+                 'submittedForReviewAt', 'reviewedAt',
                  'createdAt', 'updatedAt'
                ]) &&
                data.teacherId is string && isValidId(data.teacherId) &&
                data.listingStatus in ['DRAFT', 'PENDING_REVIEW', 'PUBLISHED', 'HIDDEN', 'REJECTED'] &&
                (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 120)) &&
                (!('bio' in data) || (data.bio is string && data.bio.size() <= 1000)) &&
+               (!('phone' in data) || data.phone == null || (data.phone is string && data.phone.size() <= 20)) &&
                (!('subjects' in data) || (data.subjects is list && data.subjects.size() <= 20)) &&
                (!('gradeLevels' in data) || (data.gradeLevels is list && data.gradeLevels.size() <= 20)) &&
                (!('serviceModes' in data) || (data.serviceModes is list && data.serviceModes.size() <= 3)) &&
@@ -2224,11 +2227,16 @@ service cloud.firestore {
                (!('featured' in data) || data.featured is bool) &&
                (!('totalActiveOfferings' in data) || (data.totalActiveOfferings is int && data.totalActiveOfferings >= 0 && data.totalActiveOfferings <= 1000)) &&
                (!('reviewNote' in data) || data.reviewNote == null || (data.reviewNote is string && data.reviewNote.size() <= 500)) &&
+               (!('approvalStatus' in data) || data.approvalStatus in ['draft', 'pending', 'approved', 'rejected']) &&
+               (!('isPubliclyVisible' in data) || data.isPubliclyVisible is bool) &&
+               (!('rejectionReason' in data) || data.rejectionReason == null || (data.rejectionReason is string && data.rejectionReason.size() <= 500)) &&
+               (!('submittedForReviewAt' in data) || data.submittedForReviewAt == null || data.submittedForReviewAt is timestamp) &&
+               (!('reviewedAt' in data) || data.reviewedAt == null || data.reviewedAt is timestamp) &&
                (!('createdAt' in data) || isValidTimestamp(data.createdAt)) &&
                (!('updatedAt' in data) || isValidTimestamp(data.updatedAt));
       }
 
-      allow get, list: if existing().listingStatus == 'PUBLISHED' ||
+      allow get, list: if (existing().get('approvalStatus', '') == 'approved' && existing().get('isPubliclyVisible', false) == true) ||
                            (isSignedIn() &&
                             (request.auth.uid == teacherId ||
                              isOwnerOrPerm('canManageTeachers') ||
@@ -2242,26 +2250,40 @@ service cloud.firestore {
                        incoming().listingStatus in ['DRAFT', 'PENDING_REVIEW', 'HIDDEN'] &&
                        incoming().get('verified', false) == false &&
                        incoming().get('featured', false) == false &&
+                       incoming().get('approvalStatus', 'draft') in ['draft', 'pending'] &&
+                       incoming().get('isPubliclyVisible', false) == false &&
+                       incoming().get('rejectionReason', null) == null &&
+                       incoming().get('reviewedAt', null) == null &&
                        isValidPublicTeacher(incoming());
 
       allow update: if isSignedIn() &&
                        isValidId(teacherId) &&
                        isValidPublicTeacher(incoming()) &&
                        ((isOwnerOrPerm('canManageTeachers') &&
-                         incoming().diff(existing()).affectedKeys().hasOnly(['listingStatus', 'verified', 'reviewNote', 'featured', 'updatedAt'])) ||
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'listingStatus', 'verified', 'reviewNote', 'featured',
+                           'approvalStatus', 'isPubliclyVisible', 'rejectionReason', 'reviewedAt',
+                           'updatedAt'
+                         ])) ||
                         (request.auth.uid == teacherId &&
                          incoming().teacherId == existing().teacherId &&
-                         !incoming().diff(existing()).affectedKeys().hasAny(['teacherId', 'verified', 'featured', 'reviewNote']) &&
+                         !incoming().diff(existing()).affectedKeys().hasAny([
+                           'teacherId', 'verified', 'featured', 'reviewNote',
+                           'isPubliclyVisible', 'rejectionReason', 'reviewedAt'
+                         ]) &&
                          incoming().diff(existing()).affectedKeys().hasOnly([
-                           'displayName', 'bio', 'subjects', 'gradeLevels',
+                           'displayName', 'bio', 'phone', 'subjects', 'gradeLevels',
                            'serviceModes', 'governorate', 'city', 'area',
                            'centerName', 'addressHint', 'onlinePlatform',
                            'sampleVideoUrl', 'locationLat', 'locationLng',
                            'minMonthlyFee', 'currency',
-                           'listingStatus', 'updatedAt'
+                           'listingStatus', 'approvalStatus', 'submittedForReviewAt', 'updatedAt'
                          ]) &&
                          (incoming().listingStatus in ['DRAFT', 'PENDING_REVIEW', 'HIDDEN'] ||
-                          incoming().listingStatus == existing().listingStatus)));
+                          incoming().listingStatus == existing().listingStatus) &&
+                         (incoming().get('approvalStatus', existing().get('approvalStatus', 'draft')) == existing().get('approvalStatus', 'draft') ||
+                          (existing().get('approvalStatus', 'draft') in ['draft', 'rejected'] &&
+                           incoming().get('approvalStatus', 'draft') == 'pending'))));
 
       allow delete: if isPlatformOwner();
     }

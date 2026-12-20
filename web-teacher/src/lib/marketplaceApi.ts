@@ -33,8 +33,25 @@ export async function fetchMarketplaceSettings(): Promise<MarketplaceSettings> {
   return { ...DEFAULT_MARKETPLACE_SETTINGS, ...(snap.data() as Partial<MarketplaceSettings>) };
 }
 
+/** Normalize Egyptian mobile phone to `01xxxxxxxxx` (no spaces/symbols). */
+export function normalizeEgyptPhone(raw?: string | null): string {
+  let digits = String(raw || '')
+    .replace(/[٠-٩]/g, (c) => String(c.charCodeAt(0) - 0x0660))
+    .replace(/[۰-۹]/g, (c) => String(c.charCodeAt(0) - 0x06f0))
+    .replace(/\D/g, '');
+  if (digits.startsWith('0020')) digits = `0${digits.slice(4)}`;
+  else if (digits.startsWith('20') && digits.length === 12) digits = `0${digits.slice(2)}`;
+  else if (/^1[0125]\d{8}$/.test(digits)) digits = `0${digits}`;
+  return digits.slice(0, 11);
+}
+
 export async function fetchPublishedTeachers(): Promise<PublicTeacher[]> {
-  const q = query(collection(db, 'public_teachers'), where('listingStatus', '==', 'PUBLISHED'), limit(100));
+  const q = query(
+    collection(db, 'public_teachers'),
+    where('approvalStatus', '==', 'approved'),
+    where('isPubliclyVisible', '==', true),
+    limit(100)
+  );
   const snap = await getDocs(q);
   return snap.docs.map((d) => ({ teacherId: d.id, ...(d.data() as Omit<PublicTeacher, 'teacherId'>) }));
 }
@@ -72,6 +89,7 @@ export async function saveTeacherPublicProfile(
     area: String(payload.area || '').trim().slice(0, 80),
     centerName: String(payload.centerName || '').trim().slice(0, 120),
     addressHint: String(payload.addressHint || '').trim().slice(0, 200),
+    phone: normalizeEgyptPhone(payload.phone),
     onlinePlatform: String(payload.onlinePlatform || '').trim().slice(0, 120),
     sampleVideoUrl: String(payload.sampleVideoUrl || '').trim().slice(0, 300),
     minMonthlyFee: Math.max(0, Number(payload.minMonthlyFee) || 0),
@@ -93,13 +111,38 @@ export async function saveTeacherPublicProfile(
       teacherId,
       verified: false,
       featured: false,
+      approvalStatus: targetStatus === 'PENDING_REVIEW' ? 'pending' : 'draft',
+      isPubliclyVisible: false,
+      rejectionReason: null,
+      submittedForReviewAt: targetStatus === 'PENDING_REVIEW' ? serverTimestamp() : null,
+      reviewedAt: null,
       totalActiveOfferings: 0,
       ...cleanData,
       createdAt: serverTimestamp(),
     });
   } else {
-    await updateDoc(ref, cleanData);
+    const prevApproval = existing.data()?.approvalStatus || 'draft';
+    const nextApproval =
+      targetStatus === 'PENDING_REVIEW' && (prevApproval === 'draft' || prevApproval === 'rejected')
+        ? 'pending'
+        : prevApproval;
+    await updateDoc(ref, {
+      ...cleanData,
+      approvalStatus: nextApproval,
+      ...(nextApproval === 'pending' && prevApproval !== 'pending'
+        ? { submittedForReviewAt: serverTimestamp() }
+        : {}),
+    });
   }
+}
+
+export async function submitTeacherForReview(teacherId: string): Promise<void> {
+  await updateDoc(doc(db, 'public_teachers', teacherId), {
+    approvalStatus: 'pending',
+    listingStatus: 'PENDING_REVIEW',
+    submittedForReviewAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
 }
 
 export async function fetchTeacherOfferings(teacherId: string, onlyOpenPublic = false): Promise<PublicOffering[]> {

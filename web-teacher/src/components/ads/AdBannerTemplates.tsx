@@ -45,9 +45,9 @@ export const AD_TEMPLATES: AdTemplatePreset[] = [
   {
     id: 'qr_nfc_cards',
     categoryLabel: 'طباعة كروت الطلاب',
-    title: 'طباعة كروت QR و NFC للطلاب',
+    title: 'طباعة كروت QR للطلاب',
     sponsorName: 'كارد بلس للطباعة الذكية',
-    headline: 'طباعة كروت الطلاب الذكية QR و NFC بأعلى جودة',
+    headline: 'طباعة كروت الطلاب الذكية QR بأعلى جودة',
     subheadline: 'تصميم مجاني باسم السنتر والمدرس • شحن لجميع المحافظات',
     ctaText: 'احجز كميتك الآن',
     accentTheme: 'cyan',

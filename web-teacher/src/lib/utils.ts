@@ -16,9 +16,40 @@ export function currentMonthKey(): string {
   return `${yyyy}-${mm}`;
 }
 
+/** Uniform Western Arabic digits (0-9) for SaaS/financial clarity across the entire app. */
+export function formatNumber(value: number, maxFractionDigits = 0): string {
+  const num = Number.isFinite(value) ? value : 0;
+  return num.toLocaleString('en-US', { maximumFractionDigits: maxFractionDigits });
+}
+
 export function formatCurrency(amount: number, currency = 'ج.م'): string {
   const num = Number.isFinite(amount) ? amount : 0;
-  return `${num.toLocaleString('ar-EG', { maximumFractionDigits: 0 })} ${currency}`;
+  const label = currency === 'EGP' ? 'ج.م' : currency;
+  return `${num.toLocaleString('en-US', { maximumFractionDigits: 0 })} ${label}`;
+}
+
+export function formatDateDMY(input?: string | Date | null): string {
+  if (!input) return '—';
+  const d = input instanceof Date ? input : new Date(typeof input === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(input) ? `${input}T12:00:00` : input);
+  if (Number.isNaN(d.getTime())) return String(input);
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const yyyy = d.getFullYear();
+  return `${dd}/${mm}/${yyyy}`;
+}
+
+const AR_MONTHS = [
+  'يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو',
+  'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر',
+];
+
+export function formatMonthYearAr(monthKey?: string | null): string {
+  if (!monthKey) return '';
+  const m = String(monthKey).match(/^(\d{4})-(\d{2})$/);
+  if (!m) return String(monthKey);
+  const idx = Number(m[2]) - 1;
+  if (idx < 0 || idx > 11) return String(monthKey);
+  return `${AR_MONTHS[idx]} ${m[1]}`;
 }
 
 export function normalizeArabicName(input: string): string {

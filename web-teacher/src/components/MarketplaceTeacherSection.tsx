@@ -13,10 +13,12 @@ import {
   fetchTeacherEnrollmentRequests,
   fetchTeacherOfferings,
   fetchTeacherPayouts,
+  normalizeEgyptPhone,
   rejectEnrollmentRequestApi,
   requestTeacherPayoutApi,
   savePublicOffering,
   saveTeacherPublicProfile,
+  submitTeacherForReview,
 } from '../lib/marketplaceApi';
 import {
   BILLING_CYCLE_LABEL,
@@ -58,6 +60,7 @@ export function MarketplaceTeacherSection({
   const [toast, setToast] = useState<{ ok: boolean; text: string } | null>(null);
 
   const [settings, setSettings] = useState<MarketplaceSettings>(DEFAULT_MARKETPLACE_SETTINGS);
+  const currencyLabel = settings.currency === 'EGP' ? 'ج.م' : settings.currency;
   const [profile, setProfile] = useState<PublicTeacher | null>(null);
   const [offerings, setOfferings] = useState<PublicOffering[]>([]);
   const [requests, setRequests] = useState<EnrollmentRequest[]>([]);
@@ -80,6 +83,7 @@ export function MarketplaceTeacherSection({
   const [area, setArea] = useState('');
   const [centerName, setCenterName] = useState('');
   const [addressHint, setAddressHint] = useState('');
+  const [teacherPhone, setTeacherPhone] = useState('');
   const [locationLat, setLocationLat] = useState<number | null>(null);
   const [locationLng, setLocationLng] = useState<number | null>(null);
   const [mapsUrlInput, setMapsUrlInput] = useState('');
@@ -126,6 +130,7 @@ export function MarketplaceTeacherSection({
         setArea(prof.area || '');
         setCenterName(prof.centerName || '');
         setAddressHint(prof.addressHint || '');
+        setTeacherPhone(prof.phone || '');
         setLocationLat(typeof prof.locationLat === 'number' ? prof.locationLat : null);
         setLocationLng(typeof prof.locationLng === 'number' ? prof.locationLng : null);
         setOnlinePlatform(prof.onlinePlatform || '');
@@ -178,6 +183,7 @@ export function MarketplaceTeacherSection({
           area,
           centerName,
           addressHint,
+          phone: normalizeEgyptPhone(teacherPhone),
           locationLat,
           locationLng,
           onlinePlatform,
@@ -397,7 +403,7 @@ export function MarketplaceTeacherSection({
               <button
                 type="button"
                 onClick={() => void handleDownloadShareQr()}
-                className="inline-flex items-center gap-1 rounded-xl border border-[#1D4ED8] text-[#1D4ED8] px-3 py-1.5 text-xs font-bold hover:bg-blue-50 dark:hover:bg-blue-500/10"
+                className="inline-flex items-center gap-1 rounded-xl border border-[#1D4ED8] dark:border-[#60A5FA] text-[#1D4ED8] dark:text-[#93C5FD] px-3 py-1.5 text-xs font-bold hover:bg-blue-50 dark:hover:bg-blue-500/15"
               >
                 <QrCode className="w-3.5 h-3.5" />
                 <span>تحميل QR</span>
@@ -416,6 +422,61 @@ export function MarketplaceTeacherSection({
         </div>
       </div>
 
+      {!isAssistant ? (() => {
+        const appr = profile?.approvalStatus || (profile?.listingStatus === 'PUBLISHED' ? 'approved' : profile?.listingStatus === 'PENDING_REVIEW' ? 'pending' : profile?.listingStatus === 'REJECTED' ? 'rejected' : 'draft');
+        const hasBasic = Boolean(displayName.trim() && subjectsText.trim() && teacherPhone.trim().length >= 11 && offerings.length > 0);
+        return (
+          <div
+            className={`rounded-2xl border p-4 flex flex-wrap items-center justify-between gap-3 text-xs ${
+              appr === 'approved'
+                ? 'bg-emerald-50 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/30 text-emerald-900 dark:text-emerald-200'
+                : appr === 'pending'
+                ? 'bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/30 text-amber-900 dark:text-amber-200'
+                : appr === 'rejected'
+                ? 'bg-red-50 dark:bg-red-500/10 border-red-200 dark:border-red-500/30 text-red-900 dark:text-red-200'
+                : 'bg-blue-50 dark:bg-blue-500/10 border-blue-200 dark:border-blue-500/30 text-blue-900 dark:text-blue-200'
+            }`}
+          >
+            <div className="space-y-0.5">
+              <div className="font-black">
+                {appr === 'approved'
+                  ? 'حسابك معتمد ومتاح الآن للطلاب.'
+                  : appr === 'pending'
+                  ? 'حسابك قيد المراجعة الآن، سيتواصل معك فريق الإدارة عبر الواتساب لتأكيد البيانات قبل النشر.'
+                  : appr === 'rejected'
+                  ? 'تم طلب تعديل بيانات حسابك قبل النشر'
+                  : 'أكمل بياناتك ومجموعاتك ثم اضغط طلب مراجعة لنشر حسابك للطلاب.'}
+              </div>
+              {appr === 'rejected' && (profile?.rejectionReason || profile?.reviewNote) ? (
+                <div className="font-bold">سبب الرفض: {profile?.rejectionReason || profile?.reviewNote}</div>
+              ) : null}
+              {appr === 'draft' && !hasBasic ? (
+                <div className="opacity-80">أكمل: الاسم، المادة، رقم هاتفك (01xxxxxxxxx)، وأضف مجموعة/عرض واحد على الأقل.</div>
+              ) : null}
+            </div>
+            {(appr === 'draft' || appr === 'rejected') && hasBasic ? (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setBusy(true);
+                  void submitTeacherForReview(teacherId)
+                    .then(() => {
+                      setToast({ ok: true, text: 'تم إرسال طلب مراجعة ونشر الحساب لإدارة المنصة بنجاح' });
+                      return loadAll();
+                    })
+                    .catch(() => setToast({ ok: false, text: 'تعذر إرسال طلب المراجعة — تأكد من حفظ بياناتك أولاً' }))
+                    .finally(() => setBusy(false));
+                }}
+                className="shrink-0 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white px-4 py-2 font-bold disabled:opacity-60"
+              >
+                طلب مراجعة ونشر الحساب للطلاب
+              </button>
+            ) : null}
+          </div>
+        );
+      })() : null}
+
       {toast ? (
         <div
           className={`rounded-xl px-4 py-3 text-xs font-bold border ${
@@ -432,7 +493,7 @@ export function MarketplaceTeacherSection({
         <button
           type="button"
           onClick={() => setSubTab('requests')}
-          className={`rounded-xl px-4 py-2 text-xs font-bold transition ${
+          className={`rounded-xl px-4 py-2 text-xs font-bold cursor-pointer ${
             subTab === 'requests'
               ? 'bg-[#1D4ED8] text-white'
               : 'bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937]'
@@ -445,7 +506,7 @@ export function MarketplaceTeacherSection({
             <button
               type="button"
               onClick={() => setSubTab('offerings')}
-              className={`rounded-xl px-4 py-2 text-xs font-bold transition ${
+              className={`rounded-xl px-4 py-2 text-xs font-bold cursor-pointer ${
                 subTab === 'offerings'
                   ? 'bg-[#1D4ED8] text-white'
                   : 'bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937]'
@@ -456,7 +517,7 @@ export function MarketplaceTeacherSection({
             <button
               type="button"
               onClick={() => setSubTab('earnings')}
-              className={`rounded-xl px-4 py-2 text-xs font-bold transition ${
+              className={`rounded-xl px-4 py-2 text-xs font-bold cursor-pointer ${
                 subTab === 'earnings'
                   ? 'bg-[#1D4ED8] text-white'
                   : 'bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937]'
@@ -467,7 +528,7 @@ export function MarketplaceTeacherSection({
             <button
               type="button"
               onClick={() => setSubTab('online_payments')}
-              className={`rounded-xl px-4 py-2 text-xs font-bold transition ${
+              className={`rounded-xl px-4 py-2 text-xs font-bold cursor-pointer ${
                 subTab === 'online_payments'
                   ? 'bg-[#1D4ED8] text-white'
                   : 'bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937]'
@@ -478,7 +539,7 @@ export function MarketplaceTeacherSection({
             <button
               type="button"
               onClick={() => setSubTab('wallet')}
-              className={`rounded-xl px-4 py-2 text-xs font-bold transition ${
+              className={`rounded-xl px-4 py-2 text-xs font-bold cursor-pointer ${
                 subTab === 'wallet'
                   ? 'bg-[#1D4ED8] text-white'
                   : 'bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937]'
@@ -489,7 +550,7 @@ export function MarketplaceTeacherSection({
             <button
               type="button"
               onClick={() => setSubTab('profile')}
-              className={`rounded-xl px-4 py-2 text-xs font-bold transition ${
+              className={`rounded-xl px-4 py-2 text-xs font-bold cursor-pointer ${
                 subTab === 'profile'
                   ? 'bg-[#1D4ED8] text-white'
                   : 'bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937]'
@@ -611,7 +672,7 @@ export function MarketplaceTeacherSection({
         <div className="space-y-4">
           <div className="flex justify-between items-center">
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              رسوم المنصة الحالية: <strong>{settings.platformFeePerStudent} {settings.currency}</strong> لكل طالب (
+              رسوم المنصة الحالية: <strong>{settings.platformFeePerStudent} {currencyLabel}</strong> لكل طالب (
               {settings.feeMode === 'ADD_TO_PRICE' ? 'تُضاف فوق سعرك' : 'تُخصم من سعرك'}).
             </p>
             <button
@@ -679,7 +740,7 @@ export function MarketplaceTeacherSection({
                 min={0}
                 value={offPrice}
                 onChange={(e) => setOffPrice(e.target.value)}
-                placeholder={`سعرك (${settings.currency})`}
+                placeholder={`سعرك (${currencyLabel})`}
                 className="rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] text-slate-900 dark:text-slate-100 px-3 py-2 outline-none focus:border-[#1D4ED8]"
               />
               <input
@@ -788,32 +849,32 @@ export function MarketplaceTeacherSection({
                 <div className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-4">
                   <div className="text-xs text-slate-500">إجمالي مبيعات الدليل</div>
                   <div className="text-xl font-black text-slate-900 dark:text-white mt-1">
-                    {grossSales} {settings.currency}
+                    {grossSales} {currencyLabel}
                   </div>
                 </div>
                 <div className="rounded-2xl bg-white dark:bg-[#111827] border border-[#1D4ED8]/40 p-4">
                   <div className="text-xs text-slate-500">المتاح للسحب الآن</div>
                   <div className="text-xl font-black text-[#1D4ED8] dark:text-[#60A5FA] mt-1">
-                    {available} {settings.currency}
+                    {available} {currencyLabel}
                   </div>
                 </div>
                 <div className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-4">
                   <div className="text-xs text-slate-500">تم تحويله سابقاً</div>
                   <div className="text-xl font-black text-emerald-600 mt-1">
-                    {paidOut} {settings.currency}
+                    {paidOut} {currencyLabel}
                   </div>
                 </div>
                 <div className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-4">
                   <div className="text-xs text-slate-500">عمولات أوفلاين مستحقة</div>
                   <div className="text-xl font-black text-amber-600 mt-1">
-                    {offlineFeeDue} {settings.currency}
+                    {offlineFeeDue} {currencyLabel}
                   </div>
                 </div>
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  طلبات السحب المعلقة حالياً: <strong>{pendingPayout} {settings.currency}</strong>
+                  طلبات السحب المعلقة حالياً: <strong>{pendingPayout} {currencyLabel}</strong>
                 </p>
                 <button
                   type="button"
@@ -903,7 +964,7 @@ export function MarketplaceTeacherSection({
                   >
                     <h3 className="text-base font-black text-slate-900 dark:text-white">طلب سحب أرباح</h3>
                     <div>
-                      <label className="font-bold block mb-1">المبلغ المطلوب ({settings.currency}) — المتاح {available}</label>
+                      <label className="font-bold block mb-1">المبلغ المطلوب ({currencyLabel}) — المتاح {available}</label>
                       <input
                         type="number"
                         required
@@ -986,13 +1047,23 @@ export function MarketplaceTeacherSection({
             </div>
           ) : null}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className="font-bold block mb-1">اسم الظهور في الدليل</label>
               <input
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
                 className="w-full rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] text-slate-900 dark:text-slate-100 px-3 py-2 outline-none focus:border-[#1D4ED8]"
+              />
+            </div>
+            <div>
+              <label className="font-bold block mb-1">رقم هاتفك / واتساب للتأكيد (01xxxxxxxxx)</label>
+              <input
+                dir="ltr"
+                value={teacherPhone}
+                onChange={(e) => setTeacherPhone(e.target.value)}
+                placeholder="01012345678"
+                className="w-full rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] text-slate-900 dark:text-slate-100 px-3 py-2 text-right outline-none focus:border-[#1D4ED8]"
               />
             </div>
             <div>
@@ -1193,7 +1264,7 @@ export function MarketplaceTeacherSection({
               />
             </div>
             <div>
-              <label className="font-bold block mb-1">أقل سعر اشتراك شهري ({settings.currency})</label>
+              <label className="font-bold block mb-1">أقل سعر اشتراك شهري ({currencyLabel})</label>
               <input
                 type="number"
                 min={0}

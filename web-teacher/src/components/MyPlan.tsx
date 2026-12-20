@@ -165,7 +165,7 @@ export function MyPlanSection({
               pf.whatsappAlerts ? 'تنبيهات واتساب' : null,
               pf.financialReports ? 'تقارير مالية' : null,
               pf.examsModule ? 'الامتحانات' : null,
-              pf.nfcAttendance ? 'NFC' : null,
+              pf.nfcAttendance ? null : null,
               pf.multiTeacher ? 'تعدد المدرسين' : null,
             ].filter(Boolean) as string[];
             return (

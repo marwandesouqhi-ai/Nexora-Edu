@@ -1,6 +1,7 @@
 export type DeliveryMode = 'ONLINE' | 'OFFLINE' | 'HYBRID';
 export type BillingCycle = 'MONTHLY' | 'TERM' | 'PER_SESSION' | 'COURSE';
 export type ListingStatus = 'DRAFT' | 'PENDING_REVIEW' | 'PUBLISHED' | 'HIDDEN' | 'REJECTED';
+export type TeacherApprovalStatus = 'draft' | 'pending' | 'approved' | 'rejected';
 export type EnrollmentStatus = 'PENDING' | 'AWAITING_PAYMENT' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
 export type PaymentMethod = 'NONE' | 'CASH_AT_CENTER' | 'WALLET_TRANSFER' | 'INSTAPAY' | 'ONLINE_GATEWAY';
 export type FeeMode = 'ADD_TO_PRICE' | 'DEDUCT_FROM_TEACHER';
@@ -51,6 +52,12 @@ export interface PublicTeacher {
   currency: string;
   verified: boolean;
   featured?: boolean;
+  phone?: string;
+  approvalStatus?: TeacherApprovalStatus;
+  isPubliclyVisible?: boolean;
+  rejectionReason?: string | null;
+  submittedForReviewAt?: unknown;
+  reviewedAt?: unknown;
   averageRating?: number;
   ratingsCount?: number;
   ratingsSum?: number;

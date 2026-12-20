@@ -74,6 +74,8 @@ import {
   exportXlsx,
   printTable,
   formatCurrency,
+  formatDateDMY,
+  formatMonthYearAr,
   openWhatsApp,
   todayDateKey,
   type ParsedFaslyQr,
@@ -156,6 +158,43 @@ interface TeacherPortalProps {
 }
 
 
+const PATH_TO_TAB: Record<string, PortalTab> = {
+  '/': 'dashboard',
+  '/dashboard': 'dashboard',
+  '/students': 'students',
+  '/attendance': 'attendance',
+  '/subscriptions': 'subscriptions',
+  '/assistants': 'assistants',
+  '/announcements': 'announcements',
+  '/messages': 'announcements',
+  '/marketplace': 'marketplace',
+  '/lessons': 'lessons',
+  '/online-classes': 'lessons',
+  '/academics': 'academics',
+  '/exams': 'academics',
+  '/finance': 'finance',
+  '/expenses': 'finance',
+  '/myplan': 'myplan',
+  '/support': 'support',
+  '/settings': 'settings',
+};
+
+const TAB_TO_PATH: Record<PortalTab, string> = {
+  dashboard: '/dashboard',
+  students: '/students',
+  attendance: '/attendance',
+  subscriptions: '/subscriptions',
+  assistants: '/assistants',
+  announcements: '/messages',
+  marketplace: '/marketplace',
+  lessons: '/online-classes',
+  academics: '/exams',
+  finance: '/expenses',
+  myplan: '/myplan',
+  support: '/support',
+  settings: '/settings',
+};
+
 export function TeacherPortal({
   profile,
   userEmail,
@@ -174,8 +213,10 @@ export function TeacherPortal({
   const qc = useQueryClient();
   const [tab, setTab] = useState<PortalTab>(() => {
     try {
+      const pathKey = window.location.pathname.replace(/\/+$/, '') || '/';
+      if (pathKey !== '/' && PATH_TO_TAB[pathKey]) return PATH_TO_TAB[pathKey];
       const saved = sessionStorage.getItem('nexora_teacher_active_tab') as PortalTab | null;
-      if (saved) return saved;
+      if (saved && saved in TAB_TO_PATH) return saved;
     } catch {
       // ignore storage errors
     }
@@ -184,16 +225,50 @@ export function TeacherPortal({
   useEffect(() => {
     try {
       sessionStorage.setItem('nexora_teacher_active_tab', tab);
+      const targetPath = TAB_TO_PATH[tab];
+      if (targetPath && window.location.pathname !== targetPath && window.location.pathname !== '/signup') {
+        window.history.pushState({ tab }, '', `${targetPath}${window.location.search}`);
+      }
     } catch {
       // ignore storage errors
     }
   }, [tab]);
+  useEffect(() => {
+    const onPop = () => {
+      const pathKey = window.location.pathname.replace(/\/+$/, '') || '/';
+      const next = PATH_TO_TAB[pathKey];
+      if (next) setTab(next);
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
   const [moreOpen, setMoreOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [sidebarMoreOpen, setSidebarMoreOpen] = useState(true);
   const [dateKey, setDateKey] = useState(todayDateKey());
   const [monthKey, setMonthKey] = useState(currentMonthKey());
+  const [subStatusFilter, setSubStatusFilter] = useState<'ALL' | 'UNPAID' | 'PAID'>(() => {
+    try {
+      const f = new URLSearchParams(window.location.search).get('filter')?.toLowerCase();
+      if (f === 'unpaid' || f === 'overdue') return 'UNPAID';
+      if (f === 'paid') return 'PAID';
+    } catch {
+      // ignore
+    }
+    return 'ALL';
+  });
+  useEffect(() => {
+    if (tab === 'subscriptions') {
+      try {
+        const f = new URLSearchParams(window.location.search).get('filter')?.toLowerCase();
+        if (f === 'unpaid' || f === 'overdue') setSubStatusFilter('UNPAID');
+        else if (f === 'paid') setSubStatusFilter('PAID');
+      } catch {
+        // ignore
+      }
+    }
+  }, [tab]);
   const [selectedGroup, setSelectedGroup] = useState<string>('الكل');
   const [searchText, setSearchText] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -362,12 +437,15 @@ export function TeacherPortal({
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.code === 'KeyK') {
         e.preventDefault();
-        searchRef.current?.focus();
+        setSearchOpen(true);
+        requestAnimationFrame(() => searchRef.current?.focus());
+      } else if (e.key === 'Escape' && searchOpen) {
+        setSearchOpen(false);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [searchOpen]);
 
   const importStudents = async (rows: ImportRow[], progress: (done: number) => void) => {
     if (!cryptoKey && !keyFetched) throw new Error('جاري تجهيز التشفير، حاول بعد ثوانٍ.');
@@ -1150,7 +1228,9 @@ export function TeacherPortal({
               />
               <button
                 type="button"
-                onClick={() => {
+                onClick={(e) => {
+                  e.stopPropagation();
+                  e.preventDefault();
                   setSearchText('');
                   setSearchOpen(false);
                 }}
@@ -1517,12 +1597,16 @@ export function TeacherPortal({
                           <div>{stu.groupName}</div>
                           <div className="text-[11px] text-slate-500 dark:text-slate-400">{stu.gradeLevel}</div>
                         </td>
-                        <td className="py-3 px-4 font-mono">
-                          <div className="text-[var(--accent)] font-bold">
-                            طالب: {stu.joinCode}
+                        <td className="py-3 px-4">
+                          <div className="text-[var(--accent)] font-bold flex items-center gap-1.5 whitespace-nowrap">
+                            <span>طالب:</span>
+                            <span dir="ltr" className="font-mono">{stu.joinCode}</span>
                           </div>
                           {stu.guardianCode ? (
-                            <div className="text-slate-500 dark:text-slate-400">ولي أمر: {stu.guardianCode}</div>
+                            <div className="text-slate-500 dark:text-slate-400 flex items-center gap-1.5 whitespace-nowrap mt-0.5">
+                              <span>ولي أمر:</span>
+                              <span dir="ltr" className="font-mono">{stu.guardianCode}</span>
+                            </div>
                           ) : null}
                         </td>
                         <td className="py-3 px-4 font-bold">{formatCurrency(stu.monthlyFee)}</td>
@@ -1610,6 +1694,14 @@ export function TeacherPortal({
           {/* TAB: ATTENDANCE */}
           {tab === 'attendance' ? (
             <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+                <div>
+                  <h2 className="text-lg font-black text-[var(--text-main)]">كشف الحضور السريع</h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    تاريخ اليوم: <span dir="ltr" className="font-bold">{formatDateDMY(dateKey)}</span>
+                  </p>
+                </div>
+              </div>
               <div className="p-4 rounded-2xl glass-card flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-2">
                   <select
@@ -1632,6 +1724,12 @@ export function TeacherPortal({
                   />
                   <span className="px-3 py-1.5 rounded-full bg-emerald-100 dark:bg-[var(--accent-soft)] text-emerald-700 dark:text-emerald-300 text-xs font-bold">
                     حاضر: {presentTodayCount}
+                  </span>
+                  <span className="px-3 py-1.5 rounded-full bg-amber-100 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 text-xs font-bold">
+                    متأخر: {filteredStudents.filter((s) => attendanceSession.entries[s.id]?.status === 'LATE').length}
+                  </span>
+                  <span className="px-3 py-1.5 rounded-full bg-sky-100 dark:bg-sky-500/15 text-sky-800 dark:text-sky-300 text-xs font-bold">
+                    بعذر: {filteredStudents.filter((s) => attendanceSession.entries[s.id]?.status === 'EXCUSED').length}
                   </span>
                   <span className="px-3 py-1.5 rounded-full bg-red-100 dark:bg-[#3D161E] text-red-700 dark:text-red-300 text-xs font-bold">
                     غائب: {absentTodayCount}
@@ -1857,14 +1955,45 @@ export function TeacherPortal({
             <div className="space-y-5">
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
                 <div className="lg:col-span-5 p-5 rounded-2xl glass-card flex flex-col justify-between">
-                  <div className="flex items-center justify-between mb-3">
-                    <span className="text-xs font-bold text-slate-500 dark:text-slate-400">شهر المحاسبة</span>
+                  <div className="flex items-center justify-between gap-2 mb-3">
+                    <div>
+                      <span className="text-xs font-bold text-slate-500 dark:text-slate-400">شهر المحاسبة</span>
+                      <div className="text-xs font-black text-[var(--accent)] mt-0.5">{formatMonthYearAr(monthKey)}</div>
+                    </div>
                     <input
                       type="month"
                       value={monthKey}
                       onChange={(e) => setMonthKey(e.target.value)}
                       className="px-3 py-1.5 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-base sm:text-xs font-bold outline-none focus:border-[var(--accent-border)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50"
                     />
+                  </div>
+                  <div className="flex flex-wrap gap-1.5 mb-3">
+                    {([
+                      ['ALL', 'الكل'],
+                      ['UNPAID', 'المتأخرون / غير مدفوع'],
+                      ['PAID', 'المدفوعون'],
+                    ] as const).map(([id, label]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => {
+                          setSubStatusFilter(id);
+                          try {
+                            const url = id === 'ALL' ? '/subscriptions' : `/subscriptions?filter=${id.toLowerCase()}`;
+                            window.history.replaceState({ tab: 'subscriptions' }, '', url);
+                          } catch {
+                            // ignore
+                          }
+                        }}
+                        className={`px-3 py-1 rounded-full text-[11px] font-bold transition cursor-pointer ${
+                          subStatusFilter === id
+                            ? 'accent-btn'
+                            : 'bg-[var(--glass-bg-soft)] text-slate-600 dark:text-slate-300 border border-[var(--glass-border)]'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
                   </div>
                   <div className="grid grid-cols-2 gap-3">
                     <div className="p-3.5 rounded-xl bg-[var(--glass-bg-soft)]">
@@ -1982,7 +2111,15 @@ export function TeacherPortal({
                 </div>
               ) : (
               <div className="space-y-2.5">
-                {filteredStudents.map((stu) => {
+                {filteredStudents
+                  .filter((stu) => {
+                    const sub = subsByStudentId.get(stu.id) || null;
+                    const isPaid = sub?.status === 'PAID';
+                    if (subStatusFilter === 'UNPAID') return !isPaid;
+                    if (subStatusFilter === 'PAID') return isPaid;
+                    return true;
+                  })
+                  .map((stu) => {
                   const sub = subsByStudentId.get(stu.id) || null;
                   const paid = sub?.paidAmount || 0;
                   const due = Math.max(0, stu.monthlyFee - paid);
@@ -2580,6 +2717,7 @@ export function TeacherPortal({
       {studentFormTarget !== undefined ? (
         <StudentFormModal
           initialStudent={studentFormTarget}
+          existingGroups={groups}
           onSave={async (data) => {
             if (!studentFormTarget && !isOwnerInspecting) {
               const u = await planUsage.fresh();
@@ -3082,9 +3220,11 @@ function AssistantsSection({
       <div className="lg:col-span-7 space-y-3">
         <div className="flex items-center justify-between px-1">
           <h3 className="font-bold text-sm">المساعدون وصلاحياتهم</h3>
-          <span className="text-[11px] text-slate-400">
-            اضغط على أي صلاحية لتفعيلها أو إيقافها فوراً
-          </span>
+          {staff.length > 0 ? (
+            <span className="text-[11px] text-slate-400">
+              اضغط على أي صلاحية لتفعيلها أو إيقافها فوراً
+            </span>
+          ) : null}
         </div>
 
         {staff.length === 0 ? (
@@ -3425,21 +3565,27 @@ function AcademicsSection({
               placeholder="اسم الامتحان"
               className="w-full px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-base sm:text-xs outline-none focus:border-[var(--accent-border)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50"
             />
-            <div className="flex gap-2">
-              <input
-                type="number"
-                value={score}
-                onChange={(e) => setScore(e.target.value)}
-                placeholder="الدرجة"
-                className="w-1/2 px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-base sm:text-xs outline-none focus:border-[var(--accent-border)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50"
-              />
-              <input
-                type="number"
-                value={maxScore}
-                onChange={(e) => setMaxScore(e.target.value)}
-                placeholder="النهاية"
-                className="w-1/2 px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-base sm:text-xs outline-none focus:border-[var(--accent-border)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50"
-              />
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1">درجة الطالب</label>
+                <input
+                  type="number"
+                  value={score}
+                  onChange={(e) => setScore(e.target.value)}
+                  placeholder="الدرجة"
+                  className="w-full px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-base sm:text-xs outline-none focus:border-[var(--accent-border)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1">الدرجة العظمى</label>
+                <input
+                  type="number"
+                  value={maxScore}
+                  onChange={(e) => setMaxScore(e.target.value)}
+                  placeholder="100"
+                  className="w-full px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-base sm:text-xs outline-none focus:border-[var(--accent-border)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50"
+                />
+              </div>
             </div>
             {examError ? (
               <p role="alert" className="text-xs font-bold text-red-600 dark:text-red-400">
@@ -3588,6 +3734,12 @@ function FinanceSection({
 
   return (
     <div className="space-y-5">
+      <div className="px-1">
+        <h2 className="text-lg font-black text-[var(--text-main)]">المصروفات والأرباح</h2>
+        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+          تتبع إيرادات ومصروفات شهر <span className="font-bold text-[var(--accent)]">{formatMonthYearAr(monthKey)}</span> وصافي الربح (سري للمعلم فقط)
+        </p>
+      </div>
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <KpiCard title="إجمالي الإيرادات" value={formatCurrency(totalCollected)} accent="teal" />
         <KpiCard title="إجمالي المصروفات" value={formatCurrency(totalExpenses)} accent="amber" />

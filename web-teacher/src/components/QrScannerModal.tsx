@@ -124,7 +124,9 @@ export function QrScannerModal({
         <div className="p-5 space-y-4">
           <div
             id="nexora-qr-reader"
-            className="w-full rounded-2xl overflow-hidden bg-slate-900 min-h-[240px]"
+            className={`w-full rounded-2xl overflow-hidden bg-slate-900 transition-all ${
+              statusMsg?.type === 'err' ? 'hidden' : 'min-h-[240px]'
+            }`}
           />
 
           {statusMsg ? (
