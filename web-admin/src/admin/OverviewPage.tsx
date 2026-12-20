@@ -60,7 +60,7 @@ export function OverviewPage({ data, isDark, go, openPayment, openInvoice, inspe
     .sort((a, b) => (tsToDate(b.createdAt)?.getTime() ?? 0) - (tsToDate(a.createdAt)?.getTime() ?? 0))
     .slice(0, 5);
 
-  const primaryStroke = isDark ? '#FB923C' : '#EA580C';
+  const primaryStroke = isDark ? '#3B82F6' : '#1D4ED8';
   const secondaryStroke = isDark ? '#D4D4D8' : '#52525B';
   const gridStroke = isDark ? 'rgba(255,255,255,0.12)' : 'rgba(24,24,27,0.06)';
   const tickStyle = { fontSize: 11, fill: isDark ? '#CBD5E1' : '#5C5C62' };

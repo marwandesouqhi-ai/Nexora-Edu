@@ -179,7 +179,6 @@ export function AdminShell({
   const [search, setSearch] = useState('');
   const [modal, setModal] = useState<ModalState>(null);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [railHover, setRailHover] = useState(false);
   const [sidebarPinned, toggleSidebarPin] = useSidebarPin();
   const [toast, setToast] = useState<{ text: string; tone: 'ok' | 'err' } | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -231,7 +230,7 @@ export function AdminShell({
 
   const close = () => setModal(null);
   const done = () => void data.refresh();
-  const railExpanded = sidebarPinned || railHover;
+  const railExpanded = sidebarPinned;
 
   const renderSidebarBody = (expanded: boolean, isDrawer: boolean) => (
     <>
@@ -350,8 +349,6 @@ export function AdminShell({
       {/* Desktop Floating Glass Sidebar */}
       <aside
         aria-label="القائمة الرئيسية"
-        onMouseEnter={() => setRailHover(true)}
-        onMouseLeave={() => setRailHover(false)}
         className={`no-print hidden lg:flex fixed top-3 bottom-3 start-3 z-40 flex-col rounded-[28px] glass-strong overflow-x-hidden overflow-y-auto transition-[width] duration-200 ease-out ${
           railExpanded ? 'w-68' : 'w-[74px]'
         }`}

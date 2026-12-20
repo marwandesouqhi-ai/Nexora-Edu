@@ -247,7 +247,7 @@ export function TeacherDashboard({
   const t = attendance.todayTotals;
   const recorded = t.present + t.absent > 0;
   const overdue = moneyReady ? money.unpaid + money.partial : 0;
-  const chartColor = isDark ? '#FB923C' : '#EA580C';
+  const chartColor = isDark ? '#3B82F6' : '#1D4ED8';
   const gridColor = isDark ? 'rgba(255,255,255,0.12)' : 'rgba(24,24,27,0.06)';
   const axisTick = { fontSize: 11, fill: isDark ? '#CBD5E1' : '#5C5C62' };
 

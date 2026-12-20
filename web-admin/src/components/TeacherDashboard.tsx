@@ -261,7 +261,7 @@ export function TeacherDashboard({
   const overdue = moneyReady ? money.unpaid + money.partial : 0;
   const axis = { fontSize: 11, fill: isDark ? '#94A3B8' : '#64748B' };
   const donut = [
-    { name: 'تم السداد', value: money.paid, color: isDark ? '#FB923C' : '#EA580C' },
+    { name: 'تم السداد', value: money.paid, color: isDark ? '#3B82F6' : '#1D4ED8' },
     { name: 'سداد جزئي', value: money.partial, color: '#F59E0B' },
     { name: 'غير مسدد', value: money.unpaid, color: '#EF4444' },
   ];
@@ -308,7 +308,7 @@ export function TeacherDashboard({
             side={
               <svg viewBox="0 0 36 36" className="w-12 h-12 shrink-0 -rotate-90" aria-hidden="true">
                 <circle cx="18" cy="18" r="15" fill="none" strokeWidth="4" className="stroke-black/10 dark:stroke-white/10" />
-                <circle cx="18" cy="18" r="15" fill="none" strokeWidth="4" stroke={isDark ? '#FB923C' : '#EA580C'} strokeDasharray={`${(t.pct * 94.25) / 100} 94.25`} />
+                <circle cx="18" cy="18" r="15" fill="none" strokeWidth="4" stroke={isDark ? '#3B82F6' : '#1D4ED8'} strokeDasharray={`${(t.pct * 94.25) / 100} 94.25`} />
               </svg>
             }
             footer={recorded ? `سُجِّل ${num(t.present + t.absent)} من ${num(students.length)} طالب` : 'لم يُسجَّل حضور اليوم بعد'} />
@@ -356,8 +356,8 @@ export function TeacherDashboard({
                     <YAxis yAxisId="n" tick={axis} allowDecimals={false} />
                     <YAxis yAxisId="p" orientation="right" domain={[0, 100]} tick={axis} width={34} />
                     <Tooltip contentStyle={{ backgroundColor: isDark ? 'rgba(28, 25, 25, 0.92)' : 'rgba(255, 255, 255, 0.92)', borderColor: isDark ? 'rgba(255,255,255,0.12)' : 'rgba(24,24,27,0.12)', borderRadius: 14, fontSize: 12, direction: 'rtl' }} />
-                    <Bar yAxisId="n" dataKey="present" name="حاضر" fill={isDark ? '#FB923C' : '#EA580C'} radius={[6, 6, 0, 0]} maxBarSize={36} />
-                    <Bar yAxisId="n" dataKey="absent" name="غائب" fill={isDark ? '#FB7185' : '#E11D48'} radius={[6, 6, 0, 0]} maxBarSize={36} />
+                    <Bar yAxisId="n" dataKey="present" name="حاضر" fill={isDark ? '#3B82F6' : '#1D4ED8'} radius={[6, 6, 0, 0]} maxBarSize={36} />
+                    <Bar yAxisId="n" dataKey="absent" name="غائب" fill={isDark ? '#FBBF24' : '#D97706'} radius={[6, 6, 0, 0]} maxBarSize={36} />
                     <Line yAxisId="p" type="monotone" dataKey="pct" name="نسبة الحضور %" stroke={isDark ? '#FDBA74' : '#F97316'} strokeWidth={2.5} />
                   </ComposedChart>
                 </ResponsiveContainer>

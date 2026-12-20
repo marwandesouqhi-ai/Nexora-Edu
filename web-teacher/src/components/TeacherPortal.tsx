@@ -776,14 +776,14 @@ export function TeacherPortal({
       label: 'الامتحانات والجدول',
       icon: <GraduationCap className="w-4 h-4" />,
       visible: true,
-      lockedTier: !isOwnerInspecting && !hasFeature('examsModule') ? 'Plus' : undefined,
+      lockedTier: !isOwnerInspecting && !planUsage.isLoading && !hasFeature('examsModule') ? 'Plus' : undefined,
     },
     {
       id: 'finance',
       label: 'المصروفات والأرباح',
       icon: <Wallet className="w-4 h-4" />,
       visible: canViewFinance,
-      lockedTier: hasFeature('financialReports') ? undefined : 'Pro',
+      lockedTier: !planUsage.isLoading && !hasFeature('financialReports') ? 'Pro' : undefined,
       lockMeta: {
         key: 'financialReports',
         title: 'المصروفات وصافي الأرباح والتقارير المالية',
@@ -936,7 +936,7 @@ export function TeacherPortal({
           </nav>
         </div>
 
-        <div className="space-y-2 pt-3 mt-4 border-t border-[var(--glass-border)]">
+        <div className="mt-auto shrink-0 space-y-2 pt-3 border-t border-[var(--glass-border)]">
           {expanded ? <PlanUsageCard usage={planUsage.usage} showAssistants={canManageAssistants} /> : null}
           {expanded ? (
             <div className="px-3 py-2 rounded-full bg-[var(--glass-bg-soft)] border border-[var(--glass-border)] text-[11px] flex items-center justify-center gap-2 text-[var(--mint)] font-bold">

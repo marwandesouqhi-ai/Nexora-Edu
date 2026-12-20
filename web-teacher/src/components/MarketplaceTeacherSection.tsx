@@ -214,14 +214,21 @@ export function MarketplaceTeacherSection({
     }
   }
 
-  async function handleApprove(r: EnrollmentRequest) {
-    const reply = window.prompt('رسالة اختيارية للطالب عند القبول:', 'أهلاً بك! تم قبول اشتراكك.') ?? undefined;
-    if (reply === undefined) return;
-    const markPaidNow = window.confirm('هل تم سداد الاشتراك بالفعل؟\n(موافق = مسدد / إلغاء = غير مسدد مؤقتاً)');
+  const [pendingAction, setPendingAction] = useState<
+    | { kind: 'approve'; request: EnrollmentRequest }
+    | { kind: 'reject'; request: EnrollmentRequest }
+    | { kind: 'deleteOffering'; offeringId: string }
+    | null
+  >(null);
+  const [modalText, setModalText] = useState('');
+  const [modalPaidNow, setModalPaidNow] = useState(false);
+
+  async function confirmApprove(r: EnrollmentRequest, reply: string, markPaidNow: boolean) {
     setBusy(true);
     setToast(null);
     try {
       const res = await approveEnrollmentRequestApi({ requestId: r.id, teacherReply: reply, markPaidNow });
+      setPendingAction(null);
       setToast({
         ok: true,
         text: `تم قبول الطالب وإضافته تلقائياً لمساحتك! كود الطالب: ${res.joinCode || '—'}`,
@@ -234,13 +241,12 @@ export function MarketplaceTeacherSection({
     }
   }
 
-  async function handleReject(r: EnrollmentRequest) {
-    const reason = window.prompt('سبب الرفض (سيظهر للطالب):', 'المجموعة مكتملة حالياً');
-    if (reason === null) return;
+  async function confirmReject(r: EnrollmentRequest, reason: string) {
     setBusy(true);
     setToast(null);
     try {
       await rejectEnrollmentRequestApi({ requestId: r.id, reason });
+      setPendingAction(null);
       setToast({ ok: true, text: 'تم رفض الطلب وإبلاغ الطالب' });
       await loadAll();
     } catch (e: unknown) {
@@ -248,6 +254,17 @@ export function MarketplaceTeacherSection({
     } finally {
       setBusy(false);
     }
+  }
+
+  function handleApprove(r: EnrollmentRequest) {
+    setModalText('أهلاً بك! تم قبول اشتراكك.');
+    setModalPaidNow(r.paymentStatus === 'PAID');
+    setPendingAction({ kind: 'approve', request: r });
+  }
+
+  function handleReject(r: EnrollmentRequest) {
+    setModalText('المجموعة مكتملة حالياً');
+    setPendingAction({ kind: 'reject', request: r });
   }
 
   const filteredRequests = requests.filter((r) => {
@@ -581,11 +598,7 @@ export function MarketplaceTeacherSection({
                   </div>
                   <button
                     type="button"
-                    onClick={() => {
-                      if (window.confirm('حذف هذا العرض؟')) {
-                        void deletePublicOffering(off.id).then(() => loadAll());
-                      }
-                    }}
+                    onClick={() => setPendingAction({ kind: 'deleteOffering', offeringId: off.id })}
                     className="p-2 text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10 rounded-lg"
                     title="حذف"
                   >
@@ -758,6 +771,129 @@ export function MarketplaceTeacherSection({
             >
               إرسال لموافقة الإدارة للنشر
             </button>
+          </div>
+        </div>
+      ) : null}
+
+      {pendingAction ? (
+        <div
+          dir="rtl"
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setPendingAction(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] shadow-2xl p-5 space-y-4 text-xs"
+          >
+            {pendingAction.kind === 'approve' ? (
+              <>
+                <h3 className="text-base font-black text-slate-900 dark:text-white">
+                  قبول وربط الطالب: {pendingAction.request.studentName}
+                </h3>
+                <div>
+                  <label className="font-bold block mb-1 text-slate-700 dark:text-slate-300">
+                    رسالة اختيارية للطالب
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={modalText}
+                    onChange={(e) => setModalText(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] text-slate-900 dark:text-slate-100 px-3 py-2 outline-none focus:border-[#1D4ED8]"
+                  />
+                </div>
+                <label className="flex items-center gap-2 font-bold text-slate-700 dark:text-slate-200">
+                  <input
+                    type="checkbox"
+                    checked={modalPaidNow}
+                    onChange={(e) => setModalPaidNow(e.target.checked)}
+                  />
+                  <span>تم سداد الاشتراك بالفعل (تسجيل الحالة كمدفوع)</span>
+                </label>
+                <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-[#1F2937]">
+                  <button
+                    type="button"
+                    onClick={() => setPendingAction(null)}
+                    className="rounded-xl border border-slate-300 dark:border-[#1F2937] px-4 py-2 font-bold"
+                  >
+                    إلغاء
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void confirmApprove(pendingAction.request, modalText, modalPaidNow)}
+                    className="rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white px-4 py-2 font-bold disabled:opacity-60"
+                  >
+                    {busy ? 'جارٍ القبول...' : 'تأكيد القبول والربط'}
+                  </button>
+                </div>
+              </>
+            ) : pendingAction.kind === 'reject' ? (
+              <>
+                <h3 className="text-base font-black text-slate-900 dark:text-white">
+                  رفض طلب الاشتراك: {pendingAction.request.studentName}
+                </h3>
+                <div>
+                  <label className="font-bold block mb-1 text-slate-700 dark:text-slate-300">
+                    سبب الرفض (سيظهر للطالب)
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={modalText}
+                    onChange={(e) => setModalText(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] text-slate-900 dark:text-slate-100 px-3 py-2 outline-none focus:border-[#1D4ED8]"
+                  />
+                </div>
+                <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-[#1F2937]">
+                  <button
+                    type="button"
+                    onClick={() => setPendingAction(null)}
+                    className="rounded-xl border border-slate-300 dark:border-[#1F2937] px-4 py-2 font-bold"
+                  >
+                    إلغاء
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void confirmReject(pendingAction.request, modalText)}
+                    className="rounded-xl bg-red-600 hover:bg-red-700 text-white px-4 py-2 font-bold disabled:opacity-60"
+                  >
+                    {busy ? 'جارٍ الرفض...' : 'تأكيد الرفض'}
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <h3 className="text-base font-black text-slate-900 dark:text-white">تأكيد حذف العرض</h3>
+                <p className="text-slate-600 dark:text-slate-300">
+                  هل أنت متأكد من حذف هذا العرض من الدليل؟ لن تتأثر بيانات الطلاب المقبولين مسبقاً.
+                </p>
+                <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-[#1F2937]">
+                  <button
+                    type="button"
+                    onClick={() => setPendingAction(null)}
+                    className="rounded-xl border border-slate-300 dark:border-[#1F2937] px-4 py-2 font-bold"
+                  >
+                    إلغاء
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      setBusy(true);
+                      void deletePublicOffering(pendingAction.offeringId)
+                        .then(() => {
+                          setPendingAction(null);
+                          return loadAll();
+                        })
+                        .finally(() => setBusy(false));
+                    }}
+                    className="rounded-xl bg-red-600 hover:bg-red-700 text-white px-4 py-2 font-bold disabled:opacity-60"
+                  >
+                    حذف العرض
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         </div>
       ) : null}

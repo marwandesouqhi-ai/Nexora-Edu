@@ -1,9 +1,12 @@
-const CACHE_NAME = 'nexoraedu-pwa-v3';
+const CACHE_NAME = 'nexoraedu-pwa-v4';
 const PRECACHE_URLS = [
   '/',
   '/manifest.webmanifest',
+  '/manifest-student.webmanifest',
   '/icon-192.png',
   '/icon-512.png',
+  '/student-icon-192.png',
+  '/student-icon-512.png',
   '/apple-touch-icon.png',
 ];
 
