@@ -30,11 +30,13 @@ export function InstallAndNotifyBanner({
   externalGuideOpen,
   onCloseExternalGuide,
   pushContext,
+  hideInlineBanners = false,
 }: {
   showTeacherShareButton?: boolean;
   externalGuideOpen?: boolean;
   onCloseExternalGuide?: () => void;
   pushContext?: PushContext;
+  hideInlineBanners?: boolean;
 }) {
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [waitingReg, setWaitingReg] = useState<ServiceWorkerRegistration | null>(
@@ -178,15 +180,15 @@ export function InstallAndNotifyBanner({
       {waitingReg ? (
         <div
           dir="rtl"
-          className="no-print fixed bottom-20 md:bottom-5 right-5 z-[75] px-4 py-3 rounded-2xl bg-[#0F172A] text-white border border-[#10B981] shadow-2xl flex items-center gap-3"
+          className="no-print fixed bottom-20 md:bottom-5 right-5 z-[75] px-4 py-3 rounded-2xl glass-strong text-[var(--text-main)] border border-[var(--accent-border)] shadow-2xl flex items-center gap-3"
         >
-          <RefreshCw className="w-4 h-4 text-[#10B981] shrink-0" />
+          <RefreshCw className="w-4 h-4 text-[var(--accent)] shrink-0" />
           <span className="text-xs font-bold">يتوفر تحديث جديد للمنصة</span>
           <button
             type="button"
             onClick={applySwUpdate}
             disabled={updatingSw}
-            className="px-3 py-1 rounded-xl bg-[#10B981] hover:bg-[#059669] disabled:opacity-60 text-white text-xs font-black cursor-pointer"
+            className="px-3 py-1 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent)] disabled:opacity-60 text-white text-xs font-black cursor-pointer"
           >
             {updatingSw ? 'جارٍ التحديث...' : 'اضغط للتحديث'}
           </button>
@@ -196,17 +198,18 @@ export function InstallAndNotifyBanner({
       {notifyToast ? (
         <div
           dir="rtl"
-          className="no-print fixed bottom-20 md:bottom-5 left-5 z-[75] px-4 py-3 rounded-2xl bg-[#0F172A] text-white border border-[#06B6D4] shadow-xl text-xs font-bold"
+          className="no-print fixed bottom-20 md:bottom-5 left-5 z-[75] px-4 py-3 rounded-2xl glass-strong text-[var(--text-main)] border border-[var(--accent-border)] shadow-xl text-xs font-bold"
         >
           {notifyToast}
         </div>
       ) : null}
 
+      {!hideInlineBanners ? (
       <div dir="rtl" className="no-print space-y-2.5">
         {showInstallCard ? (
-          <div className="p-3.5 rounded-2xl bg-gradient-to-l from-[#10B981]/15 via-[#06B6D4]/10 to-transparent border border-[#10B981]/30 flex flex-wrap items-center justify-between gap-3">
+          <div className="p-3.5 rounded-2xl bg-gradient-to-l from-[var(--accent-from)]/15 via-[#06B6D4]/10 to-transparent border border-[var(--accent-border)]/30 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="w-9 h-9 rounded-xl bg-[#10B981] text-white flex items-center justify-center shrink-0">
+              <div className="w-9 h-9 rounded-xl accent-btn flex items-center justify-center shrink-0">
                 <Smartphone className="w-4 h-4" />
               </div>
               <div className="min-w-0">
@@ -225,7 +228,7 @@ export function InstallAndNotifyBanner({
               <button
                 type="button"
                 onClick={handleInstallNow}
-                className="px-3 py-1.5 rounded-xl bg-[#10B981] hover:bg-[#059669] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                className="px-3 py-1.5 rounded-xl accent-btn text-xs font-bold flex items-center gap-1.5 cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>تثبيت الآن</span>
@@ -233,16 +236,16 @@ export function InstallAndNotifyBanner({
               <button
                 type="button"
                 onClick={() => setGuideOpen(true)}
-                className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-[#243447] bg-white/80 dark:bg-[#131D27] text-xs font-bold flex items-center gap-1 cursor-pointer"
+                className="px-3 py-1.5 rounded-xl border border-[var(--glass-border)] bg-white/80 dark:bg-[var(--glass-bg)] text-xs font-bold flex items-center gap-1 cursor-pointer"
               >
-                <HelpCircle className="w-3.5 h-3.5 text-[#06B6D4]" />
+                <HelpCircle className="w-3.5 h-3.5 text-[var(--accent)]" />
                 <span>طريقة التثبيت</span>
               </button>
               <button
                 type="button"
                 onClick={dismissInstall}
                 aria-label="إغلاق"
-                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-200/60 dark:hover:bg-[#1B2836]"
+                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-200/60 dark:hover:bg-[var(--glass-bg-soft)]"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -251,9 +254,9 @@ export function InstallAndNotifyBanner({
         ) : null}
 
         {showNotifyCard ? (
-          <div className="p-3.5 rounded-2xl bg-gradient-to-l from-[#06B6D4]/15 to-transparent border border-[#06B6D4]/30 flex flex-wrap items-center justify-between gap-3">
+          <div className="p-3.5 rounded-2xl bg-gradient-to-l from-[#06B6D4]/15 to-transparent border border-[var(--accent-border)]/30 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="w-9 h-9 rounded-xl bg-[#06B6D4] text-white flex items-center justify-center shrink-0">
+              <div className="w-9 h-9 rounded-xl bg-[var(--accent)] text-white flex items-center justify-center shrink-0">
                 <Bell className="w-4 h-4" />
               </div>
               <div className="min-w-0">
@@ -272,7 +275,7 @@ export function InstallAndNotifyBanner({
               <button
                 type="button"
                 onClick={handleRequestNotifications}
-                className="px-3 py-1.5 rounded-xl bg-[#06B6D4] hover:bg-[#0891B2] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                className="px-3 py-1.5 rounded-xl bg-[var(--accent)] hover:bg-[#0891B2] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
               >
                 <Bell className="w-3.5 h-3.5" />
                 <span>تفعيل الإشعارات</span>
@@ -281,7 +284,7 @@ export function InstallAndNotifyBanner({
                 type="button"
                 onClick={dismissNotify}
                 aria-label="إغلاق"
-                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-200/60 dark:hover:bg-[#1B2836]"
+                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-200/60 dark:hover:bg-[var(--glass-bg-soft)]"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -289,6 +292,7 @@ export function InstallAndNotifyBanner({
           </div>
         ) : null}
       </div>
+      ) : null}
 
       <InstallGuideModal
         open={modalVisible}

@@ -60,7 +60,7 @@ export function ResetPasswordScreen({ mode }: { mode: 'request' | 'confirm' }) {
   }, [mode, oobCode]);
 
   const inputClass =
-    'w-full py-3 px-4 rounded-2xl border border-slate-200 dark:border-[#243447] bg-white dark:bg-[#0D1318] text-slate-900 dark:text-white text-base outline-none focus:border-[#10B981]';
+    'w-full py-3 px-4 rounded-2xl border border-[var(--glass-border)] bg-white dark:bg-[var(--bg-base)] text-slate-900 dark:text-white text-base outline-none focus:border-[var(--accent-border)]';
 
   const handleRequestSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -147,18 +147,18 @@ export function ResetPasswordScreen({ mode }: { mode: 'request' | 'confirm' }) {
   };
 
   return (
-    <div dir="rtl" className="min-h-screen flex flex-col items-center justify-center p-6 bg-[#F4F7F9] dark:bg-[#0D1318] relative">
+    <div dir="rtl" className="min-h-screen flex flex-col items-center justify-center p-6 bg-[var(--bg-base)] relative">
       <button
         type="button"
         onClick={toggleDark}
         aria-label="تبديل المظهر"
-        className="absolute top-5 end-5 min-w-10 min-h-10 flex items-center justify-center p-2.5 rounded-xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] text-slate-700 dark:text-slate-200 shadow-sm hover:border-[#10B981] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 cursor-pointer"
+        className="absolute top-5 end-5 min-w-10 min-h-10 flex items-center justify-center p-2.5 rounded-xl glass-card text-slate-700 dark:text-slate-200 shadow-sm hover:border-[var(--accent-border)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50 cursor-pointer"
         title="تبديل المظهر"
       >
         {isDark ? <Sun className="w-5 h-5 text-amber-400" /> : <Moon className="w-5 h-5" />}
       </button>
 
-      <div className="w-full max-w-md bg-white dark:bg-[#131D27] rounded-3xl border border-slate-200 dark:border-[#243447] shadow-xl p-8 text-center">
+      <div className="w-full max-w-md glass-card rounded-3xl shadow-xl p-8 text-center">
         <img src="/icon-192.png" alt={PRODUCT_NAME} className="w-20 h-20 mx-auto rounded-2xl shadow-lg mb-4" />
         <h1 className="text-2xl font-black text-slate-900 dark:text-white">{PRODUCT_NAME}</h1>
         <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
@@ -194,7 +194,7 @@ export function ResetPasswordScreen({ mode }: { mode: 'request' | 'confirm' }) {
               <div
                 className={`p-3 rounded-xl text-xs font-bold flex items-center gap-2 ${
                   statusMessage.type === 'ok'
-                    ? 'bg-emerald-50 dark:bg-[#0B352A] text-emerald-700 dark:text-emerald-300'
+                    ? 'bg-emerald-50 dark:bg-[var(--accent-soft)] text-emerald-700 dark:text-emerald-300'
                     : 'bg-red-50 dark:bg-[#3D161E] text-red-700 dark:text-red-300'
                 }`}
               >
@@ -206,7 +206,7 @@ export function ResetPasswordScreen({ mode }: { mode: 'request' | 'confirm' }) {
             <button
               type="submit"
               disabled={busy}
-              className="w-full min-h-11 py-3 px-5 rounded-2xl bg-[#10B981] hover:bg-[#059669] text-white font-bold text-sm flex items-center justify-center gap-2 shadow-md transition disabled:opacity-60 cursor-pointer"
+              className="w-full min-h-11 py-3 px-5 rounded-2xl accent-btn font-bold text-sm flex items-center justify-center gap-2 shadow-md transition disabled:opacity-60 cursor-pointer"
             >
               <KeyRound className="w-4 h-4" />
               <span>{busy ? 'جارٍ الإرسال...' : 'إرسال رابط تعيين كلمة المرور'}</span>
@@ -221,7 +221,7 @@ export function ResetPasswordScreen({ mode }: { mode: 'request' | 'confirm' }) {
             </div>
             <a
               href="/reset"
-              className="min-h-11 inline-flex items-center justify-center px-5 py-2.5 rounded-2xl bg-[#10B981] text-white text-xs font-bold"
+              className="min-h-11 inline-flex items-center justify-center px-5 py-2.5 rounded-2xl accent-btn text-xs font-bold"
             >
               طلب رابط جديد
             </a>
@@ -286,7 +286,7 @@ export function ResetPasswordScreen({ mode }: { mode: 'request' | 'confirm' }) {
             <button
               type="submit"
               disabled={busy}
-              className="w-full min-h-11 py-3 px-5 rounded-2xl bg-[#10B981] hover:bg-[#059669] text-white font-bold text-sm flex items-center justify-center gap-2 shadow-md transition disabled:opacity-60 cursor-pointer"
+              className="w-full min-h-11 py-3 px-5 rounded-2xl accent-btn font-bold text-sm flex items-center justify-center gap-2 shadow-md transition disabled:opacity-60 cursor-pointer"
             >
               <span>{busy ? 'جارٍ الحفظ...' : 'حفظ كلمة المرور الجديدة'}</span>
             </button>
@@ -296,7 +296,7 @@ export function ResetPasswordScreen({ mode }: { mode: 'request' | 'confirm' }) {
         <div className="mt-5">
           <a
             href="/"
-            className="min-h-11 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-bold text-[#10B981] hover:underline"
+            className="min-h-11 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-bold text-[var(--accent)] hover:underline"
           >
             <ArrowRight className="w-3.5 h-3.5" />
             <span>العودة لتسجيل الدخول</span>

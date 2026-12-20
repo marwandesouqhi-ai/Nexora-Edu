@@ -1,0 +1,10 @@
+import { launch, sleep } from './lib.mjs';
+const t = await launch('x', './out-test'); const p = t.page;
+await p.goto('http://localhost:5173'); await sleep(1200);
+await t.type(p.getByPlaceholder('البريد الإلكتروني'), 'teacher@demo.test');
+await t.type(p.getByPlaceholder('كلمة المرور'), 'Demo@123456');
+await t.click(p.locator('button[type=submit]'));
+await sleep(6000);
+await p.screenshot({ path: 'dbg2.png' });
+console.log((await p.innerText('body')).slice(0,300));
+await t.browser.close();

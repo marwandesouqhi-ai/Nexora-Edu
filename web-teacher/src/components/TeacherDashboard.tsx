@@ -1,31 +1,51 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
-  Bar, CartesianGrid, Cell, ComposedChart, Line, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
+  Area,
+  AreaChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
 } from 'recharts';
 import {
-  AlertTriangle, BarChart3, Bell, CalendarClock, CreditCard, Download, FileText, MessageCircle, Percent,
-  TrendingUp, Users, Wallet,
+  AlertTriangle,
+  ArrowUpLeft,
+  BarChart3,
+  Bell,
+  CalendarClock,
+  Download,
+  FileText,
+  MessageCircle,
+  Percent,
+  Plus,
+  QrCode,
+  Sparkles,
+  TrendingUp,
+  UserCheck,
+  Users,
+  Wallet,
 } from 'lucide-react';
 import {
-  fetchAllStudents, fetchAttendanceSession, fetchExams, fetchMonthSubscriptions, fetchWorkspaceSummary, tsToDate,
+  fetchAllStudents,
+  fetchAttendanceSession,
+  fetchExams,
+  fetchMonthSubscriptions,
+  tsToDate,
 } from '../lib/firestoreApi';
-import { currentMonthKey, exportXlsx, formatCurrency, todayDateKey } from '../lib/utils';
+import { currentMonthKey, exportXlsx, formatCurrency, todayDateKey, withTitle } from '../lib/utils';
 import type { AttendanceSessionDoc, Student } from '../types/models';
 
 export type DashboardTarget = 'students' | 'attendance' | 'subscriptions' | 'academics';
 
-const card =
-  'min-w-0 rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] shadow-sm p-4 sm:p-5';
-const muted = 'text-slate-500 dark:text-slate-400';
-const chip =
-  'min-h-10 px-3 rounded-full border border-slate-200 dark:border-[#243447] text-xs font-bold flex items-center gap-1.5 hover:border-[#10B981] cursor-pointer';
+const glassCard = 'min-w-0 glass-card rounded-[26px] p-5 sm:p-6';
+const muted = 'text-[var(--text-muted)]';
+const subtle = 'text-[var(--text-subtle)]';
 const WEEKDAYS = ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
 
-// long enough for a group that meets twice a week to show three sessions
-const HISTORY_DAYS = 28;
+const HISTORY_DAYS = 14;
 
-/** The date keys ending with `today`, oldest first. */
 function recentKeys(today: string): string[] {
   const base = new Date(`${today}T12:00:00Z`).getTime();
   return Array.from({ length: HISTORY_DAYS }, (_, i) =>
@@ -37,113 +57,75 @@ const isPresent = (s?: string) => s === 'PRESENT' || s === 'LATE';
 const pctOf = (part: number, whole: number) => (whole > 0 ? Math.round((part * 1000) / whole) / 10 : 0);
 const num = (n: number) => n.toLocaleString('en-US');
 
-function Spark({ values, bars }: { values: number[]; bars?: boolean }) {
-  if (values.length < 2) return null;
-  const max = Math.max(...values, 1);
-  const x = (i: number) => (i * 100) / (values.length - 1);
-  const y = (v: number) => 38 - (v / max) * 34;
-  const line = values.map((v, i) => `${x(i)},${y(v)}`).join(' ');
-  return (
-    <svg viewBox="-2 0 104 40" className="w-20 sm:w-24 h-10 shrink-0 text-[#10B981]" aria-hidden="true">
-      {bars ? (
-        values.map((v, i) => (
-          <rect key={i} x={(i * 100) / values.length} y={y(v)} width={70 / values.length} height={40 - y(v)} rx="2" fill="currentColor" />
-        ))
-      ) : (
-        <>
-          <polygon points={`0,40 ${line} 100,40`} fill="currentColor" opacity="0.12" />
-          <polyline points={line} fill="none" stroke="currentColor" strokeWidth="2.5" />
-        </>
-      )}
-    </svg>
-  );
-}
-
-function Kpi({ title, icon, value, sub, side, footer, onClick }: {
-  title: string; icon: ReactNode; value: ReactNode; sub?: ReactNode; side?: ReactNode; footer?: ReactNode; onClick: () => void;
-}) {
-  return (
-    <button type="button" onClick={onClick} className={`${card} text-start flex flex-col gap-2 cursor-pointer hover:border-[#10B981]/60`}>
-      <div className="flex items-center justify-between gap-2 w-full">
-        <span className="text-sm font-black">{title}</span>
-        <span className="text-[#10B981] shrink-0">{icon}</span>
-      </div>
-      <div className="flex items-end justify-between gap-2 w-full">
-        <div className="min-w-0">
-          <div className="text-2xl sm:text-3xl font-black break-words">{value}</div>
-          {sub ? <div className={`text-xs mt-0.5 ${muted}`}>{sub}</div> : null}
-        </div>
-        {side}
-      </div>
-      {footer ? <div className={`w-full mt-auto pt-2 border-t border-slate-100 dark:border-[#243447] text-[11px] ${muted}`}>{footer}</div> : null}
-    </button>
-  );
-}
-
-function CardTitle({ icon, children, sub }: { icon: ReactNode; children: ReactNode; sub?: string }) {
-  return (
-    <div>
-      <h2 className="font-black text-sm sm:text-base flex items-center gap-2">
-        <span className="text-[#10B981]">{icon}</span>
-        {children}
-      </h2>
-      {sub ? <p className={`text-[11px] ${muted}`}>{sub}</p> : null}
-    </div>
-  );
-}
-
 const Empty = ({ children }: { children: ReactNode }) => (
   <p className={`text-xs text-center py-8 ${muted}`}>{children}</p>
 );
 
 export function TeacherDashboard({
-  teacherId, todaySession, isDark, canAttendance, canFinance, canExams, showRevenueHistory, allowExport, onNavigate,
+  teacherId,
+  teacherName,
+  todaySession,
+  isDark,
+  canAttendance,
+  canFinance,
+  canExams,
+  canManageStudents,
+  onAddStudent,
+  onScanQr,
+  allowExport,
+  onNavigate,
+  addonChips,
 }: {
   teacherId: string;
+  teacherName?: string;
   todaySession: AttendanceSessionDoc;
   isDark: boolean;
   canAttendance: boolean;
   canFinance: boolean;
   canExams: boolean;
   showRevenueHistory: boolean;
-  /** Plan gate of the subscriptions export; shows the upgrade prompt when it refuses. */
+  canManageStudents?: boolean;
+  onAddStudent?: () => void;
+  onScanQr?: () => void;
   allowExport: () => boolean;
   onNavigate: (tab: DashboardTarget, group?: string) => void;
+  addonChips?: ReactNode;
 }) {
-  // always the real today and month, whatever the other tabs have picked
   const today = todayDateKey();
   const monthKey = currentMonthKey();
-  const [mode, setMode] = useState<'groups' | 'days'>('groups');
-  const fresh = { staleTime: 60 * 1000 };
-  const studentsQ = useQuery({ queryKey: ['dash-students', teacherId], queryFn: () => fetchAllStudents(teacherId, null), ...fresh });
+  const [mode, setMode] = useState<'days' | 'groups'>('days');
+  const fresh = { staleTime: 2 * 60 * 1000 };
+
+  const studentsQ = useQuery({
+    queryKey: ['dash-students', teacherId],
+    queryFn: () => fetchAllStudents(teacherId, null),
+    ...fresh,
+  });
   const keys = useMemo(() => recentKeys(today), [today]);
   const weekQ = useQuery({
     queryKey: ['dash-week', teacherId, today],
     queryFn: () => Promise.all(keys.map((k) => fetchAttendanceSession(teacherId, k))),
     enabled: canAttendance,
     ...fresh,
-    refetchOnMount: 'always',
   });
   const subsQ = useQuery({
     queryKey: ['dash-subs', teacherId, monthKey],
     queryFn: () => fetchMonthSubscriptions(teacherId, monthKey),
     enabled: canFinance,
     ...fresh,
-    refetchOnMount: 'always',
   });
-  const summaryQ = useQuery({
-    queryKey: ['ws-summary', teacherId],
-    queryFn: () => fetchWorkspaceSummary(teacherId),
-    enabled: canFinance && showRevenueHistory,
+  const examsQ = useQuery({
+    queryKey: ['dash-exams', teacherId],
+    queryFn: () => fetchExams(teacherId),
+    enabled: canExams,
     ...fresh,
   });
-  const examsQ = useQuery({ queryKey: ['dash-exams', teacherId], queryFn: () => fetchExams(teacherId), enabled: canExams, ...fresh, refetchOnMount: 'always' });
 
   const students = useMemo(
     () => (studentsQ.data ?? []).filter((s) => !s.isDeleted && s.status !== 'INACTIVE'),
     [studentsQ.data]
   );
-  // the live listener wins for today, so a scan shows up at once
+
   const week = useMemo(
     () => keys.map((k, i) => (k === today && todaySession.dateKey === today ? todaySession : weekQ.data?.[i])),
     [keys, today, todaySession, weekQ.data]
@@ -174,7 +156,6 @@ export function TeacherDashboard({
         name: WEEKDAYS[new Date(`${k}T12:00:00Z`).getUTCDay()],
         ...tally(students, [last7[i]]),
       })),
-      // absent in each of the last 3 sheets that mention the student
       absentStreak: students.filter((s) => {
         const marks = week.map((w) => w?.entries[s.id]?.status).filter(Boolean);
         return marks.length >= 3 && marks.slice(-3).every((m) => m === 'ABSENT');
@@ -186,12 +167,10 @@ export function TeacherDashboard({
     const created = students.map((s) => tsToDate((s as { createdAt?: unknown }).createdAt)?.getTime() ?? 0);
     const now = Date.now();
     return {
-      points: Array.from({ length: 8 }, (_, i) => created.filter((t) => t <= now - (7 - i) * 7 * 86400000).length),
       recent: created.filter((t) => t > now - 30 * 86400000).length,
     };
   }, [students]);
 
-  // one list of rows drives the cards, the donut, the alert and the export, so they always agree
   const money = useMemo(() => {
     const subs = (subsQ.data ?? []).filter((s) => !s.isDeleted);
     const byStudent = new Map(subs.map((s) => [s.studentId, s]));
@@ -199,31 +178,33 @@ export function TeacherDashboard({
       .map((s) => {
         const sub = byStudent.get(s.id);
         return {
-          name: s.fullName, group: s.groupName, status: sub?.status,
-          due: sub?.amount ?? s.monthlyFee, paid: sub?.paidAmount ?? 0,
+          name: s.fullName,
+          group: s.groupName,
+          status: sub?.status,
+          due: sub?.amount ?? s.monthlyFee,
+          paid: sub?.paidAmount ?? 0,
         };
       })
       .filter((r) => r.due > 0);
     const listed = new Set(students.map((s) => s.id));
-    // money already taken from students who left is still this month's income
     const former = subs.filter((s) => !listed.has(s.studentId) && s.paidAmount > 0);
     const paid = rows.filter((r) => r.status === 'PAID').length;
     const partial = rows.filter((r) => r.status === 'PARTIAL').length;
     const remaining = rows.reduce((a, r) => a + (r.status === 'PAID' ? 0 : Math.max(0, r.due - r.paid)), 0);
     const collectedListed = rows.reduce((a, r) => a + r.paid, 0);
     return {
-      rows, former, paid, partial, unpaid: rows.length - paid - partial, billable: rows.length,
+      rows,
+      former,
+      paid,
+      partial,
+      unpaid: rows.length - paid - partial,
+      billable: rows.length,
       collected: collectedListed + former.reduce((a, s) => a + s.paidAmount, 0),
       remaining,
       pct: pctOf(collectedListed, collectedListed + remaining),
     };
   }, [subsQ.data, students]);
   const moneyReady = canFinance && subsQ.isSuccess;
-
-  const revenue = useMemo(
-    () => Object.entries(summaryQ.data?.paidByMonth ?? {}).sort(([a], [b]) => a.localeCompare(b)).slice(-8).map(([, v]) => v),
-    [summaryQ.data]
-  );
 
   const exams = useMemo(() => {
     const map = new Map<string, { title: string; group: string; total: number; max: number; n: number; passed: number }>();
@@ -245,33 +226,64 @@ export function TeacherDashboard({
     };
   }, [examsQ.data]);
 
-  const queries = [studentsQ, weekQ, subsQ, summaryQ, examsQ];
-  if (studentsQ.isLoading || weekQ.isLoading || subsQ.isLoading) {
+  const queries = [studentsQ, weekQ, subsQ, examsQ];
+  if (studentsQ.isLoading) {
     return (
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 animate-pulse" aria-busy="true">
-        {[0, 1, 2, 3].map((i) => <div key={i} className={`${card} h-40`} />)}
+      <div className="space-y-5 animate-pulse" aria-busy="true">
+        <div className="h-12 w-64 rounded-full glass-card" />
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          <div className={`${glassCard} lg:col-span-6 h-56`} />
+          <div className="lg:col-span-6 grid grid-cols-2 gap-4">
+            <div className={`${glassCard} h-28`} />
+            <div className={`${glassCard} h-28`} />
+            <div className={`${glassCard} col-span-2 h-24`} />
+          </div>
+        </div>
       </div>
     );
   }
 
-  const ranked = attendance.groups.filter((g) => g.present + g.absent > 0).sort((a, b) => b.pct - a.pct);
   const chartData = mode === 'groups' ? attendance.groups.filter((g) => g.present + g.absent > 0) : attendance.days;
   const t = attendance.todayTotals;
   const recorded = t.present + t.absent > 0;
   const overdue = moneyReady ? money.unpaid + money.partial : 0;
-  const axis = { fontSize: 11, fill: isDark ? '#94A3B8' : '#64748B' };
-  const donut = [
-    { name: 'تم السداد', value: money.paid, color: '#10B981' },
-    { name: 'سداد جزئي', value: money.partial, color: '#F59E0B' },
-    { name: 'غير مسدد', value: money.unpaid, color: '#EF4444' },
-  ];
+  const chartColor = isDark ? '#FB923C' : '#EA580C';
+  const gridColor = isDark ? 'rgba(255,255,255,0.12)' : 'rgba(24,24,27,0.06)';
+  const axisTick = { fontSize: 11, fill: isDark ? '#CBD5E1' : '#5C5C62' };
+
   const alerts: { tone: 'red' | 'amber'; icon: ReactNode; text: string; to: DashboardTarget }[] = [];
   if (attendance.absentStreak.length) {
-    alerts.push({ tone: 'red', icon: <AlertTriangle className="w-4 h-4 shrink-0" />, text: `${attendance.absentStreak.length} طالب غائب 3 حصص متتالية`, to: 'attendance' });
+    alerts.push({
+      tone: 'red',
+      icon: <AlertTriangle className="w-4 h-4 shrink-0" />,
+      text: `${num(attendance.absentStreak.length)} طالب غائب 3 حصص متتالية`,
+      to: 'attendance',
+    });
   }
-  if (overdue) alerts.push({ tone: 'amber', icon: <Wallet className="w-4 h-4 shrink-0" />, text: `${overdue} طالب لم يكمل سداد الشهر`, to: 'subscriptions' });
-  if (canAttendance && students.length && !recorded && weekQ.isSuccess) alerts.push({ tone: 'amber', icon: <CalendarClock className="w-4 h-4 shrink-0" />, text: 'لم يُسجَّل حضور اليوم بعد', to: 'attendance' });
-  if (!students.length && !studentsQ.isError) alerts.push({ tone: 'amber', icon: <Users className="w-4 h-4 shrink-0" />, text: 'أضف طلابك لتظهر الإحصائيات', to: 'students' });
+  if (overdue) {
+    alerts.push({
+      tone: 'amber',
+      icon: <Wallet className="w-4 h-4 shrink-0" />,
+      text: `${num(overdue)} طالب لم يكمل سداد الشهر`,
+      to: 'subscriptions',
+    });
+  }
+  if (canAttendance && students.length && !recorded && weekQ.isSuccess) {
+    alerts.push({
+      tone: 'amber',
+      icon: <CalendarClock className="w-4 h-4 shrink-0" />,
+      text: 'لم يُسجَّل حضور اليوم بعد',
+      to: 'attendance',
+    });
+  }
+  if (!students.length && !studentsQ.isError) {
+    alerts.push({
+      tone: 'amber',
+      icon: <Users className="w-4 h-4 shrink-0" />,
+      text: 'أضف طلابك لتظهر الإحصائيات',
+      to: 'students',
+    });
+  }
 
   const exportSubs = () => {
     if (!allowExport()) return;
@@ -287,81 +299,274 @@ export function TeacherDashboard({
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
+      {/* Calm welcome header */}
+      <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
+        <div className="min-w-0">
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[var(--text-main)] truncate">
+            أهلاً، {teacherName ? withTitle(teacherName) : 'أستاذنا'}
+          </h1>
+          <p className={`text-xs sm:text-sm mt-1 ${muted}`}>
+            ملخص مباشر للحضور، الطلاب، والتحصيل المالي اليوم
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {canManageStudents && onAddStudent ? (
+            <button
+              type="button"
+              onClick={onAddStudent}
+              className="glass-pill-btn min-h-11 px-4 py-2 rounded-full text-xs sm:text-sm font-bold flex items-center gap-1.5 transition cursor-pointer"
+            >
+              <Plus className="w-4 h-4 text-[var(--accent)]" />
+              <span>إضافة طالب</span>
+            </button>
+          ) : null}
+          {canAttendance && onScanQr ? (
+            <button
+              type="button"
+              onClick={onScanQr}
+              className="accent-btn min-h-11 px-5 py-2 rounded-full text-xs sm:text-sm font-bold flex items-center gap-2 transition cursor-pointer"
+            >
+              <QrCode className="w-4 h-4" />
+              <span>مسح QR</span>
+            </button>
+          ) : null}
+        </div>
+      </div>
+
       {queries.some((q) => q.isError) ? (
-        <div role="alert" className="p-3 rounded-2xl bg-red-50 dark:bg-[#3D161E] text-red-700 dark:text-red-200 text-xs font-bold flex flex-wrap items-center justify-between gap-2">
+        <div
+          role="alert"
+          className="glass-card rounded-2xl p-3.5 border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-200 text-xs font-bold flex flex-wrap items-center justify-between gap-2"
+        >
           <span>تعذر تحميل بعض بيانات اللوحة.</span>
-          <button type="button" onClick={() => queries.forEach((q) => q.isError && void q.refetch())} className="min-h-10 px-4 rounded-xl bg-red-600 text-white cursor-pointer">إعادة المحاولة</button>
+          <button
+            type="button"
+            onClick={() => queries.forEach((q) => q.isError && void q.refetch())}
+            className="min-h-9 px-4 rounded-full bg-red-600 text-white cursor-pointer"
+          >
+            إعادة المحاولة
+          </button>
         </div>
       ) : null}
 
-      <div className={`grid grid-cols-1 sm:grid-cols-2 gap-4 ${['', 'xl:grid-cols-2', 'xl:grid-cols-3', 'xl:grid-cols-4'][1 + Number(canAttendance) + Number(canFinance)]}`}>
-        <Kpi title="إجمالي الطلاب النشطين" icon={<Users className="w-5 h-5" />} onClick={() => onNavigate('students')}
-          value={`${num(students.length)} طالب`}
-          sub={growth.recent ? `+${growth.recent} خلال آخر 30 يوم` : 'لا إضافات خلال آخر 30 يوم'}
-          side={<Spark values={growth.points} />}
-          footer={`${attendance.groups.length} مجموعة`} />
-        {canAttendance ? (
-          <Kpi title="حضور اليوم - الحصص" icon={<TrendingUp className="w-5 h-5" />} onClick={() => onNavigate('attendance')}
-            value={recorded ? `${t.pct}%` : '—'}
-            sub={`${num(t.present)} حاضر / ${num(t.absent)} غائب`}
-            side={
-              <svg viewBox="0 0 36 36" className="w-12 h-12 shrink-0 -rotate-90" aria-hidden="true">
-                <circle cx="18" cy="18" r="15" fill="none" strokeWidth="4" className="stroke-slate-200 dark:stroke-[#243447]" />
-                <circle cx="18" cy="18" r="15" fill="none" strokeWidth="4" stroke="#10B981" strokeDasharray={`${(t.pct * 94.25) / 100} 94.25`} />
-              </svg>
-            }
-            footer={recorded ? `سُجِّل ${num(t.present + t.absent)} من ${num(students.length)} طالب` : 'لم يُسجَّل حضور اليوم بعد'} />
-        ) : null}
-        {canFinance ? (
-          <Kpi title="الإيرادات والتحصيل المالي" icon={<Wallet className="w-5 h-5" />} onClick={() => onNavigate('subscriptions')}
-            value={moneyReady ? formatCurrency(money.collected) : '—'}
-            sub={moneyReady ? `تم تحصيل ${money.pct}%` : 'تعذر تحميل الاشتراكات'}
-            side={<Spark values={revenue} bars />}
-            footer={
-              <>
-                <span className="block h-1.5 rounded-full bg-slate-100 dark:bg-[#1B2836] mb-1.5">
-                  <span className="block h-full rounded-full bg-[#10B981]" style={{ width: `${money.pct}%` }} />
+      {/* Top Row: 12-column Bento Grid */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        {/* Live Today Attendance Card (6 cols) */}
+        <section className={`${glassCard} lg:col-span-6 flex flex-col justify-between gap-5`}>
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--accent-soft)] border border-[var(--accent-border)] text-[var(--accent)] text-[11px] font-bold mb-2">
+                <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent)] animate-pulse" />
+                <span>حضور اليوم المباشر</span>
+              </div>
+              <div className="text-4xl sm:text-5xl font-bold tracking-tight tabular-nums text-[var(--text-main)]">
+                {canAttendance && recorded ? `${t.pct}%` : '—'}
+              </div>
+              <p className={`text-xs mt-1 ${muted}`}>
+                {canAttendance
+                  ? recorded
+                    ? `تم تسجيل ${num(t.present + t.absent)} من أصل ${num(students.length)} طالب`
+                    : 'لم يُسجَّل حضور اليوم بعد'
+                  : 'عرض الحضور غير متاح لصلاحيتك'}
+              </p>
+            </div>
+            <div className="w-12 h-12 rounded-2xl glass-soft flex items-center justify-center shrink-0 text-[var(--accent)]">
+              <UserCheck className="w-6 h-6" />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2.5">
+            <div className="glass-soft rounded-2xl p-3 text-center">
+              <div className={`text-[11px] font-medium ${muted}`}>حاضر</div>
+              <div className="text-xl font-bold tabular-nums text-[var(--mint)] mt-0.5">{num(t.present)}</div>
+            </div>
+            <div className="glass-soft rounded-2xl p-3 text-center">
+              <div className={`text-[11px] font-medium ${muted}`}>غائب</div>
+              <div className="text-xl font-bold tabular-nums text-rose-500 dark:text-rose-400 mt-0.5">{num(t.absent)}</div>
+            </div>
+            <div className="glass-soft rounded-2xl p-3 text-center">
+              <div className={`text-[11px] font-medium ${muted}`}>مجموعة</div>
+              <div className="text-xl font-bold tabular-nums text-[var(--text-main)] mt-0.5">{num(attendance.groups.length)}</div>
+            </div>
+          </div>
+
+          {canAttendance ? (
+            <button
+              type="button"
+              onClick={() => onNavigate('attendance')}
+              className="w-full min-h-11 rounded-full glass-pill-btn text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition cursor-pointer"
+            >
+              <span>تحضير سريع الآن</span>
+              <ArrowUpLeft className="w-4 h-4 text-[var(--accent)]" />
+            </button>
+          ) : null}
+        </section>
+
+        {/* Right 6 cols: 2 KPI Cards + Wide Revenue Progress Card */}
+        <div className="lg:col-span-6 grid grid-cols-2 gap-4">
+          <button
+            type="button"
+            onClick={() => onNavigate('students')}
+            className={`${glassCard} text-start flex flex-col justify-between gap-3 cursor-pointer transition hover:border-[var(--accent-border)]`}
+          >
+            <div className="flex items-center justify-between gap-2 w-full">
+              <span className={`text-xs font-semibold ${muted}`}>الطلاب النشطون</span>
+              <span className="w-9 h-9 rounded-full bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center shrink-0">
+                <Users className="w-4 h-4" />
+              </span>
+            </div>
+            <div>
+              <div className="text-3xl font-bold tabular-nums text-[var(--text-main)]">{num(students.length)}</div>
+              <div className={`text-[11px] mt-1 ${muted}`}>
+                {growth.recent ? `+${num(growth.recent)} آخر 30 يوم` : 'إجمالي المسجلين'}
+              </div>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('academics')}
+            className={`${glassCard} text-start flex flex-col justify-between gap-3 cursor-pointer transition hover:border-[var(--accent-border)]`}
+          >
+            <div className="flex items-center justify-between gap-2 w-full">
+              <span className={`text-xs font-semibold ${muted}`}>مؤشر الامتحانات</span>
+              <span className="w-9 h-9 rounded-full bg-[var(--mint-soft)] text-[var(--mint)] flex items-center justify-center shrink-0">
+                <BarChart3 className="w-4 h-4" />
+              </span>
+            </div>
+            <div>
+              <div className="text-3xl font-bold tabular-nums text-[var(--text-main)]">
+                {exams.list.length ? `${exams.avg}%` : '—'}
+              </div>
+              <div className={`text-[11px] mt-1 ${muted}`}>
+                {exams.list.length ? `نجاح ${exams.pass}%` : canExams ? 'لا توجد نتائج بعد' : 'متاح في باقة أعلى'}
+              </div>
+            </div>
+          </button>
+
+          {/* Wide Revenue & Collection Card — Horizontal Gradient Progress Bar (replaces pie chart) */}
+          <button
+            type="button"
+            onClick={() => onNavigate('subscriptions')}
+            className={`${glassCard} col-span-2 text-start flex flex-col gap-3 cursor-pointer transition hover:border-[var(--accent-border)]`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 w-full">
+              <div className="flex items-center gap-2">
+                <span className="w-9 h-9 rounded-full bg-[var(--mint-soft)] text-[var(--mint)] flex items-center justify-center shrink-0">
+                  <Wallet className="w-4 h-4" />
                 </span>
-                المتبقي: {moneyReady ? formatCurrency(money.remaining) : '—'}
-              </>
-            } />
-        ) : null}
-        <Kpi title="مؤشر أداء الامتحانات" icon={<BarChart3 className="w-5 h-5" />} onClick={() => onNavigate('academics')}
-          value={exams.list.length ? `${exams.avg}%` : '—'}
-          sub={exams.list.length ? `نسبة النجاح: ${exams.pass}%` : canExams ? 'لا توجد نتائج بعد' : 'متاح في باقة أعلى'}
-          side={<Spark values={exams.list.slice().reverse().map((x) => (x.total / x.n) * 100)} />}
-          footer="من أحدث 25 نتيجة" />
+                <div>
+                  <div className="text-sm font-bold text-[var(--text-main)]">الإيرادات والتحصيل المالي</div>
+                  <div className={`text-[11px] ${muted}`}>اشتراكات الشهر الحالي</div>
+                </div>
+              </div>
+              <div className="text-end">
+                <div className="text-2xl font-bold tabular-nums text-[var(--text-main)]">
+                  {moneyReady ? formatCurrency(money.collected) : '—'}
+                </div>
+                {moneyReady ? (
+                  <span className="inline-block text-[11px] font-bold tabular-nums px-2 py-0.5 rounded-full bg-[var(--mint-soft)] text-[var(--mint)]">
+                    تحصيل {money.pct}%
+                  </span>
+                ) : null}
+              </div>
+            </div>
+
+            {canFinance ? (
+              <div className="space-y-2 w-full">
+                <div className="h-2.5 w-full rounded-full overflow-hidden glass-soft">
+                  <div
+                    className="h-full rounded-full transition-all duration-500"
+                    style={{
+                      width: `${Math.min(100, Math.max(0, moneyReady ? money.pct : 0))}%`,
+                      background: money.pct >= 100 ? 'var(--mint)' : 'linear-gradient(90deg, var(--accent), var(--mint))',
+                    }}
+                  />
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] tabular-nums">
+                  <span className="text-[var(--mint)] font-semibold">مسدّد: {num(money.paid)}</span>
+                  <span className={muted}>جزئي: {num(money.partial)}</span>
+                  <span className={muted}>متبقي: {moneyReady ? formatCurrency(money.remaining) : '—'}</span>
+                </div>
+              </div>
+            ) : (
+              <div className={`text-xs ${muted}`}>عرض التحصيل المالي متاح للمعلم والمساعد المخوّل.</div>
+            )}
+          </button>
+        </div>
       </div>
 
+      {/* Bottom Row: Smooth Area Chart (8 cols) + Quick Actions & Active Add-on Chips (4 cols) */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
         {canAttendance ? (
-          <section className={`${card} ${canFinance ? 'xl:col-span-8' : 'xl:col-span-12'} space-y-3`}>
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <CardTitle icon={<BarChart3 className="w-4 h-4" />} sub="آخر 7 أيام">تحليل الحضور والتفاعل الأسبوعي حسب المجموعات</CardTitle>
-              <div className="flex p-1 rounded-xl bg-slate-100 dark:bg-[#1B2836] text-xs font-bold">
-                {([['groups', 'المجموعات'], ['days', 'الأيام']] as const).map(([id, label]) => (
-                  <button key={id} type="button" aria-pressed={mode === id} onClick={() => setMode(id)}
-                    className={`min-h-9 px-3 rounded-lg cursor-pointer ${mode === id ? 'bg-white dark:bg-[#243447] shadow-sm' : muted}`}>{label}</button>
+          <section className={`${glassCard} xl:col-span-8 space-y-4`}>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-bold text-base flex items-center gap-2 text-[var(--text-main)]">
+                  <TrendingUp className="w-4 h-4 text-[var(--accent)]" />
+                  <span>حضور آخر 7 أيام</span>
+                </h2>
+                <p className={`text-xs mt-0.5 ${muted}`}>معدل الحضور حسب الأيام أو المجموعات</p>
+              </div>
+              <div className="glass-soft inline-flex p-1 rounded-full text-xs font-semibold">
+                {([['days', 'الأيام'], ['groups', 'المجموعات']] as const).map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-pressed={mode === id}
+                    onClick={() => setMode(id)}
+                    className={`min-h-8 px-3.5 rounded-full transition cursor-pointer ${
+                      mode === id ? 'accent-btn' : 'text-[var(--text-muted)] hover:text-[var(--text-main)]'
+                    }`}
+                  >
+                    {label}
+                  </button>
                 ))}
               </div>
             </div>
             {chartData.some((d) => d.present + d.absent > 0) ? (
-              <div className="overflow-x-auto" dir="ltr">
-                <div className="h-64 sm:h-72" style={{ minWidth: chartData.length * 56 }}>
+              <div className="h-64 sm:h-72 w-full" dir="ltr">
                 <ResponsiveContainer width="100%" height="100%">
-                  <ComposedChart data={chartData} margin={{ top: 8, right: 0, left: -20, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="4 4" vertical={false} stroke={isDark ? '#243447' : '#E2E8F0'} />
-                    <XAxis dataKey="name" tick={axis} tickFormatter={(v: string) => (v.length > 12 ? `${v.slice(0, 11)}…` : v)} />
-                    <YAxis yAxisId="n" tick={axis} allowDecimals={false} />
-                    <YAxis yAxisId="p" orientation="right" domain={[0, 100]} tick={axis} width={34} />
-                    <Tooltip contentStyle={{ backgroundColor: isDark ? '#131D27' : '#FFFFFF', borderColor: isDark ? '#243447' : '#E2E8F0', borderRadius: 12, fontSize: 12, direction: 'rtl' }} />
-                    <Bar yAxisId="n" dataKey="present" name="حاضر" fill="#10B981" radius={[6, 6, 0, 0]} maxBarSize={36} />
-                    <Bar yAxisId="n" dataKey="absent" name="غائب" fill="#06B6D4" radius={[6, 6, 0, 0]} maxBarSize={36} />
-                    <Line yAxisId="p" type="monotone" dataKey="pct" name="نسبة الحضور %" stroke="#6366F1" strokeWidth={2.5} />
-                  </ComposedChart>
+                  <AreaChart data={chartData} margin={{ top: 10, right: 8, left: -18, bottom: 0 }}>
+                    <defs>
+                      <linearGradient id="teacher-att-grad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor={chartColor} stopOpacity={isDark ? 0.22 : 0.18} />
+                        <stop offset="100%" stopColor={chartColor} stopOpacity={0} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={gridColor} />
+                    <XAxis
+                      dataKey="name"
+                      tick={axisTick}
+                      axisLine={false}
+                      tickLine={false}
+                      tickFormatter={(v: string) => (v.length > 10 ? `${v.slice(0, 9)}…` : v)}
+                    />
+                    <YAxis tick={axisTick} axisLine={false} tickLine={false} allowDecimals={false} />
+                    <Tooltip
+                      contentStyle={{
+                        backgroundColor: isDark ? 'rgba(28,25,25,0.92)' : 'rgba(255,255,255,0.95)',
+                        borderColor: isDark ? 'rgba(255,255,255,0.12)' : 'rgba(24,24,27,0.1)',
+                        borderRadius: 16,
+                        fontSize: 12,
+                        color: isDark ? '#F4F4F5' : '#18181B',
+                        direction: 'rtl',
+                        backdropFilter: 'blur(16px)',
+                      }}
+                    />
+                    <Area
+                      type="monotone"
+                      dataKey="present"
+                      name="حاضر"
+                      stroke={chartColor}
+                      strokeWidth={2.5}
+                      fill="url(#teacher-att-grad)"
+                      isAnimationActive={false}
+                      activeDot={{ r: 5, fill: chartColor }}
+                    />
+                  </AreaChart>
                 </ResponsiveContainer>
-                </div>
               </div>
             ) : (
               <Empty>لا يوجد حضور مسجَّل خلال آخر 7 أيام.</Empty>
@@ -369,94 +574,108 @@ export function TeacherDashboard({
           </section>
         ) : null}
 
-        {canFinance ? (
-          <section className={`${card} ${canAttendance ? 'xl:col-span-4' : 'xl:col-span-12'} space-y-3`}>
-            <CardTitle icon={<CreditCard className="w-4 h-4" />} sub="اشتراكات الشهر الحالي">توزيع الاشتراكات والتدفق المالي</CardTitle>
-            {!moneyReady ? (
-              <Empty>تعذر تحميل اشتراكات الشهر.</Empty>
-            ) : money.billable ? (
-              <div className="flex flex-wrap items-center justify-center gap-4">
-                <div className="relative w-40 h-40">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <PieChart>
-                      <Pie data={donut} dataKey="value" innerRadius={52} outerRadius={74} stroke="none">
-                        {donut.map((d) => <Cell key={d.name} fill={d.color} />)}
-                      </Pie>
-                    </PieChart>
-                  </ResponsiveContainer>
-                  <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-                    <span className="text-2xl font-black">{pctOf(money.paid, money.billable)}%</span>
-                    <span className={`text-[11px] ${muted}`}>أتموا السداد</span>
-                  </div>
-                </div>
-                <ul className="text-xs space-y-2">
-                  {donut.map((d) => (
-                    <li key={d.name} className="flex items-center gap-2">
-                      <span className="w-2.5 h-2.5 rounded-full" style={{ background: d.color }} />
-                      {d.name}: <b>{num(d.value)}</b> ({pctOf(d.value, money.billable)}%)
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ) : (
-              <Empty>لا يوجد طلاب بمصروفات شهرية.</Empty>
-            )}
-            <div className="flex flex-wrap justify-center gap-2">
-              <button type="button" className={`${chip} disabled:opacity-50 disabled:cursor-not-allowed`} disabled={!moneyReady} onClick={exportSubs}><Download className="w-3.5 h-3.5" /> تصدير Excel</button>
-              <button type="button" className={chip} onClick={() => onNavigate('subscriptions')}><Percent className="w-3.5 h-3.5" /> كشف المتأخرات</button>
-              <button type="button" className={chip} onClick={() => onNavigate('subscriptions')}><MessageCircle className="w-3.5 h-3.5" /> تذكير WhatsApp</button>
-            </div>
-          </section>
-        ) : null}
-      </div>
-
-      <div className={`grid grid-cols-1 gap-4 ${canAttendance ? 'lg:grid-cols-3' : 'lg:grid-cols-2'}`}>
-        {canAttendance ? (
-          <section className={`${card} space-y-3`}>
-            <CardTitle icon={<TrendingUp className="w-4 h-4" />}>ترتيب المجموعات حسب التفاعل والحضور</CardTitle>
-            {ranked.length ? ranked.slice(0, 4).map((g) => (
-              <button key={g.name} type="button" onClick={() => onNavigate('attendance', g.name)}
-                aria-label={`تحضير مجموعة ${g.name}`} className="block w-full min-h-11 text-start space-y-1 cursor-pointer">
-                <div className="flex justify-between gap-2 text-xs font-bold">
-                  <span className="truncate">{g.name}</span>
-                  <span>{g.pct}%</span>
-                </div>
-                <div className="h-2 rounded-full bg-slate-100 dark:bg-[#1B2836]">
-                  <div className="h-full rounded-full bg-[#10B981]" style={{ width: `${g.pct}%` }} />
-                </div>
+        {/* Side Column: Quick Actions + Enabled Features Chips */}
+        <div className={`${canAttendance ? 'xl:col-span-4' : 'xl:col-span-12'} flex flex-col gap-4`}>
+          <section className={`${glassCard} space-y-3`}>
+            <h2 className="font-bold text-sm text-[var(--text-main)] flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-[var(--accent)]" />
+              <span>الإجراءات السريعة</span>
+            </h2>
+            <div className="space-y-2">
+              <button
+                type="button"
+                disabled={!moneyReady}
+                onClick={exportSubs}
+                className="w-full min-h-11 px-4 rounded-full glass-pill-btn text-xs font-bold flex items-center justify-between transition disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+              >
+                <span className="flex items-center gap-2">
+                  <Download className="w-4 h-4 text-[var(--accent)]" />
+                  <span>تصدير Excel</span>
+                </span>
+                <ArrowUpLeft className="w-3.5 h-3.5 text-[var(--text-subtle)]" />
               </button>
-            )) : <Empty>يظهر الترتيب بعد تسجيل الحضور.</Empty>}
-          </section>
-        ) : null}
-
-        <section className={`${card} space-y-3`}>
-          <CardTitle icon={<FileText className="w-4 h-4" />}>أحدث الامتحانات والتقييمات</CardTitle>
-          {exams.list.length ? exams.list.slice(0, 3).map((x) => (
-            <div key={`${x.title}|${x.group}`} className="p-3 rounded-xl border border-slate-200 dark:border-[#243447] space-y-1">
-              <div className="text-xs font-black break-words">{x.title} ({x.group})</div>
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                <span className="px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300 font-bold">{pctOf(x.passed, x.n)}% نجاح</span>
-                <span className={muted}>المتوسط {Math.round((x.total / x.n) * x.max * 10) / 10} / {x.max}</span>
-                <button type="button" className="min-h-9 text-[#047857] dark:text-[#34D399] font-bold cursor-pointer" onClick={() => onNavigate('academics')}>تفاصيل النتائج</button>
-              </div>
+              <button
+                type="button"
+                onClick={() => onNavigate('subscriptions')}
+                className="w-full min-h-11 px-4 rounded-full glass-pill-btn text-xs font-bold flex items-center justify-between transition cursor-pointer"
+              >
+                <span className="flex items-center gap-2">
+                  <Percent className="w-4 h-4 text-[var(--accent)]" />
+                  <span>كشف المتأخرات</span>
+                </span>
+                <ArrowUpLeft className="w-3.5 h-3.5 text-[var(--text-subtle)]" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('subscriptions')}
+                className="w-full min-h-11 px-4 rounded-full glass-pill-btn text-xs font-bold flex items-center justify-between transition cursor-pointer"
+              >
+                <span className="flex items-center gap-2">
+                  <MessageCircle className="w-4 h-4 text-[var(--mint)]" />
+                  <span>تذكير WhatsApp</span>
+                </span>
+                <ArrowUpLeft className="w-3.5 h-3.5 text-[var(--text-subtle)]" />
+              </button>
             </div>
-          )) : <Empty>{canExams ? 'لم تُسجَّل نتائج امتحانات بعد.' : 'موديول الامتحانات غير مفعّل في باقتك.'}</Empty>}
-        </section>
+          </section>
 
-        <section className={`${card} space-y-2`}>
-          <CardTitle icon={<Bell className="w-4 h-4" />}>تنبيهات وإجراءات ذكية</CardTitle>
-          {alerts.map((a) => (
-            <button key={a.text} type="button" onClick={() => onNavigate(a.to)}
-              className={`w-full min-h-11 px-3 py-2 rounded-xl border text-xs font-bold text-start flex items-center gap-2 cursor-pointer ${
-                a.tone === 'red'
-                  ? 'bg-red-50 border-red-200 text-red-700 dark:bg-red-900/20 dark:border-red-800 dark:text-red-300'
-                  : 'bg-amber-50 border-amber-200 text-amber-800 dark:bg-amber-900/20 dark:border-amber-800 dark:text-amber-300'
-              }`}>
-              {a.icon}<span>{a.text}</span>
-            </button>
-          ))}
-          {alerts.length ? null : <Empty>لا توجد تنبيهات حالياً.</Empty>}
-        </section>
+          {addonChips ? (
+            <section className={`${glassCard} space-y-2.5`}>
+              <div className="text-xs font-bold text-[var(--text-muted)]">الميزات المفعّلة لحسابك</div>
+              {addonChips}
+            </section>
+          ) : null}
+
+          {alerts.length ? (
+            <section className={`${glassCard} space-y-2`}>
+              <h2 className="font-bold text-xs text-[var(--text-muted)] flex items-center gap-1.5">
+                <Bell className="w-3.5 h-3.5 text-[var(--accent)]" />
+                <span>تنبيهات</span>
+              </h2>
+              {alerts.slice(0, 3).map((a) => (
+                <button
+                  key={a.text}
+                  type="button"
+                  onClick={() => onNavigate(a.to)}
+                  className={`w-full min-h-10 px-3.5 py-2 rounded-2xl border text-xs font-semibold text-start flex items-center gap-2 cursor-pointer transition ${
+                    a.tone === 'red'
+                      ? 'bg-rose-500/10 border-rose-500/25 text-rose-600 dark:text-rose-300'
+                      : 'bg-[var(--accent-soft)] border-[var(--accent-border)] text-[var(--accent)]'
+                  }`}
+                >
+                  {a.icon}
+                  <span>{a.text}</span>
+                </button>
+              ))}
+            </section>
+          ) : null}
+
+          {exams.list.length ? (
+            <section className={`${glassCard} space-y-2.5`}>
+              <h2 className="font-bold text-xs text-[var(--text-muted)] flex items-center gap-1.5">
+                <FileText className="w-3.5 h-3.5 text-[var(--accent)]" />
+                <span>أحدث امتحان</span>
+              </h2>
+              {exams.list.slice(0, 1).map((x) => (
+                <div key={`${x.title}|${x.group}`} className="flex items-center justify-between gap-2 text-xs">
+                  <div className="min-w-0">
+                    <div className="font-bold text-[var(--text-main)] truncate">{x.title}</div>
+                    <div className={`text-[11px] tabular-nums ${subtle}`}>
+                      المتوسط {Math.round((x.total / x.n) * x.max * 10) / 10} / {x.max}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('academics')}
+                    className="shrink-0 px-3 py-1.5 rounded-full bg-[var(--mint-soft)] text-[var(--mint)] font-bold tabular-nums cursor-pointer"
+                  >
+                    {pctOf(x.passed, x.n)}% نجاح
+                  </button>
+                </div>
+              ))}
+            </section>
+          ) : null}
+        </div>
       </div>
     </div>
   );

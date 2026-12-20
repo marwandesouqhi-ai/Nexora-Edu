@@ -1,0 +1,435 @@
+﻿import { useEffect, useState } from 'react';
+import { onAuthStateChanged, type User } from 'firebase/auth';
+import { doc, getDoc } from 'firebase/firestore';
+import {
+  ArrowRight,
+  BadgeCheck,
+  CalendarClock,
+  CheckCircle2,
+  Laptop,
+  Loader2,
+  MapPin,
+  Users,
+} from 'lucide-react';
+import { auth, db } from '../lib/firebase';
+import {
+  fetchMarketplaceSettings,
+  fetchPublicTeacherById,
+  fetchTeacherOfferings,
+  submitEnrollmentRequestApi,
+} from '../lib/marketplaceApi';
+import {
+  BILLING_CYCLE_LABEL,
+  computeDisplayPrice,
+  DEFAULT_MARKETPLACE_SETTINGS,
+  DELIVERY_MODE_LABEL,
+  type MarketplaceSettings,
+  type PaymentMethod,
+  type PublicOffering,
+  type PublicTeacher,
+} from '../types/marketplace';
+import { StudentAuthModal, type StudentProfileDraft } from './StudentAuthModal';
+
+interface TeacherPublicPageProps {
+  teacherId: string;
+}
+
+export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
+  const [teacher, setTeacher] = useState<PublicTeacher | null>(null);
+  const [offerings, setOfferings] = useState<PublicOffering[]>([]);
+  const [settings, setSettings] = useState<MarketplaceSettings>(DEFAULT_MARKETPLACE_SETTINGS);
+  const [loading, setLoading] = useState(true);
+  const [user, setUser] = useState<User | null>(null);
+  const [profile, setProfile] = useState<StudentProfileDraft | null>(null);
+
+  const [selectedOffering, setSelectedOffering] = useState<PublicOffering | null>(null);
+  const [authOpen, setAuthOpen] = useState(false);
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('CASH_AT_CENTER');
+  const [paymentRef, setPaymentRef] = useState('');
+  const [studentNote, setStudentNote] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [submitMsg, setSubmitMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  useEffect(() => {
+    return onAuthStateChanged(auth, async (u) => {
+      setUser(u);
+      if (u) {
+        const snap = await getDoc(doc(db, 'users', u.uid)).catch(() => null);
+        if (snap?.exists()) {
+          const d = snap.data();
+          setProfile({
+            displayName: d.displayName || u.displayName || '',
+            email: d.email || u.email || '',
+            gradeLevel: d.gradeLevel || '',
+            phone: d.phone || '',
+            guardianPhone: d.guardianPhone || '',
+            governorate: d.governorate || '',
+            city: d.city || '',
+          });
+        }
+      } else {
+        setProfile(null);
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const [t, offs, cfg] = await Promise.all([
+          fetchPublicTeacherById(teacherId),
+          fetchTeacherOfferings(teacherId, true),
+          fetchMarketplaceSettings(),
+        ]);
+        if (!alive) return;
+        setTeacher(t);
+        setOfferings(offs);
+        setSettings(cfg);
+      } finally {
+        if (alive) setLoading(false);
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [teacherId]);
+
+  function openEnroll(off: PublicOffering) {
+    setSubmitMsg(null);
+    setPaymentMethod(off.deliveryMode === 'ONLINE' ? 'INSTAPAY' : 'CASH_AT_CENTER');
+    setPaymentRef('');
+    setStudentNote('');
+    if (!user || !profile?.phone || !profile?.displayName) {
+      setSelectedOffering(off);
+      setAuthOpen(true);
+      return;
+    }
+    setSelectedOffering(off);
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedOffering || !user || !profile) return;
+    setSubmitting(true);
+    setSubmitMsg(null);
+    try {
+      const res = await submitEnrollmentRequestApi({
+        offeringId: selectedOffering.id,
+        studentName: profile.displayName,
+        studentPhone: profile.phone,
+        guardianPhone: profile.guardianPhone,
+        gradeLevel: profile.gradeLevel || selectedOffering.gradeLevel,
+        paymentMethod,
+        paymentRef,
+        studentNote,
+      });
+      setSubmitMsg({
+        ok: true,
+        text: `تم إرسال طلب الاشتراك بنجاح! الإجمالي: ${res.totalAmount} ${res.currency}. يمكنك متابعة الحالة من بوابة الطالب.`,
+      });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'تعذر إرسال الطلب';
+      setSubmitMsg({ ok: false, text: msg });
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  if (loading) {
+    return (
+      <div dir="rtl" className="min-h-screen flex items-center justify-center bg-[#F8FAFC] dark:bg-[#0A0F1C]">
+        <Loader2 className="w-8 h-8 animate-spin text-[#1D4ED8]" />
+      </div>
+    );
+  }
+
+  if (!teacher || teacher.listingStatus !== 'PUBLISHED') {
+    return (
+      <div dir="rtl" className="min-h-screen flex flex-col items-center justify-center bg-[#F8FAFC] dark:bg-[#0A0F1C] p-6 text-center">
+        <h1 className="text-xl font-black text-slate-900 dark:text-white">صفحة المدرس غير متاحة حالياً</h1>
+        <p className="text-xs text-slate-500 dark:text-slate-400 mt-2">قد يكون المدرس مخفياً مؤقتاً أو بانتظار المراجعة.</p>
+        <a href="/explore" className="mt-4 rounded-xl bg-[#1D4ED8] text-white px-4 py-2 text-xs font-bold">
+          العودة لدليل المدرسين
+        </a>
+      </div>
+    );
+  }
+
+  return (
+    <div dir="rtl" className="min-h-screen bg-[#F8FAFC] dark:bg-[#0A0F1C] text-slate-900 dark:text-slate-100">
+      <header className="sticky top-0 z-20 bg-white/90 dark:bg-[#111827]/90 backdrop-blur border-b border-slate-200 dark:border-[#1F2937]">
+        <div className="max-w-4xl mx-auto px-4 h-14 flex items-center justify-between">
+          <a href="/explore" className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600 dark:text-slate-300 hover:text-[#1D4ED8]">
+            <ArrowRight className="w-4 h-4" />
+            <span>العودة لدليل المدرسين</span>
+          </a>
+          <a href="/portal" className="text-xs font-bold text-[#1D4ED8] hover:underline">
+            بوابة الطالب / طلباتي
+          </a>
+        </div>
+      </header>
+
+      <main className="max-w-4xl mx-auto px-4 py-6 space-y-6">
+        <section className="rounded-3xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-6 space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <div className="flex items-center gap-2">
+                <h1 className="text-2xl font-black">{teacher.displayName}</h1>
+                {teacher.verified ? <BadgeCheck className="w-5 h-5 text-[#1D4ED8]" /> : null}
+              </div>
+              <div className="text-sm text-[#1D4ED8] dark:text-[#60A5FA] font-bold mt-1">
+                {(teacher.subjects || []).join(' • ')}
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {teacher.serviceModes?.includes('ONLINE') ? (
+                <span className="inline-flex items-center gap-1 rounded-full bg-sky-100 dark:bg-sky-500/15 text-sky-800 dark:text-sky-300 px-3 py-1 text-xs font-bold">
+                  <Laptop className="w-3.5 h-3.5" />
+                  أونلاين {teacher.onlinePlatform ? `(${teacher.onlinePlatform})` : ''}
+                </span>
+              ) : null}
+              {teacher.serviceModes?.includes('OFFLINE') ? (
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 px-3 py-1 text-xs font-bold">
+                  <MapPin className="w-3.5 h-3.5" />
+                  حضوري {teacher.governorate ? `— ${teacher.governorate}` : ''}
+                </span>
+              ) : null}
+            </div>
+          </div>
+
+          {teacher.bio ? <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">{teacher.bio}</p> : null}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-slate-600 dark:text-slate-300 pt-2 border-t border-slate-100 dark:border-[#1F2937]">
+            {(teacher.gradeLevels || []).length > 0 ? (
+              <div>
+                <span className="font-bold text-slate-800 dark:text-white">الصفوف الدراسية: </span>
+                {teacher.gradeLevels.join('، ')}
+              </div>
+            ) : null}
+            {teacher.serviceModes?.includes('OFFLINE') && (teacher.centerName || teacher.city || teacher.area) ? (
+              <div>
+                <span className="font-bold text-slate-800 dark:text-white">المكان (حضوري): </span>
+                {[teacher.centerName, teacher.area, teacher.city, teacher.governorate].filter(Boolean).join(' - ')}
+              </div>
+            ) : null}
+          </div>
+        </section>
+
+        <section className="space-y-3">
+          <h2 className="text-lg font-black">المجموعات والباقات المتاحة للاشتراك ({offerings.length})</h2>
+          {offerings.length === 0 ? (
+            <div className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-8 text-center text-sm text-slate-500">
+              لا توجد مجموعات مفتوحة للاشتراك حالياً لدى هذا المدرس.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {offerings.map((off) => {
+                const p = computeDisplayPrice(off.price, settings);
+                const full = off.seatsTotal > 0 && off.seatsTaken >= off.seatsTotal;
+                const remaining = off.seatsTotal > 0 ? Math.max(0, off.seatsTotal - off.seatsTaken) : null;
+                return (
+                  <div
+                    key={off.id}
+                    className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-5 flex flex-col gap-3"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <h3 className="font-black text-base">{off.title}</h3>
+                        <div className="text-xs text-slate-500 dark:text-slate-400">
+                          {off.subject} • {off.gradeLevel}
+                        </div>
+                      </div>
+                      <span className="shrink-0 rounded-full bg-blue-50 dark:bg-blue-500/15 text-[#1D4ED8] dark:text-[#60A5FA] text-[11px] font-bold px-2.5 py-1">
+                        {DELIVERY_MODE_LABEL[off.deliveryMode]}
+                      </span>
+                    </div>
+
+                    {off.scheduleSummary ? (
+                      <div className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300">
+                        <CalendarClock className="w-3.5 h-3.5 text-[#1D4ED8]" />
+                        <span>{off.scheduleSummary}</span>
+                      </div>
+                    ) : null}
+
+                    {off.locationLabel ? (
+                      <div className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300">
+                        <MapPin className="w-3.5 h-3.5 text-[#1D4ED8]" />
+                        <span>{off.locationLabel}</span>
+                      </div>
+                    ) : null}
+
+                    {remaining !== null ? (
+                      <div className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300">
+                        <Users className="w-3.5 h-3.5 text-[#1D4ED8]" />
+                        <span>{full ? 'مكتمل العدد' : `متبقي ${remaining} مقعد من ${off.seatsTotal}`}</span>
+                      </div>
+                    ) : null}
+
+                    <div className="mt-auto pt-3 border-t border-slate-100 dark:border-[#1F2937] flex items-center justify-between gap-2">
+                      <div>
+                        <div className="text-base font-black text-[#1D4ED8] dark:text-[#60A5FA]">
+                          {p.totalAmount} {settings.currency}{' '}
+                          <span className="text-[11px] font-normal text-slate-500">/ {BILLING_CYCLE_LABEL[off.billingCycle]}</span>
+                        </div>
+                        {settings.feeMode === 'ADD_TO_PRICE' && p.platformFee > 0 ? (
+                          <div className="text-[10px] text-slate-400">
+                            سعر المدرس {off.price} + رسوم المنصة {p.platformFee} {settings.currency}
+                          </div>
+                        ) : null}
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={full}
+                        onClick={() => openEnroll(off)}
+                        className="rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:bg-slate-300 dark:disabled:bg-slate-700 text-white text-xs font-bold px-4 py-2 transition"
+                      >
+                        {full ? 'مكتمل' : 'اطلب اشتراك'}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      </main>
+
+      {selectedOffering && user && profile ? (
+        <div dir="rtl" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-6 space-y-4 shadow-2xl">
+            <div className="flex items-start justify-between">
+              <div>
+                <h3 className="font-black text-base">تأكيد طلب الاشتراك</h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{selectedOffering.title}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedOffering(null);
+                  setSubmitMsg(null);
+                }}
+                className="text-xs text-slate-400 hover:text-slate-700 dark:hover:text-white"
+              >
+                إغلاق
+              </button>
+            </div>
+
+            {submitMsg ? (
+              <div
+                className={`rounded-xl p-4 text-xs leading-relaxed border ${
+                  submitMsg.ok
+                    ? 'bg-emerald-50 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/30 text-emerald-800 dark:text-emerald-300'
+                    : 'bg-red-50 dark:bg-red-500/10 border-red-200 dark:border-red-500/30 text-red-700 dark:text-red-300'
+                }`}
+              >
+                <div className="flex items-start gap-2">
+                  {submitMsg.ok ? <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" /> : null}
+                  <span>{submitMsg.text}</span>
+                </div>
+                {submitMsg.ok ? (
+                  <a href="/portal" className="inline-block mt-3 font-bold underline">
+                    اذهب لمتابعة طلباتي
+                  </a>
+                ) : null}
+              </div>
+            ) : (
+              <form onSubmit={handleSubmit} className="space-y-3">
+                {(() => {
+                  const p = computeDisplayPrice(selectedOffering.price, settings);
+                  return (
+                    <div className="rounded-xl bg-slate-50 dark:bg-[#1B253A] p-3 text-xs space-y-1">
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">سعر المدرس</span>
+                        <span className="font-bold">
+                          {selectedOffering.price} {settings.currency}
+                        </span>
+                      </div>
+                      {settings.feeMode === 'ADD_TO_PRICE' && p.platformFee > 0 ? (
+                        <div className="flex justify-between">
+                          <span className="text-slate-500">رسوم خدمة المنصة</span>
+                          <span className="font-bold">
+                            {p.platformFee} {settings.currency}
+                          </span>
+                        </div>
+                      ) : null}
+                      <div className="flex justify-between pt-1 border-t border-slate-200 dark:border-[#1F2937] text-sm font-black text-[#1D4ED8]">
+                        <span>الإجمالي</span>
+                        <span>
+                          {p.totalAmount} {settings.currency}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                <div>
+                  <label className="text-xs font-bold text-slate-600 dark:text-slate-300">طريقة الدفع المفضلة</label>
+                  <select
+                    value={paymentMethod}
+                    onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}
+                    className="mt-1 w-full rounded-xl border border-slate-300 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] px-3 py-2 text-sm outline-none focus:border-[#1D4ED8]"
+                  >
+                    <option value="CASH_AT_CENTER">كاش في السنتر / عند التفعيل</option>
+                    <option value="WALLET_TRANSFER">تحويل محفظة (Vodafone Cash وغيرها)</option>
+                    <option value="INSTAPAY">InstaPay</option>
+                    {settings.gatewayEnabled ? <option value="ONLINE_GATEWAY">دفع إلكتروني (بطاقة / محفظة)</option> : null}
+                  </select>
+                </div>
+
+                {paymentMethod === 'WALLET_TRANSFER' || paymentMethod === 'INSTAPAY' ? (
+                  <div className="space-y-2">
+                    {(settings.instapay || settings.vodafoneCash || settings.manualPaymentInstructions) && (
+                      <div className="rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 p-3 text-[11px] text-amber-900 dark:text-amber-200 space-y-1">
+                        {settings.vodafoneCash ? <div>محفظة: <strong dir="ltr">{settings.vodafoneCash}</strong></div> : null}
+                        {settings.instapay ? <div>إنستاباي: <strong dir="ltr">{settings.instapay}</strong></div> : null}
+                        {settings.manualPaymentInstructions ? <div>{settings.manualPaymentInstructions}</div> : null}
+                      </div>
+                    )}
+                    <input
+                      value={paymentRef}
+                      onChange={(e) => setPaymentRef(e.target.value)}
+                      placeholder="رقم العملية أو الرقم المحوّل منه (اختياري)"
+                      className="w-full rounded-xl border border-slate-300 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] px-3 py-2 text-sm outline-none focus:border-[#1D4ED8]"
+                    />
+                  </div>
+                ) : null}
+
+                <div>
+                  <label className="text-xs font-bold text-slate-600 dark:text-slate-300">ملاحظة للمدرس (اختياري)</label>
+                  <textarea
+                    rows={2}
+                    value={studentNote}
+                    onChange={(e) => setStudentNote(e.target.value)}
+                    placeholder="أي ملاحظة حول الميعاد أو الاستفسار..."
+                    className="mt-1 w-full rounded-xl border border-slate-300 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] px-3 py-2 text-sm outline-none focus:border-[#1D4ED8]"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="w-full rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-bold py-2.5 text-sm transition disabled:opacity-60"
+                >
+                  {submitting ? 'جارٍ إرسال الطلب...' : 'إرسال طلب الاشتراك'}
+                </button>
+              </form>
+            )}
+          </div>
+        </div>
+      ) : null}
+
+      <StudentAuthModal
+        open={authOpen}
+        onClose={() => setAuthOpen(false)}
+        onAuthenticated={(u, p) => {
+          setUser(u);
+          setProfile(p);
+          setAuthOpen(false);
+        }}
+        title="سجّل دخولك لإرسال طلب الاشتراك"
+      />
+    </div>
+  );
+}

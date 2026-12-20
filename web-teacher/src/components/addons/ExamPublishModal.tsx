@@ -24,7 +24,7 @@ function attemptState(a: ExamAttempt): { text: string; cls: string } {
   if (a.status === 'in_progress') return { text: 'قيد الحل', cls: 'bg-sky-500/15 text-sky-600 dark:text-sky-300' };
   if (a.submitReason === 'auto_violations') return { text: 'تسليم تلقائي بسبب المخالفات', cls: 'bg-red-500/15 text-red-600 dark:text-red-300' };
   if (a.submitReason === 'auto_timeout') return { text: 'تسليم تلقائي بسبب الوقت', cls: 'bg-amber-500/15 text-amber-600 dark:text-amber-300' };
-  return { text: 'مكتمل', cls: 'bg-[#10B981]/15 text-[#047857] dark:text-[#34D399]' };
+  return { text: 'مكتمل', cls: 'bg-[var(--accent)]/15 text-[var(--accent)]' };
 }
 
 /** Publish / stop an online exam, tune anti-cheat options, and review every student's attempt. */
@@ -132,7 +132,7 @@ export function ExamPublishModal({
   return (
     <AddonModal title={`نشر الامتحان: ${exam.title}`} onClose={onClose} wide>
       <div className="flex items-center gap-2 text-xs font-bold">
-        <span className={`px-3 py-1 rounded-full ${published ? 'bg-[#10B981]/15 text-[#047857] dark:text-[#34D399]' : 'bg-slate-200 dark:bg-[#243447]'}`}>
+        <span className={`px-3 py-1 rounded-full ${published ? 'bg-[var(--accent)]/15 text-[var(--accent)]' : 'bg-slate-200 dark:bg-[var(--glass-bg)]'}`}>
           {published ? 'منشور للطلاب' : 'غير منشور'}
         </span>
         {exam.group ? <span className="text-slate-500">المجموعة: {exam.group}</span> : <span className="text-slate-500">كل المجموعات</span>}
@@ -207,7 +207,7 @@ export function ExamPublishModal({
           const st = attemptState(a);
           const summary = summariseViolations((a.violations ?? []).filter((v) => v.counted !== false) as { type: ViolationType }[]);
           return (
-            <div key={a.id} className="rounded-2xl border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#0D1318] p-3 space-y-1.5">
+            <div key={a.id} className="rounded-2xl border border-[var(--glass-border)] bg-slate-50 dark:bg-[var(--bg-base)] p-3 space-y-1.5">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <div className="font-bold text-sm">{a.studentName}</div>
                 <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${st.cls}`}>{st.text}</span>
@@ -241,7 +241,7 @@ export function ExamPublishModal({
                     step={0.5}
                     aria-label={`درجة المقالي لـ ${a.studentName}`}
                     placeholder={`المقالي من ${a.essayMax ?? 0}`}
-                    className="w-36 min-h-11 px-3 rounded-xl border border-slate-200 dark:border-[#243447] bg-white dark:bg-[#131D27] text-sm"
+                    className="w-36 min-h-11 px-3 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg)] backdrop-blur-xl text-sm"
                     value={essayInputs[a.id] ?? ''}
                     onChange={(e) => setEssayInputs((cur) => ({ ...cur, [a.id]: e.target.value }))}
                   />

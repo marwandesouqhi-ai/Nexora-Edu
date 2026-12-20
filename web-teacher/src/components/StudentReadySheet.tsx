@@ -30,27 +30,27 @@ export function StudentReadySheet({
         aria-modal="true"
         aria-label="تم إنشاء حساب الطالب"
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md bg-white dark:bg-[#131D27] rounded-3xl border border-slate-200 dark:border-[#243447] shadow-2xl p-5 space-y-4"
+        className="w-full max-w-md glass-card rounded-3xl shadow-2xl p-5 space-y-4"
       >
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-6 h-6 text-[#10B981] shrink-0" />
+            <CheckCircle2 className="w-6 h-6 text-[var(--accent)] shrink-0" />
             <div>
               <h3 className="font-black text-base">تم إنشاء حساب الطالب</h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">{student.fullName}</p>
             </div>
           </div>
-          <button type="button" onClick={onClose} aria-label="إغلاق" className="min-w-10 min-h-10 flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-[#1B2836]">
+          <button type="button" onClick={onClose} aria-label="إغلاق" className="min-w-10 min-h-10 flex items-center justify-center rounded-xl text-slate-500 hover:bg-[var(--glass-bg-soft)]">
             <X className="w-5 h-5" />
           </button>
         </div>
 
         <div className="grid grid-cols-2 gap-2 text-xs">
-          <div className="rounded-xl bg-slate-50 dark:bg-[#1B2836] p-3">
+          <div className="rounded-xl bg-[var(--glass-bg-soft)] p-3">
             <div className="text-slate-500 dark:text-slate-400">كود الطالب</div>
             <div dir="ltr" className="font-black text-sm select-all text-right">{student.joinCode}</div>
           </div>
-          <div className="rounded-xl bg-slate-50 dark:bg-[#1B2836] p-3">
+          <div className="rounded-xl bg-[var(--glass-bg-soft)] p-3">
             <div className="text-slate-500 dark:text-slate-400">كود ولي الأمر</div>
             <div dir="ltr" className="font-black text-sm select-all text-right">{student.guardianCode || '-'}</div>
           </div>
@@ -73,11 +73,11 @@ export function StudentReadySheet({
             </button>
           ) : null}
           <div className="grid grid-cols-2 gap-2">
-            <button type="button" onClick={onDownloadQr} className={`${btn} bg-slate-100 dark:bg-[#1B2836]`}>
+            <button type="button" onClick={onDownloadQr} className={`${btn} bg-[var(--glass-bg-soft)]`}>
               <Download className="w-4 h-4" />
               <span>بطاقة QR</span>
             </button>
-            <button type="button" onClick={onCopyLink} className={`${btn} bg-[#06B6D4]/15 text-[#0891B2] dark:text-[#22D3EE]`}>
+            <button type="button" onClick={onCopyLink} className={`${btn} bg-[var(--accent)]/15 text-[var(--accent)]`}>
               <Link2 className="w-4 h-4" />
               <span>نسخ الرابط</span>
             </button>
@@ -85,11 +85,11 @@ export function StudentReadySheet({
         </div>
 
         <div className="flex gap-2 pt-1">
-          <button type="button" onClick={onAddAnother} className={`${btn} flex-1 border border-[#10B981] text-[#059669] dark:text-[#34D399]`}>
+          <button type="button" onClick={onAddAnother} className={`${btn} flex-1 border border-[var(--accent-border)] text-[var(--accent)] dark:text-[var(--accent)]`}>
             <UserPlus className="w-4 h-4" />
             <span>إضافة طالب آخر</span>
           </button>
-          <button type="button" onClick={onClose} className={`${btn} flex-1 border border-slate-200 dark:border-[#243447]`}>
+          <button type="button" onClick={onClose} className={`${btn} flex-1 border border-[var(--glass-border)]`}>
             تم
           </button>
         </div>

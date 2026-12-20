@@ -15,37 +15,19 @@ import {
   Sun,
   UserRound,
 } from 'lucide-react';
-import { fetchPortalCard, proofId, type PortalCard } from '../lib/portalApi';
+import { fetchPortalCard, normalizePhone, type PortalCard } from '../lib/portalApi';
 import { logSecurityEvent } from '../lib/securityLog';
 import { useDarkMode } from '../hooks/useDarkMode';
 import { InstallAndNotifyBanner } from '../components/InstallAndNotifyBanner';
 import { AdBannerSlot } from '../components/ads/AdBannerSlot';
 import { HelpCircle } from 'lucide-react';
 import { StudentExams } from './StudentExams';
+import { StudentRequestsSection } from '../marketplace/StudentRequestsSection';
 
 interface SavedProfile {
-  id: string; // proof id (hash) — the phone number itself is never stored
+  id: string;
   code: string;
   name: string;
-}
-
-const PROFILES_KEY = 'nexora_portal_profiles';
-const ACTIVE_KEY = 'nexora_portal_active';
-
-function loadProfiles(): SavedProfile[] {
-  try {
-    const raw = JSON.parse(localStorage.getItem(PROFILES_KEY) || '[]');
-    return Array.isArray(raw) ? raw : [];
-  } catch {
-    return [];
-  }
-}
-function saveProfiles(list: SavedProfile[]) {
-  try {
-    localStorage.setItem(PROFILES_KEY, JSON.stringify(list));
-  } catch {
-    /* private mode */
-  }
 }
 
 const monthKeyNow = () => {
@@ -57,121 +39,70 @@ const monthName = (k: string) => `${AR_MONTHS[Number(k.split('-')[1]) - 1] ?? k}
 const fmt = (n: number) => n.toLocaleString('ar-EG');
 
 const ATT_LABEL: Record<string, { text: string; cls: string }> = {
-  PRESENT: { text: 'حاضر', cls: 'bg-emerald-100 text-emerald-700 dark:bg-[#0B352A] dark:text-emerald-300' },
+  PRESENT: { text: 'حاضر', cls: 'bg-emerald-100 text-emerald-700 dark:bg-[var(--accent-soft)] dark:text-emerald-300' },
   LATE: { text: 'متأخر', cls: 'bg-amber-100 text-amber-700 dark:bg-[#3B2B0C] dark:text-amber-300' },
   ABSENT: { text: 'غائب', cls: 'bg-red-100 text-red-700 dark:bg-[#3D161E] dark:text-red-300' },
   EXCUSED: { text: 'بعذر', cls: 'bg-sky-100 text-sky-700 dark:bg-[#0E2A3A] dark:text-sky-300' },
 };
 
-const cardCls = 'rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] p-5';
+const cardCls = 'rounded-2xl glass-card p-5';
 
 export function StudentPortal() {
   const [isDark, toggleDark] = useDarkMode();
-  const [profiles, setProfiles] = useState<SavedProfile[]>(loadProfiles);
-  const [activeId, setActiveId] = useState<string | null>(() => {
+  useEffect(() => {
     try {
-      return localStorage.getItem(ACTIVE_KEY);
+      localStorage.removeItem('nexora_portal_profiles');
+      localStorage.removeItem('nexora_portal_active');
     } catch {
-      return null;
+      // Ignore storage restrictions; the portal no longer reads or writes these values.
     }
-  });
+  }, []);
+  const [sessionProfiles, setSessionProfiles] = useState<SavedProfile[]>([]);
+  const [activeId, setActiveId] = useState<string | null>(null);
   const [card, setCard] = useState<PortalCard | null>(null);
-  const [loading, setLoading] = useState(false);
   const [adding, setAdding] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
-  const [lastPhone, setLastPhone] = useState('');
 
   const urlCode = useMemo(() => new URLSearchParams(window.location.search).get('c')?.toUpperCase() ?? '', []);
 
-  const open = async (id: string) => {
-    setLoading(true);
-    try {
-      const found = await fetchPortalCard(id);
-      const code = profiles.find((p) => p.id === id)?.code;
-      const c = found && (!code || String(found.studentCode).toUpperCase() === code.toUpperCase()) ? found : null;
-      if (c) {
-        setCard(c);
-        setActiveId(id);
-        try {
-          localStorage.setItem(ACTIVE_KEY, id);
-        } catch {
-          /* ignore */
-        }
-      } else {
-        // card removed / phone changed → forget this profile
-        setProfiles((prev) => {
-          const next = prev.filter((p) => p.id !== id);
-          saveProfiles(next);
-          return next;
-        });
-        setCard(null);
-        setActiveId(null);
-      }
-    } catch {
-      /* offline: keep whatever is shown */
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // Auto-open: the profile matching ?c= if saved, otherwise the last active one.
-  useEffect(() => {
-    const match = urlCode ? profiles.find((p) => p.code === urlCode) : null;
-    const target = match?.id ?? (urlCode ? null : activeId);
-    if (target) void open(target);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  const onLoggedIn = (id: string, c: PortalCard, phone: string) => {
-    const next = [...profiles.filter((p) => p.id !== id), { id, code: c.studentCode, name: c.studentName }];
-    setProfiles(next);
-    saveProfiles(next);
+  const onLoggedIn = (code: string, c: PortalCard, _phone: string) => {
+    const id = code.trim().toUpperCase();
+    setSessionProfiles((prev) => [...prev.filter((p) => p.id !== id), { id, code: id, name: c.studentName }]);
     setCard(c);
     setActiveId(id);
-    setLastPhone(phone);
     setAdding(false);
-    try {
-      localStorage.setItem(ACTIVE_KEY, id);
-    } catch {
-      /* ignore */
-    }
   };
 
   const logout = () => {
-    setProfiles([]);
-    saveProfiles([]);
+    setSessionProfiles([]);
+    setAdding(false);
     setCard(null);
     setActiveId(null);
-    try {
-      localStorage.removeItem(ACTIVE_KEY);
-    } catch {
-      /* ignore */
-    }
   };
 
   const showLogin = !card || adding;
 
   return (
-    <div dir="rtl" className="min-h-screen bg-[#F4F7F9] dark:bg-[#0D1318] text-slate-900 dark:text-[#F8FAFC]">
-      <header className="sticky top-0 z-20 bg-white/90 dark:bg-[#131D27]/90 backdrop-blur border-b border-slate-200 dark:border-[#243447]">
+    <div dir="rtl" className="min-h-screen bg-[var(--bg-base)] text-[var(--text-main)]">
+      <header className="sticky top-0 z-20 bg-white/90 dark:bg-[var(--glass-bg)]/90 backdrop-blur border-b border-[var(--glass-border)]">
         <div className="max-w-2xl mx-auto px-4 h-14 flex items-center gap-3">
-          <img src="/icon-192.png" alt="NexoraEDU" className="w-8 h-8 rounded-lg" />
+          <img src="/student-icon-192.png" alt="NexoraEDU" className="w-8 h-8 rounded-lg shadow-sm" />
           <div className="flex-1 min-w-0">
-            <div className="font-black text-sm text-[#047857] dark:text-[#34D399] leading-tight">NexoraEDU</div>
+            <div className="font-black text-sm text-[var(--accent)] leading-tight">NexoraEDU</div>
             <div className="text-[10px] text-slate-500 dark:text-slate-400">بوابة الطالب وولي الأمر</div>
           </div>
           {card && !adding ? (
-            <button onClick={() => activeId && open(activeId)} className="p-2 rounded-lg text-slate-500" title="تحديث">
-              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+            <button onClick={() => setAdding(true)} className="p-2 rounded-lg text-slate-500" title="إعادة التحقق">
+              <RefreshCw className="w-4 h-4" />
             </button>
           ) : null}
-          <button onClick={() => setGuideOpen(true)} className="p-2 rounded-lg text-[#06B6D4]" title="تثبيت التطبيق والإشعارات">
+          <button onClick={() => setGuideOpen(true)} className="p-2 rounded-lg text-[var(--accent)]" title="تثبيت التطبيق والإشعارات">
             <HelpCircle className="w-4 h-4" />
           </button>
           <button onClick={toggleDark} className="p-2 rounded-lg text-slate-500" title="تبديل المظهر">
             {isDark ? <Sun className="w-4 h-4 text-amber-300" /> : <Moon className="w-4 h-4" />}
           </button>
-          {profiles.length > 0 ? (
+          {card ? (
             <button onClick={logout} className="p-2 rounded-lg text-red-500" title="خروج">
               <LogOut className="w-4 h-4" />
             </button>
@@ -186,36 +117,21 @@ export function StudentPortal() {
         />
         {showLogin ? (
           <LoginForm
-            initialCode={urlCode}
-            initialPhone={lastPhone}
+            initialCode={urlCode || sessionProfiles.find((p) => p.id === activeId)?.code || ''}
+            initialPhone=""
             canCancel={Boolean(card)}
             onCancel={() => setAdding(false)}
             onLoggedIn={onLoggedIn}
           />
         ) : (
           <>
-            {profiles.length > 1 || profiles.length === 1 ? (
-              <div className="flex items-center gap-2 overflow-x-auto pb-1">
-                {profiles.map((p) => (
-                  <button
-                    key={p.id}
-                    onClick={() => open(p.id)}
-                    className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-bold border ${
-                      p.id === activeId
-                        ? 'bg-[#10B981] border-[#10B981] text-white'
-                        : 'bg-white dark:bg-[#131D27] border-slate-200 dark:border-[#243447] text-slate-600 dark:text-slate-300'
-                    }`}
-                  >
-                    {p.name}
-                  </button>
-                ))}
-                <button
-                  onClick={() => setAdding(true)}
-                  className="shrink-0 px-3 py-1.5 rounded-full text-xs font-bold border border-dashed border-slate-300 dark:border-[#243447] text-slate-500 flex items-center gap-1"
-                >
-                  <Plus className="w-3.5 h-3.5" /> طالب آخر
-                </button>
-              </div>
+            {card && !adding ? (
+              <button
+                onClick={() => setAdding(true)}
+                className="px-3 py-1.5 rounded-full text-xs font-bold border border-dashed border-[var(--glass-border)] text-slate-500 flex items-center gap-1"
+              >
+                <Plus className="w-3.5 h-3.5" /> طالب آخر
+              </button>
             ) : null}
             {card ? (
               <>
@@ -225,12 +141,13 @@ export function StudentPortal() {
             ) : null}
           </>
         )}
+        <StudentRequestsSection />
         <p className="text-center text-[11px] pb-4 flex items-center justify-center gap-3">
-          <button type="button" onClick={() => setGuideOpen(true)} className="text-[#06B6D4] font-bold hover:underline">
+          <button type="button" onClick={() => setGuideOpen(true)} className="text-[var(--accent)] font-bold hover:underline">
             طريقة تثبيت التطبيق والإشعارات
           </button>
           <span className="text-slate-300">•</span>
-          <a href="/privacy" className="text-slate-600 dark:text-slate-400 hover:text-[#10B981] hover:underline">سياسة الخصوصية</a>
+          <a href="/privacy" className="text-slate-600 dark:text-slate-400 hover:text-[var(--accent)] hover:underline">سياسة الخصوصية</a>
         </p>
       </main>
     </div>
@@ -259,19 +176,16 @@ function LoginForm({
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
-    const id = await proofId(code, phone);
-    if (!code.trim() || !id) {
+    const typed = code.trim().toUpperCase();
+    if (!typed || !normalizePhone(phone)) {
       setError('أدخل كود الطالب أو ولي الأمر ورقم هاتف صحيح (10 أرقام على الأقل).');
       return;
     }
     setBusy(true);
     try {
-      const found = await fetchPortalCard(id);
-      // The card id already proves the typed code + phone. A student code (STU-) must also match the card;
-      // a guardian code (PAR-) opens the card of the student it was issued for.
-      const typed = code.trim().toUpperCase();
-      const c = found && (typed.startsWith('PAR-') || String(found.studentCode).toUpperCase() === typed) ? found : null;
-      if (!c) {
+      const c = await fetchPortalCard(typed, phone);
+      const verified = c;
+      if (!verified) {
         failCountRef.current += 1;
         void logSecurityEvent({
           eventType: 'PORTAL_LOOKUP_FAILED',
@@ -284,7 +198,7 @@ function LoginForm({
         setError('البيانات غير مطابقة، أو لم يتم تفعيل البوابة لهذا الطالب بعد. تأكد من الكود والرقم أو اطلب من المدرس إرسال الرابط.');
       } else {
         failCountRef.current = 0;
-        onLoggedIn(id, c, phone);
+        onLoggedIn(typed, verified, phone);
       }
     } catch {
       setError('تعذر الاتصال. تحقق من الإنترنت وحاول مرة أخرى.');
@@ -294,12 +208,12 @@ function LoginForm({
   };
 
   const input =
-    'w-full px-4 py-3 rounded-xl border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#1B2836] text-base sm:text-sm outline-none focus:border-[#10B981] focus-visible:ring-2 focus-visible:ring-[#10B981]/50';
+    'w-full px-4 py-3 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-base sm:text-sm outline-none focus:border-[var(--accent-border)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50';
 
   return (
     <form onSubmit={submit} className={`${cardCls} space-y-4 mt-6`}>
       <div className="text-center space-y-1">
-        <div className="mx-auto w-12 h-12 rounded-2xl bg-[#10B981]/15 text-[#10B981] flex items-center justify-center">
+        <div className="mx-auto w-12 h-12 rounded-2xl bg-[var(--accent)]/15 text-[var(--accent)] flex items-center justify-center">
           <UserRound className="w-6 h-6" />
         </div>
         <h1 className="font-black text-lg">متابعة الطالب</h1>
@@ -336,7 +250,7 @@ function LoginForm({
       <div className="flex gap-2">
         <button
           disabled={busy}
-          className="flex-1 py-3 rounded-xl bg-[#10B981] hover:bg-[#059669] text-white text-sm font-black flex items-center justify-center gap-2 disabled:opacity-60"
+          className="flex-1 py-3 rounded-xl accent-btn text-sm font-black flex items-center justify-center gap-2 disabled:opacity-60"
         >
           {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
           عرض بيانات الطالب
@@ -345,7 +259,7 @@ function LoginForm({
           <button
             type="button"
             onClick={onCancel}
-            className="px-4 py-3 rounded-xl border border-slate-200 dark:border-[#243447] text-xs font-bold text-slate-600 dark:text-slate-300"
+            className="px-4 py-3 rounded-xl border border-[var(--glass-border)] text-xs font-bold text-slate-600 dark:text-slate-300"
           >
             رجوع
           </button>
@@ -383,7 +297,7 @@ function AttendanceQr({ card }: { card: PortalCard }) {
       <a
         href={src}
         download={`NexoraEDU_QR_${card.studentCode}.png`}
-        className="w-full max-w-xs py-3 rounded-xl bg-[#10B981] text-white text-sm font-black flex items-center justify-center gap-2"
+        className="w-full max-w-xs py-3 rounded-xl accent-btn text-sm font-black flex items-center justify-center gap-2"
       >
         <Download className="w-4 h-4" /> تحميل الكارت على جهازك
       </a>
@@ -427,7 +341,7 @@ function Dashboard({ card }: { card: PortalCard }) {
   const updated = card.updatedAt?.toDate?.();
 
   const stateUi = {
-    paid: { text: 'مدفوع', cls: 'bg-[#10B981] text-white' },
+    paid: { text: 'مدفوع', cls: 'accent-btn' },
     late: { text: 'متأخر', cls: 'bg-red-500 text-white' },
     due: { text: 'مستحق', cls: 'bg-amber-500 text-white' },
   }[state];
@@ -435,7 +349,7 @@ function Dashboard({ card }: { card: PortalCard }) {
   return (
     <div className="space-y-4">
       {/* Header */}
-      <section className="rounded-2xl p-5 text-white bg-gradient-to-br from-[#10B981] to-[#06B6D4] space-y-3">
+      <section className="rounded-2xl p-5 text-white bg-gradient-to-br from-[var(--accent-from)] to-[var(--accent-to)] space-y-3">
         <div className="flex items-start gap-3">
           <div className="w-12 h-12 rounded-2xl bg-white/20 flex items-center justify-center shrink-0">
             <GraduationCap className="w-6 h-6" />
@@ -473,18 +387,18 @@ function Dashboard({ card }: { card: PortalCard }) {
       <section className={`${cardCls} space-y-3`}>
         <div className="flex items-center justify-between">
           <h3 className="font-black text-sm flex items-center gap-2">
-            <CreditCard className="w-4 h-4 text-[#10B981]" /> حالة الاشتراك
+            <CreditCard className="w-4 h-4 text-[var(--accent)]" /> حالة الاشتراك
           </h3>
           <span className={`px-3 py-1 rounded-full text-xs font-black ${stateUi.cls}`}>{stateUi.text}</span>
         </div>
         <div className="grid grid-cols-2 gap-2">
-          <div className="rounded-xl bg-slate-50 dark:bg-[#1B2836] px-3 py-3">
+          <div className="rounded-xl bg-[var(--glass-bg-soft)] px-3 py-3">
             <div className="text-[10px] text-slate-500 dark:text-slate-400">المبلغ المستحق</div>
-            <div className={`text-xl font-black ${totalDue > 0 ? 'text-red-600 dark:text-red-400' : 'text-[#10B981]'}`}>
+            <div className={`text-xl font-black ${totalDue > 0 ? 'text-red-600 dark:text-red-400' : 'text-[var(--accent)]'}`}>
               {fmt(totalDue)} <span className="text-xs font-bold">{currency}</span>
             </div>
           </div>
-          <div className="rounded-xl bg-slate-50 dark:bg-[#1B2836] px-3 py-3">
+          <div className="rounded-xl bg-[var(--glass-bg-soft)] px-3 py-3">
             <div className="text-[10px] text-slate-500 dark:text-slate-400">آخر دفعة</div>
             <div className="text-sm font-black">{lastPayment ? lastPayment[1].paidDate : '—'}</div>
             {lastPayment ? (
@@ -512,25 +426,25 @@ function Dashboard({ card }: { card: PortalCard }) {
       <section className={`${cardCls} space-y-3`}>
         <div className="flex items-center justify-between">
           <h3 className="font-black text-sm flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-[#10B981]" /> سجل الحضور
+            <CheckCircle2 className="w-4 h-4 text-[var(--accent)]" /> سجل الحضور
           </h3>
-          {pct !== null ? <span className="text-sm font-black text-[#10B981]">{fmt(pct)}%</span> : null}
+          {pct !== null ? <span className="text-sm font-black text-[var(--accent)]">{fmt(pct)}%</span> : null}
         </div>
         {att.length === 0 ? (
           <p className="text-xs text-slate-500 dark:text-slate-400">لا توجد سجلات حضور بعد.</p>
         ) : (
           <>
-            <div className="h-2 rounded-full bg-slate-200 dark:bg-[#243447] overflow-hidden">
-              <div className="h-full bg-[#10B981]" style={{ width: `${pct}%` }} />
+            <div className="h-2 rounded-full bg-slate-200 dark:bg-[var(--glass-bg)] overflow-hidden">
+              <div className="h-full bg-[var(--accent)]" style={{ width: `${pct}%` }} />
             </div>
             <div className="text-[11px] text-slate-500 dark:text-slate-400">
               حاضر {fmt(present)} · غائب {fmt(absent)} · بعذر {fmt(excused)} (من {fmt(att.length)} حصة)
             </div>
-            <div className="divide-y divide-slate-100 dark:divide-[#243447]">
+            <div className="divide-y divide-[var(--glass-border)]">
               {att.slice(0, 12).map(([date, a]) => {
                 const ui = ATT_LABEL[a.status] ?? {
                   text: a.status,
-                  cls: 'bg-slate-100 text-slate-700 dark:bg-[#1B2836] dark:text-slate-300',
+                  cls: 'bg-slate-100 text-slate-700 dark:bg-[var(--glass-bg-soft)] dark:text-slate-300',
                 };
                 return (
                   <div key={date} className="py-2 flex items-center justify-between text-xs">
@@ -548,7 +462,7 @@ function Dashboard({ card }: { card: PortalCard }) {
       {/* Exams */}
       <section className={`${cardCls} space-y-3`}>
         <h3 className="font-black text-sm flex items-center gap-2">
-          <ClipboardList className="w-4 h-4 text-[#10B981]" /> درجات الامتحانات
+          <ClipboardList className="w-4 h-4 text-[var(--accent)]" /> درجات الامتحانات
         </h3>
         {exams.length === 0 ? (
           <p className="text-xs text-slate-500 dark:text-slate-400">لا توجد درجات مسجلة بعد.</p>
@@ -557,13 +471,13 @@ function Dashboard({ card }: { card: PortalCard }) {
             {exams.slice(0, 15).map((e) => {
               const p = e.max > 0 ? Math.round((e.score / e.max) * 100) : 0;
               return (
-                <div key={e.id} className="rounded-xl bg-slate-50 dark:bg-[#1B2836] px-3 py-2.5">
+                <div key={e.id} className="rounded-xl bg-[var(--glass-bg-soft)] px-3 py-2.5">
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-bold">{e.title}</span>
                     <span className="font-black">{fmt(e.score)} / {fmt(e.max)}</span>
                   </div>
-                  <div className="mt-1.5 h-1.5 rounded-full bg-slate-200 dark:bg-[#243447] overflow-hidden">
-                    <div className={`h-full ${p >= 50 ? 'bg-[#10B981]' : 'bg-red-500'}`} style={{ width: `${Math.min(100, p)}%` }} />
+                  <div className="mt-1.5 h-1.5 rounded-full bg-slate-200 dark:bg-[var(--glass-bg)] overflow-hidden">
+                    <div className={`h-full ${p >= 50 ? 'bg-[var(--accent)]' : 'bg-red-500'}`} style={{ width: `${Math.min(100, p)}%` }} />
                   </div>
                   <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-1">{e.date}</div>
                 </div>

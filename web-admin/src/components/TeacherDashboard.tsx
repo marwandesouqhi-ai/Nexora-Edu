@@ -16,10 +16,10 @@ import type { AttendanceSessionDoc, Student } from '../types/models';
 export type DashboardTarget = 'students' | 'attendance' | 'subscriptions' | 'academics';
 
 const card =
-  'min-w-0 rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] shadow-sm p-4 sm:p-5';
+  'min-w-0 rounded-2xl glass-card shadow-sm p-4 sm:p-5';
 const muted = 'text-slate-500 dark:text-slate-400';
 const chip =
-  'min-h-10 px-3 rounded-full border border-slate-200 dark:border-[#243447] text-xs font-bold flex items-center gap-1.5 hover:border-[#10B981] cursor-pointer';
+  'min-h-10 px-3 rounded-full border border-[var(--glass-border)] text-xs font-bold flex items-center gap-1.5 hover:border-[var(--accent-border)] cursor-pointer';
 const WEEKDAYS = ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
 
 // long enough for a group that meets twice a week to show three sessions
@@ -44,7 +44,7 @@ function Spark({ values, bars }: { values: number[]; bars?: boolean }) {
   const y = (v: number) => 38 - (v / max) * 34;
   const line = values.map((v, i) => `${x(i)},${y(v)}`).join(' ');
   return (
-    <svg viewBox="-2 0 104 40" className="w-20 sm:w-24 h-10 shrink-0 text-[#10B981]" aria-hidden="true">
+    <svg viewBox="-2 0 104 40" className="w-20 sm:w-24 h-10 shrink-0 text-[var(--accent)]" aria-hidden="true">
       {bars ? (
         values.map((v, i) => (
           <rect key={i} x={(i * 100) / values.length} y={y(v)} width={70 / values.length} height={40 - y(v)} rx="2" fill="currentColor" />
@@ -63,10 +63,10 @@ function Kpi({ title, icon, value, sub, side, footer, onClick }: {
   title: string; icon: ReactNode; value: ReactNode; sub?: ReactNode; side?: ReactNode; footer?: ReactNode; onClick: () => void;
 }) {
   return (
-    <button type="button" onClick={onClick} className={`${card} text-start flex flex-col gap-2 cursor-pointer hover:border-[#10B981]/60`}>
+    <button type="button" onClick={onClick} className={`${card} text-start flex flex-col gap-2 cursor-pointer hover:border-[var(--accent-border)]/60`}>
       <div className="flex items-center justify-between gap-2 w-full">
         <span className="text-sm font-black">{title}</span>
-        <span className="text-[#10B981] shrink-0">{icon}</span>
+        <span className="text-[var(--accent)] shrink-0">{icon}</span>
       </div>
       <div className="flex items-end justify-between gap-2 w-full">
         <div className="min-w-0">
@@ -75,7 +75,7 @@ function Kpi({ title, icon, value, sub, side, footer, onClick }: {
         </div>
         {side}
       </div>
-      {footer ? <div className={`w-full mt-auto pt-2 border-t border-slate-100 dark:border-[#243447] text-[11px] ${muted}`}>{footer}</div> : null}
+      {footer ? <div className={`w-full mt-auto pt-2 border-t border-[var(--glass-border)] text-[11px] ${muted}`}>{footer}</div> : null}
     </button>
   );
 }
@@ -84,7 +84,7 @@ function CardTitle({ icon, children, sub }: { icon: ReactNode; children: ReactNo
   return (
     <div>
       <h2 className="font-black text-sm sm:text-base flex items-center gap-2">
-        <span className="text-[#10B981]">{icon}</span>
+        <span className="text-[var(--accent)]">{icon}</span>
         {children}
       </h2>
       {sub ? <p className={`text-[11px] ${muted}`}>{sub}</p> : null}
@@ -261,7 +261,7 @@ export function TeacherDashboard({
   const overdue = moneyReady ? money.unpaid + money.partial : 0;
   const axis = { fontSize: 11, fill: isDark ? '#94A3B8' : '#64748B' };
   const donut = [
-    { name: 'تم السداد', value: money.paid, color: '#10B981' },
+    { name: 'تم السداد', value: money.paid, color: isDark ? '#FB923C' : '#EA580C' },
     { name: 'سداد جزئي', value: money.partial, color: '#F59E0B' },
     { name: 'غير مسدد', value: money.unpaid, color: '#EF4444' },
   ];
@@ -307,8 +307,8 @@ export function TeacherDashboard({
             sub={`${num(t.present)} حاضر / ${num(t.absent)} غائب`}
             side={
               <svg viewBox="0 0 36 36" className="w-12 h-12 shrink-0 -rotate-90" aria-hidden="true">
-                <circle cx="18" cy="18" r="15" fill="none" strokeWidth="4" className="stroke-slate-200 dark:stroke-[#243447]" />
-                <circle cx="18" cy="18" r="15" fill="none" strokeWidth="4" stroke="#10B981" strokeDasharray={`${(t.pct * 94.25) / 100} 94.25`} />
+                <circle cx="18" cy="18" r="15" fill="none" strokeWidth="4" className="stroke-black/10 dark:stroke-white/10" />
+                <circle cx="18" cy="18" r="15" fill="none" strokeWidth="4" stroke={isDark ? '#FB923C' : '#EA580C'} strokeDasharray={`${(t.pct * 94.25) / 100} 94.25`} />
               </svg>
             }
             footer={recorded ? `سُجِّل ${num(t.present + t.absent)} من ${num(students.length)} طالب` : 'لم يُسجَّل حضور اليوم بعد'} />
@@ -320,8 +320,8 @@ export function TeacherDashboard({
             side={<Spark values={revenue} bars />}
             footer={
               <>
-                <span className="block h-1.5 rounded-full bg-slate-100 dark:bg-[#1B2836] mb-1.5">
-                  <span className="block h-full rounded-full bg-[#10B981]" style={{ width: `${money.pct}%` }} />
+                <span className="block h-1.5 rounded-full bg-[var(--glass-bg-soft)] mb-1.5">
+                  <span className="block h-full rounded-full bg-[var(--accent)]" style={{ width: `${money.pct}%` }} />
                 </span>
                 المتبقي: {moneyReady ? formatCurrency(money.remaining) : '—'}
               </>
@@ -339,10 +339,10 @@ export function TeacherDashboard({
           <section className={`${card} ${canFinance ? 'xl:col-span-8' : 'xl:col-span-12'} space-y-3`}>
             <div className="flex flex-wrap items-start justify-between gap-2">
               <CardTitle icon={<BarChart3 className="w-4 h-4" />} sub="آخر 7 أيام">تحليل الحضور والتفاعل الأسبوعي حسب المجموعات</CardTitle>
-              <div className="flex p-1 rounded-xl bg-slate-100 dark:bg-[#1B2836] text-xs font-bold">
+              <div className="flex p-1 rounded-xl bg-[var(--glass-bg-soft)] text-xs font-bold">
                 {([['groups', 'المجموعات'], ['days', 'الأيام']] as const).map(([id, label]) => (
                   <button key={id} type="button" aria-pressed={mode === id} onClick={() => setMode(id)}
-                    className={`min-h-9 px-3 rounded-lg cursor-pointer ${mode === id ? 'bg-white dark:bg-[#243447] shadow-sm' : muted}`}>{label}</button>
+                    className={`min-h-9 px-3 rounded-lg cursor-pointer ${mode === id ? 'bg-white dark:bg-[var(--glass-bg)] shadow-sm' : muted}`}>{label}</button>
                 ))}
               </div>
             </div>
@@ -351,14 +351,14 @@ export function TeacherDashboard({
                 <div className="h-64 sm:h-72" style={{ minWidth: chartData.length * 56 }}>
                 <ResponsiveContainer width="100%" height="100%">
                   <ComposedChart data={chartData} margin={{ top: 8, right: 0, left: -20, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="4 4" vertical={false} stroke={isDark ? '#243447' : '#E2E8F0'} />
+                    <CartesianGrid strokeDasharray="4 4" vertical={false} stroke={isDark ? 'rgba(255,255,255,0.06)' : 'rgba(24,24,27,0.08)'} />
                     <XAxis dataKey="name" tick={axis} tickFormatter={(v: string) => (v.length > 12 ? `${v.slice(0, 11)}…` : v)} />
                     <YAxis yAxisId="n" tick={axis} allowDecimals={false} />
                     <YAxis yAxisId="p" orientation="right" domain={[0, 100]} tick={axis} width={34} />
-                    <Tooltip contentStyle={{ backgroundColor: isDark ? '#131D27' : '#FFFFFF', borderColor: isDark ? '#243447' : '#E2E8F0', borderRadius: 12, fontSize: 12, direction: 'rtl' }} />
-                    <Bar yAxisId="n" dataKey="present" name="حاضر" fill="#10B981" radius={[6, 6, 0, 0]} maxBarSize={36} />
-                    <Bar yAxisId="n" dataKey="absent" name="غائب" fill="#06B6D4" radius={[6, 6, 0, 0]} maxBarSize={36} />
-                    <Line yAxisId="p" type="monotone" dataKey="pct" name="نسبة الحضور %" stroke="#6366F1" strokeWidth={2.5} />
+                    <Tooltip contentStyle={{ backgroundColor: isDark ? 'rgba(28, 25, 25, 0.92)' : 'rgba(255, 255, 255, 0.92)', borderColor: isDark ? 'rgba(255,255,255,0.12)' : 'rgba(24,24,27,0.12)', borderRadius: 14, fontSize: 12, direction: 'rtl' }} />
+                    <Bar yAxisId="n" dataKey="present" name="حاضر" fill={isDark ? '#FB923C' : '#EA580C'} radius={[6, 6, 0, 0]} maxBarSize={36} />
+                    <Bar yAxisId="n" dataKey="absent" name="غائب" fill={isDark ? '#FB7185' : '#E11D48'} radius={[6, 6, 0, 0]} maxBarSize={36} />
+                    <Line yAxisId="p" type="monotone" dataKey="pct" name="نسبة الحضور %" stroke={isDark ? '#FDBA74' : '#F97316'} strokeWidth={2.5} />
                   </ComposedChart>
                 </ResponsiveContainer>
                 </div>
@@ -421,8 +421,8 @@ export function TeacherDashboard({
                   <span className="truncate">{g.name}</span>
                   <span>{g.pct}%</span>
                 </div>
-                <div className="h-2 rounded-full bg-slate-100 dark:bg-[#1B2836]">
-                  <div className="h-full rounded-full bg-[#10B981]" style={{ width: `${g.pct}%` }} />
+                <div className="h-2 rounded-full bg-[var(--glass-bg-soft)]">
+                  <div className="h-full rounded-full bg-[var(--accent)]" style={{ width: `${g.pct}%` }} />
                 </div>
               </button>
             )) : <Empty>يظهر الترتيب بعد تسجيل الحضور.</Empty>}
@@ -432,12 +432,12 @@ export function TeacherDashboard({
         <section className={`${card} space-y-3`}>
           <CardTitle icon={<FileText className="w-4 h-4" />}>أحدث الامتحانات والتقييمات</CardTitle>
           {exams.list.length ? exams.list.slice(0, 3).map((x) => (
-            <div key={`${x.title}|${x.group}`} className="p-3 rounded-xl border border-slate-200 dark:border-[#243447] space-y-1">
+            <div key={`${x.title}|${x.group}`} className="p-3 rounded-xl border border-[var(--glass-border)] space-y-1">
               <div className="text-xs font-black break-words">{x.title} ({x.group})</div>
               <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                 <span className="px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300 font-bold">{pctOf(x.passed, x.n)}% نجاح</span>
                 <span className={muted}>المتوسط {Math.round((x.total / x.n) * x.max * 10) / 10} / {x.max}</span>
-                <button type="button" className="min-h-9 text-[#047857] dark:text-[#34D399] font-bold cursor-pointer" onClick={() => onNavigate('academics')}>تفاصيل النتائج</button>
+                <button type="button" className="min-h-9 text-[var(--accent)] font-bold cursor-pointer" onClick={() => onNavigate('academics')}>تفاصيل النتائج</button>
               </div>
             </div>
           )) : <Empty>{canExams ? 'لم تُسجَّل نتائج امتحانات بعد.' : 'موديول الامتحانات غير مفعّل في باقتك.'}</Empty>}

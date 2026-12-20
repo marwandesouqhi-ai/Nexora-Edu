@@ -46,17 +46,17 @@ export function StudentImportModal({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" dir="rtl">
-      <div role="dialog" aria-modal="true" aria-label="استيراد الطلاب من Excel" className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl bg-white dark:bg-[#131D27] p-5 space-y-3 text-sm">
+      <div role="dialog" aria-modal="true" aria-label="استيراد الطلاب من Excel" className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl bg-[var(--glass-bg)] backdrop-blur-xl p-5 space-y-3 text-sm">
         <div className="flex items-center justify-between">
           <h3 className="font-black">استيراد الطلاب من Excel</h3>
           <button type="button" onClick={onClose} disabled={busy} aria-label="إغلاق" className="p-2 text-slate-500 disabled:opacity-40">
             <X className="w-4 h-4" />
           </button>
         </div>
-        <button type="button" onClick={() => void downloadImportTemplate()} className="w-full py-2.5 rounded-xl border border-slate-200 dark:border-[#243447] font-bold flex items-center justify-center gap-2">
+        <button type="button" onClick={() => void downloadImportTemplate()} className="w-full py-2.5 rounded-xl border border-[var(--glass-border)] font-bold flex items-center justify-center gap-2">
           <Download className="w-4 h-4" /> ١. حمّل القالب واملأه
         </button>
-        <label className="w-full py-2.5 rounded-xl border border-dashed border-[#10B981] font-bold flex items-center justify-center gap-2 cursor-pointer">
+        <label className="w-full py-2.5 rounded-xl border border-dashed border-[var(--accent-border)] font-bold flex items-center justify-center gap-2 cursor-pointer">
           <Upload className="w-4 h-4" /> ٢. ارفع الملف (.xlsx)
           <input
             type="file"
@@ -76,7 +76,7 @@ export function StudentImportModal({
           </ul>
         ) : null}
         {rows.length ? (
-          <button type="button" onClick={() => void run()} disabled={busy || errors.length > 0} className="w-full py-3 rounded-xl bg-[#10B981] text-white font-black flex items-center justify-center gap-2 disabled:opacity-50">
+          <button type="button" onClick={() => void run()} disabled={busy || errors.length > 0} className="w-full py-3 rounded-xl accent-btn font-black flex items-center justify-center gap-2 disabled:opacity-50">
             {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
             {busy ? `جاري الإضافة ${done} من ${rows.length}` : errors.length ? 'صحّح الأخطاء وارفع الملف من جديد' : `إضافة ${rows.length} طالب`}
           </button>

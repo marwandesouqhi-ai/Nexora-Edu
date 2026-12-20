@@ -16,9 +16,9 @@ import type { PlanRequest, PlanRequestMethod, PlatformPlan } from '../types/mode
 import { safeHttpsUrl } from '../lib/utils';
 import { userMessage } from '../lib/userMessage';
 
-const card = 'p-5 rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447]';
+const card = 'p-5 rounded-2xl glass-card';
 const input =
-  'w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#1B2836] text-base sm:text-sm outline-none focus:border-[#10B981] focus-visible:ring-2 focus-visible:ring-[#10B981]/50';
+  'w-full px-3 py-2.5 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-base sm:text-sm outline-none focus:border-[var(--accent-border)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50';
 
 const STATUS = {
   PENDING: { label: 'قيد المراجعة', cls: 'text-amber-700 dark:text-amber-300', icon: Clock },
@@ -119,7 +119,7 @@ export function MyPlanSection({
     <div className="space-y-5" dir="rtl">
       <div className={`${card} flex flex-wrap items-center justify-between gap-3`}>
         <div className="flex items-center gap-3">
-          <Rocket className="w-6 h-6 text-[#10B981]" />
+          <Rocket className="w-6 h-6 text-[var(--accent)]" />
           <div>
             <div className="font-black">{usage?.planName || 'Starter (مجانية)'}</div>
             <div className="text-xs text-slate-500 dark:text-slate-400">
@@ -136,12 +136,12 @@ export function MyPlanSection({
       <div className={`${card} space-y-4`}>
         <div className="flex items-center justify-between">
           <h3 className="font-bold text-sm">اختر الباقة</h3>
-          <div className="flex rounded-xl overflow-hidden border border-slate-200 dark:border-[#243447] text-xs font-bold">
+          <div className="flex rounded-xl overflow-hidden border border-[var(--glass-border)] text-xs font-bold">
             {([false, true] as const).map((a) => (
               <button
                 key={String(a)}
                 onClick={() => { setAnnual(a); setSelected(null); }}
-                className={`px-4 py-1.5 ${annual === a ? 'bg-[#10B981] text-white' : ''}`}
+                className={`px-4 py-1.5 ${annual === a ? 'accent-btn' : ''}`}
               >
                 {a ? 'سنوي' : 'شهري'}
               </button>
@@ -173,7 +173,7 @@ export function MyPlanSection({
                 key={p.id}
                 onClick={() => setSelected(p)}
                 className={`text-right p-4 rounded-2xl border-2 transition space-y-2 ${
-                  selected?.id === p.id ? 'border-[#10B981] bg-[#10B981]/5' : 'border-slate-200 dark:border-[#243447]'
+                  selected?.id === p.id ? 'border-[var(--accent-border)] bg-[var(--accent)]/5' : 'border-[var(--glass-border)]'
                 }`}
               >
                 {hasDiscount || p.offerLabel ? (
@@ -182,7 +182,7 @@ export function MyPlanSection({
                       🔥 {p.offerLabel || `خصم ${discountPct.toLocaleString('ar-EG')}%`}
                     </span>
                     {p.offerLabel && hasDiscount ? (
-                      <span className="px-2 py-0.5 rounded-full bg-[#ECFDF5] dark:bg-[#0B352A] text-[#047857] dark:text-[#34D399] text-[10px] font-black">
+                      <span className="px-2 py-0.5 rounded-full bg-[var(--accent-soft)] text-[var(--accent)] text-[10px] font-black">
                         وفر {discountPct.toLocaleString('ar-EG')}%
                       </span>
                     ) : null}
@@ -190,7 +190,7 @@ export function MyPlanSection({
                 ) : null}
                 <div className="font-black text-sm">{p.name}</div>
                 <div className="flex flex-wrap items-baseline gap-2">
-                  <div className="text-2xl font-black text-[#10B981]">
+                  <div className="text-2xl font-black text-[var(--accent)]">
                     {p.price.toLocaleString('ar-EG')} <span className="text-xs text-slate-500 dark:text-slate-400">{p.currency}</span>
                   </div>
                   {hasDiscount ? (
@@ -200,7 +200,7 @@ export function MyPlanSection({
                   ) : null}
                 </div>
                 {savedAmount > 0 ? (
-                  <div className="inline-block px-2 py-0.5 rounded-lg bg-[#ECFDF5] dark:bg-[#0B352A] text-[#047857] dark:text-[#34D399] text-[10px] font-extrabold">
+                  <div className="inline-block px-2 py-0.5 rounded-lg bg-[var(--accent-soft)] text-[var(--accent)] text-[10px] font-extrabold">
                     توفير {savedAmount.toLocaleString('ar-EG')} {p.currency}
                   </div>
                 ) : null}
@@ -214,7 +214,7 @@ export function MyPlanSection({
                     {badges.map((b) => (
                       <span
                         key={b}
-                        className="px-2 py-0.5 rounded-full bg-[#ECFDF5] dark:bg-[#10B981]/15 text-[#10B981] dark:text-[#34D399] text-[10px] font-bold"
+                        className="px-2 py-0.5 rounded-full bg-[var(--accent-soft)] dark:bg-[var(--accent)]/15 text-[var(--accent)] text-[10px] font-bold"
                       >
                         {b}
                       </span>
@@ -241,12 +241,12 @@ export function MyPlanSection({
           </h3>
           <div className="grid md:grid-cols-2 gap-3 text-xs">
             {s.instapay ? (
-              <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#1B2836]">
+              <div className="p-3 rounded-xl bg-[var(--glass-bg-soft)]">
                 إنستا باي: <b className="font-mono" dir="ltr">{s.instapay}</b>
               </div>
             ) : null}
             {s.vodafoneCash ? (
-              <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#1B2836]">
+              <div className="p-3 rounded-xl bg-[var(--glass-bg-soft)]">
                 فودافون كاش: <b className="font-mono" dir="ltr">{s.vodafoneCash}</b>
               </div>
             ) : null}
@@ -260,7 +260,7 @@ export function MyPlanSection({
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={() => setMethod('GATEWAY')}
-                className="inline-block px-4 py-2 rounded-xl bg-[#06B6D4] text-white text-xs font-bold"
+                className="inline-block px-4 py-2 rounded-xl bg-[var(--accent)] text-white text-xs font-bold"
               >
                 الدفع عبر البوابة الإلكترونية
               </a>
@@ -279,7 +279,7 @@ export function MyPlanSection({
             </select>
             <input className={input} placeholder="رقم العملية / المرجع" value={reference} onChange={(e) => setReference(e.target.value)} dir="ltr" maxLength={120} />
           </div>
-          <label className="flex items-center gap-2 text-xs font-bold cursor-pointer text-[#0891B2] dark:text-[#22D3EE]">
+          <label className="flex items-center gap-2 text-xs font-bold cursor-pointer text-[var(--accent)]">
             <Upload className="w-4 h-4" />
             {proof ? 'تم إرفاق الصورة — اضغط للتغيير' : 'رفع صورة التحويل (اختياري)'}
             <input
@@ -301,12 +301,12 @@ export function MyPlanSection({
             />
           </label>
           {proofNote ? <div className="text-[11px] text-slate-500 dark:text-slate-400">{proofNote}</div> : null}
-          {proof ? <img src={proof} alt="" className="max-h-40 rounded-xl border border-slate-200 dark:border-[#243447]" /> : null}
+          {proof ? <img src={proof} alt="" className="max-h-40 rounded-xl border border-[var(--glass-border)]" /> : null}
           {error ? <div className="text-xs text-red-600 dark:text-red-400 font-bold">{error}</div> : null}
           <button
             disabled={busy || pending}
             onClick={submit}
-            className="px-5 py-2.5 rounded-xl bg-[#10B981] text-white text-xs font-bold disabled:opacity-50"
+            className="px-5 py-2.5 rounded-xl accent-btn text-xs font-bold disabled:opacity-50"
           >
             {pending ? 'لديك طلب قيد المراجعة' : busy ? 'جارٍ الإرسال...' : 'إرسال طلب الترقية'}
           </button>
@@ -320,7 +320,7 @@ export function MyPlanSection({
             const st = STATUS[r.status];
             const Icon = st.icon;
             return (
-              <div key={r.id} className="p-3 rounded-xl bg-slate-50 dark:bg-[#1B2836] text-xs flex items-center justify-between">
+              <div key={r.id} className="p-3 rounded-xl bg-[var(--glass-bg-soft)] text-xs flex items-center justify-between">
                 <div>
                   <div className="font-bold">{r.planName}</div>
                   <div className="text-slate-500 dark:text-slate-400">{tsToDate(r.createdAt)?.toLocaleDateString('ar-EG') ?? ''}{r.reviewNote ? ` • ${r.reviewNote}` : ''}</div>
@@ -335,7 +335,7 @@ export function MyPlanSection({
             <button
               type="button"
               onClick={() => void loadMoreRequests()}
-              className="w-full py-2 rounded-xl border border-slate-200 dark:border-[#243447] text-xs font-bold text-[#10B981] cursor-pointer"
+              className="w-full py-2 rounded-xl border border-[var(--glass-border)] text-xs font-bold text-[var(--accent)] cursor-pointer"
             >
               تحميل المزيد
             </button>

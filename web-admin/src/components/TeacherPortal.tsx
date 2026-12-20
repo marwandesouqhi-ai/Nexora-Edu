@@ -92,6 +92,7 @@ import { ConfirmDialog, PaymentModal, StudentFormModal } from './TeacherModals';
 import { portalLink, publishPortalCard } from '../lib/portalApi';
 import { absenceMessage, examMessage, welcomeMessage, paymentReceiptMessage, paymentReminderMessage } from '../lib/whatsappTemplates';
 import { MyPlanSection } from './MyPlan';
+import { AmbientBg } from './ThemeSwitch';
 import { FeatureLockBadge, PlanUsageCard, UpgradeModal, type UpgradeReason } from './PlanUsage';
 import { InstallAndNotifyBanner } from './InstallAndNotifyBanner';
 import { AdBannerSlot } from './ads/AdBannerSlot';
@@ -270,6 +271,7 @@ export function TeacherPortal({
   };
 
   const openAddStudent = async () => {
+    if (isOwnerInspecting) return;
     if (!isOwnerInspecting) {
       const u = await planUsage.fresh();
       if (isAtLimit(u.students, u.maxStudents)) {
@@ -586,14 +588,15 @@ export function TeacherPortal({
   ];
 
   return (
-    <div className="h-dvh overflow-hidden flex bg-[#F4F7F9] dark:bg-[#0D1318] text-slate-900 dark:text-[#F8FAFC]">
+    <div className="h-dvh overflow-hidden flex bg-[var(--bg-base)] text-[var(--text-main)] relative">
+      <AmbientBg />
       {/* RTL Sidebar */}
-      <aside className="no-print w-64 shrink-0 bg-white dark:bg-[#131D27] border-l border-slate-200 dark:border-[#243447] flex flex-col justify-between p-4 hidden md:flex overflow-y-auto">
+      <aside className="no-print relative z-20 w-64 shrink-0 m-3 me-0 rounded-[28px] glass-strong flex flex-col justify-between p-4 hidden lg:flex overflow-y-auto">
         <div>
           <div className="flex items-center gap-3 px-2 py-3 mb-5">
             <img src="/icon-192.png" alt="NexoraEDU" className="w-10 h-10 rounded-xl shadow-sm" />
             <div>
-              <div className="font-black text-lg text-[#10B981] dark:text-[#10B981] leading-tight">
+              <div className="font-black text-lg text-[var(--accent)] dark:text-[var(--accent)] leading-tight">
                 NexoraEDU
               </div>
               <div className="text-[11px] text-slate-500 dark:text-slate-400">
@@ -618,8 +621,8 @@ export function TeacherPortal({
                     }}
                     className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-sm font-bold transition cursor-pointer ${
                       active
-                        ? 'bg-[#ECFDF5] text-[#10B981] dark:bg-[#10B981]/15 dark:text-[#34D399]'
-                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#1B2836]'
+                        ? 'bg-[var(--accent-soft)] text-[var(--accent)] dark:bg-[var(--accent)]/15 dark:text-[var(--accent)]'
+                        : 'text-slate-600 dark:text-slate-300 hover:bg-[var(--glass-bg-soft)]'
                     }`}
                   >
                     <span className="flex items-center gap-3">
@@ -633,17 +636,17 @@ export function TeacherPortal({
           </nav>
         </div>
 
-        <div className="space-y-2 pt-4 border-t border-slate-200 dark:border-[#243447]">
+        <div className="space-y-2 pt-4 border-t border-[var(--glass-border)]">
           <PlanUsageCard usage={planUsage.usage} showAssistants={canManageAssistants} />
           <button
             type="button"
             onClick={() => setInstallGuideOpen(true)}
-            className="w-full flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold text-[#0891B2] dark:text-[#22D3EE] bg-[#06B6D4]/10 hover:bg-[#06B6D4]/20 transition cursor-pointer"
+            className="w-full flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold text-[var(--accent)] bg-[var(--accent-soft)] hover:brightness-110 transition cursor-pointer"
           >
             <QrCode className="w-3.5 h-3.5 shrink-0" />
             <span>تثبيت التطبيق والإشعارات</span>
           </button>
-          <div className="px-3 py-2 rounded-xl bg-slate-50 dark:bg-[#1B2836] text-[11px] flex items-center gap-2 text-emerald-700 dark:text-[#34D399] font-bold">
+          <div className="px-3 py-2 rounded-xl bg-[var(--glass-bg-soft)] text-[11px] flex items-center gap-2 text-emerald-700 dark:text-[var(--accent)] font-bold">
             <Lock className="w-3.5 h-3.5 shrink-0" />
             <span>تشفير معزول AES-256-GCM</span>
           </div>
@@ -673,7 +676,7 @@ export function TeacherPortal({
         ) : null}
 
         {/* Top Navbar */}
-        <header className="no-print min-h-16 py-2 flex-wrap sm:flex-nowrap shrink-0 sticky top-0 z-30 bg-white dark:bg-[#131D27] border-b border-slate-200 dark:border-[#243447] px-5 flex items-center justify-between gap-3">
+        <header className="no-print min-h-16 py-2 flex-wrap sm:flex-nowrap shrink-0 mx-3 sm:mx-5 mt-3 rounded-full glass-strong px-5 flex items-center justify-between gap-3">
           <div className="relative order-last basis-full sm:order-none sm:basis-auto flex-1 max-w-md">
             <Search className="w-4 h-4 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
@@ -682,28 +685,28 @@ export function TeacherPortal({
               onChange={(e) => setSearchText(e.target.value)}
               placeholder="ابحث عن طالب، مجموعة، أو كود STU-..."
               aria-label="ابحث عن طالب أو مجموعة أو كود"
-              className="w-full ps-9 pe-3 py-2 rounded-xl border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#1B2836] text-base sm:text-xs outline-none focus:border-[#10B981] focus-visible:ring-2 focus-visible:ring-[#10B981]/50"
+              className="w-full ps-9 pe-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-base sm:text-xs outline-none focus:border-[var(--accent-border)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50"
             />
           </div>
 
           <div className="flex items-center gap-2">
-            {canManageStudents ? (
+            {canManageStudents && !isOwnerInspecting ? (
               <button
                 onClick={() => void openAddStudent()}
-                className="min-h-10 px-3 py-2 rounded-xl bg-[#10B981] hover:bg-[#059669] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                className="min-h-10 px-3 py-2 rounded-xl accent-btn text-xs font-bold flex items-center gap-1.5 cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
                 <span className="hidden sm:inline">إضافة طالب</span>
               </button>
             ) : null}
-            {canScanQr ? (
+            {canScanQr && !isOwnerInspecting ? (
               <button
                 onClick={() => {
                   if (requireFeature('qrAttendance', 'تسجيل الحضور والانصراف بالـ QR', 'مسح كود QR بالكاميرا لتسجيل حضور وانصراف الطلاب تلقائياً متاح في باقة Pro وما فوق.', 'Pro')) {
                     setShowQrModal(true);
                   }
                 }}
-                className="min-h-10 px-3 py-2 rounded-xl bg-[#ECFDF5] dark:bg-[#10B981]/15 text-[#10B981] dark:text-[#34D399] text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                className="min-h-10 px-3 py-2 rounded-xl bg-[var(--accent-soft)] dark:bg-[var(--accent)]/15 text-[var(--accent)] text-xs font-bold flex items-center gap-1.5 cursor-pointer"
               >
                 {hasFeature('qrAttendance') ? <QrCode className="w-4 h-4" /> : <Lock className="w-3.5 h-3.5 text-amber-500" />}
                 <span className="hidden sm:inline">مسح QR</span>
@@ -712,7 +715,7 @@ export function TeacherPortal({
             <button
               type="button"
               onClick={() => qc.invalidateQueries({ queryKey: ['ws-students-p1'] })}
-              className="min-w-10 min-h-10 flex items-center justify-center rounded-xl border border-slate-200 dark:border-[#243447] text-slate-500 hover:text-[#10B981] cursor-pointer"
+              className="min-w-10 min-h-10 flex items-center justify-center rounded-xl border border-[var(--glass-border)] text-slate-500 hover:text-[var(--accent)] cursor-pointer"
               title="تحديث البيانات"
               aria-label="تحديث البيانات"
             >
@@ -721,13 +724,13 @@ export function TeacherPortal({
             <button
               type="button"
               onClick={onToggleDark}
-              className="min-w-10 min-h-10 flex items-center justify-center rounded-xl border border-slate-200 dark:border-[#243447] text-slate-600 dark:text-amber-400 cursor-pointer"
+              className="min-w-10 min-h-10 flex items-center justify-center rounded-xl border border-[var(--glass-border)] text-slate-600 dark:text-amber-400 cursor-pointer"
               title="تبديل الوضع الليلي"
               aria-label="تبديل الوضع الليلي"
             >
               {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
-            <div className="hidden lg:flex flex-col text-end ps-2 border-s border-slate-200 dark:border-[#243447]">
+            <div className="hidden lg:flex flex-col text-end ps-2 border-s border-[var(--glass-border)]">
               <span className="text-xs font-black">{withTitle(workspaceTeacherName)}</span>
               <span className="text-[10px] text-slate-500 dark:text-slate-400">{workspaceSubject || 'منصة NexoraEDU'}</span>
             </div>
@@ -736,7 +739,7 @@ export function TeacherPortal({
 
         {/* Toast */}
         {toast ? (
-          <div role="status" className="fixed bottom-24 md:bottom-5 end-5 z-50 px-4 py-3 rounded-2xl bg-[#0F172A] text-white text-xs font-bold shadow-xl border border-[#10B981]">
+          <div role="status" className="fixed bottom-24 md:bottom-5 end-5 z-50 px-4 py-3 rounded-2xl glass-strong text-white text-xs font-bold shadow-xl border border-[var(--accent-border)]">
             {toast}
           </div>
         ) : null}
@@ -748,7 +751,7 @@ export function TeacherPortal({
             onCloseExternalGuide={() => setInstallGuideOpen(false)}
           />
           {showWelcome ? (
-            <div className="p-4 rounded-2xl bg-gradient-to-l from-[#10B981]/15 to-[#06B6D4]/10 border border-[#10B981]/30 flex flex-wrap items-center justify-between gap-3">
+            <div className="p-4 rounded-2xl bg-gradient-to-l from-[var(--accent-from)]/15 to-[var(--accent-to)]/10 border border-[var(--accent-border)]/30 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <div className="font-black text-sm text-slate-900 dark:text-white">
                   مرحباً بك في NexoraEDU، {withTitle(workspaceTeacherName)}!
@@ -768,7 +771,7 @@ export function TeacherPortal({
                     /* ignore */
                   }
                 }}
-                className="px-3 py-1.5 rounded-xl bg-[#10B981] text-white text-xs font-bold"
+                className="px-3 py-1.5 rounded-xl accent-btn text-xs font-bold"
               >
                 بدء الاستخدام
               </button>
@@ -782,7 +785,7 @@ export function TeacherPortal({
                 <button
                   type="button"
                   onClick={() => setInstallGuideOpen(true)}
-                  className="w-full flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold text-[#0891B2] dark:text-[#22D3EE] bg-[#06B6D4]/10"
+                  className="w-full flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold text-[var(--accent)] bg-[var(--accent)]/10"
                 >
                   <QrCode className="w-3.5 h-3.5 shrink-0" />
                   <span>تثبيت التطبيق والإشعارات</span>
@@ -794,8 +797,8 @@ export function TeacherPortal({
                 );
                 if (activeAddons.length === 0) return null;
                 return (
-                  <div className="p-4 rounded-2xl bg-white dark:bg-[#131D27] border border-[#06B6D4]/40 space-y-2">
-                    <div className="text-xs font-black text-[#0891B2] dark:text-[#22D3EE]">
+                  <div className="p-4 rounded-2xl bg-[var(--glass-bg)] backdrop-blur-xl border border-[var(--accent-border)]/40 space-y-2">
+                    <div className="text-xs font-black text-[var(--accent)]">
                       إضافات وميزات مخصصة مفعّلة لحسابك
                     </div>
                     <div className="flex flex-wrap gap-2">
@@ -803,7 +806,7 @@ export function TeacherPortal({
                         <span
                           key={addon.key}
                           title={addon.description}
-                          className="px-3 py-1 rounded-full bg-[#06B6D4]/10 text-[#0891B2] dark:text-[#22D3EE] text-xs font-bold"
+                          className="px-3 py-1 rounded-full bg-[var(--accent)]/10 text-[var(--accent)] text-xs font-bold"
                         >
                           {addon.title} ✓
                         </span>
@@ -848,18 +851,18 @@ export function TeacherPortal({
                       onClick={() => setSelectedGroup(g)}
                       className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap ${
                         selectedGroup === g
-                          ? 'bg-[#10B981] text-white'
-                          : 'bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447]'
+                          ? 'accent-btn'
+                          : 'glass-card'
                       }`}
                     >
                       {g}
                     </button>
                   ))}
                 </div>
-                {canManageStudents ? (
+                {canManageStudents && !isOwnerInspecting ? (
                   <button
                     onClick={() => void openAddStudent()}
-                    className="px-4 py-2 rounded-xl bg-[#10B981] text-white text-xs font-bold flex items-center gap-1.5"
+                    className="px-4 py-2 rounded-xl accent-btn text-xs font-bold flex items-center gap-1.5"
                   >
                     <UserPlus className="w-4 h-4" />
                     <span>إضافة طالب جديد</span>
@@ -877,10 +880,10 @@ export function TeacherPortal({
               ) : null}
 
               {studentsError ? null : (
-              <div className="bg-white dark:bg-[#131D27] rounded-2xl border border-slate-200 dark:border-[#243447] overflow-x-auto">
+              <div className="glass-card rounded-2xl overflow-x-auto">
                 <table className="w-full text-right text-xs">
                   <thead>
-                    <tr className="border-b border-slate-200 dark:border-[#243447] text-slate-500">
+                    <tr className="border-b border-[var(--glass-border)] text-slate-500">
                       <th className="py-3 px-4">الطالب</th>
                       <th className="py-3 px-4">المجموعة</th>
                       <th className="py-3 px-4">أكواد التفعيل</th>
@@ -888,7 +891,7 @@ export function TeacherPortal({
                       <th className="py-3 px-4">إجراءات ومشاركة</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-[#1F2E3D]">
+                  <tbody className="divide-y divide-[var(--glass-border)]">
                     {filteredStudents.map((stu) => (
                       <tr key={stu.id}>
                         <td className="py-3 px-4">
@@ -902,7 +905,7 @@ export function TeacherPortal({
                           <div className="text-[11px] text-slate-400">{stu.gradeLevel}</div>
                         </td>
                         <td className="py-3 px-4 font-mono">
-                          <div className="text-[#10B981] dark:text-[#34D399] font-bold">
+                          <div className="text-[var(--accent)] font-bold">
                             طالب: {stu.joinCode}
                           </div>
                           {stu.guardianCode ? (
@@ -918,7 +921,7 @@ export function TeacherPortal({
                                   downloadStudentQrCardPng(stu);
                                 }
                               }}
-                              className="px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-[#1B2836] font-bold flex items-center gap-1"
+                              className="px-2.5 py-1.5 rounded-lg bg-[var(--glass-bg-soft)] font-bold flex items-center gap-1"
                               title="تحميل بطاقة QR PNG"
                             >
                               {hasFeature('qrAttendance') ? <Download className="w-3.5 h-3.5" /> : <Lock className="w-3 h-3 text-amber-500" />}
@@ -926,7 +929,7 @@ export function TeacherPortal({
                             </button>
                             <button
                               onClick={() => void copyPortalLinkFor(stu)}
-                              className="px-2.5 py-1.5 rounded-lg bg-[#06B6D4]/15 text-[#0891B2] dark:text-[#22D3EE] font-bold flex items-center gap-1"
+                              className="px-2.5 py-1.5 rounded-lg bg-[var(--accent)]/15 text-[var(--accent)] font-bold flex items-center gap-1"
                               title="رابط بوابة الطالب / ولي الأمر"
                             >
                               <Link2 className="w-3.5 h-3.5" />
@@ -946,11 +949,11 @@ export function TeacherPortal({
                               {!hasFeature('whatsappAlerts') ? <Lock className="w-3 h-3" /> : null}
                               <span>واتساب الطالب</span>
                             </button>
-                            {canManageStudents ? (
+                            {canManageStudents && !isOwnerInspecting ? (
                               <>
                                 <button
                                   onClick={() => setStudentFormTarget(stu)}
-                                  className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-[#243447] font-bold"
+                                  className="px-2.5 py-1.5 rounded-lg border border-[var(--glass-border)] font-bold"
                                 >
                                   تعديل
                                 </button>
@@ -976,7 +979,7 @@ export function TeacherPortal({
               {hasMoreStudents ? (
                 <button
                   onClick={handleLoadMoreStudents}
-                  className="w-full py-2.5 rounded-xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] text-xs font-bold text-[#10B981]"
+                  className="w-full py-2.5 rounded-xl glass-card text-xs font-bold text-[var(--accent)]"
                 >
                   تحميل المزيد (Cursor Pagination)
                 </button>
@@ -987,12 +990,12 @@ export function TeacherPortal({
           {/* TAB: ATTENDANCE */}
           {tab === 'attendance' ? (
             <div className="space-y-4">
-              <div className="p-4 rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] flex flex-wrap items-center justify-between gap-3">
+              <div className="p-4 rounded-2xl glass-card flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-2">
                   <select
                     value={selectedGroup}
                     onChange={(e) => setSelectedGroup(e.target.value)}
-                    className="px-3 py-2 rounded-xl border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#1B2836] text-xs font-bold"
+                    className="px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-xs font-bold"
                   >
                     <option value="الكل">كل المجموعات</option>
                     {groups.map((g) => (
@@ -1005,28 +1008,28 @@ export function TeacherPortal({
                     type="date"
                     value={dateKey}
                     onChange={(e) => setDateKey(e.target.value)}
-                    className="px-3 py-2 rounded-xl border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#1B2836] text-xs font-bold"
+                    className="px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-xs font-bold"
                   />
-                  <span className="px-3 py-1.5 rounded-full bg-emerald-100 dark:bg-[#0B352A] text-emerald-700 dark:text-emerald-300 text-xs font-bold">
+                  <span className="px-3 py-1.5 rounded-full bg-emerald-100 dark:bg-[var(--accent-soft)] text-emerald-700 dark:text-emerald-300 text-xs font-bold">
                     حاضر: {presentTodayCount}
                   </span>
                   <span className="px-3 py-1.5 rounded-full bg-red-100 dark:bg-[#3D161E] text-red-700 dark:text-red-300 text-xs font-bold">
                     غائب: {absentTodayCount}
                   </span>
-                  <span className="px-3 py-1.5 rounded-full bg-[#ECFDF5] dark:bg-[#10B981]/15 text-[#10B981] dark:text-[#34D399] text-xs font-bold">
+                  <span className="px-3 py-1.5 rounded-full bg-[var(--accent-soft)] dark:bg-[var(--accent)]/15 text-[var(--accent)] text-xs font-bold">
                     إجمالي: {filteredStudents.length}
                   </span>
                 </div>
 
                 <div className="flex items-center gap-2">
-                  {canScanQr ? (
+                  {canScanQr && !isOwnerInspecting ? (
                     <button
                       onClick={() => {
                         if (requireFeature('qrAttendance', 'تسجيل الحضور والانصراف بالـ QR', 'مسح كود QR بالكاميرا لتسجيل حضور وانصراف الطلاب تلقائياً متاح في باقة Pro وما فوق.', 'Pro')) {
                           setShowQrModal(true);
                         }
                       }}
-                      className="px-3.5 py-2 rounded-xl bg-[#10B981] text-white text-xs font-bold flex items-center gap-1.5"
+                      className="px-3.5 py-2 rounded-xl accent-btn text-xs font-bold flex items-center gap-1.5"
                     >
                       {hasFeature('qrAttendance') ? <QrCode className="w-4 h-4" /> : <Lock className="w-3.5 h-3.5" />}
                       <span>قراءة QR بالكاميرا</span>
@@ -1050,14 +1053,14 @@ export function TeacherPortal({
                         })
                       );
                     }}
-                    className="px-3 py-2 rounded-xl border border-slate-200 dark:border-[#243447] text-xs font-bold flex items-center gap-1"
+                    className="px-3 py-2 rounded-xl border border-[var(--glass-border)] text-xs font-bold flex items-center gap-1"
                   >
                     <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
                     <span>Excel</span>
                   </button>
                   <button
                     onClick={() => window.print()}
-                    className="px-3 py-2 rounded-xl border border-slate-200 dark:border-[#243447] text-xs font-bold flex items-center gap-1"
+                    className="px-3 py-2 rounded-xl border border-[var(--glass-border)] text-xs font-bold flex items-center gap-1"
                   >
                     <Printer className="w-4 h-4" />
                     <span>PDF</span>
@@ -1070,7 +1073,7 @@ export function TeacherPortal({
                   const entry = attendanceSession.entries[stu.id];
                   const sub = subsByStudentId.get(stu.id);
                   const setStatus = async (status: AttendanceStatus) => {
-                    if (!canScanQr) return;
+                    if (!canScanQr || isOwnerInspecting) return;
                     await recordAttendanceEntry({
                       teacherId: workspaceTeacherId,
                       student: stu,
@@ -1088,7 +1091,7 @@ export function TeacherPortal({
                   return (
                     <div
                       key={stu.id}
-                      className="p-4 rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                      className="p-4 rounded-2xl glass-card flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                     >
                       <div>
                         <div className="flex items-center gap-2">
@@ -1096,7 +1099,7 @@ export function TeacherPortal({
                           <span
                             className={`text-[11px] px-2 py-0.5 rounded-full font-bold ${
                               sub?.status === 'PAID'
-                                ? 'bg-emerald-100 text-emerald-700 dark:bg-[#0B352A] dark:text-emerald-300'
+                                ? 'bg-emerald-100 text-emerald-700 dark:bg-[var(--accent-soft)] dark:text-emerald-300'
                                 : 'bg-red-100 text-red-700 dark:bg-[#3D161E] dark:text-red-300'
                             }`}
                           >
@@ -1121,7 +1124,7 @@ export function TeacherPortal({
                         ).map(([st, label]) => (
                           <button
                             key={st}
-                            disabled={!canScanQr}
+                            disabled={!canScanQr || isOwnerInspecting}
                             onClick={() => setStatus(st)}
                             className={`px-3 py-1.5 rounded-xl text-xs font-bold transition ${
                               entry?.status === st
@@ -1131,8 +1134,8 @@ export function TeacherPortal({
                                   ? 'bg-amber-500 text-white'
                                   : st === 'EXCUSED'
                                   ? 'bg-sky-600 text-white'
-                                  : 'bg-[#10B981] text-white'
-                                : 'bg-slate-100 dark:bg-[#1B2836] text-slate-600 dark:text-slate-300'
+                                  : 'accent-btn'
+                                : 'bg-[var(--glass-bg-soft)] text-slate-600 dark:text-slate-300'
                             }`}
                           >
                             {label}
@@ -1173,24 +1176,24 @@ export function TeacherPortal({
           {tab === 'subscriptions' && canManageSubscriptions ? (
             <div className="space-y-5">
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-                <div className="lg:col-span-5 p-5 rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] flex flex-col justify-between">
+                <div className="lg:col-span-5 p-5 rounded-2xl glass-card flex flex-col justify-between">
                   <div className="flex items-center justify-between mb-3">
                     <span className="text-xs font-bold text-slate-400">شهر المحاسبة</span>
                     <input
                       type="month"
                       value={monthKey}
                       onChange={(e) => setMonthKey(e.target.value)}
-                      className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#1B2836] text-xs font-bold"
+                      className="px-3 py-1.5 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-xs font-bold"
                     />
                   </div>
                   <div className="grid grid-cols-2 gap-3">
-                    <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-[#1B2836]">
+                    <div className="p-3.5 rounded-xl bg-[var(--glass-bg-soft)]">
                       <div className="text-xs text-slate-400">إجمالي المحصل</div>
-                      <div className="text-xl font-black text-[#10B981] dark:text-[#34D399] mt-1">
+                      <div className="text-xl font-black text-[var(--accent)] mt-1">
                         {formatCurrency(totalCollected)}
                       </div>
                     </div>
-                    <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-[#1B2836]">
+                    <div className="p-3.5 rounded-xl bg-[var(--glass-bg-soft)]">
                       <div className="text-xs text-slate-400">المتأخرات</div>
                       <div className="text-xl font-black text-red-500 mt-1">
                         {formatCurrency(remainingDue)}
@@ -1218,7 +1221,7 @@ export function TeacherPortal({
                           );
                         }
                       }}
-                      className="flex-1 py-2 rounded-xl border border-slate-200 dark:border-[#243447] text-xs font-bold flex items-center justify-center gap-1"
+                      className="flex-1 py-2 rounded-xl border border-[var(--glass-border)] text-xs font-bold flex items-center justify-center gap-1"
                     >
                       {!hasFeature('financialReports') ? <Lock className="w-3 h-3 text-amber-500" /> : null}
                       <span>تصدير Excel</span>
@@ -1229,7 +1232,7 @@ export function TeacherPortal({
                           window.print();
                         }
                       }}
-                      className="flex-1 py-2 rounded-xl border border-slate-200 dark:border-[#243447] text-xs font-bold flex items-center justify-center gap-1"
+                      className="flex-1 py-2 rounded-xl border border-[var(--glass-border)] text-xs font-bold flex items-center justify-center gap-1"
                     >
                       {!hasFeature('financialReports') ? <Lock className="w-3 h-3 text-amber-500" /> : null}
                       <span>طباعة / PDF</span>
@@ -1237,14 +1240,14 @@ export function TeacherPortal({
                   </div>
                 </div>
 
-                <div className="lg:col-span-7 p-5 rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#10B981]/40 flex items-center justify-around">
+                <div className="lg:col-span-7 p-5 rounded-2xl bg-[var(--glass-bg)] backdrop-blur-xl border border-slate-200 dark:border-[var(--accent-border)]/40 flex items-center justify-around">
                   <div className="w-40 h-40">
                     <Suspense fallback={null}>
                       <CollectionPie totalCollected={totalCollected} remainingDue={remainingDue} isDark={isDark} />
                     </Suspense>
                   </div>
                   <div className="text-center">
-                    <div className="text-3xl font-black text-[#10B981] dark:text-[#34D399]">
+                    <div className="text-3xl font-black text-[var(--accent)]">
                       {collectionPct}%
                     </div>
                     <div className="text-xs text-slate-400 mt-1">نسبة تحصيل شهر {monthKey}</div>
@@ -1262,7 +1265,7 @@ export function TeacherPortal({
                   return (
                     <div
                       key={stu.id}
-                      className="p-4 rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                      className="p-4 rounded-2xl glass-card flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                     >
                       <div>
                         <div className="flex items-center gap-2">
@@ -1270,7 +1273,7 @@ export function TeacherPortal({
                           <span
                             className={`text-[11px] px-2.5 py-0.5 rounded-full font-bold ${
                               isPaid
-                                ? 'bg-emerald-100 text-emerald-700 dark:bg-[#0B352A] dark:text-emerald-300'
+                                ? 'bg-emerald-100 text-emerald-700 dark:bg-[var(--accent-soft)] dark:text-emerald-300'
                                 : 'bg-red-100 text-red-700 dark:bg-[#3D161E] dark:text-red-300'
                             }`}
                           >
@@ -1315,12 +1318,14 @@ export function TeacherPortal({
                             <span>إيصال واتساب</span>
                           </button>
                         )}
-                        <button
-                          onClick={() => setPaymentTarget({ student: stu, sub })}
-                          className="px-3.5 py-2 rounded-xl bg-[#10B981] text-white text-xs font-bold"
-                        >
-                          {isPaid ? 'تعديل الدفع' : 'تسجيل الدفع'}
-                        </button>
+                        {!isOwnerInspecting ? (
+                          <button
+                            onClick={() => setPaymentTarget({ student: stu, sub })}
+                            className="px-3.5 py-2 rounded-xl accent-btn text-xs font-bold"
+                          >
+                            {isPaid ? 'تعديل الدفع' : 'تسجيل الدفع'}
+                          </button>
+                        ) : null}
                       </div>
                     </div>
                   );
@@ -1332,6 +1337,7 @@ export function TeacherPortal({
           {/* TAB: ASSISTANTS */}
           {tab === 'assistants' && canManageAssistants ? (
             <AssistantsSection
+              readOnly={isOwnerInspecting}
               teacherId={workspaceTeacherId}
               teacherName={workspaceTeacherName}
               staff={assistantsData?.staff || []}
@@ -1359,6 +1365,7 @@ export function TeacherPortal({
           {/* TAB: ANNOUNCEMENTS */}
           {tab === 'announcements' && canSendGroupMessages ? (
             <AnnouncementsSection
+              readOnly={isOwnerInspecting}
               teacherId={workspaceTeacherId}
               senderUid={profile.userId}
               senderName={profile.displayName}
@@ -1381,7 +1388,7 @@ export function TeacherPortal({
               exams={exams}
               schedules={schedules}
               materials={materials}
-              canEdit={canManageStudents}
+              canEdit={canManageStudents && !isOwnerInspecting}
               examsEnabled={hasFeature('examsModule')}
               whatsappEnabled={hasFeature('whatsappAlerts')}
               onLockedExams={() =>
@@ -1408,6 +1415,7 @@ export function TeacherPortal({
           {tab === 'finance' && canViewFinance ? (
             hasFeature('financialReports') ? (
               <FinanceSection
+                readOnly={isOwnerInspecting}
                 teacherId={workspaceTeacherId}
                 monthKey={monthKey}
                 totalCollected={totalCollected}
@@ -1415,7 +1423,7 @@ export function TeacherPortal({
                 onRefresh={() => qc.invalidateQueries({ queryKey: ['ws-expenses'] })}
               />
             ) : (
-              <div className="p-8 rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] text-center space-y-3">
+              <div className="p-8 rounded-2xl glass-card text-center space-y-3">
                 <div className="flex justify-center">
                   <FeatureLockBadge tier="Pro / Plus" />
                 </div>
@@ -1425,7 +1433,7 @@ export function TeacherPortal({
                 </p>
                 <button
                   onClick={() => setTab('myplan')}
-                  className="px-5 py-2.5 rounded-xl bg-[#10B981] text-white text-xs font-bold"
+                  className="px-5 py-2.5 rounded-xl accent-btn text-xs font-bold"
                 >
                   ترقية الباقة الآن
                 </button>
@@ -1486,7 +1494,7 @@ export function TeacherPortal({
               {moreOpen ? (
                 <div className="no-print md:hidden fixed inset-0 z-40 bg-black/50" onClick={() => setMoreOpen(false)}>
                   <div
-                    className="absolute bottom-0 inset-x-0 bg-white dark:bg-[#131D27] rounded-t-3xl p-5 pb-8 space-y-4 border-t border-slate-200 dark:border-[#243447]"
+                    className="absolute bottom-0 inset-x-0 bg-[var(--glass-bg)] backdrop-blur-xl rounded-t-3xl p-5 pb-8 space-y-4 border-t border-[var(--glass-border)]"
                     onClick={(e) => e.stopPropagation()}
                   >
                     <div className="flex items-center justify-between">
@@ -1497,7 +1505,7 @@ export function TeacherPortal({
                           <div className="text-[11px] text-slate-500">{workspaceSubject || 'منصة NexoraEDU'}</div>
                         </div>
                       </div>
-                      <button onClick={() => setMoreOpen(false)} className="p-2 rounded-xl bg-slate-100 dark:bg-[#1B2836]">
+                      <button onClick={() => setMoreOpen(false)} className="p-2 rounded-xl bg-[var(--glass-bg-soft)]">
                         <CloseIcon className="w-4 h-4" />
                       </button>
                     </div>
@@ -1508,8 +1516,8 @@ export function TeacherPortal({
                           onClick={() => goTab(item.id)}
                           className={`flex flex-col items-center gap-2 py-4 rounded-2xl text-[11px] font-bold ${
                             tab === item.id
-                              ? 'bg-[#ECFDF5] text-[#10B981] dark:bg-[#10B981]/15 dark:text-[#34D399]'
-                              : 'bg-slate-50 dark:bg-[#1B2836] text-slate-700 dark:text-slate-200'
+                              ? 'bg-[var(--accent-soft)] text-[var(--accent)] dark:bg-[var(--accent)]/15 dark:text-[var(--accent)]'
+                              : 'bg-[var(--glass-bg-soft)] text-slate-700 dark:text-slate-200'
                           }`}
                         >
                           <span className="[&>svg]:w-6 [&>svg]:h-6">{item.icon}</span>
@@ -1528,7 +1536,7 @@ export function TeacherPortal({
                 </div>
               ) : null}
 
-              <nav className="no-print md:hidden fixed bottom-3 inset-x-3 z-30 rounded-3xl bg-white/95 dark:bg-[#131D27]/95 backdrop-blur border border-slate-200 dark:border-[#243447] shadow-[0_8px_30px_rgba(0,0,0,0.12)] px-2 py-1.5 flex items-stretch justify-around">
+              <nav className="no-print md:hidden fixed bottom-3 inset-x-3 z-30 rounded-3xl bg-white/95 dark:bg-[var(--glass-bg)]/95 backdrop-blur border border-[var(--glass-border)] shadow-[0_8px_30px_rgba(0,0,0,0.12)] px-2 py-1.5 flex items-stretch justify-around">
                 {primary.map((item) => {
                   const active = tab === item.id;
                   return (
@@ -1537,7 +1545,7 @@ export function TeacherPortal({
                       onClick={() => goTab(item.id)}
                       className={`flex-1 flex flex-col items-center gap-1 py-2 rounded-2xl text-[10px] font-bold transition ${
                         active
-                          ? 'bg-[#ECFDF5] text-[#10B981] dark:bg-[#10B981]/15 dark:text-[#34D399]'
+                          ? 'bg-[var(--accent-soft)] text-[var(--accent)] dark:bg-[var(--accent)]/15 dark:text-[var(--accent)]'
                           : 'text-slate-500 dark:text-slate-400'
                       }`}
                     >
@@ -1551,7 +1559,7 @@ export function TeacherPortal({
                     onClick={() => setMoreOpen(true)}
                     className={`flex-1 flex flex-col items-center gap-1 py-2 rounded-2xl text-[10px] font-bold transition ${
                       restActive
-                        ? 'bg-[#ECFDF5] text-[#10B981] dark:bg-[#10B981]/15 dark:text-[#34D399]'
+                        ? 'bg-[var(--accent-soft)] text-[var(--accent)] dark:bg-[var(--accent)]/15 dark:text-[var(--accent)]'
                         : 'text-slate-500 dark:text-slate-400'
                     }`}
                   >
@@ -1566,7 +1574,7 @@ export function TeacherPortal({
       </div>
 
       {/* Modals */}
-      {showQrModal ? (
+      {showQrModal && !isOwnerInspecting ? (
         <Suspense fallback={null}>
         <QrScannerModal
           workspaceTeacherId={workspaceTeacherId}
@@ -1576,7 +1584,7 @@ export function TeacherPortal({
         </Suspense>
       ) : null}
 
-      {studentFormTarget !== undefined ? (
+      {studentFormTarget !== undefined && !isOwnerInspecting ? (
         <StudentFormModal
           initialStudent={studentFormTarget}
           onSave={async (data) => {
@@ -1622,7 +1630,7 @@ export function TeacherPortal({
         />
       ) : null}
 
-      {paymentTarget ? (
+      {paymentTarget && !isOwnerInspecting ? (
         <PaymentModal
           student={paymentTarget.student}
           existing={paymentTarget.sub}
@@ -1650,7 +1658,7 @@ export function TeacherPortal({
         />
       ) : null}
 
-      {deleteStudentTarget ? (
+      {deleteStudentTarget && !isOwnerInspecting ? (
         <ConfirmDialog
           title="تأكيد حذف الطالب"
           message={`هل تريد حذف / أرشفة سجل الطالب "${deleteStudentTarget.fullName}"؟`}
@@ -1697,7 +1705,7 @@ function KpiCard({
 }) {
   const borderCls =
     accent === 'teal'
-      ? 'dark:border-[#10B981]/50'
+      ? 'dark:border-[var(--accent-border)]/50'
       : accent === 'emerald'
       ? 'dark:border-emerald-500/40'
       : accent === 'cyan'
@@ -1705,16 +1713,17 @@ function KpiCard({
       : 'dark:border-amber-500/40';
   return (
     <div
-      className={`p-5 rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 ${borderCls} shadow-sm`}
+      className={`p-5 rounded-2xl bg-[var(--glass-bg)] backdrop-blur-xl border border-slate-200 ${borderCls} shadow-sm`}
     >
       <div className="text-xs text-slate-500 dark:text-slate-400">{title}</div>
       <div className="text-2xl font-black mt-1 text-slate-900 dark:text-white">{value}</div>
-      {sub ? <div className="text-xs text-[#10B981] dark:text-[#34D399] mt-1">{sub}</div> : null}
+      {sub ? <div className="text-xs text-[var(--accent)] mt-1">{sub}</div> : null}
     </div>
   );
 }
 
 function AssistantsSection({
+  readOnly = false,
   teacherId,
   teacherName,
   staff,
@@ -1726,6 +1735,7 @@ function AssistantsSection({
   planName,
   checkCapacity,
 }: {
+  readOnly?: boolean;
   maxAssistants: number;
   usedAssistants: number | null;
   planName: string;
@@ -1839,14 +1849,15 @@ function AssistantsSection({
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      {!readOnly ? (
       <div className="lg:col-span-5 space-y-4">
         <form
           noValidate
           onSubmit={handleCreate}
-          className="p-5 rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] space-y-3"
+          className="p-5 rounded-2xl glass-card space-y-3"
         >
           <div className="flex items-center gap-2">
-            <UserPlus className="w-4 h-4 text-[#10B981]" />
+            <UserPlus className="w-4 h-4 text-[var(--accent)]" />
             <h3 className="font-bold text-sm">إضافة مساعد جديد</h3>
           </div>
           {blocked ? (
@@ -1874,7 +1885,7 @@ function AssistantsSection({
                 setFormError(null);
               }}
               placeholder="مثال: أحمد محمود"
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#1B2836] text-xs"
+              className="w-full px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-xs"
             />
           </div>
 
@@ -1891,7 +1902,7 @@ function AssistantsSection({
                 setFormError(null);
               }}
               placeholder="assistant@example.com"
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#1B2836] text-xs text-left"
+              className="w-full px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-xs text-left"
             />
           </div>
 
@@ -1903,7 +1914,7 @@ function AssistantsSection({
               <button
                 type="button"
                 onClick={generateTempPassword}
-                className="text-[11px] font-bold text-[#10B981] hover:underline cursor-pointer"
+                className="text-[11px] font-bold text-[var(--accent)] hover:underline cursor-pointer"
               >
                 توليد تلقائي
               </button>
@@ -1918,7 +1929,7 @@ function AssistantsSection({
                   setFormError(null);
                 }}
                 placeholder="6 أحرف على الأقل"
-                className="w-full pe-10 ps-3 py-2 rounded-xl border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#1B2836] text-base sm:text-xs text-left outline-none focus:border-[#10B981]"
+                className="w-full pe-10 ps-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-base sm:text-xs text-left outline-none focus:border-[var(--accent-border)]"
               />
               <button
                 type="button"
@@ -1942,11 +1953,11 @@ function AssistantsSection({
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
               placeholder="01XXXXXXXXX"
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#1B2836] text-base sm:text-xs text-right"
+              className="w-full px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-base sm:text-xs text-right"
             />
           </div>
 
-          <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#1B2836] border border-slate-200 dark:border-[#243447] space-y-2 text-xs">
+          <div className="p-3 rounded-xl bg-[var(--glass-bg-soft)] border border-[var(--glass-border)] space-y-2 text-xs">
             <div className="font-bold text-[11px] text-slate-600 dark:text-slate-300">
               صلاحيات المساعد
             </div>
@@ -1970,14 +1981,14 @@ function AssistantsSection({
           <button
             type="submit"
             disabled={blocked || submitting}
-            className="w-full py-2.5 rounded-xl bg-[#10B981] hover:bg-[#059669] text-white text-xs font-bold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+            className="w-full py-2.5 rounded-xl accent-btn text-xs font-bold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
           >
             {submitting ? 'جارٍ إنشاء الحساب...' : 'إنشاء حساب المساعد'}
           </button>
         </form>
 
         {createdInfo ? (
-          <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-[#0B352A] border border-emerald-200 dark:border-emerald-800/50 space-y-2.5 text-xs">
+          <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-[var(--accent-soft)] border border-emerald-200 dark:border-emerald-800/50 space-y-2.5 text-xs">
             <div className="flex items-center gap-2 font-bold text-emerald-900 dark:text-emerald-200">
               <KeyRound className="w-4 h-4 shrink-0" />
               <span>تم إنشاء حساب المساعد بنجاح</span>
@@ -2003,7 +2014,7 @@ function AssistantsSection({
               <button
                 type="button"
                 onClick={copyCredentials}
-                className="px-3 py-1.5 rounded-xl bg-white dark:bg-[#131D27] border border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-200 font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                className="px-3 py-1.5 rounded-xl bg-[var(--glass-bg)] backdrop-blur-xl border border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-200 font-bold inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <Copy className="w-3.5 h-3.5" />
                 <span>نسخ بيانات الدخول</span>
@@ -2019,8 +2030,9 @@ function AssistantsSection({
           </div>
         ) : null}
       </div>
+      ) : null}
 
-      <div className="lg:col-span-7 space-y-3">
+      <div className={readOnly ? 'lg:col-span-12 space-y-3' : 'lg:col-span-7 space-y-3'}>
         <div className="flex items-center justify-between px-1">
           <h3 className="font-bold text-sm">المساعدون وصلاحياتهم</h3>
           <span className="text-[11px] text-slate-400">
@@ -2029,7 +2041,7 @@ function AssistantsSection({
         </div>
 
         {staff.length === 0 ? (
-          <div className="p-8 rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] text-center text-xs text-slate-400">
+          <div className="p-8 rounded-2xl glass-card text-center text-xs text-slate-400">
             لا يوجد مساعدون مسجّلون بعد. أضف أول مساعد من النموذج الجانبي.
           </div>
         ) : null}
@@ -2037,7 +2049,7 @@ function AssistantsSection({
         {staff.map((st) => (
           <div
             key={st.assistantUid}
-            className="p-4 rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] space-y-3"
+            className="p-4 rounded-2xl glass-card space-y-3"
           >
             <div className="flex items-start justify-between gap-2">
               <div>
@@ -2062,14 +2074,14 @@ function AssistantsSection({
                 }}
                 className={`px-3 py-1 rounded-full text-xs font-bold cursor-pointer ${
                   st.active
-                    ? 'bg-emerald-100 text-emerald-700 dark:bg-[#0B352A] dark:text-emerald-300'
+                    ? 'bg-emerald-100 text-emerald-700 dark:bg-[var(--accent-soft)] dark:text-emerald-300'
                     : 'bg-red-100 text-red-700 dark:bg-[#3D161E] dark:text-red-300'
                 }`}
               >
                 {st.active ? 'نشط' : 'موقوف'}
               </button>
             </div>
-            <div className="pt-2 border-t border-slate-100 dark:border-[#243447]">
+            <div className="pt-2 border-t border-[var(--glass-border)]">
               <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-2">
                 الصلاحيات
               </div>
@@ -2085,15 +2097,17 @@ function AssistantsSection({
                   <button
                     key={field}
                     type="button"
+                    disabled={readOnly}
                     onClick={async () => {
+                      if (readOnly) return;
                       await updateStaffPermissions(st.assistantUid, { [field]: !st[field] });
                       onChanged();
                       onToast('تم تحديث صلاحيات المساعد');
                     }}
-                    className={`px-3 py-1.5 rounded-xl font-bold transition cursor-pointer ${
+                    className={`px-3 py-1.5 rounded-xl font-bold transition ${readOnly ? 'cursor-default opacity-80' : 'cursor-pointer'} ${
                       st[field]
-                        ? 'bg-[#10B981] text-white'
-                        : 'bg-slate-100 dark:bg-[#1B2836] text-slate-500 dark:text-slate-400'
+                        ? 'accent-btn'
+                        : 'bg-[var(--glass-bg-soft)] text-slate-500 dark:text-slate-400'
                     }`}
                   >
                     {label}
@@ -2109,11 +2123,11 @@ function AssistantsSection({
           .map((inv) => (
             <div
               key={inv.id}
-              className="p-3.5 rounded-2xl bg-slate-50 dark:bg-[#1B2836] border border-dashed border-slate-300 dark:border-[#243447] flex items-center justify-between text-xs"
+              className="p-3.5 rounded-2xl bg-[var(--glass-bg-soft)] border border-dashed border-[var(--glass-border)] flex items-center justify-between text-xs"
             >
               <div>
                 <span className="font-bold">{inv.assistantName}</span> •{' '}
-                <span className="font-mono text-[#10B981] font-bold">{inv.assistantCode}</span>
+                <span className="font-mono text-[var(--accent)] font-bold">{inv.assistantCode}</span>
               </div>
               <button
                 type="button"
@@ -2135,6 +2149,7 @@ function AssistantsSection({
 }
 
 function AnnouncementsSection({
+  readOnly = false,
   teacherId,
   senderUid,
   senderName,
@@ -2144,6 +2159,7 @@ function AnnouncementsSection({
   announcements,
   onSent,
 }: {
+  readOnly?: boolean;
   teacherId: string;
   senderUid: string;
   senderName: string;
@@ -2160,6 +2176,7 @@ function AnnouncementsSection({
 
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (readOnly) return;
     if (!title.trim() || !body.trim()) return;
     setSendError(null);
     try {
@@ -2184,15 +2201,16 @@ function AnnouncementsSection({
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      {!readOnly ? (
       <form
         onSubmit={handleSend}
-        className="lg:col-span-5 p-5 rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] space-y-3"
+        className="lg:col-span-5 p-5 rounded-2xl glass-card space-y-3"
       >
         <h3 className="font-bold text-sm">إرسال رسالة / إعلان للمجموعة</h3>
         <select
           value={groupName}
           onChange={(e) => setGroupName(e.target.value)}
-          className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#1B2836] text-xs font-bold"
+          className="w-full px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-xs font-bold"
         >
           <option value="الكل">جميع الطلاب</option>
           {groups.map((g) => (
@@ -2206,31 +2224,32 @@ function AnnouncementsSection({
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           placeholder="عنوان الإعلان"
-          className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#1B2836] text-xs"
+          className="w-full px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-xs"
         />
         <textarea
           rows={4}
           value={body}
           onChange={(e) => setBody(e.target.value)}
           placeholder="نص الرسالة..."
-          className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#1B2836] text-xs"
+          className="w-full px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-xs"
         />
         {sendError ? <p className="text-xs font-bold text-red-600 dark:text-red-400">{sendError}</p> : null}
-        <button className="w-full py-2.5 rounded-xl bg-[#10B981] text-white text-xs font-bold flex items-center justify-center gap-2">
+        <button className="w-full py-2.5 rounded-xl accent-btn text-xs font-bold flex items-center justify-center gap-2">
           <Send className="w-4 h-4" />
           <span>إرسال فوري</span>
         </button>
       </form>
+      ) : null}
 
-      <div className="lg:col-span-7 space-y-2.5">
+      <div className={readOnly ? 'lg:col-span-12 space-y-2.5' : 'lg:col-span-7 space-y-2.5'}>
         {announcements.map((a) => (
           <div
             key={a.id}
-            className="p-4 rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447]"
+            className="p-4 rounded-2xl glass-card"
           >
             <div className="flex items-center justify-between">
               <span className="font-bold text-sm">{a.title}</span>
-              <span className="text-[11px] px-2 py-0.5 rounded-full bg-[#ECFDF5] dark:bg-[#10B981]/15 text-[#10B981] dark:text-[#34D399] font-bold">
+              <span className="text-[11px] px-2 py-0.5 rounded-full bg-[var(--accent-soft)] dark:bg-[var(--accent)]/15 text-[var(--accent)] font-bold">
                 {a.groupName}
               </span>
             </div>
@@ -2308,33 +2327,33 @@ function AcademicsSection({
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-      <div className="p-5 rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] space-y-3">
+      <div className="p-5 rounded-2xl glass-card space-y-3">
         <div className="flex items-center justify-between gap-2">
           <h3 className="font-bold text-sm flex items-center gap-2">
-            <GraduationCap className="w-4 h-4 text-[#10B981]" />
+            <GraduationCap className="w-4 h-4 text-[var(--accent)]" />
             <span>الامتحانات والدرجات ({exams.length})</span>
           </h3>
           {!examsEnabled ? <FeatureLockBadge tier="Plus" /> : null}
         </div>
         {!examsEnabled ? (
-          <div className="p-4 rounded-xl bg-slate-50 dark:bg-[#1B2836] text-center space-y-2.5">
+          <div className="p-4 rounded-xl bg-[var(--glass-bg-soft)] text-center space-y-2.5">
             <p className="text-xs text-slate-500 dark:text-slate-400">
               ميزة الامتحانات ورصد الدرجات متاحة بدءاً من باقة Plus.
             </p>
             <button
               onClick={onLockedExams}
-              className="px-4 py-2 rounded-xl bg-[#10B981] text-white text-xs font-bold"
+              className="px-4 py-2 rounded-xl accent-btn text-xs font-bold"
             >
               ترقية الباقة لفتح الامتحانات
             </button>
           </div>
         ) : null}
         {examsEnabled && canEdit && students.length > 0 ? (
-          <form onSubmit={handleAddExam} className="space-y-2 pb-3 border-b border-slate-100 dark:border-[#243447]">
+          <form onSubmit={handleAddExam} className="space-y-2 pb-3 border-b border-[var(--glass-border)]">
             <select
               value={studentId}
               onChange={(e) => setStudentId(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#1B2836] text-xs"
+              className="w-full px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-xs"
             >
               {students.map((s) => (
                 <option key={s.id} value={s.id}>
@@ -2347,7 +2366,7 @@ function AcademicsSection({
               value={examTitle}
               onChange={(e) => setExamTitle(e.target.value)}
               placeholder="اسم الامتحان"
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#1B2836] text-xs"
+              className="w-full px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-xs"
             />
             <div className="flex gap-2">
               <input
@@ -2355,14 +2374,14 @@ function AcademicsSection({
                 value={score}
                 onChange={(e) => setScore(e.target.value)}
                 placeholder="الدرجة"
-                className="w-1/2 px-3 py-2 rounded-xl border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#1B2836] text-xs"
+                className="w-1/2 px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-xs"
               />
               <input
                 type="number"
                 value={maxScore}
                 onChange={(e) => setMaxScore(e.target.value)}
                 placeholder="النهاية"
-                className="w-1/2 px-3 py-2 rounded-xl border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#1B2836] text-xs"
+                className="w-1/2 px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-xs"
               />
             </div>
             {examError ? (
@@ -2370,20 +2389,20 @@ function AcademicsSection({
                 {examError}
               </p>
             ) : null}
-            <button className="w-full py-2 rounded-xl bg-[#10B981] text-white text-xs font-bold">
+            <button className="w-full py-2 rounded-xl accent-btn text-xs font-bold">
               رصد الدرجة
             </button>
           </form>
         ) : null}
         <div className="space-y-2 max-h-64 overflow-y-auto">
           {exams.map((ex) => (
-            <div key={ex.id} className="p-2.5 rounded-xl bg-slate-50 dark:bg-[#1B2836] text-xs flex justify-between">
+            <div key={ex.id} className="p-2.5 rounded-xl bg-[var(--glass-bg-soft)] text-xs flex justify-between">
               <div>
                 <div className="font-bold">{ex.studentName}</div>
                 <div className="text-slate-400">{ex.examTitle}</div>
               </div>
               <div className="flex items-center gap-2">
-                <div className="font-black text-[#10B981]">
+                <div className="font-black text-[var(--accent)]">
                   {ex.score}/{ex.maxScore}
                 </div>
                 {(() => {
@@ -2414,13 +2433,13 @@ function AcademicsSection({
         </div>
       </div>
 
-      <div className="p-5 rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] space-y-2.5">
+      <div className="p-5 rounded-2xl glass-card space-y-2.5">
         <h3 className="font-bold text-sm">جدول الحصص ({schedules.length})</h3>
         {schedules.length === 0 ? (
           <p className="text-xs text-slate-400">لا توجد حصص مسجلة في الجدول بعد.</p>
         ) : null}
         {schedules.map((sc) => (
-          <div key={sc.id} className="p-3 rounded-xl bg-slate-50 dark:bg-[#1B2836] text-xs">
+          <div key={sc.id} className="p-3 rounded-xl bg-[var(--glass-bg-soft)] text-xs">
             <div className="font-bold">{sc.groupName}</div>
             <div className="text-slate-400">
               {sc.dayOfWeek} • {sc.startTime} {sc.location ? `• ${sc.location}` : ''}
@@ -2429,16 +2448,16 @@ function AcademicsSection({
         ))}
       </div>
 
-      <div className="p-5 rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] space-y-2.5">
+      <div className="p-5 rounded-2xl glass-card space-y-2.5">
         <h3 className="font-bold text-sm flex items-center gap-2">
-          <BookOpen className="w-4 h-4 text-[#10B981]" />
+          <BookOpen className="w-4 h-4 text-[var(--accent)]" />
           <span>المذكرات والواجبات ({materials.length})</span>
         </h3>
         {materials.length === 0 ? (
           <p className="text-xs text-slate-400">لا توجد مذكرات أو واجبات بعد.</p>
         ) : null}
         {materials.map((m) => (
-          <div key={m.id} className="p-3 rounded-xl bg-slate-50 dark:bg-[#1B2836] text-xs">
+          <div key={m.id} className="p-3 rounded-xl bg-[var(--glass-bg-soft)] text-xs">
             <div className="font-bold">{m.title}</div>
             <div className="text-slate-400">
               {m.groupName} • {m.materialType}
@@ -2459,12 +2478,14 @@ const EXPENSE_LABELS: Record<TeacherExpense['category'], string> = {
 };
 
 function FinanceSection({
+  readOnly = false,
   teacherId,
   monthKey,
   totalCollected,
   expenses,
   onRefresh,
 }: {
+  readOnly?: boolean;
   teacherId: string;
   monthKey: string;
   totalCollected: number;
@@ -2480,6 +2501,7 @@ function FinanceSection({
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (readOnly) return;
     if (!title.trim() || !amount) return;
     await createTeacherExpense({
       teacherId,
@@ -2506,15 +2528,16 @@ function FinanceSection({
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        {!readOnly ? (
         <form
           onSubmit={handleAdd}
-          className="lg:col-span-5 p-5 rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] space-y-3"
+          className="lg:col-span-5 p-5 rounded-2xl glass-card space-y-3"
         >
           <h3 className="font-bold text-sm">إضافة مصروف تشغيلي (سري للمعلم فقط)</h3>
           <select
             value={category}
             onChange={(e) => setCategory(e.target.value as TeacherExpense['category'])}
-            className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#1B2836] text-xs"
+            className="w-full px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-xs"
           >
             {Object.entries(EXPENSE_LABELS).map(([value, label]) => (
               <option key={value} value={value}>
@@ -2527,25 +2550,26 @@ function FinanceSection({
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder="بيان المصروف"
-            className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#1B2836] text-xs"
+            className="w-full px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-xs"
           />
           <input
             type="number"
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
             placeholder="المبلغ (ج.م)"
-            className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#1B2836] text-xs"
+            className="w-full px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-xs"
           />
-          <button className="w-full py-2.5 rounded-xl bg-[#10B981] text-white text-xs font-bold">
+          <button className="w-full py-2.5 rounded-xl accent-btn text-xs font-bold">
             حفظ المصروف
           </button>
         </form>
+        ) : null}
 
-        <div className="lg:col-span-7 space-y-2.5">
+        <div className={readOnly ? 'lg:col-span-12 space-y-2.5' : 'lg:col-span-7 space-y-2.5'}>
           {expenses.map((ex) => (
             <div
               key={ex.id}
-              className="p-4 rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] flex items-center justify-between text-xs"
+              className="p-4 rounded-2xl glass-card flex items-center justify-between text-xs"
             >
               <div>
                 <div className="font-bold text-sm">{ex.title}</div>
@@ -2555,18 +2579,20 @@ function FinanceSection({
               </div>
               <div className="flex items-center gap-3">
                 <span className="font-black text-red-500">{formatCurrency(ex.amount)}</span>
-                <button
-                  onClick={() => setDelExpense(ex)}
-                  className="text-red-500 p-1"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
+                {!readOnly ? (
+                  <button
+                    onClick={() => setDelExpense(ex)}
+                    className="text-red-500 p-1"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                ) : null}
               </div>
             </div>
           ))}
         </div>
       </div>
-      {delExpense ? (
+      {delExpense && !readOnly ? (
         <ConfirmDialog
           title="تأكيد حذف المصروف"
           message={`هل تريد حذف "${delExpense.title}"؟`}
@@ -2624,7 +2650,7 @@ function SupportSection({
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
       <form
         onSubmit={handleSubmit}
-        className="lg:col-span-5 p-5 rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] space-y-3"
+        className="lg:col-span-5 p-5 rounded-2xl glass-card space-y-3"
       >
         <h3 className="font-bold text-sm">إرسال تذكرة دعم فني لمالك المنصة</h3>
         <input
@@ -2632,16 +2658,16 @@ function SupportSection({
           value={subject}
           onChange={(e) => setSubject(e.target.value)}
           placeholder="عنوان المشكلة"
-          className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#1B2836] text-xs"
+          className="w-full px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-xs"
         />
         <textarea
           rows={4}
           value={description}
           onChange={(e) => setDescription(e.target.value)}
           placeholder="اشرح التفاصيل..."
-          className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#1B2836] text-xs"
+          className="w-full px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-xs"
         />
-        <button className="w-full py-2.5 rounded-xl bg-[#10B981] text-white text-xs font-bold">
+        <button className="w-full py-2.5 rounded-xl accent-btn text-xs font-bold">
           إرسال التذكرة
         </button>
       </form>
@@ -2650,17 +2676,17 @@ function SupportSection({
         {tickets.map((t) => (
           <div
             key={t.id}
-            className="p-4 rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] space-y-1.5 text-xs"
+            className="p-4 rounded-2xl glass-card space-y-1.5 text-xs"
           >
             <div className="flex items-center justify-between">
               <span className="font-bold text-sm">{t.subject}</span>
-              <span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-[#1B2836] font-bold">
+              <span className="px-2 py-0.5 rounded-full bg-[var(--glass-bg-soft)] font-bold">
                 {t.status}
               </span>
             </div>
             <p className="text-slate-500 dark:text-slate-300">{t.description}</p>
             {t.ownerReply ? (
-              <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-[#0B352A] text-emerald-700 dark:text-emerald-300 font-semibold">
+              <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-[var(--accent-soft)] text-emerald-700 dark:text-emerald-300 font-semibold">
                 رد الإدارة: {t.ownerReply}
               </div>
             ) : null}

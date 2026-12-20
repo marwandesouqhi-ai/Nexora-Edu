@@ -1,0 +1,74 @@
+# One-command DEMO: emulators + full demo data + both web apps, all in Docker. Never touches production.
+#   docker compose -f docker-compose.demo.yml up -d --build
+# Data is re-seeded on every start (nothing is imported/exported), so the demo is always clean.
+# Uses the same host ports as docker-compose.yml: stop the dev stack first (docker compose stop emulators).
+name: nexora-demo
+x-web: &web
+  image: node:22-trixie-slim
+  working_dir: /workspace
+  environment: [CI=true]
+  depends_on:
+    emulators: { condition: service_healthy }
+
+services:
+  emulators:
+    build: { context: ./docker, dockerfile: emulators.Dockerfile }
+    working_dir: /workspace
+    entrypoint: ["sh", "/workspace/docker/entrypoint.sh"]
+    command: [firebase, emulators:start, --config, firebase.docker.json, --project, gen-lang-client-0125290990]
+    environment: [FIREBASE_TOOLS_DISABLE_UPDATE_CHECK=true, CI=true]
+    ports: ["4000:4000", "4400:4400", "4500:4500", "5001:5001", "8086:8086", "9099:9099", "9199:9199"]
+    volumes:
+      - .:/workspace
+      - firebase_cache:/root/.cache/firebase
+      - functions_node_modules:/workspace/functions/node_modules
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:4000"]
+      interval: 10s
+      timeout: 5s
+      retries: 40
+      start_period: 60s
+
+  seed:
+    build: { context: ./docker, dockerfile: emulators.Dockerfile }
+    working_dir: /workspace
+    restart: "no"
+    command: ["node", "scripts/seed-demo.mjs"]
+    environment:
+      - FIRESTORE_EMULATOR_HOST=emulators:8086
+      - FIREBASE_AUTH_EMULATOR_HOST=emulators:9099
+    volumes:
+      - .:/workspace
+      - functions_node_modules:/workspace/functions/node_modules
+    depends_on:
+      emulators: { condition: service_healthy }
+
+  web-teacher:
+    <<: *web
+    # production build + preview: no dev-server stalls, fast for demos/recording
+    command: sh -c "[ -d node_modules/react ] || npm ci --no-audit --no-fund; npx vite build --mode emulators && exec npx vite preview --mode emulators --host 0.0.0.0 --port 5173 --strictPort"
+    working_dir: /workspace/web-teacher
+    ports: ["5173:5173"]
+    volumes:
+      - .:/workspace
+      - teacher_node_modules:/workspace/web-teacher/node_modules
+      - teacher_dist:/workspace/web-teacher/dist # keeps the host's real dist/ untouched
+
+  web-admin:
+    <<: *web
+    # production build + preview: no dev-server stalls, fast for demos/recording
+    command: sh -c "[ -d node_modules/react ] || npm ci --no-audit --no-fund; npx vite build --mode emulators && exec npx vite preview --mode emulators --host 0.0.0.0 --port 5174 --strictPort"
+    working_dir: /workspace/web-admin
+    ports: ["5174:5174"]
+    volumes:
+      - .:/workspace
+      - admin_node_modules:/workspace/web-admin/node_modules
+      - admin_dist:/workspace/web-admin/dist # keeps the host's real dist/ untouched
+
+volumes:
+  firebase_cache:
+  functions_node_modules:
+  teacher_node_modules:
+  admin_node_modules:
+  teacher_dist:
+  admin_dist:

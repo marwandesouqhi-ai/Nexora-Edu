@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>دليل بيئة الاختبار المحلية — Nexora Edu</title>
+<style>
+  :root { --bg:#f6f7fb; --card:#fff; --text:#1b2030; --muted:#5b6478; --line:#e3e6ef; --accent:#2f6bff; --code:#0f1424; --codetx:#d7e2ff; --ok:#12a150; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#0e1118; --card:#171b26; --text:#e8ecf6; --muted:#98a2b8; --line:#272d3d; --accent:#6c97ff; --code:#0a0d15; --codetx:#d7e2ff; --ok:#3ddc84; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font-family:"Segoe UI",Tahoma,"Noto Sans Arabic",Arial,sans-serif; line-height:1.9; }
+  main { max-width:960px; margin:0 auto; padding:24px 16px 64px; }
+  h1 { font-size:1.9rem; margin:.2em 0; }
+  h2 { font-size:1.35rem; margin:0 0 .5em; }
+  .lead { color:var(--muted); margin-top:0; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:20px; margin:18px 0; }
+  .step { display:flex; gap:14px; align-items:flex-start; }
+  .num { flex:none; width:34px; height:34px; border-radius:50%; background:var(--accent); color:#fff; display:grid; place-items:center; font-weight:700; }
+  .step > div { flex:1; min-width:0; }
+  .cmd { position:relative; margin:10px 0; }
+  .cmd pre { margin:0; background:var(--code); color:var(--codetx); border-radius:10px; padding:12px 14px 12px 84px; overflow-x:auto; direction:ltr; text-align:left; font:13px/1.6 Consolas,"Courier New",monospace; }
+  .cmd button { position:absolute; left:8px; top:8px; border:0; border-radius:8px; padding:4px 12px; font:600 12px inherit; cursor:pointer; background:var(--accent); color:#fff; }
+  .cmd button.done { background:var(--ok); }
+  video { width:100%; border-radius:12px; background:#000; }
+  .chapters { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
+  .chapters button { border:1px solid var(--line); background:var(--bg); color:var(--text); border-radius:999px; padding:6px 14px; cursor:pointer; font:inherit; }
+  .chapters button:hover { border-color:var(--accent); }
+  figure { margin:12px 0 0; }
+  figure img { width:100%; border-radius:10px; border:1px solid var(--line); display:block; }
+  figcaption { color:var(--muted); font-size:.9rem; margin-top:4px; }
+  table { width:100%; border-collapse:collapse; font-size:.95rem; }
+  th, td { border-bottom:1px solid var(--line); padding:8px 10px; text-align:right; }
+  code { direction:ltr; unicode-bidi:embed; background:var(--bg); padding:1px 6px; border-radius:6px; font-family:Consolas,monospace; }
+  .note { color:var(--muted); font-size:.92rem; }
+  .cheat { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:10px; }
+  .cheat .cmd { margin:0; }
+  .cheat b { display:block; font-size:.9rem; }
+  .missing { padding:28px; text-align:center; color:var(--muted); border:1px dashed var(--line); border-radius:12px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>دليل بيئة الاختبار المحلية</h1>
+  <p class="lead">Docker + Firebase Emulators لمشروع Nexora Edu — كل التجارب على جهازك فقط، ومفيش أي لمس للـ Production.</p>
+
+  <section class="card">
+    <h2>الفيديو التعليمي</h2>
+    <video id="vid" controls preload="metadata" src="walkthrough.webm"></video>
+    <div class="missing" id="novid" hidden>لم يتم إنشاء ملف الفيديو <code>walkthrough.webm</code> بجانب هذه الصفحة.</div>
+    <div class="chapters" id="chapters"></div>
+    <p class="note">الفيديو صامت، اضغط على أي فصل للانتقال إليه.</p>
+  </section>
+
+  <section class="card">
+    <h2>إيه اللي بيعمله Docker هنا؟</h2>
+    <ol>
+      <li>Docker بيشغّل نسخة وهمية من Firebase (الدخول، قاعدة البيانات، التخزين، الـ Functions) على جهازك فقط.</li>
+      <li>بياناتك التجريبية بتتحفظ في فولدر <code>.emulator-data</code> وبترجع في المرة الجاية.</li>
+      <li>مواقع Vite بتشتغل على ويندوز مباشرة وبتتوصل بالـ Emulators على <code>127.0.0.1</code>.</li>
+    </ol>
+  </section>
+
+  <section class="card"><div class="step"><span class="num">1</span><div>
+    <h2>تشغيل الـ Emulators</h2>
+    <p>تأكد إن Docker Desktop شغّال، وبعدين:</p>
+    <div class="cmd"><button>Copy</button><pre>docker compose up -d --build emulators</pre></div>
+    <p class="note">أول مرة بتاخد وقت لأنه بينزّل ملفات الـ Emulators (بتتخزن بعد كده). لوحة التحكم: <code>http://localhost:4000</code></p>
+    <figure><img src="01-emulator-ui.png" alt="لوحة Emulator UI" onerror="this.closest('figure').hidden=true"><figcaption>لوحة Emulator UI</figcaption></figure>
+  </div></div></section>
+
+  <section class="card"><div class="step"><span class="num">2</span><div>
+    <h2>إضافة بيانات الاختبار (Seed)</h2>
+    <div class="cmd"><button>Copy</button><pre>$env:FIRESTORE_EMULATOR_HOST='127.0.0.1:8086'; $env:FIREBASE_AUTH_EMULATOR_HOST='127.0.0.1:9099'; node scripts/seed-emulator.mjs</pre></div>
+    <p class="note">السكريبت بيرفض يشتغل لو المتغيرين دول مش موجودين، فمستحيل يلمس الـ Production. وتقدر تشغله أكتر من مرة بدون تكرار بيانات.</p>
+  </div></div></section>
+
+  <section class="card"><div class="step"><span class="num">3</span><div>
+    <h2>تشغيل موقع المعلم على الـ Emulators</h2>
+    <div class="cmd"><button>Copy</button><pre>npm --prefix web-teacher run dev:emu</pre></div>
+    <p>افتح <code>http://localhost:5173</code> وسجّل دخول بحساب المعلم (الجدول تحت).</p>
+    <figure><img src="02-teacher-login.png" alt="تسجيل دخول المعلم" onerror="this.closest('figure').hidden=true"><figcaption>شاشة دخول المعلم</figcaption></figure>
+    <figure><img src="03-teacher-dashboard-addons.png" alt="لوحة المعلم والإضافات" onerror="this.closest('figure').hidden=true"><figcaption>لوحة المعلم بعد الدخول</figcaption></figure>
+  </div></div></section>
+
+  <section class="card"><div class="step"><span class="num">4</span><div>
+    <h2>تشغيل لوحة المالك</h2>
+    <div class="cmd"><button>Copy</button><pre>npm --prefix web-admin run dev:emu</pre></div>
+    <p>افتح <code>http://localhost:5174</code> بحساب المالك.</p>
+  </div></div></section>
+
+  <section class="card"><div class="step"><span class="num">5</span><div>
+    <h2>بوابة الطالب</h2>
+    <p>افتح <code>http://localhost:5173/portal</code> وادخل كود الطالب ورقم الهاتف.</p>
+    <figure><img src="04-student-portal.png" alt="بوابة الطالب" onerror="this.closest('figure').hidden=true"><figcaption>بوابة الطالب</figcaption></figure>
+  </div></div></section>
+
+  <section class="card"><div class="step"><span class="num">6</span><div>
+    <h2>الاختبارات الآلية</h2>
+    <div class="cmd"><button>Copy</button><pre>docker compose --profile test run --rm tests</pre></div>
+  </div></div></section>
+
+  <section class="card">
+    <h2>حسابات الاختبار</h2>
+    <table>
+      <tr><th>الدور</th><th>الدخول</th><th>كلمة السر / الهاتف</th><th>الرابط</th></tr>
+      <tr><td>مالك المنصة</td><td><code>owner@local.test</code></td><td><code>Test@123456</code></td><td><code>localhost:5174</code></td></tr>
+      <tr><td>معلم</td><td><code>teacher@local.test</code></td><td><code>Test@123456</code></td><td><code>localhost:5173</code></td></tr>
+      <tr><td>طالب 1</td><td><code>STU-1001</code></td><td><code>01000000001</code></td><td><code>localhost:5173/portal</code></td></tr>
+      <tr><td>طالب 2</td><td><code>STU-1002</code></td><td><code>01000000002</code></td><td><code>localhost:5173/portal</code></td></tr>
+      <tr><td>طالب 3</td><td><code>STU-1003</code></td><td><code>01000000003</code></td><td><code>localhost:5173/portal</code></td></tr>
+    </table>
+  </section>
+
+  <section class="card">
+    <h2>مشاكل شائعة</h2>
+    <table>
+      <tr><th>المشكلة</th><th>الحل</th></tr>
+      <tr><td>Docker مش بيرد</td><td>افتح Docker Desktop وانتظر Running ثم جرّب <code>docker info</code>.</td></tr>
+      <tr><td>البورت مشغول</td><td><code>netstat -ano | findstr :8086</code> ثم أوقف البرنامج، أو <code>docker compose down</code>.</td></tr>
+      <tr><td>الموقع لسه على الـ Production</td><td>شغّله بـ <code>dev:emu</code> وامسح الـ Service Worker من DevTools ← Application ثم Ctrl+Shift+R.</td></tr>
+    </table>
+  </section>
+
+  <section class="card">
+    <h2>ورقة الغش السريعة</h2>
+    <div class="cheat">
+      <div><b>تشغيل</b><div class="cmd"><button>Copy</button><pre>docker compose up -d emulators</pre></div></div>
+      <div><b>لوج</b><div class="cmd"><button>Copy</button><pre>docker compose logs -f emulators</pre></div></div>
+      <div><b>إيقاف (بيحفظ البيانات)</b><div class="cmd"><button>Copy</button><pre>docker compose stop emulators</pre></div></div>
+      <div><b>تصفير البيانات</b><div class="cmd"><button>Copy</button><pre>docker compose down; Remove-Item -Recurse -Force .emulator-data</pre></div></div>
+      <div><b>اختبارات</b><div class="cmd"><button>Copy</button><pre>docker compose --profile test run --rm tests</pre></div></div>
+      <div><b>الـ Emulator UI</b><div class="cmd"><button>Copy</button><pre>start http://localhost:4000</pre></div></div>
+    </div>
+  </section>
+</main>
+<script>
+  // Copy buttons
+  document.querySelectorAll('.cmd').forEach(function (box) {
+    var btn = box.querySelector('button'), text = box.querySelector('pre').innerText;
+    btn.addEventListener('click', function () {
+      function ok() { btn.textContent = 'Copied'; btn.classList.add('done'); setTimeout(function () { btn.textContent = 'Copy'; btn.classList.remove('done'); }, 1500); }
+      if (navigator.clipboard && window.isSecureContext) { navigator.clipboard.writeText(text).then(ok); return; }
+      var t = document.createElement('textarea'); t.value = text; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); ok();
+    });
+  });
+  // Video chapters (seconds into walkthrough.webm)
+  var CHAPTERS = [["لوحة الـ Emulator", 0], ["دخول المعلم", 10], ["لوحة المعلم والإضافات", 18], ["بوابة الطالب", 26]];
+  var v = document.getElementById('vid'), c = document.getElementById('chapters');
+  CHAPTERS.forEach(function (ch) {
+    var b = document.createElement('button'); b.textContent = ch[0];
+    b.onclick = function () { v.currentTime = ch[1]; v.play(); }; c.appendChild(b);
+  });
+  v.addEventListener('error', function () { v.hidden = true; document.getElementById('novid').hidden = false; c.hidden = true; });
+</script>
+</body>
+</html>

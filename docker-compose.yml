@@ -1,0 +1,67 @@
+# Local Firebase Emulators for Nexora-Edu. NEVER touches production.
+# Vite dev servers (web-teacher / web-admin) run on the Windows host, not here.
+services:
+  emulators:
+    build:
+      context: ./docker
+      dockerfile: emulators.Dockerfile
+    working_dir: /workspace
+    entrypoint: ["sh", "/workspace/docker/entrypoint.sh"]
+    command:
+      - firebase
+      - emulators:start
+      - --config
+      - firebase.docker.json
+      - --project
+      - gen-lang-client-0125290990
+      - --import=/workspace/.emulator-data
+      - --export-on-exit=/workspace/.emulator-data
+    environment:
+      - FIREBASE_TOOLS_DISABLE_UPDATE_CHECK=true
+      - CI=true
+    ports:
+      - "4000:4000"
+      - "4400:4400"
+      - "4500:4500"
+      - "5001:5001"
+      - "8086:8086"
+      - "9099:9099"
+      - "9199:9199"
+    volumes:
+      - .:/workspace
+      - firebase_cache:/root/.cache/firebase
+      - functions_node_modules:/workspace/functions/node_modules
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:4000"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+
+  tests:
+    profiles: ["test"]
+    build:
+      context: ./docker
+      dockerfile: emulators.Dockerfile
+    working_dir: /workspace
+    entrypoint: ["sh", "/workspace/docker/entrypoint.sh"]
+    environment:
+      - FIREBASE_TOOLS_DISABLE_UPDATE_CHECK=true
+      - CI=true
+    # functions tests + firestore rules tests, both inside a throw-away Firestore emulator (port 8085).
+    command:
+      - sh
+      - -c
+      - |
+        set -e
+        # firestore.test.js needs @firebase/rules-unit-testing (not in the repo's package.json): install it in a temp dir
+        mkdir -p /tmp/rut && cd /tmp/rut && npm init -y >/dev/null && npm i --no-audit --no-fund @firebase/rules-unit-testing firebase >/dev/null && cd /workspace
+        NODE_PATH=/tmp/rut/node_modules firebase emulators:exec --config docker/firebase.test.json --only firestore --project gen-lang-client-0125290990 "npm --prefix functions test && node --test firestore.test.js"
+    volumes:
+      - .:/workspace
+      - firebase_cache:/root/.cache/firebase
+      - functions_node_modules:/workspace/functions/node_modules
+
+volumes:
+  firebase_cache:
+  functions_node_modules:

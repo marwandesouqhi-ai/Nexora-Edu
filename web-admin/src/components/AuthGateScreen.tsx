@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
-import { ShieldAlert, ShieldCheck, Sun, Moon } from 'lucide-react';
+import { ShieldAlert, ShieldCheck } from 'lucide-react';
 import { AdminBrandMark, AdminControlBadge } from '../admin/AdminBrandLogo';
+import { AmbientBg } from './ThemeSwitch';
 
 interface AuthGateScreenProps {
   loading: boolean;
@@ -20,8 +21,8 @@ export function AuthGateScreen({
   loading,
   blockedReason,
   authError,
-  isDark,
-  onToggleDark,
+  isDark: _isDark,
+  onToggleDark: _onToggleDark,
   onSignIn,
   onResetPassword,
   subtitle = 'لوحة إدارة المنصة',
@@ -75,7 +76,7 @@ export function AuthGateScreen({
   };
 
   const inputClass =
-    'w-full py-3 px-4 rounded-2xl border border-slate-200 dark:border-[#243447] bg-white dark:bg-[#0D1318] text-slate-900 dark:text-white text-base outline-none focus:border-[#10B981] text-left';
+    'w-full py-3 px-4 rounded-2xl glass-input text-base sm:text-sm transition text-left';
 
   // Ensure only one message appears on screen at a time
   const activeBanner =
@@ -88,22 +89,14 @@ export function AuthGateScreen({
       : null;
 
   return (
-    <div dir="rtl" className="min-h-dvh w-full flex flex-col items-center py-8 px-4 bg-[#F4F7F9] dark:bg-[#0D1318] relative">
-      <button
-        type="button"
-        onClick={onToggleDark}
-        aria-label="تبديل المظهر"
-        className="absolute top-5 end-5 min-w-10 min-h-10 flex items-center justify-center p-2.5 rounded-xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] text-slate-700 dark:text-slate-200 shadow-sm hover:border-[#10B981] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 cursor-pointer"
-        title="تبديل المظهر"
-      >
-        {isDark ? <Sun className="w-5 h-5 text-amber-400" /> : <Moon className="w-5 h-5" />}
-      </button>
+    <div dir="rtl" className="min-h-dvh w-full flex flex-col items-center py-8 px-4 bg-[var(--bg-base)] text-[var(--text-main)] relative overflow-hidden">
+      <AmbientBg />
 
-      <main className="my-auto w-full max-w-md bg-white dark:bg-[#131D27] rounded-3xl border border-slate-200 dark:border-[#243447] shadow-xl p-8 text-center">
-        <AdminBrandMark size={80} className="mx-auto rounded-2xl shadow-lg mb-5" />
-        <h1 className="text-2xl font-black text-slate-900 dark:text-white">NexoraEDU</h1>
+      <main className="relative z-10 my-auto w-full max-w-md glass-card rounded-[28px] p-7 sm:p-8 text-center">
+        <AdminBrandMark size={72} className="mx-auto mb-5" />
+        <h1 className="text-2xl font-bold text-[var(--text-main)]">NexoraEDU</h1>
         <AdminControlBadge className="mt-2" />
-        <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">{subtitle}</p>
+        <p className="text-sm text-[var(--text-muted)] mt-1.5">{subtitle}</p>
 
         {activeBanner?.kind === 'blocked' ? (
           <div className="mt-6 p-4 rounded-2xl bg-red-50 dark:bg-[#3D161E] border border-red-200 dark:border-red-900/50 text-right">
@@ -126,7 +119,7 @@ export function AuthGateScreen({
         ) : null}
 
         {notice ? (
-          <div className="mt-5 p-3 rounded-xl bg-emerald-50 dark:bg-[#0B352A] text-emerald-800 dark:text-emerald-200 text-xs font-semibold">
+          <div className="mt-5 p-3 rounded-xl bg-emerald-50 dark:bg-[var(--accent-soft)] text-emerald-800 dark:text-emerald-200 text-xs font-semibold">
             {notice}
           </div>
         ) : null}
@@ -179,7 +172,7 @@ export function AuthGateScreen({
           <button
             type="submit"
             disabled={loading}
-            className="w-full min-h-11 py-3.5 px-5 rounded-2xl bg-[#10B981] hover:bg-[#059669] text-white font-bold text-sm flex items-center justify-center gap-3 shadow-md transition disabled:opacity-60 cursor-pointer"
+            className="w-full min-h-11 py-3.5 px-5 rounded-full accent-btn font-bold text-sm flex items-center justify-center gap-3 transition disabled:opacity-60 cursor-pointer"
           >
             {loading ? (
               <span>جارٍ التحقق من الصلاحيات...</span>
@@ -195,7 +188,7 @@ export function AuthGateScreen({
             <div className="text-center">
               <button
                 type="button"
-                className="min-h-11 inline-flex items-center justify-center px-3 text-xs font-bold text-[#10B981] hover:underline cursor-pointer"
+                className="min-h-11 inline-flex items-center justify-center px-3 text-xs font-bold text-[var(--accent)] hover:underline cursor-pointer"
                 onClick={() => void handleReset()}
               >
                 نسيت كلمة المرور / تعيين كلمة مرور
@@ -204,7 +197,7 @@ export function AuthGateScreen({
           ) : null}
         </form>
 
-        <p className="mt-5 text-xs text-slate-600 dark:text-slate-400 text-center">{footer}</p>
+        <p className="mt-5 text-xs text-[var(--text-muted)] text-center">{footer}</p>
       </main>
     </div>
   );

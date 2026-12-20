@@ -1,0 +1,766 @@
+﻿import { useEffect, useState } from 'react';
+import { Check, ExternalLink, Loader2, Plus, Trash2, X } from 'lucide-react';
+import {
+  approveEnrollmentRequestApi,
+  deletePublicOffering,
+  fetchMarketplaceSettings,
+  fetchPublicTeacherById,
+  fetchTeacherEnrollmentRequests,
+  fetchTeacherOfferings,
+  rejectEnrollmentRequestApi,
+  savePublicOffering,
+  saveTeacherPublicProfile,
+} from '../lib/marketplaceApi';
+import {
+  BILLING_CYCLE_LABEL,
+  DEFAULT_MARKETPLACE_SETTINGS,
+  DELIVERY_MODE_LABEL,
+  EGYPT_GOVERNORATES,
+  ENROLLMENT_STATUS_LABEL,
+  GRADE_LEVELS,
+  LISTING_STATUS_LABEL,
+  type BillingCycle,
+  type DeliveryMode,
+  type EnrollmentRequest,
+  type ListingStatus,
+  type MarketplaceSettings,
+  type PublicOffering,
+  type PublicTeacher,
+} from '../types/marketplace';
+
+interface MarketplaceTeacherSectionProps {
+  teacherId: string;
+  teacherName: string;
+  defaultSubject?: string;
+  isAssistant: boolean;
+}
+
+export function MarketplaceTeacherSection({
+  teacherId,
+  teacherName,
+  defaultSubject = '',
+  isAssistant,
+}: MarketplaceTeacherSectionProps) {
+  const [subTab, setSubTab] = useState<'requests' | 'offerings' | 'profile'>(isAssistant ? 'requests' : 'requests');
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [toast, setToast] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const [settings, setSettings] = useState<MarketplaceSettings>(DEFAULT_MARKETPLACE_SETTINGS);
+  const [profile, setProfile] = useState<PublicTeacher | null>(null);
+  const [offerings, setOfferings] = useState<PublicOffering[]>([]);
+  const [requests, setRequests] = useState<EnrollmentRequest[]>([]);
+  const [reqFilter, setReqFilter] = useState<'ALL' | 'PENDING' | 'APPROVED' | 'REJECTED'>('PENDING');
+
+  // Editable profile draft
+  const [displayName, setDisplayName] = useState(teacherName);
+  const [bio, setBio] = useState('');
+  const [subjectsText, setSubjectsText] = useState(defaultSubject);
+  const [gradeLevels, setGradeLevels] = useState<string[]>(['تالتة ثانوي']);
+  const [serviceModes, setServiceModes] = useState<Array<'ONLINE' | 'OFFLINE'>>(['OFFLINE']);
+  const [governorate, setGovernorate] = useState('القاهرة');
+  const [city, setCity] = useState('');
+  const [area, setArea] = useState('');
+  const [centerName, setCenterName] = useState('');
+  const [addressHint, setAddressHint] = useState('');
+  const [onlinePlatform, setOnlinePlatform] = useState('Zoom / بث مباشر');
+  const [minMonthlyFee, setMinMonthlyFee] = useState('200');
+
+  // New offering draft
+  const [showAddOffering, setShowAddOffering] = useState(false);
+  const [offTitle, setOffTitle] = useState('');
+  const [offSubject, setOffSubject] = useState(defaultSubject);
+  const [offGrade, setOffGrade] = useState('تالتة ثانوي');
+  const [offMode, setOffMode] = useState<DeliveryMode>('OFFLINE');
+  const [offCycle, setOffCycle] = useState<BillingCycle>('MONTHLY');
+  const [offPrice, setOffPrice] = useState('200');
+  const [offSeats, setOffSeats] = useState('30');
+  const [offSchedule, setOffSchedule] = useState('');
+  const [offLocation, setOffLocation] = useState('');
+  const [offGroupName, setOffGroupName] = useState('');
+
+  async function loadAll() {
+    setLoading(true);
+    try {
+      const [cfg, prof, offs, reqs] = await Promise.all([
+        fetchMarketplaceSettings(),
+        fetchPublicTeacherById(teacherId),
+        fetchTeacherOfferings(teacherId, false),
+        fetchTeacherEnrollmentRequests(teacherId),
+      ]);
+      setSettings(cfg);
+      setProfile(prof);
+      setOfferings(offs);
+      setRequests(reqs);
+      if (prof) {
+        setDisplayName(prof.displayName || teacherName);
+        setBio(prof.bio || '');
+        setSubjectsText((prof.subjects || []).join('، '));
+        setGradeLevels(prof.gradeLevels?.length ? prof.gradeLevels : ['تالتة ثانوي']);
+        setServiceModes(prof.serviceModes?.length ? prof.serviceModes : ['OFFLINE']);
+        setGovernorate(prof.governorate || 'القاهرة');
+        setCity(prof.city || '');
+        setArea(prof.area || '');
+        setCenterName(prof.centerName || '');
+        setAddressHint(prof.addressHint || '');
+        setOnlinePlatform(prof.onlinePlatform || '');
+        setMinMonthlyFee(String(prof.minMonthlyFee || 0));
+      }
+    } catch {
+      setToast({ ok: false, text: 'تعذر تحميل بيانات دليل المنصة' });
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void loadAll();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [teacherId]);
+
+  function toggleMode(mode: 'ONLINE' | 'OFFLINE') {
+    setServiceModes((prev) => {
+      if (prev.includes(mode)) {
+        const next = prev.filter((m) => m !== mode);
+        return next.length ? next : prev;
+      }
+      return [...prev, mode];
+    });
+  }
+
+  function toggleGrade(g: string) {
+    setGradeLevels((prev) => (prev.includes(g) ? prev.filter((x) => x !== g) : [...prev, g]));
+  }
+
+  async function handleSaveProfile(status: ListingStatus) {
+    setBusy(true);
+    setToast(null);
+    try {
+      const subjects = subjectsText
+        .split(/[,،]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      await saveTeacherPublicProfile(
+        teacherId,
+        {
+          displayName,
+          bio,
+          subjects,
+          gradeLevels,
+          serviceModes,
+          governorate,
+          city,
+          area,
+          centerName,
+          addressHint,
+          onlinePlatform,
+          minMonthlyFee: Number(minMonthlyFee) || 0,
+          currency: settings.currency,
+        },
+        status
+      );
+      setToast({
+        ok: true,
+        text:
+          status === 'PENDING_REVIEW'
+            ? 'تم إرسال ملفك لمراجعة مالك المنصة. سيظهر في الدليل فور الموافقة.'
+            : status === 'HIDDEN'
+            ? 'تم إخفاء ملفك من الدليل العام.'
+            : 'تم حفظ المسودة بنجاح.',
+      });
+      await loadAll();
+    } catch {
+      setToast({ ok: false, text: 'تعذر حفظ الملف العام' });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleCreateOffering(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setToast(null);
+    try {
+      await savePublicOffering(
+        teacherId,
+        displayName || teacherName,
+        profile?.listingStatus === 'PUBLISHED',
+        {
+          title: offTitle,
+          subject: offSubject || defaultSubject || 'عام',
+          gradeLevel: offGrade,
+          deliveryMode: offMode,
+          billingCycle: offCycle,
+          price: Number(offPrice) || 0,
+          currency: settings.currency,
+          seatsTotal: Number(offSeats) || 0,
+          isOpenForEnrollment: true,
+          scheduleSummary: offSchedule,
+          locationLabel: offLocation,
+          linkedGroupName: offGroupName || offTitle,
+        }
+      );
+      setShowAddOffering(false);
+      setOffTitle('');
+      setOffSchedule('');
+      setOffLocation('');
+      setOffGroupName('');
+      setToast({ ok: true, text: 'تمت إضافة المجموعة المتاحة للاشتراك' });
+      await loadAll();
+    } catch {
+      setToast({ ok: false, text: 'تعذر إضافة العرض' });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleApprove(r: EnrollmentRequest) {
+    const reply = window.prompt('رسالة اختيارية للطالب عند القبول:', 'أهلاً بك! تم قبول اشتراكك.') ?? undefined;
+    if (reply === undefined) return;
+    const markPaidNow = window.confirm('هل تم سداد الاشتراك بالفعل؟\n(موافق = مسدد / إلغاء = غير مسدد مؤقتاً)');
+    setBusy(true);
+    setToast(null);
+    try {
+      const res = await approveEnrollmentRequestApi({ requestId: r.id, teacherReply: reply, markPaidNow });
+      setToast({
+        ok: true,
+        text: `تم قبول الطالب وإضافته تلقائياً لمساحتك! كود الطالب: ${res.joinCode || '—'}`,
+      });
+      await loadAll();
+    } catch (e: unknown) {
+      setToast({ ok: false, text: e instanceof Error ? e.message : 'تعذر قبول الطلب' });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleReject(r: EnrollmentRequest) {
+    const reason = window.prompt('سبب الرفض (سيظهر للطالب):', 'المجموعة مكتملة حالياً');
+    if (reason === null) return;
+    setBusy(true);
+    setToast(null);
+    try {
+      await rejectEnrollmentRequestApi({ requestId: r.id, reason });
+      setToast({ ok: true, text: 'تم رفض الطلب وإبلاغ الطالب' });
+      await loadAll();
+    } catch (e: unknown) {
+      setToast({ ok: false, text: e instanceof Error ? e.message : 'تعذر رفض الطلب' });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const filteredRequests = requests.filter((r) => {
+    if (reqFilter === 'ALL') return true;
+    if (reqFilter === 'PENDING') return r.status === 'PENDING' || r.status === 'AWAITING_PAYMENT';
+    return r.status === reqFilter;
+  });
+
+  const pendingCount = requests.filter((r) => r.status === 'PENDING' || r.status === 'AWAITING_PAYMENT').length;
+  const statusInfo = profile ? LISTING_STATUS_LABEL[profile.listingStatus] : null;
+
+  if (loading) {
+    return (
+      <div className="py-16 flex items-center justify-center">
+        <Loader2 className="w-7 h-7 animate-spin text-[#1D4ED8]" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-black text-slate-900 dark:text-white">دليل المنصة وطلبات الاشتراك</h2>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            استقبل طلاباً جدداً (أونلاين وأوفلاين) وحوّلهم تلقائياً لمساحتك عند القبول
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          {statusInfo ? (
+            <span className={`rounded-full px-3 py-1 text-xs font-bold ${statusInfo.cls}`}>{statusInfo.text}</span>
+          ) : null}
+          {profile?.listingStatus === 'PUBLISHED' ? (
+            <a
+              href={`/teacher/${encodeURIComponent(teacherId)}`}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-[#1F2937] px-3 py-1.5 text-xs font-bold hover:border-[#1D4ED8]"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              <span>معاينة صفحتي العامة</span>
+            </a>
+          ) : null}
+        </div>
+      </div>
+
+      {toast ? (
+        <div
+          className={`rounded-xl px-4 py-3 text-xs font-bold border ${
+            toast.ok
+              ? 'bg-emerald-50 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/30 text-emerald-800 dark:text-emerald-300'
+              : 'bg-red-50 dark:bg-red-500/10 border-red-200 dark:border-red-500/30 text-red-700 dark:text-red-300'
+          }`}
+        >
+          {toast.text}
+        </div>
+      ) : null}
+
+      <div className="flex flex-wrap gap-2 border-b border-slate-200 dark:border-[#1F2937] pb-2">
+        <button
+          type="button"
+          onClick={() => setSubTab('requests')}
+          className={`rounded-xl px-4 py-2 text-xs font-bold transition ${
+            subTab === 'requests'
+              ? 'bg-[#1D4ED8] text-white'
+              : 'bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937]'
+          }`}
+        >
+          طلبات الاشتراك ({pendingCount} جديد)
+        </button>
+        {!isAssistant ? (
+          <>
+            <button
+              type="button"
+              onClick={() => setSubTab('offerings')}
+              className={`rounded-xl px-4 py-2 text-xs font-bold transition ${
+                subTab === 'offerings'
+                  ? 'bg-[#1D4ED8] text-white'
+                  : 'bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937]'
+              }`}
+            >
+              المجموعات المعروضة ({offerings.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubTab('profile')}
+              className={`rounded-xl px-4 py-2 text-xs font-bold transition ${
+                subTab === 'profile'
+                  ? 'bg-[#1D4ED8] text-white'
+                  : 'bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937]'
+              }`}
+            >
+              إعدادات الظهور في الدليل
+            </button>
+          </>
+        ) : null}
+      </div>
+
+      {subTab === 'requests' ? (
+        <div className="space-y-3">
+          <div className="flex flex-wrap gap-2">
+            {(['PENDING', 'APPROVED', 'REJECTED', 'ALL'] as const).map((k) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => setReqFilter(k)}
+                className={`rounded-full px-3 py-1 text-xs font-bold border ${
+                  reqFilter === k
+                    ? 'bg-slate-900 text-white dark:bg-[#1D4ED8] border-transparent'
+                    : 'border-slate-200 dark:border-[#1F2937] text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                {k === 'PENDING' ? 'معلقة' : k === 'APPROVED' ? 'مقبولة' : k === 'REJECTED' ? 'مرفوضة' : 'الكل'}
+              </button>
+            ))}
+          </div>
+
+          {filteredRequests.length === 0 ? (
+            <div className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-8 text-center text-xs text-slate-500">
+              لا توجد طلبات اشتراك في هذا القسم حالياً.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {filteredRequests.map((r) => {
+                const badge = ENROLLMENT_STATUS_LABEL[r.status];
+                return (
+                  <div
+                    key={r.id}
+                    className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                  >
+                    <div className="space-y-1 text-xs">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-black text-sm text-slate-900 dark:text-white">{r.studentName}</span>
+                        <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${badge.cls}`}>
+                          {badge.text}
+                        </span>
+                        <span className="rounded-full bg-slate-100 dark:bg-[#1B253A] px-2 py-0.5 text-[10px] font-bold">
+                          {DELIVERY_MODE_LABEL[r.deliveryMode]}
+                        </span>
+                      </div>
+                      <div className="text-slate-600 dark:text-slate-300">
+                        المجموعة: <strong>{r.offeringTitle}</strong> • الصف: {r.gradeLevel}
+                      </div>
+                      <div className="text-slate-500 dark:text-slate-400">
+                        الهاتف: <span dir="ltr">{r.studentPhone}</span>
+                        {r.guardianPhone ? ` • ولي الأمر: ${r.guardianPhone}` : ''}
+                      </div>
+                      <div className="text-slate-500 dark:text-slate-400">
+                        سعر المدرس: <strong>{r.teacherPrice} {r.currency}</strong> • عمولة المنصة:{' '}
+                        <strong>{r.platformFee} {r.currency}</strong> • الإجمالي:{' '}
+                        <strong>{r.totalAmount} {r.currency}</strong>
+                      </div>
+                      {r.paymentRef ? <div className="text-blue-700 dark:text-blue-300">مرجع الدفع: {r.paymentRef}</div> : null}
+                      {r.studentNote ? <div className="text-slate-600 dark:text-slate-300">ملاحظة الطالب: {r.studentNote}</div> : null}
+                    </div>
+
+                    {r.status === 'PENDING' || r.status === 'AWAITING_PAYMENT' ? (
+                      <div className="flex shrink-0 items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handleApprove(r)}
+                          className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 text-xs font-bold disabled:opacity-60"
+                        >
+                          <Check className="w-4 h-4" />
+                          <span>قبول وربط الطالب</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handleReject(r)}
+                          className="inline-flex items-center gap-1 rounded-xl bg-red-50 dark:bg-red-500/15 text-red-700 dark:text-red-300 px-3 py-2 text-xs font-bold disabled:opacity-60"
+                        >
+                          <X className="w-4 h-4" />
+                          <span>رفض</span>
+                        </button>
+                      </div>
+                    ) : r.createdJoinCode ? (
+                      <div className="text-xs text-emerald-700 dark:text-emerald-300 font-bold" dir="ltr">
+                        {r.createdJoinCode}
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      ) : null}
+
+      {subTab === 'offerings' && !isAssistant ? (
+        <div className="space-y-4">
+          <div className="flex justify-between items-center">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              رسوم المنصة الحالية: <strong>{settings.platformFeePerStudent} {settings.currency}</strong> لكل طالب (
+              {settings.feeMode === 'ADD_TO_PRICE' ? 'تُضاف فوق سعرك' : 'تُخصم من سعرك'}).
+            </p>
+            <button
+              type="button"
+              onClick={() => setShowAddOffering((v) => !v)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#1D4ED8] text-white px-3.5 py-2 text-xs font-bold"
+            >
+              <Plus className="w-4 h-4" />
+              <span>إضافة مجموعة / باقة</span>
+            </button>
+          </div>
+
+          {showAddOffering ? (
+            <form
+              onSubmit={handleCreateOffering}
+              className="rounded-2xl bg-white dark:bg-[#111827] border border-[#1D4ED8]/40 p-5 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs"
+            >
+              <input
+                required
+                value={offTitle}
+                onChange={(e) => setOffTitle(e.target.value)}
+                placeholder="عنوان العرض (مثال: فيزياء 3 ثانوي — جروب السبت)"
+                className="rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] text-slate-900 dark:text-slate-100 px-3 py-2 outline-none focus:border-[#1D4ED8]"
+              />
+              <input
+                required
+                value={offSubject}
+                onChange={(e) => setOffSubject(e.target.value)}
+                placeholder="المادة"
+                className="rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] text-slate-900 dark:text-slate-100 px-3 py-2 outline-none focus:border-[#1D4ED8]"
+              />
+              <select
+                value={offGrade}
+                onChange={(e) => setOffGrade(e.target.value)}
+                className="rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] text-slate-900 dark:text-slate-100 px-3 py-2 outline-none focus:border-[#1D4ED8]"
+              >
+                {GRADE_LEVELS.map((g) => (
+                  <option key={g} value={g}>
+                    {g}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={offMode}
+                onChange={(e) => setOffMode(e.target.value as DeliveryMode)}
+                className="rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] text-slate-900 dark:text-slate-100 px-3 py-2 outline-none focus:border-[#1D4ED8]"
+              >
+                <option value="OFFLINE">حضوري (سنتر)</option>
+                <option value="ONLINE">أونلاين</option>
+                <option value="HYBRID">أونلاين وحضوري</option>
+              </select>
+              <select
+                value={offCycle}
+                onChange={(e) => setOffCycle(e.target.value as BillingCycle)}
+                className="rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] text-slate-900 dark:text-slate-100 px-3 py-2 outline-none focus:border-[#1D4ED8]"
+              >
+                <option value="MONTHLY">شهري</option>
+                <option value="TERM">ترم</option>
+                <option value="PER_SESSION">بالحصة</option>
+                <option value="COURSE">كورس كامل</option>
+              </select>
+              <input
+                type="number"
+                required
+                min={0}
+                value={offPrice}
+                onChange={(e) => setOffPrice(e.target.value)}
+                placeholder={`سعرك (${settings.currency})`}
+                className="rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] text-slate-900 dark:text-slate-100 px-3 py-2 outline-none focus:border-[#1D4ED8]"
+              />
+              <input
+                type="number"
+                min={0}
+                value={offSeats}
+                onChange={(e) => setOffSeats(e.target.value)}
+                placeholder="عدد المقاعد (0 = غير محدود)"
+                className="rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] text-slate-900 dark:text-slate-100 px-3 py-2 outline-none focus:border-[#1D4ED8]"
+              />
+              <input
+                value={offGroupName}
+                onChange={(e) => setOffGroupName(e.target.value)}
+                placeholder="اسم المجموعة الداخلية عند قبول الطالب"
+                className="rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] text-slate-900 dark:text-slate-100 px-3 py-2 outline-none focus:border-[#1D4ED8]"
+              />
+              <input
+                value={offSchedule}
+                onChange={(e) => setOffSchedule(e.target.value)}
+                placeholder="المواعيد (مثال: السبت والثلاثاء 4 عصراً)"
+                className="rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] text-slate-900 dark:text-slate-100 px-3 py-2 outline-none focus:border-[#1D4ED8]"
+              />
+              <input
+                value={offLocation}
+                onChange={(e) => setOffLocation(e.target.value)}
+                placeholder="المكان أو المنصة (مثال: سنتر النور / Zoom)"
+                className="rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] text-slate-900 dark:text-slate-100 px-3 py-2 outline-none focus:border-[#1D4ED8]"
+              />
+              <div className="sm:col-span-2 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowAddOffering(false)}
+                  className="rounded-xl border border-slate-300 dark:border-[#1F2937] px-4 py-2 font-bold"
+                >
+                  إلغاء
+                </button>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="rounded-xl bg-[#1D4ED8] text-white px-5 py-2 font-bold disabled:opacity-60"
+                >
+                  حفظ العرض
+                </button>
+              </div>
+            </form>
+          ) : null}
+
+          {offerings.length === 0 ? (
+            <div className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-8 text-center text-xs text-slate-500">
+              لم تضف أي مجموعات للعرض في الدليل بعد.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {offerings.map((off) => (
+                <div
+                  key={off.id}
+                  className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-4 flex items-start justify-between gap-3 text-xs"
+                >
+                  <div className="space-y-1">
+                    <div className="font-black text-sm">{off.title}</div>
+                    <div className="text-slate-500 dark:text-slate-400">
+                      {off.subject} • {off.gradeLevel} • {DELIVERY_MODE_LABEL[off.deliveryMode]}
+                    </div>
+                    <div>
+                      <strong>{off.price} {off.currency}</strong> / {BILLING_CYCLE_LABEL[off.billingCycle]}
+                      {off.seatsTotal > 0 ? ` • مقاعد محجوزة: ${off.seatsTaken}/${off.seatsTotal}` : ''}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (window.confirm('حذف هذا العرض؟')) {
+                        void deletePublicOffering(off.id).then(() => loadAll());
+                      }
+                    }}
+                    className="p-2 text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10 rounded-lg"
+                    title="حذف"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      ) : null}
+
+      {subTab === 'profile' && !isAssistant ? (
+        <div className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-5 space-y-4 text-xs">
+          {profile?.reviewNote ? (
+            <div className="rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 p-3 text-amber-900 dark:text-amber-200">
+              ملاحظة إدارة المنصة: {profile.reviewNote}
+            </div>
+          ) : null}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="font-bold block mb-1">اسم الظهور في الدليل</label>
+              <input
+                value={displayName}
+                onChange={(e) => setDisplayName(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] text-slate-900 dark:text-slate-100 px-3 py-2 outline-none focus:border-[#1D4ED8]"
+              />
+            </div>
+            <div>
+              <label className="font-bold block mb-1">المواد (افصل بفاصلة)</label>
+              <input
+                value={subjectsText}
+                onChange={(e) => setSubjectsText(e.target.value)}
+                placeholder="مثال: فيزياء، رياضيات"
+                className="w-full rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] text-slate-900 dark:text-slate-100 px-3 py-2 outline-none focus:border-[#1D4ED8]"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="font-bold block mb-1">نبذة عنك</label>
+            <textarea
+              rows={3}
+              value={bio}
+              onChange={(e) => setBio(e.target.value)}
+              placeholder="اكتب خبرتك وطريقة الشرح والمميزات..."
+              className="w-full rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] text-slate-900 dark:text-slate-100 px-3 py-2 outline-none focus:border-[#1D4ED8]"
+            />
+          </div>
+
+          <div>
+            <label className="font-bold block mb-1.5">نظام التدريس</label>
+            <div className="flex gap-2">
+              {(['OFFLINE', 'ONLINE'] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => toggleMode(m)}
+                  className={`rounded-xl px-4 py-2 font-bold border transition ${
+                    serviceModes.includes(m)
+                      ? 'bg-[#1D4ED8] text-white border-[#1D4ED8]'
+                      : 'border-slate-300 dark:border-[#1F2937]'
+                  }`}
+                >
+                  {m === 'ONLINE' ? 'أونلاين' : 'حضوري / سنتر'}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <label className="font-bold block mb-1.5">الصفوف الدراسية</label>
+            <div className="flex flex-wrap gap-2">
+              {GRADE_LEVELS.map((g) => (
+                <button
+                  key={g}
+                  type="button"
+                  onClick={() => toggleGrade(g)}
+                  className={`rounded-full px-3 py-1 font-bold border ${
+                    gradeLevels.includes(g)
+                      ? 'bg-slate-900 text-white dark:bg-[#1D4ED8] border-transparent'
+                      : 'border-slate-300 dark:border-[#1F2937]'
+                  }`}
+                >
+                  {g}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label className="font-bold block mb-1">المحافظة</label>
+              <select
+                value={governorate}
+                onChange={(e) => setGovernorate(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] text-slate-900 dark:text-slate-100 px-3 py-2 outline-none focus:border-[#1D4ED8]"
+              >
+                {EGYPT_GOVERNORATES.map((g) => (
+                  <option key={g} value={g}>
+                    {g}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="font-bold block mb-1">المدينة / الحي</label>
+              <input
+                value={city}
+                onChange={(e) => setCity(e.target.value)}
+                placeholder="مثال: مدينة نصر"
+                className="w-full rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] text-slate-900 dark:text-slate-100 px-3 py-2 outline-none focus:border-[#1D4ED8]"
+              />
+            </div>
+            <div>
+              <label className="font-bold block mb-1">اسم السنتر (للأوفلاين)</label>
+              <input
+                value={centerName}
+                onChange={(e) => setCenterName(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] text-slate-900 dark:text-slate-100 px-3 py-2 outline-none focus:border-[#1D4ED8]"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="font-bold block mb-1">منصة الأونلاين</label>
+              <input
+                value={onlinePlatform}
+                onChange={(e) => setOnlinePlatform(e.target.value)}
+                placeholder="Zoom / Google Meet / مسجل"
+                className="w-full rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] text-slate-900 dark:text-slate-100 px-3 py-2 outline-none focus:border-[#1D4ED8]"
+              />
+            </div>
+            <div>
+              <label className="font-bold block mb-1">أقل سعر اشتراك شهري ({settings.currency})</label>
+              <input
+                type="number"
+                min={0}
+                value={minMonthlyFee}
+                onChange={(e) => setMinMonthlyFee(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] text-slate-900 dark:text-slate-100 px-3 py-2 outline-none focus:border-[#1D4ED8]"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap justify-end gap-2 pt-3 border-t border-slate-100 dark:border-[#1F2937]">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleSaveProfile('HIDDEN')}
+              className="rounded-xl border border-slate-300 dark:border-[#1F2937] px-4 py-2 font-bold disabled:opacity-60"
+            >
+              إخفاء من الدليل
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleSaveProfile('DRAFT')}
+              className="rounded-xl border border-[#1D4ED8] text-[#1D4ED8] px-4 py-2 font-bold disabled:opacity-60"
+            >
+              حفظ كمسودة
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleSaveProfile('PENDING_REVIEW')}
+              className="rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white px-5 py-2 font-bold disabled:opacity-60"
+            >
+              إرسال لموافقة الإدارة للنشر
+            </button>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}

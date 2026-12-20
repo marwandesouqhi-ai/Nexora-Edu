@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from 'react';
-import { ShieldAlert, ShieldCheck, Smartphone, Sun, Moon, UserPlus } from 'lucide-react';
+import { ShieldAlert, ShieldCheck, Smartphone, UserPlus } from 'lucide-react';
 import type { TeacherSignupInput } from '../hooks/useAuthPortal';
 import { PRODUCT_NAME } from '../lib/brand';
+import { AmbientBg } from './ThemeSwitch';
 
 interface AuthGateScreenProps {
   loading: boolean;
@@ -21,8 +22,8 @@ export function AuthGateScreen({
   loading,
   blockedReason,
   authError,
-  isDark,
-  onToggleDark,
+  isDark: _isDark,
+  onToggleDark: _onToggleDark,
   onSignIn,
   onRegisterTeacher,
   subtitle = 'بوابة المعلم ومساعد المعلم',
@@ -114,7 +115,7 @@ export function AuthGateScreen({
   };
 
   const inputClass =
-    'w-full py-3 px-4 rounded-2xl border border-slate-200 dark:border-[#243447] bg-white dark:bg-[#0D1318] text-slate-900 dark:text-white text-base outline-none focus:border-[#10B981]';
+    'w-full py-3 px-4 rounded-2xl glass-input text-base sm:text-sm transition';
 
   // Ensure only one message appears on screen at a time
   const activeBanner =
@@ -129,34 +130,30 @@ export function AuthGateScreen({
       : null;
 
   return (
-    <div className="min-h-dvh w-full flex flex-col items-center py-8 px-4 bg-[#F4F7F9] dark:bg-[#0D1318] relative">
-      <button
-        type="button"
-        onClick={onToggleDark}
-        aria-label="تبديل المظهر"
-        className="absolute top-5 end-5 min-w-10 min-h-10 flex items-center justify-center p-2.5 rounded-xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] text-slate-700 dark:text-slate-200 shadow-sm hover:border-[#10B981] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 cursor-pointer"
-        title="تبديل المظهر"
-      >
-        {isDark ? <Sun className="w-5 h-5 text-amber-400" /> : <Moon className="w-5 h-5" />}
-      </button>
+    <div className="min-h-dvh w-full flex flex-col items-center py-8 px-4 bg-[var(--bg-base)] text-[var(--text-main)] relative overflow-hidden">
+      <AmbientBg />
 
-      <main className="my-auto w-full max-w-md bg-white dark:bg-[#131D27] rounded-3xl border border-slate-200 dark:border-[#243447] shadow-xl p-8 text-center">
-        <img src="/icon-192.png" alt={PRODUCT_NAME} className="w-20 h-20 mx-auto rounded-2xl shadow-lg mb-4" />
-        <h1 className="text-2xl font-black text-slate-900 dark:text-white">{PRODUCT_NAME}</h1>
-        <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">{subtitle}</p>
+      <main className="relative z-10 my-auto w-full max-w-md glass-card rounded-[28px] p-7 sm:p-8 text-center">
+        <img
+          src="/icon-192.png"
+          alt={PRODUCT_NAME}
+          className="w-20 h-20 mx-auto rounded-[22px] shadow-xl ring-1 ring-white/15 mb-4 object-cover"
+        />
+        <h1 className="text-2xl font-bold text-[var(--text-main)]">{PRODUCT_NAME}</h1>
+        <p className="text-sm text-[var(--text-muted)] mt-1">{subtitle}</p>
 
         {onRegisterTeacher ? (
-          <div className={`mt-5 grid grid-cols-2 p-1 rounded-2xl bg-slate-100 dark:bg-[#0D1318] border border-slate-200 dark:border-[#243447]`}>
+          <div className="mt-5 grid grid-cols-2 p-1 rounded-full glass-soft">
             <button
               type="button"
               onClick={() => {
                 setMode('login');
                 clearFeedback();
               }}
-              className={`py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
+              className={`py-2 rounded-full text-xs font-bold transition cursor-pointer ${
                 mode === 'login'
-                  ? 'bg-white dark:bg-[#131D27] text-[#047857] dark:text-[#34D399] shadow-sm'
-                  : 'text-slate-700 dark:text-slate-300'
+                  ? 'accent-btn'
+                  : 'text-[var(--text-muted)] hover:text-[var(--text-main)]'
               }`}
             >
               تسجيل الدخول
@@ -167,10 +164,10 @@ export function AuthGateScreen({
                 setMode('signup');
                 clearFeedback();
               }}
-              className={`py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
+              className={`py-2 rounded-full text-xs font-bold transition cursor-pointer ${
                 mode === 'signup'
-                  ? 'bg-white dark:bg-[#131D27] text-[#047857] dark:text-[#34D399] shadow-sm'
-                  : 'text-slate-700 dark:text-slate-300'
+                  ? 'accent-btn'
+                  : 'text-[var(--text-muted)] hover:text-[var(--text-main)]'
               }`}
             >
               إنشاء حساب جديد
@@ -200,7 +197,7 @@ export function AuthGateScreen({
                       setMode('signup');
                       clearFeedback();
                     }}
-                    className="px-3.5 py-2 rounded-xl bg-[#10B981] hover:bg-[#059669] text-white text-xs font-bold cursor-pointer"
+                    className="px-3.5 py-2 rounded-xl accent-btn text-xs font-bold cursor-pointer"
                   >
                     استكمال كمعلم (حساب مجاني)
                   </button>
@@ -231,7 +228,7 @@ export function AuthGateScreen({
             {activeBanner.text}
           </div>
         ) : activeBanner?.kind === 'ok' ? (
-          <div className="mt-4 p-3 rounded-xl bg-emerald-50 dark:bg-[#0B352A] text-emerald-700 dark:text-emerald-300 text-xs font-bold">
+          <div className="mt-4 p-3 rounded-xl bg-emerald-50 dark:bg-[var(--accent-soft)] text-emerald-700 dark:text-emerald-300 text-xs font-bold">
             {activeBanner.text}
           </div>
         ) : null}
@@ -370,7 +367,7 @@ export function AuthGateScreen({
           <button
             type="submit"
             disabled={loading}
-            className="w-full min-h-11 py-3.5 px-5 rounded-2xl bg-[#10B981] hover:bg-[#059669] text-white font-bold text-sm flex items-center justify-center gap-3 shadow-md transition disabled:opacity-60 cursor-pointer"
+            className="w-full min-h-11 py-3.5 px-5 rounded-full accent-btn font-bold text-sm flex items-center justify-center gap-3 transition disabled:opacity-60 cursor-pointer"
           >
             {loading ? (
               <span>{mode === 'signup' ? 'جارٍ إنشاء مساحتك المجانية...' : 'جارٍ التحقق من الصلاحيات...'}</span>
@@ -391,7 +388,7 @@ export function AuthGateScreen({
             <div className="text-center">
               <a
                 href="/reset"
-                className="min-h-11 inline-flex items-center justify-center px-3 text-xs font-bold text-[#10B981] hover:underline"
+                className="min-h-11 inline-flex items-center justify-center px-3 text-xs font-bold text-[var(--accent)] hover:underline"
               >
                 نسيت كلمة المرور / تعيين كلمة مرور
               </a>
@@ -399,10 +396,10 @@ export function AuthGateScreen({
           ) : null}
         </form>
 
-        <p className="mt-4 text-xs text-slate-600 dark:text-slate-400">{footer}</p>
+        <p className="mt-4 text-xs text-[var(--text-muted)]">{footer}</p>
         <a
           href="/privacy"
-          className="mt-2 inline-block text-[11px] text-slate-600 dark:text-slate-400 hover:text-[#10B981] hover:underline"
+          className="mt-2 inline-block text-[11px] text-[var(--text-subtle)] hover:text-[var(--accent)] hover:underline"
         >
           سياسة الخصوصية
         </a>

@@ -146,11 +146,11 @@ export function AdminNotificationsBell({
         aria-label="الإشعارات والتنبيهات"
         aria-expanded={open}
         onClick={toggleOpen}
-        className="min-w-10 min-h-10 flex items-center justify-center rounded-xl hover:bg-slate-100 dark:hover:bg-[#1B2836] relative focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 cursor-pointer"
+        className="glass-pill-btn w-10 h-10 flex items-center justify-center rounded-full relative cursor-pointer transition"
       >
-        <Bell className="w-5 h-5" />
+        <Bell className="w-4 h-4" />
         {unreadCount > 0 ? (
-          <span className="absolute -top-0.5 -end-0.5 min-w-4 h-4 px-1 rounded-full bg-red-500 text-white text-[10px] font-bold flex items-center justify-center">
+          <span className="absolute -top-0.5 -end-0.5 min-w-4 h-4 px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
             {unreadCount > 9 ? '9+' : unreadCount}
           </span>
         ) : null}
@@ -160,12 +160,12 @@ export function AdminNotificationsBell({
         <div
           role="dialog"
           aria-label="إشعارات لوحة الإدارة"
-          className="fixed sm:absolute inset-x-3 sm:inset-x-auto sm:end-0 top-18 sm:top-12 z-50 sm:w-96 max-h-[75dvh] flex flex-col rounded-2xl bg-[#0B1424] text-white border border-white/10 shadow-2xl overflow-hidden"
+          className="fixed sm:absolute inset-x-3 sm:inset-x-auto sm:end-0 top-20 sm:top-13 z-50 sm:w-96 max-h-[75dvh] flex flex-col rounded-[26px] glass-strong overflow-hidden"
         >
-          <div className="px-4 py-3 border-b border-white/10 flex items-center justify-between gap-2">
+          <div className="px-4 py-3 border-b border-[var(--glass-border)] flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Bell className="w-4 h-4 text-[#06B6D4]" />
-              <span className="font-black text-sm">الإشعارات ({items.length})</span>
+              <Bell className="w-4 h-4 text-[var(--accent)]" />
+              <span className="font-bold text-sm text-[var(--text-main)] tabular-nums">الإشعارات ({items.length})</span>
             </div>
             <div className="flex items-center gap-1">
               <button
@@ -173,7 +173,7 @@ export function AdminNotificationsBell({
                 onClick={markAllRead}
                 title="تحديد الكل كمقروء"
                 aria-label="تحديد الكل كمقروء"
-                className="min-w-8 min-h-8 flex items-center justify-center rounded-lg text-slate-300 hover:text-[#10B981] hover:bg-white/10 cursor-pointer"
+                className="min-w-8 min-h-8 flex items-center justify-center rounded-full text-[var(--text-muted)] hover:text-[var(--accent)] hover:bg-[var(--accent-soft)] cursor-pointer"
               >
                 <CheckCheck className="w-4 h-4" />
               </button>
@@ -181,18 +181,18 @@ export function AdminNotificationsBell({
                 type="button"
                 onClick={() => setOpen(false)}
                 aria-label="إغلاق الإشعارات"
-                className="min-w-8 min-h-8 flex items-center justify-center rounded-lg text-slate-300 hover:bg-white/10 cursor-pointer"
+                className="min-w-8 min-h-8 flex items-center justify-center rounded-full text-[var(--text-muted)] hover:bg-[var(--accent-soft)] cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto divide-y divide-white/10">
+          <div className="flex-1 overflow-y-auto divide-y divide-[var(--glass-border)]">
             {items.length === 0 ? (
               <div className="p-8 text-center space-y-2">
-                <Bell className="w-8 h-8 mx-auto text-slate-600" />
-                <p className="text-xs font-bold text-slate-400">
+                <Bell className="w-8 h-8 mx-auto text-[var(--text-subtle)]" />
+                <p className="text-xs font-medium text-[var(--text-muted)]">
                   لا توجد إشعارات أو طلبات معلّقة حالياً.
                 </p>
               </div>
@@ -208,19 +208,19 @@ export function AdminNotificationsBell({
                       setOpen(false);
                       onNavigate(item.targetPage);
                     }}
-                    className="w-full p-3.5 text-right flex items-start gap-3 hover:bg-white/5 transition cursor-pointer"
+                    className="w-full p-3.5 text-right flex items-start gap-3 hover:bg-[var(--glass-bg-soft)] transition cursor-pointer"
                   >
-                    <Icon className="w-4 h-4 text-[#06B6D4] shrink-0 mt-0.5" />
+                    <Icon className="w-4 h-4 text-[var(--accent)] shrink-0 mt-0.5" />
                     <div className="flex-1 min-w-0 space-y-1">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-bold text-xs text-white truncate">{item.title}</span>
+                        <span className="font-bold text-xs text-[var(--text-main)] truncate">{item.title}</span>
                         <span className={`shrink-0 px-2 py-0.5 rounded-full text-[10px] font-bold ${item.badgeCls}`}>
                           {item.badgeText}
                         </span>
                       </div>
-                      <p className="text-[11px] text-slate-400 line-clamp-2">{item.detail}</p>
+                      <p className="text-[11px] text-[var(--text-muted)] line-clamp-2">{item.detail}</p>
                       {item.createdAtMs > 0 ? (
-                        <div className="text-[10px] text-slate-500">
+                        <div className="text-[10px] text-[var(--text-subtle)] tabular-nums">
                           {new Date(item.createdAtMs).toLocaleString('ar-EG', {
                             month: 'short',
                             day: 'numeric',

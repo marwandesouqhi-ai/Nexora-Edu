@@ -32,6 +32,35 @@ function dbFor(uid, claims = {}) {
   return testEnv.authenticatedContext(uid, claims).firestore(DATABASE_ID);
 }
 
+// firestore.rules gate most writes on the teacher's /users doc + owned /teacher_workspaces doc (plan, counters).
+const wsCode = (uid) => `TCH-${uid}`;
+async function seedTeacher(uid, ws = {}) {
+  const t = past();
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const adminDb = ctx.firestore(DATABASE_ID);
+    await adminDb.collection("users").doc(uid).set({
+      userId: uid, displayName: uid, accountMode: "TEACHER", webPortalAllowed: true,
+      workspaceCode: wsCode(uid), createdAt: t, updatedAt: t,
+    });
+    await adminDb.collection("teacher_workspaces").doc(wsCode(uid)).set({
+      createdByUid: uid, ownerUid: uid, teacherName: uid, subject: "رياضيات", workspaceCode: wsCode(uid),
+      status: "ACTIVE", planId: "pro", planName: "Pro", planMaxStudents: null, planMaxAssistants: null,
+      subscriptionStatus: "active",
+      planFeatures: { whatsappAlerts: true, qrAttendance: true, nfcAttendance: true, examsModule: true, financialReports: true, multiTeacher: true },
+      studentsCount: 0, assistantsCount: 0, createdAt: t, updatedAt: t, ...ws,
+    });
+  });
+}
+async function seedOwner(uid) {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore(DATABASE_ID).collection("platform_owners").doc(uid).set({ uid });
+  });
+}
+/** Adds the workspace counter bump that every counted create (student / assistant code) must carry in the same batch. */
+function bumpCounter(batch, db, uid, field, next, eventId) {
+  batch.update(db.collection("teacher_workspaces").doc(wsCode(uid)), { [field]: next, lastCounterEventId: eventId, updatedAt: past() });
+}
+
 describe("Fasly Zero-Trust Multi-Tenant, RBAC Assistants, Web Gate & Support Rules", () => {
   test("Web Portal Gate strictly blocks STUDENT & GUARDIAN UIDs while allowing TEACHER, ASSISTANT & OWNER", async () => {
     await testEnv.clearFirestore();
@@ -108,6 +137,8 @@ describe("Fasly Zero-Trust Multi-Tenant, RBAC Assistants, Web Gate & Support Rul
 
   test("Assistant RBAC: atomic claim enforces teacher-defined permissions; QR scanner assistant cannot add students", async () => {
     await testEnv.clearFirestore();
+    await seedTeacher("teacher_1");
+    await seedTeacher("teacher_2");
     const now = past();
 
     const teacher1 = dbFor("teacher_1");
@@ -115,8 +146,9 @@ describe("Fasly Zero-Trust Multi-Tenant, RBAC Assistants, Web Gate & Support Rul
     const assistant1 = dbFor("assistant_1");
 
     // Teacher 1 creates an assistant invite with ONLY canScanQr = true
-    await assertSucceeds(
-      teacher1.collection("assistant_codes").doc("AST-QR01").set({
+    const inviteBatch = teacher1.batch();
+    bumpCounter(inviteBatch, teacher1, "teacher_1", "assistantsCount", 1, "AST-QR01");
+    inviteBatch.set(teacher1.collection("assistant_codes").doc("AST-QR01"), {
         teacherId: "teacher_1",
         teacherName: "أ. كريم",
         assistantName: "مساعد الحضور",
@@ -127,8 +159,8 @@ describe("Fasly Zero-Trust Multi-Tenant, RBAC Assistants, Web Gate & Support Rul
         canSendGroupMessages: false,
         createdAt: now,
         updatedAt: now,
-      })
-    );
+      });
+    await assertSucceeds(inviteBatch.commit());
 
     // Assistant tries privilege escalation (setting canManageStudents = true) -> DENIED
     const escalateBatch = assistant1.batch();
@@ -176,6 +208,7 @@ describe("Fasly Zero-Trust Multi-Tenant, RBAC Assistants, Web Gate & Support Rul
 
     // Teacher 1 adds a student
     const stuBatch = teacher1.batch();
+    bumpCounter(stuBatch, teacher1, "teacher_1", "studentsCount", 1, "stu_1");
     stuBatch.set(teacher1.collection("students").doc("stu_1"), {
       teacherId: "teacher_1",
       teacherName: "أ. كريم",
@@ -255,6 +288,8 @@ describe("Fasly Zero-Trust Multi-Tenant, RBAC Assistants, Web Gate & Support Rul
 
   test("Group Announcements & Support Tickets: isolated per group/teacher, routed to verified Platform Owner", async () => {
     await testEnv.clearFirestore();
+    await seedTeacher("teacher_1");
+    await seedOwner("owner_uid");
     const now = past();
 
     const ownerDb = dbFor("owner_uid", { email: OWNER_EMAIL, email_verified: true });
@@ -323,6 +358,8 @@ describe("Fasly Zero-Trust Multi-Tenant, RBAC Assistants, Web Gate & Support Rul
 
   test("Exams, Weekly Schedules & Study Materials: group/tenant isolation and safe URL scheme validation", async () => {
     await testEnv.clearFirestore();
+    await seedTeacher("teacher_1");
+    await seedTeacher("teacher_2");
     const now = past();
 
     const teacher1 = dbFor("teacher_1");
@@ -449,6 +486,7 @@ describe("Fasly Zero-Trust Multi-Tenant, RBAC Assistants, Web Gate & Support Rul
 
   test("Homework Submissions (anti-self-grading & safe URL) & Teacher Private Expenses (assistants/students denied)", async () => {
     await testEnv.clearFirestore();
+    await seedTeacher("teacher_1");
     const now = past();
 
     const teacher1 = dbFor("teacher_1");
@@ -697,6 +735,7 @@ describe("Fasly Zero-Trust Multi-Tenant, RBAC Assistants, Web Gate & Support Rul
 
   test("Telegram Bot Integration: normalizedFullName/subject allowed on students, while telegram_links is strictly server-only", async () => {
     await testEnv.clearFirestore();
+    await seedTeacher("teacher_1");
     const now = past();
 
     const owner = dbFor("owner_uid", { email: "marwandesouqhi@gmail.com", email_verified: true });
@@ -705,6 +744,7 @@ describe("Fasly Zero-Trust Multi-Tenant, RBAC Assistants, Web Gate & Support Rul
 
     // Teacher creates student with Arabic normalizedFullName + subject + matching student_code in batch
     const batch = teacher1.batch();
+    bumpCounter(batch, teacher1, "teacher_1", "studentsCount", 1, "stu_tg_1");
     batch.set(teacher1.collection("students").doc("stu_tg_1"), {
       teacherId: "teacher_1",
       teacherName: "أ. كريم",

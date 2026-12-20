@@ -156,8 +156,8 @@ export function ParentDailyDigestModal({
           ['لديه رقم ولي أمر', withGuardian],
           ['تم الإرسال اليوم', sentToday],
         ].map(([label, n]) => (
-          <div key={label as string} className="rounded-xl bg-slate-50 dark:bg-[#1B2836] p-2.5">
-            <div className="font-black text-lg text-[#10B981]">{n}</div>
+          <div key={label as string} className="rounded-xl bg-[var(--glass-bg-soft)] p-2.5">
+            <div className="font-black text-lg text-[var(--accent)]">{n}</div>
             <div className="text-slate-500 dark:text-slate-400">{label}</div>
           </div>
         ))}
@@ -169,26 +169,26 @@ export function ParentDailyDigestModal({
 
       <div className="space-y-2">
         {rows.map(({ s, attendance, exams, subscription, message, sent }) => (
-          <div key={s.id} className="rounded-2xl border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#0D1318] p-3 space-y-2">
+          <div key={s.id} className="rounded-2xl border border-[var(--glass-border)] bg-slate-50 dark:bg-[var(--bg-base)] p-3 space-y-2">
             <div className="flex items-start justify-between gap-2 flex-wrap">
               <div className="min-w-0">
                 <div className="font-bold text-sm text-slate-900 dark:text-white truncate">{s.fullName}</div>
                 <div className="text-[11px] text-slate-500 dark:text-slate-400">{s.groupName}</div>
               </div>
               <div className="flex flex-wrap gap-1.5 text-[11px] font-bold">
-                <span className="px-2 py-0.5 rounded-full bg-[#06B6D4]/10 text-[#0891B2] dark:text-[#22D3EE]">{digestAttendanceLabel(attendance)}</span>
+                <span className="px-2 py-0.5 rounded-full bg-[var(--accent)]/10 text-[var(--accent)]">{digestAttendanceLabel(attendance)}</span>
                 {exams.length ? (
-                  <span className="px-2 py-0.5 rounded-full bg-[#10B981]/10 text-[#047857] dark:text-[#34D399]">
+                  <span className="px-2 py-0.5 rounded-full bg-[var(--accent)]/10 text-[var(--accent)]">
                     {exams.map((e) => `${e.score}/${e.maxScore}`).join(' · ')}
                   </span>
                 ) : null}
-                <span className="px-2 py-0.5 rounded-full bg-slate-200 dark:bg-[#243447] text-slate-700 dark:text-slate-200">اشتراك: {subLabel(subscription)}</span>
+                <span className="px-2 py-0.5 rounded-full bg-slate-200 dark:bg-[var(--glass-bg)] text-slate-700 dark:text-slate-200">اشتراك: {subLabel(subscription)}</span>
                 {sent ? <span className="px-2 py-0.5 rounded-full bg-[#22C55E]/15 text-[#16A34A]">تم الإرسال ✓</span> : null}
               </div>
             </div>
 
             {preview === s.id ? (
-              <pre dir="rtl" className="whitespace-pre-wrap text-xs leading-relaxed rounded-xl bg-white dark:bg-[#131D27] p-3 border border-slate-200 dark:border-[#243447]">
+              <pre dir="rtl" className="whitespace-pre-wrap text-xs leading-relaxed rounded-xl bg-[var(--glass-bg)] backdrop-blur-xl p-3 border border-[var(--glass-border)]">
                 {message}
               </pre>
             ) : null}

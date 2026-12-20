@@ -27,9 +27,9 @@ export class AppErrorBoundary extends Component<{ children: ReactNode }, State> 
     return (
       <div
         dir="rtl"
-        className="min-h-dvh flex items-center justify-center p-6 bg-[#F4F7F9] dark:bg-[#0D1318] text-slate-900 dark:text-[#F8FAFC]"
+        className="min-h-dvh flex items-center justify-center p-6 bg-[var(--bg-base)] text-[var(--text-main)]"
       >
-        <div className="max-w-md w-full p-8 rounded-3xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] shadow-xl text-center space-y-4">
+        <div className="max-w-md w-full p-8 rounded-3xl glass-card shadow-xl text-center space-y-4">
           <div className="mx-auto w-14 h-14 rounded-2xl bg-red-50 dark:bg-[#3D161E] text-red-600 dark:text-red-300 flex items-center justify-center">
             <AlertTriangle className="w-7 h-7" />
           </div>
@@ -42,7 +42,7 @@ export class AppErrorBoundary extends Component<{ children: ReactNode }, State> 
           {import.meta.env.DEV && this.state.message ? (
             <div
               dir="ltr"
-              className="p-2.5 rounded-xl bg-slate-50 dark:bg-[#1B2836] border border-slate-200 dark:border-[#243447] text-[11px] font-mono text-slate-500 dark:text-slate-400 break-words"
+              className="p-2.5 rounded-xl bg-[var(--glass-bg-soft)] border border-[var(--glass-border)] text-[11px] font-mono text-slate-500 dark:text-slate-400 break-words"
             >
               {this.state.message}
             </div>
@@ -50,7 +50,7 @@ export class AppErrorBoundary extends Component<{ children: ReactNode }, State> 
           <button
             type="button"
             onClick={() => window.location.reload()}
-            className="w-full min-h-11 py-2.5 px-5 rounded-2xl bg-[#10B981] hover:bg-[#059669] text-white text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
+            className="w-full min-h-11 py-2.5 px-5 rounded-2xl accent-btn text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
           >
             <RotateCw className="w-4 h-4" />
             <span>إعادة التحميل</span>

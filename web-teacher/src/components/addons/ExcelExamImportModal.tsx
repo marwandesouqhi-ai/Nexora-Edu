@@ -127,16 +127,16 @@ export function ExcelExamImportModal({
       {rows ? (
         <>
           <div className="flex flex-wrap gap-2 text-xs font-bold">
-            <span className="px-3 py-1.5 rounded-full bg-slate-100 dark:bg-[#243447]">إجمالي: {rows.length}</span>
-            <span className="px-3 py-1.5 rounded-full bg-[#10B981]/15 text-[#047857] dark:text-[#34D399]">سليم ✅ {good}</span>
-            <span className={`px-3 py-1.5 rounded-full ${bad ? 'bg-red-500/15 text-red-600 dark:text-red-400' : 'bg-slate-100 dark:bg-[#243447]'}`}>به خطأ ❌ {bad}</span>
+            <span className="px-3 py-1.5 rounded-full bg-slate-100 dark:bg-[var(--glass-bg)]">إجمالي: {rows.length}</span>
+            <span className="px-3 py-1.5 rounded-full bg-[var(--accent)]/15 text-[var(--accent)]">سليم ✅ {good}</span>
+            <span className={`px-3 py-1.5 rounded-full ${bad ? 'bg-red-500/15 text-red-600 dark:text-red-400' : 'bg-slate-100 dark:bg-[var(--glass-bg)]'}`}>به خطأ ❌ {bad}</span>
             {skipped ? <span className="px-3 py-1.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-400">أمثلة تم تجاهلها: {skipped}</span> : null}
             <span className="text-slate-500 self-center">{fileName}</span>
           </div>
 
-          <div className="overflow-x-auto rounded-2xl border border-slate-200 dark:border-[#243447]">
+          <div className="overflow-x-auto rounded-2xl border border-[var(--glass-border)]">
             <table className="w-full text-xs text-right">
-              <thead className="bg-slate-50 dark:bg-[#0D1318] text-slate-500">
+              <thead className="bg-slate-50 dark:bg-[var(--bg-base)] text-slate-500">
                 <tr>
                   <th className="p-2">صف</th>
                   <th className="p-2">الحالة</th>
@@ -149,7 +149,7 @@ export function ExcelExamImportModal({
               </thead>
               <tbody>
                 {rows.map((r) => (
-                  <tr key={r.rowNumber} className={`border-t border-slate-100 dark:border-[#243447] align-top ${r.errors.length ? 'bg-red-500/5' : ''}`}>
+                  <tr key={r.rowNumber} className={`border-t border-[var(--glass-border)] align-top ${r.errors.length ? 'bg-red-500/5' : ''}`}>
                     <td className="p-2 tabular-nums">{r.rowNumber}</td>
                     <td className="p-2 min-w-40">
                       {r.errors.length ? (
@@ -159,7 +159,7 @@ export function ExcelExamImportModal({
                           ))}
                         </ul>
                       ) : (
-                        <span className="text-[#047857] dark:text-[#34D399] font-bold">سليم ✅</span>
+                        <span className="text-[var(--accent)] font-bold">سليم ✅</span>
                       )}
                     </td>
                     <td className="p-2 whitespace-nowrap">{r.type ? TYPE_LABEL[r.type] : '—'}</td>
@@ -226,7 +226,7 @@ export function ExcelExamImportModal({
                   key={id}
                   type="button"
                   onClick={() => setTarget(id)}
-                  className={`${addonGhostBtn} ${target === id ? '!bg-[#10B981] !text-white' : ''}`}
+                  className={`${addonGhostBtn} ${target === id ? '!bg-[var(--accent)] !text-white' : ''}`}
                 >
                   {label}
                 </button>

@@ -2,7 +2,8 @@ import type { FirebaseApp } from 'firebase/app';
 import { initializeAppCheck, ReCaptchaEnterpriseProvider } from 'firebase/app-check';
 import { initializeApp } from 'firebase/app';
 import { connectAuthEmulator, getAuth } from 'firebase/auth';
-import { getStorage } from 'firebase/storage';
+import { connectStorageEmulator, getStorage } from 'firebase/storage';
+import { connectFunctionsEmulator, getFunctions } from 'firebase/functions';
 import {
   connectFirestoreEmulator,
   initializeFirestore,
@@ -34,10 +35,16 @@ export const PORTAL: PortalKind = 'teacher';
 
 export const app = initializeApp(firebaseConfig, '[DEFAULT]');
 
+const APP_CHECK_ENABLED = false;
+
 // App Check: proves requests come from our published sites. The reCAPTCHA key is public and
 // only works on these hosts, so local development and the emulators skip it.
 /** Every Firebase app that talks to the backend needs this, including short-lived secondary ones. */
 export function attachAppCheck(target: FirebaseApp): void {
+  // TEMPORARILY DISABLED until the final production build. Set to true to re-enable.
+  if (!APP_CHECK_ENABLED) return;
+  // Local emulator mode: no App Check at all.
+  if (import.meta.env.VITE_USE_EMULATORS === 'true') return;
   if (typeof window !== 'undefined' && /^nexora-edu-(app|admin)\.(web\.app|firebaseapp\.com)$/.test(window.location.hostname)) {
     initializeAppCheck(target, {
       provider: new ReCaptchaEnterpriseProvider('6LdzmUkuAAAAAExLPwN_ENocA_NVXMdVtPoNRrtF'),
@@ -59,6 +66,7 @@ export function attachAppCheck(target: FirebaseApp): void {
 attachAppCheck(app);
 export const auth = getAuth(app);
 export const storage = getStorage(app);
+export const functions = getFunctions(app, 'europe-west2');
 
 export const db = initializeFirestore(
   app,
@@ -73,4 +81,6 @@ export const db = initializeFirestore(
 if (import.meta.env.VITE_USE_EMULATORS === 'true') {
   connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
   connectFirestoreEmulator(db, '127.0.0.1', Number(import.meta.env.VITE_FIRESTORE_EMULATOR_PORT || 8086));
+  connectStorageEmulator(storage, '127.0.0.1', 9199);
+  connectFunctionsEmulator(functions, '127.0.0.1', 5001);
 }

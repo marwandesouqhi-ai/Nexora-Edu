@@ -27,14 +27,14 @@ export default function CollectionPie({
         </Pie>
         <Tooltip
           contentStyle={{
-            backgroundColor: isDark ? '#131D27' : '#FFFFFF',
-            borderColor: isDark ? '#243447' : '#E2E8F0',
-            borderRadius: '12px',
-            color: isDark ? '#F8FAFC' : '#0F172A',
+            backgroundColor: isDark ? 'rgba(28, 25, 25, 0.92)' : 'rgba(255, 255, 255, 0.92)',
+            borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(24, 24, 27, 0.08)',
+            borderRadius: '14px',
+            color: isDark ? '#F4F4F5' : '#18181B',
             fontSize: '12px',
           }}
-          labelStyle={{ color: isDark ? '#F8FAFC' : '#0F172A', fontWeight: 700 }}
-          itemStyle={{ color: isDark ? '#E2E8F0' : '#334155' }}
+          labelStyle={{ color: isDark ? '#F4F4F5' : '#18181B', fontWeight: 700 }}
+          itemStyle={{ color: isDark ? '#A1A1AA' : '#5C5C62' }}
         />
       </PieChart>
     </ResponsiveContainer>

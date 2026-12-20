@@ -34,7 +34,7 @@ import {
   Users,
   Wallet,
 } from 'lucide-react';
-import { LayoutGrid, Rocket, X as CloseIcon } from 'lucide-react';
+import { ChevronDown, LayoutGrid, Monitor, PanelRightClose, PanelRightOpen, Rocket, Settings, X as CloseIcon } from 'lucide-react';
 import { db } from '../lib/firebase';
 import {
   createAssistantAccount,
@@ -104,6 +104,9 @@ import { ParentDailyDigestModal } from './addons/ParentDailyDigestModal';
 const QuestionBankSection = lazy(() =>
   import('./addons/QuestionBankSection').then((m) => ({ default: m.QuestionBankSection }))
 );
+const MarketplaceTeacherSection = lazy(() =>
+  import('./MarketplaceTeacherSection').then((m) => ({ default: m.MarketplaceTeacherSection }))
+);
 import type { ImportRow } from '../lib/studentImport';
 import { portalLink, publishPortalCard } from '../lib/portalApi';
 import { absenceMessage, examMessage, welcomeMessage, paymentReceiptMessage, paymentReminderMessage } from '../lib/whatsappTemplates';
@@ -111,9 +114,11 @@ import { MyPlanSection } from './MyPlan';
 import { FeatureLockBadge, PlanUsageCard, TierLockPill, UpgradeModal, type UpgradeReason } from './PlanUsage';
 import { InstallAndNotifyBanner } from './InstallAndNotifyBanner';
 import { NotificationsInbox } from './NotificationsInbox';
+import { AmbientBg, ThemeSwitch } from './ThemeSwitch';
 import { AdBannerSlot } from './ads/AdBannerSlot';
 import { FEATURE_REGISTRY, isFeatureEnabled, type FeatureKey } from '../lib/featureFlags';
 import { isAtLimit, usePlanUsage } from '../hooks/usePlanUsage';
+import type { ThemeMode } from '../hooks/useDarkMode';
 import { userMessage } from '../lib/userMessage';
 
 type PortalTab =
@@ -123,19 +128,12 @@ type PortalTab =
   | 'subscriptions'
   | 'assistants'
   | 'announcements'
+  | 'marketplace'
   | 'academics'
   | 'finance'
   | 'myplan'
-  | 'support';
-
-const TOP_TABS: [PortalTab, string][] = [
-  ['dashboard', 'الرئيسية'],
-  ['students', 'المجموعات'],
-  ['attendance', 'الطلاب والتحضير'],
-  ['subscriptions', 'الاشتراكات والمالية'],
-  ['academics', 'الامتحانات والأداء'],
-  ['announcements', 'البث والواتساب'],
-];
+  | 'support'
+  | 'settings';
 
 interface TeacherPortalProps {
   profile: UserProfile;
@@ -148,6 +146,8 @@ interface TeacherPortalProps {
   onExitInspection?: () => void;
   isDark: boolean;
   onToggleDark: () => void;
+  themeMode?: ThemeMode;
+  onChangeThemeMode?: (mode: ThemeMode) => void;
   onLogout: () => void;
 }
 
@@ -163,12 +163,16 @@ export function TeacherPortal({
   onExitInspection,
   isDark,
   onToggleDark,
+  themeMode,
+  onChangeThemeMode,
   onLogout,
 }: TeacherPortalProps) {
   const qc = useQueryClient();
   const [tab, setTab] = useState<PortalTab>('dashboard');
   const [moreOpen, setMoreOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sidebarMoreOpen, setSidebarMoreOpen] = useState(true);
   const [dateKey, setDateKey] = useState(todayDateKey());
   const [monthKey, setMonthKey] = useState(currentMonthKey());
   const [selectedGroup, setSelectedGroup] = useState<string>('الكل');
@@ -209,6 +213,7 @@ export function TeacherPortal({
     sub: Subscription | null;
   } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [upgradeReason, setUpgradeReason] = useState<UpgradeReason | null>(null);
   const [installGuideOpen, setInstallGuideOpen] = useState(false);
   const [showWelcome, setShowWelcome] = useState<boolean>(() => {
@@ -339,7 +344,6 @@ export function TeacherPortal({
   };
 
   const [showImport, setShowImport] = useState(false);
-  const [topMoreOpen, setTopMoreOpen] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -347,7 +351,6 @@ export function TeacherPortal({
         e.preventDefault();
         searchRef.current?.focus();
       }
-      if (e.key === 'Escape') setTopMoreOpen(false);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -767,6 +770,7 @@ export function TeacherPortal({
       lockedLimitKind: assistantsLocked ? 'assistants' : undefined,
     },
     { id: 'announcements', label: 'رسائل المجموعات', icon: <Megaphone className="w-4 h-4" />, visible: canSendGroupMessages },
+    { id: 'marketplace', label: 'دليل المنصة والطلبات', icon: <LayoutGrid className="w-4 h-4" />, visible: !isAssistant || canManageStudents },
     {
       id: 'academics',
       label: 'الامتحانات والجدول',
@@ -789,6 +793,7 @@ export function TeacherPortal({
     },
     { id: 'myplan', label: 'اشتراكي والترقية', icon: <Rocket className="w-4 h-4" />, visible: !isAssistant && !isOwnerInspecting },
     { id: 'support', label: 'الدعم الفني', icon: <LifeBuoy className="w-4 h-4" />, visible: !isOwnerInspecting },
+    { id: 'settings', label: 'الإعدادات', icon: <Settings className="w-4 h-4" />, visible: true },
   ];
 
 
@@ -808,111 +813,153 @@ export function TeacherPortal({
 
 
   /** Shared sidebar content. `expanded` = labels visible; `isDrawer` = mobile overlay (no pin button, 44px targets). */
-  const renderSidebarBody = (expanded: boolean, isDrawer: boolean) => (
-    <>
-      <div>
-        <div className={`flex items-center gap-3 mb-5 ${expanded ? 'px-1 py-2' : 'justify-center py-2'}`}>
-          <img src={centerLogo} alt={centerTitle} className="w-10 h-10 rounded-xl shadow-sm shrink-0 object-contain" />
-          {expanded ? (
-            <div className="min-w-0 flex-1">
-              <div className="font-black text-lg text-[#10B981] leading-tight truncate">{centerTitle}</div>
-              <div className="text-[11px] text-slate-600 dark:text-slate-400 truncate">
-                {isAssistant ? 'بوابة مساعد المعلم' : 'منصة المعلم والمساعدين'}
-              </div>
-            </div>
+  const renderSidebarBody = (expanded: boolean, isDrawer: boolean) => {
+    const primaryNavIds: PortalTab[] = ['dashboard', 'students', 'attendance', 'subscriptions', 'academics'];
+    const visibleItems = navItems.filter((n) => n.visible);
+    const primaryItems = visibleItems.filter((n) => primaryNavIds.includes(n.id));
+    const moreItems = visibleItems.filter((n) => !primaryNavIds.includes(n.id));
+    const hasActiveInMore = moreItems.some((n) => n.id === tab);
+
+    const renderNavButton = (item: (typeof navItems)[number]) => {
+      const active = tab === item.id;
+      return (
+        <button
+          key={item.id}
+          type="button"
+          onClick={() => selectNavItem(item)}
+          title={!expanded ? item.label : undefined}
+          aria-label={item.label}
+          aria-current={active ? 'page' : undefined}
+          className={`w-full min-h-10 flex items-center gap-3 rounded-full text-sm font-bold transition cursor-pointer ${
+            expanded ? 'justify-between px-3.5 py-2' : 'justify-center px-0 py-2'
+          } ${
+            active
+              ? 'accent-btn'
+              : 'text-[var(--text-muted)] hover:text-[var(--text-main)] hover:bg-[var(--glass-bg-soft)]'
+          }`}
+        >
+          <span className="flex items-center gap-3 min-w-0">
+            <span className="relative shrink-0">
+              {item.icon}
+              {!expanded && item.lockedTier ? (
+                <span className="absolute -top-1 -end-1 w-2 h-2 rounded-full bg-amber-500 ring-2 ring-[var(--bg-base)]" />
+              ) : null}
+            </span>
+            {expanded ? <span className="truncate">{item.label}</span> : null}
+          </span>
+          {expanded && item.lockedTier ? (
+            <span className="flex items-center gap-1 shrink-0">
+              <span className="text-[10px] font-black text-amber-500 dark:text-amber-400">{item.lockedTier}</span>
+              <Lock className="w-3.5 h-3.5 text-amber-500" />
+            </span>
           ) : null}
-          {isDrawer ? (
+        </button>
+      );
+    };
+
+    return (
+      <>
+        <div>
+          <div className={`flex items-center gap-2.5 mb-4 ${expanded ? 'px-1 py-1.5' : 'flex-col justify-center py-1.5 gap-2'}`}>
             <button
               type="button"
-              onClick={() => setDrawerOpen(false)}
-              aria-label="إغلاق القائمة"
-              className="min-w-11 min-h-11 flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-[#1B2836] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 cursor-pointer"
+              onClick={() => {
+                setTab('dashboard');
+                setDrawerOpen(false);
+              }}
+              className={`flex items-center gap-2.5 min-w-0 cursor-pointer ${expanded ? 'flex-1' : 'justify-center'}`}
             >
-              <CloseIcon className="w-5 h-5" />
+              <img
+                src={centerLogo}
+                alt={centerTitle}
+                className="w-10 h-10 rounded-xl object-cover shrink-0 ring-1 ring-white/15 shadow-sm"
+              />
+              {expanded ? (
+                <div className="min-w-0 flex-1 text-start">
+                  <div className="font-black text-base text-[var(--text-main)] leading-tight truncate">{centerTitle}</div>
+                  <div className="text-[11px] text-[var(--text-muted)] truncate">
+                    {isAssistant ? 'بوابة مساعد المعلم' : 'منصة المعلم والمساعدين'}
+                  </div>
+                </div>
+              ) : null}
             </button>
-          ) : null}
+            {isDrawer ? (
+              <button
+                type="button"
+                onClick={() => setDrawerOpen(false)}
+                aria-label="إغلاق القائمة"
+                className="min-w-10 min-h-10 flex items-center justify-center rounded-full text-[var(--text-muted)] hover:bg-[var(--glass-bg-soft)] cursor-pointer shrink-0"
+              >
+                <CloseIcon className="w-5 h-5" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setSidebarCollapsed((c) => !c)}
+                title={expanded ? 'طي القائمة الجانبية' : 'توسيع القائمة الجانبية'}
+                aria-label={expanded ? 'طي القائمة الجانبية' : 'توسيع القائمة الجانبية'}
+                className="w-8 h-8 flex items-center justify-center rounded-full glass-pill-btn text-[var(--text-muted)] hover:text-[var(--text-main)] cursor-pointer shrink-0"
+              >
+                {expanded ? <PanelRightClose className="w-4 h-4" /> : <PanelRightOpen className="w-4 h-4" />}
+              </button>
+            )}
+          </div>
+
+          <nav aria-label="التنقل الرئيسي" className="space-y-1">
+            {primaryItems.map(renderNavButton)}
+
+            {moreItems.length > 0 ? (
+              <div className="pt-2 mt-2 border-t border-[var(--glass-border)] space-y-1">
+                {expanded ? (
+                  <button
+                    type="button"
+                    onClick={() => setSidebarMoreOpen((o) => !o)}
+                    aria-expanded={sidebarMoreOpen}
+                    className={`w-full min-h-9 px-3.5 py-1.5 rounded-full flex items-center justify-between text-xs font-bold transition cursor-pointer ${
+                      hasActiveInMore && !sidebarMoreOpen
+                        ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                        : 'text-[var(--text-subtle)] hover:text-[var(--text-main)] hover:bg-[var(--glass-bg-soft)]'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2">
+                      <LayoutGrid className="w-3.5 h-3.5" />
+                      <span>المزيد</span>
+                    </span>
+                    <ChevronDown
+                      className={`w-3.5 h-3.5 transition-transform ${sidebarMoreOpen ? 'rotate-180' : ''}`}
+                    />
+                  </button>
+                ) : null}
+                {(!expanded || sidebarMoreOpen) ? moreItems.map(renderNavButton) : null}
+              </div>
+            ) : null}
+          </nav>
         </div>
 
-        <nav className="space-y-1">
-          {navItems
-            .filter((n) => n.visible)
-            .map((item) => {
-              const active = tab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => selectNavItem(item)}
-                  title={!expanded ? item.label : undefined}
-                  aria-label={item.label}
-                  aria-current={active ? 'page' : undefined}
-                  className={`w-full min-h-11 flex items-center gap-3 rounded-xl text-sm font-bold transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 ${
-                    expanded ? 'justify-between px-3.5 py-2.5' : 'justify-center px-0 py-2.5'
-                  } ${
-                    active
-                      ? 'bg-[#ECFDF5] text-[#047857] dark:bg-[#10B981]/15 dark:text-[#34D399]'
-                      : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#1B2836]'
-                  }`}
-                >
-                  <span className="flex items-center gap-3 min-w-0">
-                    <span className="relative shrink-0">
-                      {item.icon}
-                      {!expanded && item.lockedTier ? (
-                        <span className="absolute -top-1 -end-1 w-2 h-2 rounded-full bg-amber-500 ring-2 ring-white dark:ring-[#131D27]" />
-                      ) : null}
-                    </span>
-                    {expanded ? <span className="truncate">{item.label}</span> : null}
-                  </span>
-                  {expanded && item.lockedTier ? (
-                    <span className="flex items-center gap-1 shrink-0">
-                      <span className="text-[10px] font-black text-amber-600 dark:text-amber-400">{item.lockedTier}</span>
-                      <Lock className="w-3.5 h-3.5 text-amber-500" />
-                    </span>
-                  ) : null}
-                </button>
-              );
-            })}
-        </nav>
-      </div>
-
-      <div className="space-y-2 pt-4 mt-4 border-t border-slate-200 dark:border-[#243447]">
-        {expanded ? <PlanUsageCard usage={planUsage.usage} showAssistants={canManageAssistants} /> : null}
-        <button
-          type="button"
-          onClick={() => {
-            setInstallGuideOpen(true);
-            setDrawerOpen(false);
-          }}
-          title={!expanded ? 'تثبيت التطبيق والإشعارات' : undefined}
-          aria-label="تثبيت التطبيق والإشعارات"
-          className={`w-full min-h-11 flex items-center gap-2 rounded-xl text-xs font-bold text-[#0E7490] dark:text-[#22D3EE] bg-[#06B6D4]/10 hover:bg-[#06B6D4]/20 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 ${
-            expanded ? 'px-3.5 py-2' : 'justify-center'
-          }`}
-        >
-          <QrCode className="w-4 h-4 shrink-0" />
-          {expanded ? <span>تثبيت التطبيق والإشعارات</span> : null}
-        </button>
-        {expanded ? (
-          <div className="px-3 py-2 rounded-xl bg-slate-50 dark:bg-[#1B2836] text-[11px] flex items-center gap-2 text-emerald-700 dark:text-[#34D399] font-bold">
-            <Lock className="w-3.5 h-3.5 shrink-0" />
-            <span>تشفير معزول AES-256-GCM</span>
-          </div>
-        ) : null}
-        <button
-          type="button"
-          onClick={onLogout}
-          title={!expanded ? 'تسجيل الخروج' : undefined}
-          aria-label="تسجيل الخروج"
-          className={`w-full min-h-11 flex items-center gap-2 rounded-xl text-xs font-bold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-[#3D161E] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 ${
-            expanded ? 'px-3.5 py-2' : 'justify-center'
-          }`}
-        >
-          <LogOut className="w-4 h-4 shrink-0" />
-          {expanded ? <span>تسجيل الخروج</span> : null}
-        </button>
-      </div>
-    </>
-  );
+        <div className="space-y-2 pt-3 mt-4 border-t border-[var(--glass-border)]">
+          {expanded ? <PlanUsageCard usage={planUsage.usage} showAssistants={canManageAssistants} /> : null}
+          {expanded ? (
+            <div className="px-3 py-2 rounded-full bg-[var(--glass-bg-soft)] border border-[var(--glass-border)] text-[11px] flex items-center justify-center gap-2 text-[var(--mint)] font-bold">
+              <Lock className="w-3.5 h-3.5 shrink-0" />
+              <span>تشفير معزول AES-256-GCM</span>
+            </div>
+          ) : null}
+          <button
+            type="button"
+            onClick={onLogout}
+            title={!expanded ? 'تسجيل الخروج' : undefined}
+            aria-label="تسجيل الخروج"
+            className={`w-full min-h-10 flex items-center gap-2 rounded-full text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 cursor-pointer transition ${
+              expanded ? 'px-3.5 py-2 justify-center' : 'justify-center'
+            }`}
+          >
+            <LogOut className="w-4 h-4 shrink-0" />
+            {expanded ? <span>تسجيل الخروج</span> : null}
+          </button>
+        </div>
+      </>
+    );
+  };
 
 
   const quickActions = (
@@ -920,7 +967,7 @@ export function TeacherPortal({
       {canManageStudents ? (
         <button
           onClick={() => void openAddStudent()}
-          className="min-h-10 px-3 py-2 rounded-xl bg-[#10B981] hover:bg-[#059669] text-white text-xs font-bold flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 cursor-pointer"
+          className="min-h-10 px-3 py-2 rounded-xl accent-btn text-xs font-bold flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50 cursor-pointer"
         >
           <Plus className="w-4 h-4" />
           <span className="hidden sm:inline">إضافة طالب</span>
@@ -933,7 +980,7 @@ export function TeacherPortal({
               setShowQrModal(true);
             }
           }}
-          className="min-h-10 px-3 py-2 rounded-xl bg-[#ECFDF5] dark:bg-[#10B981]/15 text-[#10B981] dark:text-[#34D399] text-xs font-bold flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 cursor-pointer"
+          className="min-h-10 px-3 py-2 rounded-xl bg-[var(--accent-soft)] dark:bg-[var(--accent)]/15 text-[var(--accent)] text-xs font-bold flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50 cursor-pointer"
         >
           {hasFeature('qrAttendance') ? (
             <>
@@ -955,8 +1002,8 @@ export function TeacherPortal({
   // Lifts by itself on reactivation through the workspace listener in usePlanUsage.
   if (!isOwnerInspecting && planUsage.usage?.subscriptionStatus === 'suspended') {
     return (
-      <div className="min-h-dvh flex items-center justify-center p-6 bg-[#F4F7F9] dark:bg-[#0D1318] text-slate-900 dark:text-[#F8FAFC]">
-        <div role="alert" className="max-w-md w-full p-7 rounded-3xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] text-center space-y-4">
+      <div className="min-h-dvh flex items-center justify-center p-6 bg-[var(--bg-base)] text-[var(--text-main)]">
+        <div role="alert" className="max-w-md w-full p-7 rounded-3xl glass-card text-center space-y-4">
           <h2 className="font-black text-lg">هذه المساحة موقوفة مؤقتاً</h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
             {isAssistant
@@ -972,35 +1019,26 @@ export function TeacherPortal({
   }
 
   return (
-    <div className="h-dvh overflow-hidden flex bg-[#F4F7F9] dark:bg-[#0D1318] text-slate-900 dark:text-[#F8FAFC]">
-      {/* Mobile / tablet drawer backdrop */}
-      {drawerOpen ? (
-        <div
-          className="no-print fixed inset-0 z-40 bg-black/50 backdrop-blur-xs lg:hidden"
-          onClick={() => setDrawerOpen(false)}
-          aria-hidden="true"
-        />
-      ) : null}
-
-      {/* Mobile / tablet RTL overlay drawer */}
+    <div className="h-dvh overflow-hidden flex bg-[var(--bg-base)] text-[var(--text-main)] relative">
+      <AmbientBg />
+      {/* Desktop Floating Glass Sidebar (laptops/desktops only) */}
       <aside
-        aria-label="القائمة الرئيسية"
-        aria-hidden={!drawerOpen}
-        className={`no-print lg:hidden fixed inset-y-0 start-0 z-50 w-72 max-w-[85vw] bg-white dark:bg-[#131D27] border-e border-slate-200 dark:border-[#243447] shadow-2xl flex flex-col justify-between p-4 overflow-y-auto transition-[transform,visibility] duration-300 ${
-          drawerOpen ? 'translate-x-0 visible' : 'translate-x-full invisible'
+        aria-label="القائمة الجانبية"
+        className={`no-print hidden lg:flex relative z-20 shrink-0 flex-col justify-between m-3 me-0 rounded-[28px] glass-strong p-3.5 overflow-y-auto overflow-x-hidden transition-[width] duration-200 ${
+          sidebarCollapsed ? 'w-[78px]' : 'w-[264px]'
         }`}
       >
-        {renderSidebarBody(true, true)}
+        {renderSidebarBody(!sidebarCollapsed, false)}
       </aside>
 
       {/* Main Column */}
-      <div className="flex-1 flex flex-col min-w-0 overflow-y-auto overflow-x-hidden">
+      <div className="relative z-10 flex-1 flex flex-col min-w-0 overflow-y-auto overflow-x-hidden">
         {isOwnerInspecting && onExitInspection ? (
-          <div className="no-print bg-amber-100 dark:bg-[#3B2B0C] text-amber-900 dark:text-amber-200 px-5 py-2.5 flex items-center justify-between text-xs font-bold border-b border-amber-300 dark:border-amber-800">
+          <div className="no-print bg-[var(--accent-soft)] text-[var(--accent)] border-b border-[var(--accent-border)] px-5 py-2.5 flex items-center justify-between text-xs font-bold backdrop-blur-md">
             <span>وضع الدعم الفني للمالك — تشاهد الآن مساحة: {withTitle(workspaceTeacherName)}</span>
             <button
               onClick={onExitInspection}
-              className="px-3 py-1 rounded-lg bg-amber-900 text-white flex items-center gap-1"
+              className="px-3.5 py-1.5 rounded-full accent-btn flex items-center gap-1 cursor-pointer"
             >
               <ArrowRight className="w-3.5 h-3.5" />
               <span>العودة للوحة المالك</span>
@@ -1008,45 +1046,26 @@ export function TeacherPortal({
           </div>
         ) : null}
 
-        {/* Top Navbar */}
-        <header className="no-print shrink-0 sticky top-0 z-30 bg-white dark:bg-[#131D27] border-b border-slate-200 dark:border-[#243447] px-3 sm:px-5">
-          <div className="min-h-16 py-2 flex flex-wrap md:flex-nowrap items-center justify-between gap-2">
+        {/* Mobile/Tablet Floating Glass Top Navbar + Desktop Utility Strip (scrolls naturally, no sticky overlap) */}
+        <header className="no-print shrink-0 pt-3 sm:pt-4 px-3 sm:px-5">
+          {/* Desktop: frameless compact utility corner (no header bar!) */}
+          <div className="hidden lg:flex max-w-7xl mx-auto items-center justify-end gap-2">
             <button
               type="button"
-              onClick={() => setDrawerOpen(true)}
-              aria-label="فتح القائمة"
-              className="lg:hidden min-w-11 min-h-11 flex items-center justify-center rounded-xl border border-slate-200 dark:border-[#243447] cursor-pointer"
+              onClick={() => {
+                setSearchOpen((v) => !v);
+                window.setTimeout(() => searchRef.current?.focus(), 40);
+              }}
+              aria-label="بحث سريع"
+              title="بحث سريع (Ctrl+K)"
+              className="glass-pill-btn h-10 px-3.5 rounded-full flex items-center gap-2 text-xs text-[var(--text-muted)] cursor-pointer transition"
             >
-              <MenuIcon className="w-5 h-5" />
+              <Search className="w-4 h-4 text-[var(--accent)]" />
+              <span className="font-medium">بحث</span>
+              <kbd className="text-[10px] px-1.5 py-0.5 rounded-full bg-[var(--glass-bg)] border border-[var(--glass-border)] tabular-nums">
+                Ctrl+K
+              </kbd>
             </button>
-            <div className="flex items-center gap-2 shrink-0">
-              <img src={centerLogo} alt={centerTitle} className="w-9 h-9 rounded-xl object-contain" />
-              <div className="hidden xl:block leading-tight">
-                <div className="font-black text-lg text-[#10B981] max-w-[14rem] truncate">{centerTitle}</div>
-                <div className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-                  لوحة الإحصائيات المتقدمة
-                  <span className="px-1.5 rounded bg-[#10B981]/10 text-[#047857] dark:text-[#34D399] font-black">v3.2</span>
-                </div>
-              </div>
-            </div>
-          <div className="relative order-last basis-full md:order-none md:basis-auto flex-1 md:max-w-md">
-            <Search className="w-4 h-4 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-                ref={searchRef}
-              type="text"
-              value={searchText}
-              onChange={(e) => {
-                  setSearchText(e.target.value);
-                  if (e.target.value && tab === 'dashboard') setTab('students');
-                }}
-              placeholder="البحث عن طالب أو مجموعة أو كود... (Ctrl+K)"
-              aria-label="ابحث عن طالب أو مجموعة أو كود"
-              className="w-full ps-9 pe-3 py-2 rounded-xl border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#1B2836] text-base sm:text-xs outline-none focus:border-[#10B981] focus-visible:ring-2 focus-visible:ring-[#10B981]/50"
-            />
-          </div>
-
-            <div className="flex items-center gap-1.5 sm:gap-2 ms-auto md:ms-0">
-              <div className="flex items-center gap-1.5 lg:hidden">{quickActions}</div>
             {!isOwnerInspecting ? (
               <NotificationsInbox
                 uid={profile.userId}
@@ -1054,131 +1073,97 @@ export function TeacherPortal({
                 ownerUid={workspaceTeacherId}
                 planId={planUsage.usage?.planId || 'starter'}
                 onNotifyToast={showToast}
+                onOpenInstallGuide={() => setInstallGuideOpen(true)}
               />
             ) : null}
-            <button
-              type="button"
-              onClick={() => qc.invalidateQueries({ queryKey: ['ws-students-p1'] })}
-              className="min-w-10 min-h-10 flex items-center justify-center rounded-xl border border-slate-200 dark:border-[#243447] text-slate-500 hover:text-[#10B981] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 cursor-pointer"
-              title="تحديث البيانات"
-              aria-label="تحديث البيانات"
-            >
-              <RefreshCw className={`w-4 h-4 ${loadingStudents || loadingSubs ? 'animate-spin' : ''}`} />
-            </button>
-            <button
-              type="button"
-              onClick={onToggleDark}
-              className="min-w-10 min-h-10 flex items-center justify-center rounded-xl border border-slate-200 dark:border-[#243447] text-slate-600 dark:text-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 cursor-pointer"
-              title="تبديل الوضع الليلي"
-              aria-label="تبديل الوضع الليلي"
-            >
-              {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-            </button>
-              <div className="hidden lg:flex items-center gap-2 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-[#243447]">
-                <span className="w-2 h-2 rounded-full bg-[#10B981]" />
-                <div className="flex flex-col leading-tight">
-                  <span className="text-xs font-black whitespace-nowrap">{withTitle(workspaceTeacherName)}</span>
-                  <span className="text-[10px] text-slate-500 dark:text-slate-400">{workspaceSubject || 'منصة NexoraEDU'}</span>
-                </div>
-              </div>
+          </div>
+
+          {/* Mobile / Tablet: clean top navbar (no sidebar drawer) */}
+          <div className="lg:hidden glass-strong rounded-full px-3 sm:px-4 min-h-14 py-1.5 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 shrink-0 min-w-0">
+              <button
+                type="button"
+                onClick={() => setTab('dashboard')}
+                className="flex items-center gap-2.5 cursor-pointer min-w-0"
+              >
+                <img
+                  src={centerLogo}
+                  alt={centerTitle}
+                  className="w-9 h-9 rounded-xl object-cover shrink-0 ring-1 ring-white/15 shadow-sm"
+                />
+                <span className="font-bold text-sm sm:text-base text-[var(--text-main)] truncate max-w-[9rem] sm:max-w-[12rem]">
+                  {centerTitle}
+                </span>
+              </button>
+            </div>
+
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchOpen((v) => !v);
+                  window.setTimeout(() => searchRef.current?.focus(), 40);
+                }}
+                aria-label="بحث سريع"
+                title="بحث سريع (Ctrl+K)"
+                className="glass-pill-btn h-10 px-2.5 rounded-full flex items-center gap-2 text-xs text-[var(--text-muted)] cursor-pointer transition"
+              >
+                <Search className="w-4 h-4 text-[var(--accent)]" />
+                <span className="hidden sm:inline font-medium">بحث</span>
+              </button>
+              {!isOwnerInspecting ? (
+                <NotificationsInbox
+                  uid={profile.userId}
+                  role={isAssistant ? 'ASSISTANT' : 'TEACHER'}
+                  ownerUid={workspaceTeacherId}
+                  planId={planUsage.usage?.planId || 'starter'}
+                  onNotifyToast={showToast}
+                  onOpenInstallGuide={() => setInstallGuideOpen(true)}
+                />
+              ) : null}
             </div>
           </div>
 
-          <div className="hidden lg:flex items-center justify-between gap-3 border-t border-slate-100 dark:border-[#243447] py-2">
-            <nav aria-label="التنقل الرئيسي" className="flex flex-wrap items-center gap-1">
-              {TOP_TABS.map(([id, label]) => {
-                const item = navItems.find((n) => n.id === id);
-                if (!item?.visible) return null;
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => selectNavItem(item)}
-                    aria-current={tab === id ? 'page' : undefined}
-                    className={`min-h-10 px-2.5 xl:px-3.5 rounded-xl border text-xs xl:text-sm font-bold flex items-center gap-1.5 cursor-pointer ${
-                      tab === id
-                        ? 'bg-[#ECFDF5] border-[#10B981]/30 text-[#047857] dark:bg-[#10B981]/15 dark:text-[#34D399]'
-                        : 'border-transparent text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#1B2836]'
-                    }`}
-                  >
-                    <span className="hidden xl:inline-flex">{item.icon}</span>
-                    <span>{label}</span>
-                    {item.lockedTier ? <Lock className="w-3 h-3 text-amber-500" /> : null}
-                  </button>
-                );
-              })}
-              <div className="relative">
-                <button
-                  type="button"
-                  aria-expanded={topMoreOpen}
-                  onClick={() => setTopMoreOpen((o) => !o)}
-                  className={`min-h-10 px-3 rounded-xl text-xs xl:text-sm font-bold flex items-center gap-1.5 cursor-pointer ${
-                    TOP_TABS.some(([id]) => id === tab)
-                      ? 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#1B2836]'
-                      : 'bg-[#ECFDF5] text-[#047857] dark:bg-[#10B981]/15 dark:text-[#34D399]'
-                  }`}
-                >
-                  <LayoutGrid className="w-4 h-4" />
-                  المزيد
-                </button>
-                {topMoreOpen ? (
-                  <>
-                    <div className="fixed inset-0 z-30" onClick={() => setTopMoreOpen(false)} aria-hidden="true" />
-                    <div className="absolute end-0 top-full mt-2 z-40 w-64 max-h-[70vh] overflow-y-auto p-2 rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] shadow-xl space-y-1">
-                      {navItems
-                        .filter((n) => n.visible && !TOP_TABS.some(([id]) => id === n.id))
-                        .map((item) => (
-                          <button
-                            key={item.id}
-                            type="button"
-                            onClick={() => {
-                              setTopMoreOpen(false);
-                              selectNavItem(item);
-                            }}
-                            className="w-full min-h-11 px-3 rounded-xl text-sm font-bold flex items-center gap-2 hover:bg-slate-100 dark:hover:bg-[#1B2836] cursor-pointer"
-                          >
-                            {item.icon}
-                            <span>{item.label}</span>
-                            {item.lockedTier ? <Lock className="w-3.5 h-3.5 text-amber-500 ms-auto" /> : null}
-                          </button>
-                        ))}
-                      <PlanUsageCard usage={planUsage.usage} showAssistants={canManageAssistants} />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setTopMoreOpen(false);
-                          setInstallGuideOpen(true);
-                        }}
-                        className="w-full min-h-11 px-3 rounded-xl text-xs font-bold text-[#0E7490] dark:text-[#22D3EE] bg-[#06B6D4]/10 cursor-pointer"
-                      >
-                        تثبيت التطبيق والإشعارات
-                      </button>
-                      <button
-                        type="button"
-                        onClick={onLogout}
-                        className="w-full min-h-11 px-3 rounded-xl text-xs font-bold text-red-600 dark:text-red-400 flex items-center gap-2 hover:bg-red-50 dark:hover:bg-[#3D161E] cursor-pointer"
-                      >
-                        <LogOut className="w-4 h-4" />
-                        تسجيل الخروج
-                      </button>
-                    </div>
-                  </>
-                ) : null}
-              </div>
-            </nav>
-            <div className="flex items-center gap-2 shrink-0">{quickActions}</div>
-          </div>
+          {searchOpen ? (
+            <div className="max-w-xl mx-auto mt-2 glass-strong rounded-full px-4 py-1.5 flex items-center gap-2">
+              <Search className="w-4 h-4 text-[var(--accent)] shrink-0" />
+              <input
+                ref={searchRef}
+                type="text"
+                value={searchText}
+                onChange={(e) => {
+                  setSearchText(e.target.value);
+                  if (e.target.value && tab === 'dashboard') setTab('students');
+                }}
+                placeholder="البحث عن طالب أو مجموعة أو كود..."
+                aria-label="ابحث عن طالب أو مجموعة أو كود"
+                className="w-full bg-transparent text-base sm:text-sm text-[var(--text-main)] placeholder:text-[var(--text-subtle)] outline-none py-1.5"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchText('');
+                  setSearchOpen(false);
+                }}
+                aria-label="إغلاق البحث"
+                className="w-8 h-8 rounded-full flex items-center justify-center text-[var(--text-muted)] hover:bg-[var(--glass-bg-soft)] cursor-pointer"
+              >
+                <CloseIcon className="w-4 h-4" />
+              </button>
+            </div>
+          ) : null}
         </header>
 
         {/* Toast */}
         {toast ? (
-          <div role="status" className="fixed bottom-24 md:bottom-5 end-5 z-50 px-4 py-3 rounded-2xl bg-[#0F172A] text-white text-xs font-bold shadow-xl border border-[#10B981]">
+          <div role="status" className="fixed bottom-24 md:bottom-5 end-5 z-50 px-4 py-3 rounded-full glass-strong text-[var(--text-main)] text-xs font-bold border border-[var(--accent-border)]">
             {toast}
           </div>
         ) : null}
 
-        <main className="p-5 pb-28 md:pb-5 space-y-6">
+        <main className="max-w-7xl w-full mx-auto px-3 sm:px-5 pt-4 sm:pt-5 pb-28 lg:pb-8 space-y-5">
           <InstallAndNotifyBanner
+            hideInlineBanners
             showTeacherShareButton
             externalGuideOpen={installGuideOpen}
             onCloseExternalGuide={() => setInstallGuideOpen(false)}
@@ -1210,7 +1195,7 @@ export function TeacherPortal({
             </div>
           ) : null}
           {showWelcome && !planUsage.usage?.trialExpired ? (
-            <div className="p-4 rounded-2xl bg-gradient-to-l from-[#10B981]/15 to-[#06B6D4]/10 border border-[#10B981]/30 flex flex-wrap items-center justify-between gap-3">
+            <div className="p-4 rounded-2xl bg-gradient-to-l from-[var(--accent-from)]/15 to-[var(--accent-to)]/10 border border-[var(--accent-border)]/30 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <div className="font-black text-sm text-slate-900 dark:text-white">
                   مرحباً بك في NexoraEDU، {withTitle(workspaceTeacherName)}!
@@ -1230,7 +1215,7 @@ export function TeacherPortal({
                     /* ignore */
                   }
                 }}
-                className="px-3 py-1.5 rounded-xl bg-[#10B981] text-white text-xs font-bold"
+                className="px-3 py-1.5 rounded-xl accent-btn text-xs font-bold"
               >
                 بدء الاستخدام
               </button>
@@ -1238,76 +1223,66 @@ export function TeacherPortal({
           ) : null}
           {/* TAB: DASHBOARD */}
           {tab === 'dashboard' ? (
-            <div className="space-y-6">
-              <div className="md:hidden space-y-2">
-                <PlanUsageCard usage={planUsage.usage} showAssistants={canManageAssistants} />
-                <button
-                  type="button"
-                  onClick={() => setInstallGuideOpen(true)}
-                  className="w-full flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold text-[#0891B2] dark:text-[#22D3EE] bg-[#06B6D4]/10"
-                >
-                  <QrCode className="w-3.5 h-3.5 shrink-0" />
-                  <span>تثبيت التطبيق والإشعارات</span>
-                </button>
-              </div>
-              {(() => {
-                const activeAddons = Object.values(FEATURE_REGISTRY).filter(
-                  (f) =>
-                    f.category === 'addon' && f.status === 'live' && hasFeature(f.key) && !isOwnerInspecting
-                );
-                if (activeAddons.length === 0) return null;
-                const OPENABLE: FeatureKey[] = ['customBranding', 'parentDailyDigest', 'aiQuestionBank'];
-                return (
-                  <div className="p-4 rounded-2xl bg-white dark:bg-[#131D27] border border-[#06B6D4]/40 space-y-2">
-                    <div className="text-xs font-black text-[#0891B2] dark:text-[#22D3EE]">
-                      إضافات وميزات مخصصة مفعّلة لحسابك
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      {activeAddons.map((addon) =>
-                        OPENABLE.includes(addon.key) ? (
-                          <button
-                            key={addon.key}
-                            type="button"
-                            title={addon.description}
-                            aria-label={`فتح ${addon.title}`}
-                            onClick={() => openAddon(addon.key)}
-                            className="min-h-11 px-3.5 py-1.5 rounded-full bg-[#06B6D4]/10 hover:bg-[#06B6D4]/20 text-[#0891B2] dark:text-[#22D3EE] text-xs font-bold cursor-pointer flex items-center gap-1.5"
-                          >
-                            <span>{addon.title}</span>
-                            <span className="text-[10px] opacity-80">فتح ‹</span>
-                          </button>
-                        ) : (
-                          <span
-                            key={addon.key}
-                            title={addon.description}
-                            className="px-3 py-1.5 rounded-full bg-slate-100 dark:bg-[#1B2836] text-slate-600 dark:text-slate-300 text-xs font-bold"
-                          >
-                            {addon.title} ✓
-                          </span>
-                        )
-                      )}
-                    </div>
-                  </div>
-                );
-              })()}
+            <div className="space-y-5">
               <Suspense fallback={null}>
-              <TeacherDashboard
-                teacherId={workspaceTeacherId}
-                todaySession={attendanceSession}
-                isDark={isDark}
-                canAttendance={canScanQr}
-                canFinance={canManageSubscriptions}
-                showRevenueHistory={!isAssistant}
-                allowExport={() => requireFeature('financialReports', 'التقارير المالية وتصدير البيانات', 'تصدير تقارير الاشتراكات بصيغة Excel', 'Pro')}
-                canExams={isOwnerInspecting || hasFeature('examsModule')}
-                onNavigate={(target, group) => {
-                  // the dashboard speaks about today, so open the tabs on today too
-                  if (target === 'attendance') setDateKey(todayDateKey());
-                  if (target === 'subscriptions') setMonthKey(currentMonthKey());
-                  if (group) setSelectedGroup(group);
-                  setTab(target);
-                }}
-              />
+                <TeacherDashboard
+                  teacherId={workspaceTeacherId}
+                  teacherName={workspaceTeacherName}
+                  todaySession={attendanceSession}
+                  isDark={isDark}
+                  canAttendance={canScanQr}
+                  canFinance={canManageSubscriptions}
+                  canManageStudents={canManageStudents}
+                  onAddStudent={() => void openAddStudent()}
+                  onScanQr={() => {
+                    if (requireFeature('qrAttendance', 'تسجيل الحضور والانصراف بالـ QR', 'مسح كود QR بالكاميرا لتسجيل حضور وانصراف الطلاب تلقائياً متاح في باقة Pro وما فوق.', 'Pro')) {
+                      setShowQrModal(true);
+                    }
+                  }}
+                  showRevenueHistory={!isAssistant}
+                  allowExport={() => requireFeature('financialReports', 'التقارير المالية وتصدير البيانات', 'تصدير تقارير الاشتراكات بصيغة Excel', 'Pro')}
+                  canExams={isOwnerInspecting || hasFeature('examsModule')}
+                  onNavigate={(target, group) => {
+                    if (target === 'attendance') setDateKey(todayDateKey());
+                    if (target === 'subscriptions') setMonthKey(currentMonthKey());
+                    if (group) setSelectedGroup(group);
+                    setTab(target);
+                  }}
+                  addonChips={(() => {
+                    const activeAddons = Object.values(FEATURE_REGISTRY).filter(
+                      (f) => f.category === 'addon' && f.status === 'live' && hasFeature(f.key) && !isOwnerInspecting
+                    );
+                    if (activeAddons.length === 0) return null;
+                    const OPENABLE: FeatureKey[] = ['customBranding', 'parentDailyDigest', 'aiQuestionBank'];
+                    return (
+                      <div className="flex flex-wrap gap-2">
+                        {activeAddons.map((addon) =>
+                          OPENABLE.includes(addon.key) ? (
+                            <button
+                              key={addon.key}
+                              type="button"
+                              title={addon.description}
+                              aria-label={`فتح ${addon.title}`}
+                              onClick={() => openAddon(addon.key)}
+                              className="glass-pill-btn min-h-9 px-3 py-1.5 rounded-full text-[11px] font-bold flex items-center gap-1.5 transition cursor-pointer"
+                            >
+                              <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent)]" />
+                              <span>{addon.title}</span>
+                            </button>
+                          ) : (
+                            <span
+                              key={addon.key}
+                              title={addon.description}
+                              className="px-3 py-1.5 rounded-full bg-[var(--mint-soft)] text-[var(--mint)] text-[11px] font-bold"
+                            >
+                              {addon.title} ✓
+                            </span>
+                          )
+                        )}
+                      </div>
+                    );
+                  })()}
+                />
               </Suspense>
               {!isOwnerInspecting && planUsage.usage?.planId === 'starter' && !hasFeature('hideAds') ? (
                 <AdBannerSlot placement="teacher_starter" />
@@ -1326,8 +1301,8 @@ export function TeacherPortal({
                       onClick={() => setSelectedGroup(g)}
                       className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap ${
                         selectedGroup === g
-                          ? 'bg-[#10B981] text-white'
-                          : 'bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447]'
+                          ? 'accent-btn'
+                          : 'glass-card'
                       }`}
                     >
                       {g}
@@ -1339,13 +1314,13 @@ export function TeacherPortal({
                     <button
                       type="button"
                       onClick={() => setShowImport(true)}
-                      className="px-4 py-2 rounded-xl border border-[#10B981] text-[#047857] dark:text-[#34D399] text-xs font-bold"
+                      className="px-4 py-2 rounded-xl border border-[var(--accent-border)] text-[var(--accent)] text-xs font-bold"
                     >
                       استيراد من Excel
                     </button>
                     <button
                       onClick={() => void openAddStudent()}
-                      className="px-4 py-2 rounded-xl bg-[#10B981] text-white text-xs font-bold flex items-center gap-1.5"
+                      className="px-4 py-2 rounded-xl accent-btn text-xs font-bold flex items-center gap-1.5"
                     >
                       <UserPlus className="w-4 h-4" />
                       <span>إضافة طالب جديد</span>
@@ -1355,9 +1330,9 @@ export function TeacherPortal({
               </div>
 
               {loadingStudents && allLoadedStudents.length === 0 ? (
-                <div className="bg-white dark:bg-[#131D27] rounded-2xl border border-slate-200 dark:border-[#243447] p-5 space-y-3 animate-pulse">
+                <div className="glass-card rounded-2xl p-5 space-y-3 animate-pulse">
                   {[0, 1, 2, 3].map((i) => (
-                    <div key={i} className="h-12 rounded-xl bg-slate-100 dark:bg-[#1B2836]" />
+                    <div key={i} className="h-12 rounded-xl bg-[var(--glass-bg-soft)]" />
                   ))}
                 </div>
               ) : studentsError ? (
@@ -1368,8 +1343,8 @@ export function TeacherPortal({
                   </button>
                 </div>
               ) : filteredStudents.length === 0 ? (
-                <div className="bg-white dark:bg-[#131D27] rounded-2xl border border-slate-200 dark:border-[#243447] p-8 text-center space-y-3">
-                  <div className="mx-auto w-12 h-12 rounded-2xl bg-[#ECFDF5] dark:bg-[#10B981]/15 text-[#10B981] flex items-center justify-center">
+                <div className="glass-card rounded-2xl p-8 text-center space-y-3">
+                  <div className="mx-auto w-12 h-12 rounded-2xl bg-[var(--accent-soft)] dark:bg-[var(--accent)]/15 text-[var(--accent)] flex items-center justify-center">
                     <Users className="w-6 h-6" />
                   </div>
                   <div className="font-black text-sm text-slate-900 dark:text-white">
@@ -1389,7 +1364,7 @@ export function TeacherPortal({
                         setSearchText('');
                         setSelectedGroup('الكل');
                       }}
-                      className="px-4 py-2 rounded-xl border border-slate-200 dark:border-[#243447] text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer"
+                      className="px-4 py-2 rounded-xl border border-[var(--glass-border)] text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer"
                     >
                       إعادة ضبط البحث
                     </button>
@@ -1397,7 +1372,7 @@ export function TeacherPortal({
                     <button
                       type="button"
                       onClick={() => void openAddStudent()}
-                      className="px-5 py-2.5 rounded-xl bg-[#10B981] hover:bg-[#059669] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                      className="px-5 py-2.5 rounded-xl accent-btn text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                     >
                       <UserPlus className="w-4 h-4" />
                       <span>إضافة أول طالب</span>
@@ -1411,7 +1386,7 @@ export function TeacherPortal({
                 {filteredStudents.map((stu) => (
                   <div
                     key={stu.id}
-                    className="p-4 rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] space-y-3"
+                    className="p-4 rounded-2xl glass-card space-y-3"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
@@ -1422,26 +1397,26 @@ export function TeacherPortal({
                           {stu.guardianPhone || stu.phone || 'بدون هاتف'}
                         </div>
                       </div>
-                      <span className="shrink-0 px-2.5 py-1 rounded-xl bg-[#ECFDF5] dark:bg-[#10B981]/15 text-[#10B981] dark:text-[#34D399] text-xs font-black">
+                      <span className="shrink-0 px-2.5 py-1 rounded-xl bg-[var(--accent-soft)] dark:bg-[var(--accent)]/15 text-[var(--accent)] text-xs font-black">
                         {formatCurrency(stu.monthlyFee)}
                       </span>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                      <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-[#1B2836] text-slate-700 dark:text-slate-300 font-bold">
+                      <span className="px-2.5 py-1 rounded-lg bg-[var(--glass-bg-soft)] text-slate-700 dark:text-slate-300 font-bold">
                         {stu.groupName} · {stu.gradeLevel}
                       </span>
-                      <span dir="ltr" className="px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-[#0B352A] text-[#10B981] dark:text-[#34D399] font-mono font-bold">
+                      <span dir="ltr" className="px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-[var(--accent-soft)] text-[var(--accent)] font-mono font-bold">
                         {stu.joinCode}
                       </span>
                       {stu.guardianCode ? (
-                        <span dir="ltr" className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-[#1B2836] text-slate-600 dark:text-slate-300 font-mono">
+                        <span dir="ltr" className="px-2.5 py-1 rounded-lg bg-[var(--glass-bg-soft)] text-slate-600 dark:text-slate-300 font-mono">
                           {stu.guardianCode}
                         </span>
                       ) : null}
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-100 dark:border-[#243447] text-xs">
+                    <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-[var(--glass-border)] text-xs">
                       <button
                         type="button"
                         onClick={() => {
@@ -1449,7 +1424,7 @@ export function TeacherPortal({
                             downloadStudentQrCardPng(stu, branding);
                           }
                         }}
-                        className="min-h-10 px-3 py-2 rounded-xl bg-slate-100 dark:bg-[#1B2836] font-bold flex items-center gap-1.5"
+                        className="min-h-10 px-3 py-2 rounded-xl bg-[var(--glass-bg-soft)] font-bold flex items-center gap-1.5"
                       >
                         {hasFeature('qrAttendance') ? (
                           <Download className="w-3.5 h-3.5" />
@@ -1462,7 +1437,7 @@ export function TeacherPortal({
                         <button
                           type="button"
                           onClick={() => void copyPortalLinkFor(stu)}
-                          className="min-h-10 px-3 py-2 rounded-xl bg-[#06B6D4]/15 text-[#0891B2] dark:text-[#22D3EE] font-bold flex items-center gap-1.5"
+                          className="min-h-10 px-3 py-2 rounded-xl bg-[var(--accent)]/15 text-[var(--accent)] font-bold flex items-center gap-1.5"
                         >
                           <Link2 className="w-3.5 h-3.5" />
                           <span>رابط البوابة</span>
@@ -1489,7 +1464,7 @@ export function TeacherPortal({
                           <button
                             type="button"
                             onClick={() => setStudentFormTarget(stu)}
-                            className="min-h-10 px-3 py-2 rounded-xl border border-slate-200 dark:border-[#243447] font-bold"
+                            className="min-h-10 px-3 py-2 rounded-xl border border-[var(--glass-border)] font-bold"
                           >
                             تعديل
                           </button>
@@ -1509,10 +1484,10 @@ export function TeacherPortal({
               </div>
 
               {/* Desktop & Tablet Full Table */}
-              <div className="hidden md:block bg-white dark:bg-[#131D27] rounded-2xl border border-slate-200 dark:border-[#243447] overflow-x-auto">
+              <div className="hidden md:block glass-card rounded-2xl overflow-x-auto">
                 <table className="w-full text-right text-xs">
                   <thead>
-                    <tr className="border-b border-slate-200 dark:border-[#243447] text-slate-500 dark:text-slate-400">
+                    <tr className="border-b border-[var(--glass-border)] text-slate-500 dark:text-slate-400">
                       <th className="py-3 px-4">الطالب</th>
                       <th className="py-3 px-4">المجموعة</th>
                       <th className="py-3 px-4">أكواد التفعيل</th>
@@ -1520,7 +1495,7 @@ export function TeacherPortal({
                       <th className="py-3 px-4">إجراءات ومشاركة</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-[#1F2E3D]">
+                  <tbody className="divide-y divide-[var(--glass-border)]">
                     {filteredStudents.map((stu) => (
                       <tr key={stu.id}>
                         <td className="py-3 px-4">
@@ -1534,7 +1509,7 @@ export function TeacherPortal({
                           <div className="text-[11px] text-slate-500 dark:text-slate-400">{stu.gradeLevel}</div>
                         </td>
                         <td className="py-3 px-4 font-mono">
-                          <div className="text-[#10B981] dark:text-[#34D399] font-bold">
+                          <div className="text-[var(--accent)] font-bold">
                             طالب: {stu.joinCode}
                           </div>
                           {stu.guardianCode ? (
@@ -1550,7 +1525,7 @@ export function TeacherPortal({
                                   downloadStudentQrCardPng(stu, branding);
                                 }
                               }}
-                              className="px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-[#1B2836] font-bold flex items-center gap-1"
+                              className="px-2.5 py-1.5 rounded-lg bg-[var(--glass-bg-soft)] font-bold flex items-center gap-1"
                               title="تحميل بطاقة QR PNG"
                             >
                               {hasFeature('qrAttendance') ? (
@@ -1563,7 +1538,7 @@ export function TeacherPortal({
                             {canManageStudents && (
                               <button
                                 onClick={() => void copyPortalLinkFor(stu)}
-                                className="px-2.5 py-1.5 rounded-lg bg-[#06B6D4]/15 text-[#0891B2] dark:text-[#22D3EE] font-bold flex items-center gap-1"
+                                className="px-2.5 py-1.5 rounded-lg bg-[var(--accent)]/15 text-[var(--accent)] font-bold flex items-center gap-1"
                                 title="رابط بوابة الطالب / ولي الأمر"
                               >
                                 <Link2 className="w-3.5 h-3.5" />
@@ -1588,7 +1563,7 @@ export function TeacherPortal({
                               <>
                                 <button
                                   onClick={() => setStudentFormTarget(stu)}
-                                  className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-[#243447] font-bold"
+                                  className="px-2.5 py-1.5 rounded-lg border border-[var(--glass-border)] font-bold"
                                 >
                                   تعديل
                                 </button>
@@ -1596,7 +1571,7 @@ export function TeacherPortal({
                                   type="button"
                                   onClick={() => setDeleteStudentTarget(stu)}
                                   aria-label={`حذف الطالب ${stu.fullName}`}
-                                  className="min-w-10 min-h-10 flex items-center justify-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-[#3D161E] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 cursor-pointer"
+                                  className="min-w-10 min-h-10 flex items-center justify-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-[#3D161E] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50 cursor-pointer"
                                 >
                                   <Trash2 className="w-4 h-4" />
                                 </button>
@@ -1615,7 +1590,7 @@ export function TeacherPortal({
               {hasMoreStudents ? (
                 <button
                   onClick={handleLoadMoreStudents}
-                  className="w-full py-2.5 rounded-xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] text-xs font-bold text-[#10B981]"
+                  className="w-full py-2.5 rounded-xl glass-card text-xs font-bold text-[var(--accent)]"
                 >
                   تحميل المزيد (Cursor Pagination)
                 </button>
@@ -1626,12 +1601,12 @@ export function TeacherPortal({
           {/* TAB: ATTENDANCE */}
           {tab === 'attendance' ? (
             <div className="space-y-4">
-              <div className="p-4 rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] flex flex-wrap items-center justify-between gap-3">
+              <div className="p-4 rounded-2xl glass-card flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-2">
                   <select
                     value={selectedGroup}
                     onChange={(e) => setSelectedGroup(e.target.value)}
-                    className="px-3 py-2 rounded-xl border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#1B2836] text-base sm:text-xs font-bold outline-none focus:border-[#10B981] focus-visible:ring-2 focus-visible:ring-[#10B981]/50"
+                    className="px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-base sm:text-xs font-bold outline-none focus:border-[var(--accent-border)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50"
                   >
                     <option value="الكل">كل المجموعات</option>
                     {groups.map((g) => (
@@ -1644,15 +1619,15 @@ export function TeacherPortal({
                     type="date"
                     value={dateKey}
                     onChange={(e) => setDateKey(e.target.value)}
-                    className="px-3 py-2 rounded-xl border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#1B2836] text-base sm:text-xs font-bold outline-none focus:border-[#10B981] focus-visible:ring-2 focus-visible:ring-[#10B981]/50"
+                    className="px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-base sm:text-xs font-bold outline-none focus:border-[var(--accent-border)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50"
                   />
-                  <span className="px-3 py-1.5 rounded-full bg-emerald-100 dark:bg-[#0B352A] text-emerald-700 dark:text-emerald-300 text-xs font-bold">
+                  <span className="px-3 py-1.5 rounded-full bg-emerald-100 dark:bg-[var(--accent-soft)] text-emerald-700 dark:text-emerald-300 text-xs font-bold">
                     حاضر: {presentTodayCount}
                   </span>
                   <span className="px-3 py-1.5 rounded-full bg-red-100 dark:bg-[#3D161E] text-red-700 dark:text-red-300 text-xs font-bold">
                     غائب: {absentTodayCount}
                   </span>
-                  <span className="px-3 py-1.5 rounded-full bg-[#ECFDF5] dark:bg-[#10B981]/15 text-[#10B981] dark:text-[#34D399] text-xs font-bold">
+                  <span className="px-3 py-1.5 rounded-full bg-[var(--accent-soft)] dark:bg-[var(--accent)]/15 text-[var(--accent)] text-xs font-bold">
                     إجمالي: {filteredStudents.length}
                   </span>
                 </div>
@@ -1662,7 +1637,7 @@ export function TeacherPortal({
                     <button
                       type="button"
                       onClick={() => setAddonModal('digest')}
-                      className="min-h-11 px-3 py-2 rounded-xl bg-[#06B6D4]/15 text-[#0891B2] dark:text-[#22D3EE] text-xs font-bold cursor-pointer"
+                      className="min-h-11 px-3 py-2 rounded-xl bg-[var(--accent)]/15 text-[var(--accent)] text-xs font-bold cursor-pointer"
                     >
                       ملخص يومي لولي الأمر
                     </button>
@@ -1696,7 +1671,7 @@ export function TeacherPortal({
                           setBulkBusy(false);
                         }
                       }}
-                      className="px-3.5 py-2 rounded-xl bg-emerald-50 dark:bg-[#0B352A] text-emerald-700 dark:text-emerald-300 text-xs font-bold border border-emerald-200 dark:border-emerald-800/50 disabled:opacity-50 cursor-pointer"
+                      className="px-3.5 py-2 rounded-xl bg-emerald-50 dark:bg-[var(--accent-soft)] text-emerald-700 dark:text-emerald-300 text-xs font-bold border border-emerald-200 dark:border-emerald-800/50 disabled:opacity-50 cursor-pointer"
                     >
                       {bulkBusy ? 'جارٍ الحفظ...' : 'حضور جماعي (الكل حاضر)'}
                     </button>
@@ -1708,7 +1683,7 @@ export function TeacherPortal({
                           setShowQrModal(true);
                         }
                       }}
-                      className="px-3.5 py-2 rounded-xl bg-[#10B981] text-white text-xs font-bold flex items-center gap-1.5"
+                      className="px-3.5 py-2 rounded-xl accent-btn text-xs font-bold flex items-center gap-1.5"
                     >
                       {hasFeature('qrAttendance') ? <QrCode className="w-4 h-4" /> : null}
                       <span>قراءة QR بالكاميرا</span>
@@ -1733,7 +1708,7 @@ export function TeacherPortal({
                         })
                       );
                     }}
-                    className="px-3 py-2 rounded-xl border border-slate-200 dark:border-[#243447] text-xs font-bold flex items-center gap-1"
+                    className="px-3 py-2 rounded-xl border border-[var(--glass-border)] text-xs font-bold flex items-center gap-1"
                   >
                     <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
                     <span>Excel</span>
@@ -1752,7 +1727,7 @@ export function TeacherPortal({
                         `التاريخ: ${dateKey}`
                       );
                     }}
-                    className="px-3 py-2 rounded-xl border border-slate-200 dark:border-[#243447] text-xs font-bold flex items-center gap-1"
+                    className="px-3 py-2 rounded-xl border border-[var(--glass-border)] text-xs font-bold flex items-center gap-1"
                   >
                     <Printer className="w-4 h-4" />
                     <span>PDF</span>
@@ -1787,7 +1762,7 @@ export function TeacherPortal({
                   return (
                     <div
                       key={stu.id}
-                      className="p-4 rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                      className="p-4 rounded-2xl glass-card flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                     >
                       <div>
                         <div className="flex items-center gap-2">
@@ -1795,7 +1770,7 @@ export function TeacherPortal({
                           <span
                             className={`text-[11px] px-2 py-0.5 rounded-full font-bold ${
                               sub?.status === 'PAID'
-                                ? 'bg-emerald-100 text-emerald-700 dark:bg-[#0B352A] dark:text-emerald-300'
+                                ? 'bg-emerald-100 text-emerald-700 dark:bg-[var(--accent-soft)] dark:text-emerald-300'
                                 : 'bg-red-100 text-red-700 dark:bg-[#3D161E] dark:text-red-300'
                             }`}
                           >
@@ -1830,8 +1805,8 @@ export function TeacherPortal({
                                   ? 'bg-amber-500 text-white'
                                   : st === 'EXCUSED'
                                   ? 'bg-sky-600 text-white'
-                                  : 'bg-[#10B981] text-white'
-                                : 'bg-slate-100 dark:bg-[#1B2836] text-slate-600 dark:text-slate-300'
+                                  : 'accent-btn'
+                                : 'bg-[var(--glass-bg-soft)] text-slate-600 dark:text-slate-300'
                             }`}
                           >
                             {label}
@@ -1872,24 +1847,24 @@ export function TeacherPortal({
           {tab === 'subscriptions' && canManageSubscriptions ? (
             <div className="space-y-5">
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-                <div className="lg:col-span-5 p-5 rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] flex flex-col justify-between">
+                <div className="lg:col-span-5 p-5 rounded-2xl glass-card flex flex-col justify-between">
                   <div className="flex items-center justify-between mb-3">
                     <span className="text-xs font-bold text-slate-500 dark:text-slate-400">شهر المحاسبة</span>
                     <input
                       type="month"
                       value={monthKey}
                       onChange={(e) => setMonthKey(e.target.value)}
-                      className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#1B2836] text-base sm:text-xs font-bold outline-none focus:border-[#10B981] focus-visible:ring-2 focus-visible:ring-[#10B981]/50"
+                      className="px-3 py-1.5 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-base sm:text-xs font-bold outline-none focus:border-[var(--accent-border)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50"
                     />
                   </div>
                   <div className="grid grid-cols-2 gap-3">
-                    <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-[#1B2836]">
+                    <div className="p-3.5 rounded-xl bg-[var(--glass-bg-soft)]">
                       <div className="text-xs text-slate-500 dark:text-slate-400">إجمالي المحصل</div>
-                      <div className="text-xl font-black text-[#10B981] dark:text-[#34D399] mt-1">
+                      <div className="text-xl font-black text-[var(--accent)] mt-1">
                         {formatCurrency(totalCollected)}
                       </div>
                     </div>
-                    <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-[#1B2836]">
+                    <div className="p-3.5 rounded-xl bg-[var(--glass-bg-soft)]">
                       <div className="text-xs text-slate-500 dark:text-slate-400">المتأخرات</div>
                       <div className="text-xl font-black text-red-500 mt-1">
                         {formatCurrency(remainingDue)}
@@ -1917,7 +1892,7 @@ export function TeacherPortal({
                           );
                         }
                       }}
-                      className="flex-1 py-2 rounded-xl border border-slate-200 dark:border-[#243447] text-xs font-bold flex items-center justify-center gap-1"
+                      className="flex-1 py-2 rounded-xl border border-[var(--glass-border)] text-xs font-bold flex items-center justify-center gap-1"
                     >
                       <span>تصدير Excel</span>
                       {!hasFeature('financialReports') ? <TierLockPill tier="Pro" /> : null}
@@ -1938,7 +1913,7 @@ export function TeacherPortal({
                           );
                         }
                       }}
-                      className="flex-1 py-2 rounded-xl border border-slate-200 dark:border-[#243447] text-xs font-bold flex items-center justify-center gap-1"
+                      className="flex-1 py-2 rounded-xl border border-[var(--glass-border)] text-xs font-bold flex items-center justify-center gap-1"
                     >
                       <span>طباعة / PDF</span>
                       {!hasFeature('financialReports') ? <TierLockPill tier="Pro" /> : null}
@@ -1946,14 +1921,14 @@ export function TeacherPortal({
                   </div>
                 </div>
 
-                <div className="lg:col-span-7 p-5 rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#10B981]/40 flex items-center justify-around">
+                <div className="lg:col-span-7 p-5 rounded-2xl bg-[var(--glass-bg)] backdrop-blur-xl border border-slate-200 dark:border-[var(--accent-border)]/40 flex items-center justify-around">
                   <div className="w-40 h-40">
                     <Suspense fallback={null}>
                       <CollectionPie totalCollected={totalCollected} remainingDue={remainingDue} isDark={isDark} />
                     </Suspense>
                   </div>
                   <div className="text-center">
-                    <div className="text-3xl font-black text-[#10B981] dark:text-[#34D399]">
+                    <div className="text-3xl font-black text-[var(--accent)]">
                       {collectionPct}%
                     </div>
                     <div className="text-xs text-slate-500 dark:text-slate-400 mt-1">نسبة تحصيل شهر {monthKey}</div>
@@ -1966,13 +1941,13 @@ export function TeacherPortal({
                   {[0, 1, 2].map((i) => (
                     <div
                       key={i}
-                      className="h-20 rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447]"
+                      className="h-20 rounded-2xl glass-card"
                     />
                   ))}
                 </div>
               ) : filteredStudents.length === 0 ? (
-                <div className="p-8 rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] text-center space-y-3">
-                  <div className="mx-auto w-12 h-12 rounded-2xl bg-[#ECFDF5] dark:bg-[#10B981]/15 text-[#10B981] flex items-center justify-center">
+                <div className="p-8 rounded-2xl glass-card text-center space-y-3">
+                  <div className="mx-auto w-12 h-12 rounded-2xl bg-[var(--accent-soft)] dark:bg-[var(--accent)]/15 text-[var(--accent)] flex items-center justify-center">
                     <CreditCard className="w-6 h-6" />
                   </div>
                   <div className="font-black text-sm text-slate-900 dark:text-white">
@@ -1989,7 +1964,7 @@ export function TeacherPortal({
                     <button
                       type="button"
                       onClick={() => void openAddStudent()}
-                      className="px-5 py-2.5 rounded-xl bg-[#10B981] hover:bg-[#059669] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                      className="px-5 py-2.5 rounded-xl accent-btn text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                     >
                       <UserPlus className="w-4 h-4" />
                       <span>إضافة طالب جديد</span>
@@ -2007,7 +1982,7 @@ export function TeacherPortal({
                   return (
                     <div
                       key={stu.id}
-                      className="p-4 rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                      className="p-4 rounded-2xl glass-card flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                     >
                       <div>
                         <div className="flex items-center gap-2">
@@ -2015,7 +1990,7 @@ export function TeacherPortal({
                           <span
                             className={`text-[11px] px-2.5 py-0.5 rounded-full font-bold ${
                               isPaid
-                                ? 'bg-emerald-100 text-emerald-700 dark:bg-[#0B352A] dark:text-emerald-300'
+                                ? 'bg-emerald-100 text-emerald-700 dark:bg-[var(--accent-soft)] dark:text-emerald-300'
                                 : 'bg-red-100 text-red-700 dark:bg-[#3D161E] dark:text-red-300'
                             }`}
                           >
@@ -2062,7 +2037,7 @@ export function TeacherPortal({
                         )}
                         <button
                           onClick={() => setPaymentTarget({ student: stu, sub })}
-                          className="px-3.5 py-2 rounded-xl bg-[#10B981] text-white text-xs font-bold"
+                          className="px-3.5 py-2 rounded-xl accent-btn text-xs font-bold"
                         >
                           {isPaid ? 'تعديل الدفع' : 'تسجيل الدفع'}
                         </button>
@@ -2080,7 +2055,7 @@ export function TeacherPortal({
                       setSubsCursor(page.lastVisible);
                       setHasMoreSubs(page.hasMore);
                     }}
-                    className="w-full py-2.5 rounded-xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] text-xs font-bold text-[#10B981] cursor-pointer"
+                    className="w-full py-2.5 rounded-xl glass-card text-xs font-bold text-[var(--accent)] cursor-pointer"
                   >
                     تحميل المزيد من سجلات الشهر
                   </button>
@@ -2200,7 +2175,7 @@ export function TeacherPortal({
                 onRefresh={() => qc.invalidateQueries({ queryKey: ['ws-expenses'] })}
               />
             ) : (
-              <div className="p-8 rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] text-center space-y-3">
+              <div className="p-8 rounded-2xl glass-card text-center space-y-3">
                 <div className="flex justify-center">
                   <FeatureLockBadge tier="Pro / Plus" />
                 </div>
@@ -2210,7 +2185,7 @@ export function TeacherPortal({
                 </p>
                 <button
                   onClick={() => setTab('myplan')}
-                  className="px-5 py-2.5 rounded-xl bg-[#10B981] text-white text-xs font-bold"
+                  className="px-5 py-2.5 rounded-xl accent-btn text-xs font-bold"
                 >
                   ترقية الباقة الآن
                 </button>
@@ -2218,24 +2193,125 @@ export function TeacherPortal({
             )
           ) : null}
 
-          {tab === 'myplan' && !isAssistant && !isOwnerInspecting && hasFeature('customBranding') ? (
-            <div className="mb-4 p-4 rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] flex items-center justify-between gap-3 flex-wrap">
-              <div className="flex items-center gap-3 min-w-0">
-                <img src={centerLogo} alt="" className="w-11 h-11 rounded-xl object-contain bg-slate-50 dark:bg-[#0D1318]" />
-                <div className="min-w-0">
-                  <div className="font-black text-sm truncate">هوية المركز: {centerTitle}</div>
-                  <div className="text-[11px] text-slate-500">الشعار واسم المركز يظهران في القوائم وكروت الطلاب</div>
+          {tab === 'settings' ? (
+            <section className="space-y-4">
+              <div className="flex items-center gap-3 mb-2">
+                <span className="w-11 h-11 rounded-2xl accent-btn flex items-center justify-center shrink-0">
+                  <Settings className="w-5 h-5" />
+                </span>
+                <div>
+                  <h2 className="text-xl font-black text-[var(--text-main)]">الإعدادات</h2>
+                  <p className="text-xs text-[var(--text-muted)]">المظهر، هوية المركز، وتثبيت التطبيق والإشعارات</p>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setAddonModal('branding')}
-                className="min-h-11 px-4 py-2 rounded-xl bg-[#10B981] text-white text-xs font-black cursor-pointer"
-              >
-                تخصيص الشعار والاسم
-              </button>
-            </div>
+
+              {/* Theme Mode (Dark / Light / System) */}
+              <div className="p-5 rounded-[26px] glass-card flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <div className="font-black text-sm text-[var(--text-main)]">المظهر والثيم</div>
+                  <p className="text-xs text-[var(--text-muted)]">
+                    {(themeMode ?? (isDark ? 'dark' : 'light')) === 'system'
+                      ? 'يتبع وضع جهازك تلقائياً (داكن أو فاتح).'
+                      : (themeMode ?? (isDark ? 'dark' : 'light')) === 'dark'
+                      ? 'الوضع الداكن مفعّل يدوياً.'
+                      : 'الوضع الفاتح مفعّل يدوياً.'}
+                  </p>
+                </div>
+                <div
+                  role="group"
+                  aria-label="وضع المظهر"
+                  className="glass-soft inline-flex items-center gap-1 p-1 rounded-full self-start sm:self-auto"
+                >
+                  {(
+                    [
+                      { id: 'dark', label: 'داكن', icon: Moon },
+                      { id: 'light', label: 'فاتح', icon: Sun },
+                      { id: 'system', label: 'حسب الجهاز', icon: Monitor },
+                    ] as const
+                  ).map(({ id, label, icon: Icon }) => {
+                    const current = themeMode ?? (isDark ? 'dark' : 'light');
+                    const active = current === id;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => {
+                          if (onChangeThemeMode) {
+                            onChangeThemeMode(id);
+                          } else if (id === 'system') {
+                            const sysDark = window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? true;
+                            if (sysDark !== isDark) onToggleDark();
+                          } else if ((id === 'dark') !== isDark) {
+                            onToggleDark();
+                          }
+                        }}
+                        className={`min-h-10 px-4 rounded-full text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
+                          active
+                            ? 'accent-btn'
+                            : 'text-[var(--text-muted)] hover:text-[var(--text-main)] hover:bg-[var(--glass-bg-soft)]'
+                        }`}
+                      >
+                        <Icon className="w-3.5 h-3.5" />
+                        <span>{label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Center Branding (moved from myplan) */}
+              {!isAssistant && !isOwnerInspecting && hasFeature('customBranding') ? (
+                <div className="p-5 rounded-[26px] glass-card flex items-center justify-between gap-4 flex-wrap">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <img
+                      src={centerLogo}
+                      alt={centerTitle}
+                      className="w-12 h-12 rounded-2xl object-contain bg-[var(--glass-bg-soft)] border border-[var(--glass-border)] p-1 shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <div className="font-black text-sm text-[var(--text-main)] truncate">
+                        هوية المركز: {centerTitle}
+                      </div>
+                      <div className="text-xs text-[var(--text-muted)]">
+                        الشعار واسم المركز يظهران في القوائم وكروت الطلاب
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setAddonModal('branding')}
+                    className="min-h-11 px-5 py-2.5 rounded-full accent-btn text-xs font-black cursor-pointer transition"
+                  >
+                    تخصيص الشعار والاسم
+                  </button>
+                </div>
+              ) : null}
+
+              {/* Install App & Notifications (moved from sidebar) */}
+              <div className="p-5 rounded-[26px] glass-card flex items-center justify-between gap-4 flex-wrap">
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="w-12 h-12 rounded-2xl bg-[var(--accent-soft)] border border-[var(--accent-border)] text-[var(--accent)] flex items-center justify-center shrink-0">
+                    <QrCode className="w-5 h-5" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="font-black text-sm text-[var(--text-main)]">تثبيت التطبيق والإشعارات</div>
+                    <div className="text-xs text-[var(--text-muted)]">
+                      ثبّت المنصة كتطبيق على جهازك وفعّل إشعارات المتابعة الفورية
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setInstallGuideOpen(true)}
+                  className="min-h-11 px-5 py-2.5 rounded-full accent-btn text-xs font-black cursor-pointer transition"
+                >
+                  فتح الدليل والإعداد
+                </button>
+              </div>
+            </section>
           ) : null}
+
           {tab === 'myplan' && !isAssistant && !isOwnerInspecting ? (
             <MyPlanSection
               teacherId={workspaceTeacherId}
@@ -2253,10 +2329,10 @@ export function TeacherPortal({
                 type="button"
                 aria-expanded={qbOpen}
                 onClick={() => setQbOpen((v) => !v)}
-                className="w-full min-h-12 px-4 py-3 rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] flex items-center justify-between gap-3 cursor-pointer"
+                className="w-full min-h-12 px-4 py-3 rounded-2xl glass-card flex items-center justify-between gap-3 cursor-pointer"
               >
                 <span className="font-black text-base">بنك الأسئلة والامتحانات الذكي</span>
-                <span className="text-xs font-bold text-[#0891B2] dark:text-[#22D3EE]">{qbOpen ? 'إخفاء' : 'فتح'}</span>
+                <span className="text-xs font-bold text-[var(--accent)]">{qbOpen ? 'إخفاء' : 'فتح'}</span>
               </button>
               {qbOpen ? (
               <Suspense fallback={null}>
@@ -2276,6 +2352,17 @@ export function TeacherPortal({
           ) : null}
 
           {/* TAB: SUPPORT */}
+          {tab === 'marketplace' ? (
+            <Suspense fallback={<div className="py-12 text-center text-xs text-slate-400">جارٍ التحميل...</div>}>
+              <MarketplaceTeacherSection
+                teacherId={workspaceTeacherId}
+                teacherName={workspaceTeacherName}
+                defaultSubject={workspaceSubject || ''}
+                isAssistant={isAssistant}
+              />
+            </Suspense>
+          ) : null}
+
           {tab === 'support' && !isOwnerInspecting ? (
             <SupportSection
               profile={profile}
@@ -2303,7 +2390,9 @@ export function TeacherPortal({
             announcements: 'الرسائل',
             academics: 'الامتحانات',
             finance: 'الأرباح',
+            myplan: 'الباقة',
             support: 'الدعم',
+            settings: 'الإعدادات',
           };
           const needsMore = visible.length > 5;
           const primary = needsMore ? visible.slice(0, 4) : visible;
@@ -2316,9 +2405,9 @@ export function TeacherPortal({
           return (
             <>
               {moreOpen ? (
-                <div className="no-print md:hidden fixed inset-0 z-40 bg-black/50" onClick={() => setMoreOpen(false)}>
+                <div className="no-print lg:hidden fixed inset-0 z-40 bg-black/50" onClick={() => setMoreOpen(false)}>
                   <div
-                    className="absolute bottom-0 inset-x-0 bg-white dark:bg-[#131D27] rounded-t-3xl p-5 pb-8 space-y-4 border-t border-slate-200 dark:border-[#243447]"
+                    className="absolute bottom-0 inset-x-0 bg-[var(--glass-bg)] backdrop-blur-xl rounded-t-3xl p-5 pb-8 space-y-4 border-t border-[var(--glass-border)]"
                     onClick={(e) => e.stopPropagation()}
                   >
                     <div className="flex items-center justify-between">
@@ -2333,7 +2422,7 @@ export function TeacherPortal({
                         type="button"
                         onClick={() => setMoreOpen(false)}
                         aria-label="إغلاق القائمة"
-                        className="min-w-10 min-h-10 flex items-center justify-center rounded-xl bg-slate-100 dark:bg-[#1B2836] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 cursor-pointer"
+                        className="min-w-10 min-h-10 flex items-center justify-center rounded-xl bg-[var(--glass-bg-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50 cursor-pointer"
                       >
                         <CloseIcon className="w-4 h-4" />
                       </button>
@@ -2364,8 +2453,8 @@ export function TeacherPortal({
                           }}
                           className={`relative flex flex-col items-center gap-2 py-4 rounded-2xl text-[11px] font-bold ${
                             tab === item.id
-                              ? 'bg-[#ECFDF5] text-[#10B981] dark:bg-[#10B981]/15 dark:text-[#34D399]'
-                              : 'bg-slate-50 dark:bg-[#1B2836] text-slate-700 dark:text-slate-200'
+                              ? 'bg-[var(--accent-soft)] text-[var(--accent)] dark:bg-[var(--accent)]/15 dark:text-[var(--accent)]'
+                              : 'bg-[var(--glass-bg-soft)] text-slate-700 dark:text-slate-200'
                           }`}
                         >
                           {item.lockedTier ? (
@@ -2389,17 +2478,48 @@ export function TeacherPortal({
                 </div>
               ) : null}
 
-              <nav className="no-print md:hidden fixed bottom-3 inset-x-3 z-30 rounded-3xl bg-white/95 dark:bg-[#131D27]/95 backdrop-blur border border-slate-200 dark:border-[#243447] shadow-[0_8px_30px_rgba(0,0,0,0.12)] px-2 py-1.5 flex items-stretch justify-around">
-                {primary.map((item) => {
+              <nav className="no-print lg:hidden fixed bottom-3 inset-x-3 z-30 rounded-full glass-strong px-2 py-1.5 flex items-center justify-around gap-1">
+                {primary.slice(0, 2).map((item) => {
                   const active = tab === item.id;
                   return (
                     <button
                       key={item.id}
                       onClick={() => goTab(item.id)}
-                      className={`flex-1 flex flex-col items-center gap-1 py-2 rounded-2xl text-[10px] font-bold transition ${
+                      className={`flex-1 flex flex-col items-center gap-0.5 py-1.5 rounded-full text-[10px] font-bold transition cursor-pointer ${
                         active
-                          ? 'bg-[#ECFDF5] text-[#10B981] dark:bg-[#10B981]/15 dark:text-[#34D399]'
-                          : 'text-slate-500 dark:text-slate-400'
+                          ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                          : 'text-[var(--text-muted)]'
+                      }`}
+                    >
+                      <span className="[&>svg]:w-5 [&>svg]:h-5">{item.icon}</span>
+                      <span>{SHORT[item.id] ?? item.label}</span>
+                    </button>
+                  );
+                })}
+                {canScanQr ? (
+                  <button
+                    type="button"
+                    aria-label="مسح QR"
+                    onClick={() => {
+                      if (requireFeature('qrAttendance', 'تسجيل الحضور والانصراف بالـ QR', 'مسح كود QR بالكاميرا لتسجيل حضور وانصراف الطلاب تلقائياً متاح في باقة Pro وما فوق.', 'Pro')) {
+                        setShowQrModal(true);
+                      }
+                    }}
+                    className="accent-btn w-13 h-13 -mt-6 rounded-full flex items-center justify-center shrink-0 cursor-pointer transition active:scale-95"
+                  >
+                    <QrCode className="w-6 h-6" />
+                  </button>
+                ) : null}
+                {primary.slice(2, 3).map((item) => {
+                  const active = tab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      onClick={() => goTab(item.id)}
+                      className={`flex-1 flex flex-col items-center gap-0.5 py-1.5 rounded-full text-[10px] font-bold transition cursor-pointer ${
+                        active
+                          ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                          : 'text-[var(--text-muted)]'
                       }`}
                     >
                       <span className="[&>svg]:w-5 [&>svg]:h-5">{item.icon}</span>
@@ -2410,10 +2530,10 @@ export function TeacherPortal({
                 {needsMore ? (
                   <button
                     onClick={() => setMoreOpen(true)}
-                    className={`flex-1 flex flex-col items-center gap-1 py-2 rounded-2xl text-[10px] font-bold transition ${
+                    className={`flex-1 flex flex-col items-center gap-0.5 py-1.5 rounded-full text-[10px] font-bold transition cursor-pointer ${
                       restActive
-                        ? 'bg-[#ECFDF5] text-[#10B981] dark:bg-[#10B981]/15 dark:text-[#34D399]'
-                        : 'text-slate-500 dark:text-slate-400'
+                        ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                        : 'text-[var(--text-muted)]'
                     }`}
                   >
                     <LayoutGrid className="w-5 h-5" />
@@ -2618,7 +2738,7 @@ function KpiCard({
 }) {
   const borderCls =
     accent === 'teal'
-      ? 'dark:border-[#10B981]/50'
+      ? 'dark:border-[var(--accent-border)]/50'
       : accent === 'emerald'
       ? 'dark:border-emerald-500/40'
       : accent === 'cyan'
@@ -2626,11 +2746,11 @@ function KpiCard({
       : 'dark:border-amber-500/40';
   return (
     <div
-      className={`p-5 rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 ${borderCls} shadow-sm`}
+      className={`p-5 rounded-2xl bg-[var(--glass-bg)] backdrop-blur-xl border border-slate-200 ${borderCls} shadow-sm`}
     >
       <div className="text-xs text-slate-500 dark:text-slate-400">{title}</div>
       <div className="text-2xl font-black mt-1 text-slate-900 dark:text-white">{value}</div>
-      {sub ? <div className="text-xs text-[#10B981] dark:text-[#34D399] mt-1">{sub}</div> : null}
+      {sub ? <div className="text-xs text-[var(--accent)] mt-1">{sub}</div> : null}
     </div>
   );
 }
@@ -2764,10 +2884,10 @@ function AssistantsSection({
         <form
           noValidate
           onSubmit={handleCreate}
-          className="p-5 rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] space-y-3"
+          className="p-5 rounded-2xl glass-card space-y-3"
         >
           <div className="flex items-center gap-2">
-            <UserPlus className="w-4 h-4 text-[#10B981]" />
+            <UserPlus className="w-4 h-4 text-[var(--accent)]" />
             <h3 className="font-bold text-sm">إضافة مساعد جديد</h3>
           </div>
           {blocked ? (
@@ -2795,7 +2915,7 @@ function AssistantsSection({
                 setFormError(null);
               }}
               placeholder="مثال: أحمد محمود"
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#1B2836] text-base sm:text-xs outline-none focus:border-[#10B981] focus-visible:ring-2 focus-visible:ring-[#10B981]/50"
+              className="w-full px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-base sm:text-xs outline-none focus:border-[var(--accent-border)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50"
             />
           </div>
 
@@ -2812,7 +2932,7 @@ function AssistantsSection({
                 setFormError(null);
               }}
               placeholder="assistant@example.com"
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#1B2836] text-base sm:text-xs text-left outline-none focus:border-[#10B981] focus-visible:ring-2 focus-visible:ring-[#10B981]/50"
+              className="w-full px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-base sm:text-xs text-left outline-none focus:border-[var(--accent-border)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50"
             />
           </div>
 
@@ -2824,7 +2944,7 @@ function AssistantsSection({
               <button
                 type="button"
                 onClick={generateTempPassword}
-                className="text-[11px] font-bold text-[#10B981] hover:underline cursor-pointer"
+                className="text-[11px] font-bold text-[var(--accent)] hover:underline cursor-pointer"
               >
                 توليد تلقائي
               </button>
@@ -2839,13 +2959,13 @@ function AssistantsSection({
                   setFormError(null);
                 }}
                 placeholder={'‏6 أحرف على الأقل'}
-                className="w-full pe-10 ps-3 py-2 rounded-xl border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#1B2836] text-base sm:text-xs text-left outline-none focus:border-[#10B981] focus-visible:ring-2 focus-visible:ring-[#10B981]/50"
+                className="w-full pe-10 ps-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-base sm:text-xs text-left outline-none focus:border-[var(--accent-border)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50"
               />
               <button
                 type="button"
                 onClick={() => setShowPw((v) => !v)}
                 aria-label={showPw ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'}
-                className="absolute right-1.5 top-1/2 -translate-y-1/2 min-w-9 min-h-9 flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-700 dark:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 cursor-pointer"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 min-w-9 min-h-9 flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-700 dark:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50 cursor-pointer"
                 title={showPw ? 'إخفاء' : 'إظهار'}
               >
                 {showPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -2863,11 +2983,11 @@ function AssistantsSection({
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
               placeholder="01XXXXXXXXX"
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#1B2836] text-base sm:text-xs text-right outline-none focus:border-[#10B981] focus-visible:ring-2 focus-visible:ring-[#10B981]/50"
+              className="w-full px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-base sm:text-xs text-right outline-none focus:border-[var(--accent-border)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50"
             />
           </div>
 
-          <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#1B2836] border border-slate-200 dark:border-[#243447] space-y-2 text-xs">
+          <div className="p-3 rounded-xl bg-[var(--glass-bg-soft)] border border-[var(--glass-border)] space-y-2 text-xs">
             <div className="font-bold text-[11px] text-slate-600 dark:text-slate-300">
               صلاحيات المساعد
             </div>
@@ -2891,14 +3011,14 @@ function AssistantsSection({
           <button
             type="submit"
             disabled={blocked || submitting}
-            className="w-full py-2.5 rounded-xl bg-[#10B981] hover:bg-[#059669] text-white text-xs font-bold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+            className="w-full py-2.5 rounded-xl accent-btn text-xs font-bold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
           >
             {submitting ? 'جارٍ إنشاء الحساب...' : 'إنشاء حساب المساعد'}
           </button>
         </form>
 
         {createdInfo ? (
-          <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-[#0B352A] border border-emerald-200 dark:border-emerald-800/50 space-y-2.5 text-xs">
+          <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-[var(--accent-soft)] border border-emerald-200 dark:border-emerald-800/50 space-y-2.5 text-xs">
             <div className="flex items-center gap-2 font-bold text-emerald-900 dark:text-emerald-200">
               <KeyRound className="w-4 h-4 shrink-0" />
               <span>تم إنشاء حساب المساعد بنجاح</span>
@@ -2924,7 +3044,7 @@ function AssistantsSection({
               <button
                 type="button"
                 onClick={copyCredentials}
-                className="px-3 py-1.5 rounded-xl bg-white dark:bg-[#131D27] border border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-200 font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                className="px-3 py-1.5 rounded-xl bg-[var(--glass-bg)] backdrop-blur-xl border border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-200 font-bold inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <Copy className="w-3.5 h-3.5" />
                 <span>نسخ بيانات الدخول</span>
@@ -2950,7 +3070,7 @@ function AssistantsSection({
         </div>
 
         {staff.length === 0 ? (
-          <div className="p-8 rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] text-center text-xs text-slate-400">
+          <div className="p-8 rounded-2xl glass-card text-center text-xs text-slate-400">
             لا يوجد مساعدون مسجّلون بعد. أضف أول مساعد من النموذج الجانبي.
           </div>
         ) : null}
@@ -2958,7 +3078,7 @@ function AssistantsSection({
         {staff.map((st) => (
           <div
             key={st.assistantUid}
-            className="p-4 rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] space-y-3"
+            className="p-4 rounded-2xl glass-card space-y-3"
           >
             <div className="flex items-start justify-between gap-2">
               <div>
@@ -2983,14 +3103,14 @@ function AssistantsSection({
                 }}
                 className={`px-3 py-1 rounded-full text-xs font-bold cursor-pointer ${
                   st.active
-                    ? 'bg-emerald-100 text-emerald-700 dark:bg-[#0B352A] dark:text-emerald-300'
+                    ? 'bg-emerald-100 text-emerald-700 dark:bg-[var(--accent-soft)] dark:text-emerald-300'
                     : 'bg-red-100 text-red-700 dark:bg-[#3D161E] dark:text-red-300'
                 }`}
               >
                 {st.active ? 'نشط' : 'موقوف'}
               </button>
             </div>
-            <div className="pt-2 border-t border-slate-100 dark:border-[#243447]">
+            <div className="pt-2 border-t border-[var(--glass-border)]">
               <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-2">
                 الصلاحيات
               </div>
@@ -3013,8 +3133,8 @@ function AssistantsSection({
                     }}
                     className={`px-3 py-1.5 rounded-xl font-bold transition cursor-pointer ${
                       st[field]
-                        ? 'bg-[#10B981] text-white'
-                        : 'bg-slate-100 dark:bg-[#1B2836] text-slate-500 dark:text-slate-400'
+                        ? 'accent-btn'
+                        : 'bg-[var(--glass-bg-soft)] text-slate-500 dark:text-slate-400'
                     }`}
                   >
                     {label}
@@ -3030,11 +3150,11 @@ function AssistantsSection({
           .map((inv) => (
             <div
               key={inv.id}
-              className="p-3.5 rounded-2xl bg-slate-50 dark:bg-[#1B2836] border border-dashed border-slate-300 dark:border-[#243447] flex items-center justify-between text-xs"
+              className="p-3.5 rounded-2xl bg-[var(--glass-bg-soft)] border border-dashed border-[var(--glass-border)] flex items-center justify-between text-xs"
             >
               <div>
                 <span className="font-bold">{inv.assistantName}</span> •{' '}
-                <span className="font-mono text-[#10B981] font-bold">{inv.assistantCode}</span>
+                <span className="font-mono text-[var(--accent)] font-bold">{inv.assistantCode}</span>
               </div>
               <button
                 type="button"
@@ -3111,13 +3231,13 @@ function AnnouncementsSection({
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
       <form
         onSubmit={handleSend}
-        className="lg:col-span-5 p-5 rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] space-y-3"
+        className="lg:col-span-5 p-5 rounded-2xl glass-card space-y-3"
       >
         <h3 className="font-bold text-sm">إرسال رسالة / إعلان للمجموعة</h3>
         <select
           value={groupName}
           onChange={(e) => setGroupName(e.target.value)}
-          className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#1B2836] text-base sm:text-xs font-bold outline-none focus:border-[#10B981] focus-visible:ring-2 focus-visible:ring-[#10B981]/50"
+          className="w-full px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-base sm:text-xs font-bold outline-none focus:border-[var(--accent-border)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50"
         >
           <option value="الكل">جميع الطلاب</option>
           {groups.map((g) => (
@@ -3131,17 +3251,17 @@ function AnnouncementsSection({
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           placeholder="عنوان الإعلان"
-          className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#1B2836] text-base sm:text-xs outline-none focus:border-[#10B981] focus-visible:ring-2 focus-visible:ring-[#10B981]/50"
+          className="w-full px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-base sm:text-xs outline-none focus:border-[var(--accent-border)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50"
         />
         <textarea
           rows={4}
           value={body}
           onChange={(e) => setBody(e.target.value)}
           placeholder="نص الرسالة..."
-          className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#1B2836] text-base sm:text-xs outline-none focus:border-[#10B981] focus-visible:ring-2 focus-visible:ring-[#10B981]/50"
+          className="w-full px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-base sm:text-xs outline-none focus:border-[var(--accent-border)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50"
         />
         {sendError ? <p className="text-xs font-bold text-red-600 dark:text-red-400">{sendError}</p> : null}
-        <button className="w-full py-2.5 rounded-xl bg-[#10B981] text-white text-xs font-bold flex items-center justify-center gap-2">
+        <button className="w-full py-2.5 rounded-xl accent-btn text-xs font-bold flex items-center justify-center gap-2">
           <Send className="w-4 h-4" />
           <span>إرسال فوري</span>
         </button>
@@ -3151,11 +3271,11 @@ function AnnouncementsSection({
         {announcements.map((a) => (
           <div
             key={a.id}
-            className="p-4 rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447]"
+            className="p-4 rounded-2xl glass-card"
           >
             <div className="flex items-center justify-between">
               <span className="font-bold text-sm">{a.title}</span>
-              <span className="text-[11px] px-2 py-0.5 rounded-full bg-[#ECFDF5] dark:bg-[#10B981]/15 text-[#10B981] dark:text-[#34D399] font-bold">
+              <span className="text-[11px] px-2 py-0.5 rounded-full bg-[var(--accent-soft)] dark:bg-[var(--accent)]/15 text-[var(--accent)] font-bold">
                 {a.groupName}
               </span>
             </div>
@@ -3166,7 +3286,7 @@ function AnnouncementsSection({
           <button
             type="button"
             onClick={onLoadMore}
-            className="w-full py-2.5 rounded-xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] text-xs font-bold text-[#10B981] cursor-pointer"
+            className="w-full py-2.5 rounded-xl glass-card text-xs font-bold text-[var(--accent)] cursor-pointer"
           >
             تحميل المزيد من الرسائل
           </button>
@@ -3246,33 +3366,33 @@ function AcademicsSection({
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-      <div className="p-5 rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] space-y-3">
+      <div className="p-5 rounded-2xl glass-card space-y-3">
         <div className="flex items-center justify-between gap-2">
           <h3 className="font-bold text-sm flex items-center gap-2">
-            <GraduationCap className="w-4 h-4 text-[#10B981]" />
+            <GraduationCap className="w-4 h-4 text-[var(--accent)]" />
             <span>الامتحانات والدرجات ({exams.length})</span>
           </h3>
           {!examsEnabled ? <FeatureLockBadge tier="Plus" /> : null}
         </div>
         {!examsEnabled ? (
-          <div className="p-4 rounded-xl bg-slate-50 dark:bg-[#1B2836] text-center space-y-2.5">
+          <div className="p-4 rounded-xl bg-[var(--glass-bg-soft)] text-center space-y-2.5">
             <p className="text-xs text-slate-500 dark:text-slate-400">
               ميزة الامتحانات ورصد الدرجات متاحة بدءاً من باقة Plus.
             </p>
             <button
               onClick={onLockedExams}
-              className="px-4 py-2 rounded-xl bg-[#10B981] text-white text-xs font-bold"
+              className="px-4 py-2 rounded-xl accent-btn text-xs font-bold"
             >
               ترقية الباقة لفتح الامتحانات
             </button>
           </div>
         ) : null}
         {examsEnabled && canEdit && students.length > 0 ? (
-          <form onSubmit={handleAddExam} className="space-y-2 pb-3 border-b border-slate-100 dark:border-[#243447]">
+          <form onSubmit={handleAddExam} className="space-y-2 pb-3 border-b border-[var(--glass-border)]">
             <select
               value={studentId}
               onChange={(e) => setStudentId(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#1B2836] text-base sm:text-xs outline-none focus:border-[#10B981] focus-visible:ring-2 focus-visible:ring-[#10B981]/50"
+              className="w-full px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-base sm:text-xs outline-none focus:border-[var(--accent-border)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50"
             >
               {students.map((s) => (
                 <option key={s.id} value={s.id}>
@@ -3285,7 +3405,7 @@ function AcademicsSection({
               value={examTitle}
               onChange={(e) => setExamTitle(e.target.value)}
               placeholder="اسم الامتحان"
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#1B2836] text-base sm:text-xs outline-none focus:border-[#10B981] focus-visible:ring-2 focus-visible:ring-[#10B981]/50"
+              className="w-full px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-base sm:text-xs outline-none focus:border-[var(--accent-border)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50"
             />
             <div className="flex gap-2">
               <input
@@ -3293,14 +3413,14 @@ function AcademicsSection({
                 value={score}
                 onChange={(e) => setScore(e.target.value)}
                 placeholder="الدرجة"
-                className="w-1/2 px-3 py-2 rounded-xl border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#1B2836] text-base sm:text-xs outline-none focus:border-[#10B981] focus-visible:ring-2 focus-visible:ring-[#10B981]/50"
+                className="w-1/2 px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-base sm:text-xs outline-none focus:border-[var(--accent-border)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50"
               />
               <input
                 type="number"
                 value={maxScore}
                 onChange={(e) => setMaxScore(e.target.value)}
                 placeholder="النهاية"
-                className="w-1/2 px-3 py-2 rounded-xl border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#1B2836] text-base sm:text-xs outline-none focus:border-[#10B981] focus-visible:ring-2 focus-visible:ring-[#10B981]/50"
+                className="w-1/2 px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-base sm:text-xs outline-none focus:border-[var(--accent-border)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50"
               />
             </div>
             {examError ? (
@@ -3308,20 +3428,20 @@ function AcademicsSection({
                 {examError}
               </p>
             ) : null}
-            <button className="w-full py-2 rounded-xl bg-[#10B981] text-white text-xs font-bold">
+            <button className="w-full py-2 rounded-xl accent-btn text-xs font-bold">
               رصد الدرجة
             </button>
           </form>
         ) : null}
         <div className="space-y-2 max-h-64 overflow-y-auto">
           {exams.map((ex) => (
-            <div key={ex.id} className="p-2.5 rounded-xl bg-slate-50 dark:bg-[#1B2836] text-xs flex justify-between">
+            <div key={ex.id} className="p-2.5 rounded-xl bg-[var(--glass-bg-soft)] text-xs flex justify-between">
               <div>
                 <div className="font-bold">{ex.studentName}</div>
                 <div className="text-slate-400">{ex.examTitle}</div>
               </div>
               <div className="flex items-center gap-2">
-                <div className="font-black text-[#10B981]">
+                <div className="font-black text-[var(--accent)]">
                   {ex.score}/{ex.maxScore}
                 </div>
                 {(() => {
@@ -3353,7 +3473,7 @@ function AcademicsSection({
             <button
               type="button"
               onClick={onLoadMoreExams}
-              className="w-full py-2 rounded-xl border border-slate-200 dark:border-[#243447] text-xs font-bold text-[#10B981] cursor-pointer"
+              className="w-full py-2 rounded-xl border border-[var(--glass-border)] text-xs font-bold text-[var(--accent)] cursor-pointer"
             >
               تحميل المزيد
             </button>
@@ -3361,13 +3481,13 @@ function AcademicsSection({
         </div>
       </div>
 
-      <div className="p-5 rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] space-y-2.5">
+      <div className="p-5 rounded-2xl glass-card space-y-2.5">
         <h3 className="font-bold text-sm">جدول الحصص ({schedules.length})</h3>
         {schedules.length === 0 ? (
           <p className="text-xs text-slate-400">لا توجد حصص مسجلة في الجدول بعد.</p>
         ) : null}
         {schedules.map((sc) => (
-          <div key={sc.id} className="p-3 rounded-xl bg-slate-50 dark:bg-[#1B2836] text-xs">
+          <div key={sc.id} className="p-3 rounded-xl bg-[var(--glass-bg-soft)] text-xs">
             <div className="font-bold">{sc.groupName}</div>
             <div className="text-slate-400">
               {sc.dayOfWeek} • {sc.startTime} {sc.location ? `• ${sc.location}` : ''}
@@ -3376,16 +3496,16 @@ function AcademicsSection({
         ))}
       </div>
 
-      <div className="p-5 rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] space-y-2.5">
+      <div className="p-5 rounded-2xl glass-card space-y-2.5">
         <h3 className="font-bold text-sm flex items-center gap-2">
-          <BookOpen className="w-4 h-4 text-[#10B981]" />
+          <BookOpen className="w-4 h-4 text-[var(--accent)]" />
           <span>المذكرات والواجبات ({materials.length})</span>
         </h3>
         {materials.length === 0 ? (
           <p className="text-xs text-slate-400">لا توجد مذكرات أو واجبات بعد.</p>
         ) : null}
         {materials.map((m) => (
-          <div key={m.id} className="p-3 rounded-xl bg-slate-50 dark:bg-[#1B2836] text-xs">
+          <div key={m.id} className="p-3 rounded-xl bg-[var(--glass-bg-soft)] text-xs">
             <div className="font-bold">{m.title}</div>
             <div className="text-slate-400">
               {m.groupName} • {m.materialType}
@@ -3459,13 +3579,13 @@ function FinanceSection({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         <form
           onSubmit={handleAdd}
-          className="lg:col-span-5 p-5 rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] space-y-3"
+          className="lg:col-span-5 p-5 rounded-2xl glass-card space-y-3"
         >
           <h3 className="font-bold text-sm">إضافة مصروف تشغيلي (سري للمعلم فقط)</h3>
           <select
             value={category}
             onChange={(e) => setCategory(e.target.value as TeacherExpense['category'])}
-            className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#1B2836] text-base sm:text-xs outline-none focus:border-[#10B981] focus-visible:ring-2 focus-visible:ring-[#10B981]/50"
+            className="w-full px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-base sm:text-xs outline-none focus:border-[var(--accent-border)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50"
           >
             {Object.entries(EXPENSE_LABELS).map(([value, label]) => (
               <option key={value} value={value}>
@@ -3478,16 +3598,16 @@ function FinanceSection({
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder="بيان المصروف"
-            className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#1B2836] text-base sm:text-xs outline-none focus:border-[#10B981] focus-visible:ring-2 focus-visible:ring-[#10B981]/50"
+            className="w-full px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-base sm:text-xs outline-none focus:border-[var(--accent-border)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50"
           />
           <input
             type="number"
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
             placeholder="المبلغ (ج.م)"
-            className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#1B2836] text-base sm:text-xs outline-none focus:border-[#10B981] focus-visible:ring-2 focus-visible:ring-[#10B981]/50"
+            className="w-full px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-base sm:text-xs outline-none focus:border-[var(--accent-border)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50"
           />
-          <button className="w-full py-2.5 rounded-xl bg-[#10B981] text-white text-xs font-bold">
+          <button className="w-full py-2.5 rounded-xl accent-btn text-xs font-bold">
             حفظ المصروف
           </button>
         </form>
@@ -3496,7 +3616,7 @@ function FinanceSection({
           {expenses.map((ex) => (
             <div
               key={ex.id}
-              className="p-4 rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] flex items-center justify-between text-xs"
+              className="p-4 rounded-2xl glass-card flex items-center justify-between text-xs"
             >
               <div>
                 <div className="font-bold text-sm">{ex.title}</div>
@@ -3510,7 +3630,7 @@ function FinanceSection({
                   type="button"
                   onClick={() => setDelExpense(ex)}
                   aria-label={`حذف المصروف ${ex.title}`}
-                  className="min-w-10 min-h-10 flex items-center justify-center rounded-xl text-red-500 hover:bg-red-50 dark:hover:bg-[#3D161E] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]/50 cursor-pointer"
+                  className="min-w-10 min-h-10 flex items-center justify-center rounded-xl text-red-500 hover:bg-red-50 dark:hover:bg-[#3D161E] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50 cursor-pointer"
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>
@@ -3521,7 +3641,7 @@ function FinanceSection({
             <button
               type="button"
               onClick={onLoadMore}
-              className="w-full py-2.5 rounded-xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] text-xs font-bold text-[#10B981] cursor-pointer"
+              className="w-full py-2.5 rounded-xl glass-card text-xs font-bold text-[var(--accent)] cursor-pointer"
             >
               تحميل المزيد من المصروفات
             </button>
@@ -3586,7 +3706,7 @@ function SupportSection({
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
       <form
         onSubmit={handleSubmit}
-        className="lg:col-span-5 p-5 rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] space-y-3"
+        className="lg:col-span-5 p-5 rounded-2xl glass-card space-y-3"
       >
         <h3 className="font-bold text-sm">إرسال تذكرة دعم فني لمالك المنصة</h3>
         <input
@@ -3594,16 +3714,16 @@ function SupportSection({
           value={subject}
           onChange={(e) => setSubject(e.target.value)}
           placeholder="عنوان المشكلة"
-          className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#1B2836] text-base sm:text-xs outline-none focus:border-[#10B981] focus-visible:ring-2 focus-visible:ring-[#10B981]/50"
+          className="w-full px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-base sm:text-xs outline-none focus:border-[var(--accent-border)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50"
         />
         <textarea
           rows={4}
           value={description}
           onChange={(e) => setDescription(e.target.value)}
           placeholder="اشرح التفاصيل..."
-          className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-[#243447] bg-slate-50 dark:bg-[#1B2836] text-base sm:text-xs outline-none focus:border-[#10B981] focus-visible:ring-2 focus-visible:ring-[#10B981]/50"
+          className="w-full px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-base sm:text-xs outline-none focus:border-[var(--accent-border)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50"
         />
-        <button className="w-full py-2.5 rounded-xl bg-[#10B981] text-white text-xs font-bold">
+        <button className="w-full py-2.5 rounded-xl accent-btn text-xs font-bold">
           إرسال التذكرة
         </button>
       </form>
@@ -3612,17 +3732,17 @@ function SupportSection({
         {tickets.map((t) => (
           <div
             key={t.id}
-            className="p-4 rounded-2xl bg-white dark:bg-[#131D27] border border-slate-200 dark:border-[#243447] space-y-1.5 text-xs"
+            className="p-4 rounded-2xl glass-card space-y-1.5 text-xs"
           >
             <div className="flex items-center justify-between">
               <span className="font-bold text-sm">{t.subject}</span>
-              <span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-[#1B2836] font-bold">
+              <span className="px-2 py-0.5 rounded-full bg-[var(--glass-bg-soft)] font-bold">
                 {t.status}
               </span>
             </div>
             <p className="text-slate-500 dark:text-slate-300">{t.description}</p>
             {t.ownerReply ? (
-              <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-[#0B352A] text-emerald-700 dark:text-emerald-300 font-semibold">
+              <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-[var(--accent-soft)] text-emerald-700 dark:text-emerald-300 font-semibold">
                 رد الإدارة: {t.ownerReply}
               </div>
             ) : null}

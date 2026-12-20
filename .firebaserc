@@ -1,0 +1,19 @@
+{
+  "projects": {},
+  "targets": {},
+  "etags": {
+    "gen-lang-client-0125290990": {
+      "extensionInstances": {
+        "bq-attendance": "0ab42ab4bda41c572d656c17bc3ad6cd84306c41c5efe880451d14f44463ba8d",
+        "bq-exam-results": "710497052f9dd8fcc18c75a247d2574264805eddbfe46f3d7920eaf7e6b33078",
+        "bq-platform-payments": "ab0d44c86515041035b446ba1ce4441d22cf0b872efdfbd0febb553204624021",
+        "bq-students": "99f98c8e1a21c281a2fd93dbd3aba31d9f1712ddef401ba50a5add4d12d9dfa3",
+        "bq-subscriptions": "037e02ede28b2bb0771f2a86becf0ea738cecdb71672400a4234c10d8192913e",
+        "bq-support-tickets": "c18e531eb01fc36c8297bcb6e55dc6e51fad27fe82c28e1578b0145ecf79edbd",
+        "bq-teacher-workspaces": "aa61babe303f327e782f67006036d91481eb5ca6d6fe80fed3ce4d098697edf7",
+        "bq-users": "b614ea60abef5b41b8ac317c575e95a080627bac9ef647c870f68893695eff95",
+        "bq-workspace-summaries": "d7ae0146ec9f46aba355b5a089aec1b64a454d9751c482f26445b7099a2d91bf"
+      }
+    }
+  }
+}

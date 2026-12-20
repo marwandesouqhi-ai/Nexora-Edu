@@ -1,0 +1,16 @@
+import { chromium } from 'playwright';
+const OUT='C:/Users/marwa/AppData/Local/Temp/claude/s/141527021253/scratchpad/promo-out/';
+const b = await chromium.launch({ channel: 'msedge', headless: true });
+const p = await (await b.newContext({ viewport: { width: 1280, height: 720 }, locale: 'ar-EG' })).newPage();
+const dump = async (l) => { await p.waitForTimeout(1200); console.log('=== '+l+'\n'+(await p.$$eval('button,a,input,select,textarea', els => els.filter(e=>e.offsetParent).map(e=>`${e.tagName}${e.type?'['+e.type+']':''}:${(e.innerText||e.placeholder||e.getAttribute('aria-label')||'').trim().replace(/\s+/g,' ').slice(0,36)}`))).filter((x,i,a)=>a.indexOf(x)===i).join(' | ')); await p.screenshot({path:OUT+'ex6-'+l+'.png'}); };
+await p.goto('http://localhost:5173', { waitUntil: 'commit' });
+await p.getByPlaceholder('البريد الإلكتروني').waitFor({timeout:60000});
+await p.getByRole('button', { name: 'إنشاء حساب جديد' }).click();
+const inp = p.locator('form input:visible');
+console.log('inputs', await inp.count());
+await inp.nth(0).fill('أ. سارة علي'); await inp.nth(1).fill('كيمياء'); await inp.nth(2).fill('الثانوية'); await inp.nth(3).fill('01022233344'); await inp.nth(4).fill('sara@demo.test'); await inp.nth(5).fill('Demo@123456');
+await p.getByRole('button', { name: /إنشاء حساب معلم مجاني/ }).click();
+await p.waitForTimeout(6000);
+await dump('after-signup');
+console.log((await p.innerText('body')).slice(0,500));
+await b.close();
