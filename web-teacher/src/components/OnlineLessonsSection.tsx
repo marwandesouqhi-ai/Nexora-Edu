@@ -365,6 +365,11 @@ export function OnlineLessonsSection({
                   </span>
                 </div>
               ) : null}
+              {l.type === 'LIVE' && l.provider === 'JITSI' ? (
+                <div className="rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 px-2.5 py-1.5 text-[11px] font-bold text-amber-900 dark:text-amber-200">
+                  تذكير أمان: فعّل Lobby أو كلمة مرور من داخل Jitsi لمنع دخول أي شخص من خارج المنصة.
+                </div>
+              ) : null}
 
               <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 mt-auto border-t border-slate-100 dark:border-[#1F2937]">
                 <button

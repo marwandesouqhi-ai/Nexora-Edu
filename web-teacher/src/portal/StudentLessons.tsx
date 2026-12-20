@@ -302,14 +302,18 @@ export function StudentLessons({ code, phone }: { code: string; phone: string })
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <div className="relative w-full aspect-video bg-black overflow-hidden">
+            <div
+              onContextMenu={(e) => e.preventDefault()}
+              className="relative w-full aspect-video bg-black overflow-hidden select-none"
+            >
               {active.youtubeVideoId ? (
                 <iframe
-                  src={`https://www.youtube-nocookie.com/embed/${active.youtubeVideoId}?rel=0&modestbranding=1`}
+                  src={`https://www.youtube-nocookie.com/embed/${active.youtubeVideoId}?rel=0&modestbranding=1&iv_load_policy=3`}
                   title={active.title}
                   className="w-full h-full border-0"
                   allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
                   allowFullScreen
+                  referrerPolicy="strict-origin-when-cross-origin"
                 />
               ) : active.jitsiEmbedUrl ? (
                 <iframe
@@ -318,6 +322,7 @@ export function StudentLessons({ code, phone }: { code: string; phone: string })
                   className="w-full h-full border-0"
                   allow="camera; microphone; fullscreen; display-capture; autoplay"
                   allowFullScreen
+                  referrerPolicy="strict-origin-when-cross-origin"
                 />
               ) : null}
 
