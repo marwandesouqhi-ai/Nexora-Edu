@@ -176,8 +176,10 @@ export function MarketplaceTeacherSection({
       setToast({
         ok: true,
         text:
-          status === 'PENDING_REVIEW'
-            ? 'تم إرسال ملفك لمراجعة مالك المنصة. سيظهر في الدليل فور الموافقة.'
+          status === 'PUBLISHED'
+            ? 'تم حفظ تعديلات صفحتك العامة وتحديثها فوراً في الدليل.'
+            : status === 'PENDING_REVIEW'
+            ? 'تم إرسال ملفك لمراجعة مالك المنصة. سيظهر في الدليل فور الموافقة (مرة واحدة فقط).'
             : status === 'HIDDEN'
             ? 'تم إخفاء ملفك من الدليل العام.'
             : 'تم حفظ المسودة بنجاح.',
@@ -221,8 +223,13 @@ export function MarketplaceTeacherSection({
       setOffGroupName('');
       setToast({ ok: true, text: 'تمت إضافة المجموعة المتاحة للاشتراك' });
       await loadAll();
-    } catch {
-      setToast({ ok: false, text: 'تعذر إضافة العرض' });
+    } catch (e: unknown) {
+      const code = (e as { code?: string })?.code || '';
+      const msg = e instanceof Error ? e.message : '';
+      setToast({
+        ok: false,
+        text: `تعذر إضافة العرض${code ? ` (${code})` : ''}${msg ? ` — ${msg}` : ''}`,
+      });
     } finally {
       setBusy(false);
     }
@@ -987,22 +994,35 @@ export function MarketplaceTeacherSection({
             >
               إخفاء من الدليل
             </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void handleSaveProfile('DRAFT')}
-              className="rounded-xl border border-[#1D4ED8] text-[#1D4ED8] px-4 py-2 font-bold disabled:opacity-60"
-            >
-              حفظ كمسودة
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void handleSaveProfile('PENDING_REVIEW')}
-              className="rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white px-5 py-2 font-bold disabled:opacity-60"
-            >
-              إرسال لموافقة الإدارة للنشر
-            </button>
+            {profile?.listingStatus === 'PUBLISHED' ? (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleSaveProfile('PUBLISHED')}
+                className="rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white px-5 py-2 font-bold disabled:opacity-60"
+              >
+                حفظ التعديلات (منشور مباشرة)
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleSaveProfile('DRAFT')}
+                  className="rounded-xl border border-[#1D4ED8] text-[#1D4ED8] px-4 py-2 font-bold disabled:opacity-60"
+                >
+                  حفظ كمسودة
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleSaveProfile('PENDING_REVIEW')}
+                  className="rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white px-5 py-2 font-bold disabled:opacity-60"
+                >
+                  إرسال لموافقة الإدارة للنشر (مرة واحدة)
+                </button>
+              </>
+            )}
           </div>
         </div>
       ) : null}

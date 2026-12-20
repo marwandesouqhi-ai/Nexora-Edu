@@ -51,9 +51,14 @@ export async function saveTeacherPublicProfile(
 ): Promise<void> {
   const ref = doc(db, 'public_teachers', teacherId);
   const existing = await getDoc(ref);
-  const allowedStatus: ListingStatus = ['DRAFT', 'PENDING_REVIEW', 'HIDDEN'].includes(targetStatus)
-    ? targetStatus
-    : 'PENDING_REVIEW';
+  const alreadyPublished = existing.exists() && existing.data()?.listingStatus === 'PUBLISHED';
+  // Admin approval is required only the first time; already-PUBLISHED teachers stay PUBLISHED when editing.
+  const allowedStatus: ListingStatus =
+    targetStatus === 'PUBLISHED' && alreadyPublished
+      ? 'PUBLISHED'
+      : ['DRAFT', 'PENDING_REVIEW', 'HIDDEN'].includes(targetStatus)
+      ? targetStatus
+      : 'PENDING_REVIEW';
 
   const cleanData = {
     displayName: String(payload.displayName || '').trim().slice(0, 120),
@@ -108,10 +113,19 @@ export async function savePublicOffering(
   offering: Omit<PublicOffering, 'id' | 'teacherId' | 'teacherName' | 'teacherPublished' | 'seatsTaken' | 'createdAt' | 'updatedAt'>,
   existingId?: string
 ): Promise<string> {
+  // Always verify the live listingStatus so teacherPublished never drifts out of sync with firestore.rules.
+  let livePublished = teacherPublished;
+  try {
+    const tSnap = await getDoc(doc(db, 'public_teachers', teacherId));
+    livePublished = tSnap.exists() && tSnap.data()?.listingStatus === 'PUBLISHED';
+  } catch {
+    // Keep passed flag if read fails
+  }
+
   const data = {
     teacherId,
-    teacherName,
-    teacherPublished,
+    teacherName: String(teacherName || '').trim().slice(0, 120),
+    teacherPublished: livePublished,
     subject: String(offering.subject || '').trim().slice(0, 80),
     gradeLevel: String(offering.gradeLevel || '').trim().slice(0, 80),
     title: String(offering.title || '').trim().slice(0, 120),

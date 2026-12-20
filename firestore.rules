@@ -2233,7 +2233,7 @@ service cloud.firestore {
 
       allow create: if isSignedIn() &&
                        isValidId(teacherId) &&
-                       isTeacherAccount(request.auth.uid) &&
+                       (isTeacherAccount(request.auth.uid) || isPlatformOwner()) &&
                        request.auth.uid == teacherId &&
                        incoming().teacherId == request.auth.uid &&
                        incoming().listingStatus in ['DRAFT', 'PENDING_REVIEW', 'HIDDEN'] &&
@@ -2285,12 +2285,12 @@ service cloud.firestore {
                (!('description' in data) || (data.description is string && data.description.size() <= 500)) &&
                data.price is number && data.price >= 0 && data.price <= 100000 &&
                (!('currency' in data) || (data.currency is string && data.currency.size() <= 12)) &&
-               (!('seatsTotal' in data) || (data.seatsTotal is int && data.seatsTotal >= 0 && data.seatsTotal <= 10000)) &&
+               (!('seatsTotal' in data) || (data.seatsTotal is number && data.seatsTotal >= 0 && data.seatsTotal <= 10000)) &&
                data.deliveryMode in ['ONLINE', 'OFFLINE', 'HYBRID'] &&
                data.billingCycle in ['MONTHLY', 'TERM', 'PER_SESSION', 'COURSE'] &&
                (!('isOpenForEnrollment' in data) || data.isOpenForEnrollment is bool) &&
                (!('teacherPublished' in data) || data.teacherPublished is bool) &&
-               (!('seatsTaken' in data) || (data.seatsTaken is int && data.seatsTaken >= 0 && data.seatsTaken <= 10000)) &&
+               (!('seatsTaken' in data) || (data.seatsTaken is number && data.seatsTaken >= 0 && data.seatsTaken <= 10000)) &&
                (!('scheduleSummary' in data) || (data.scheduleSummary is string && data.scheduleSummary.size() <= 200)) &&
                (!('locationLabel' in data) || (data.locationLabel is string && data.locationLabel.size() <= 160)) &&
                (!('linkedGroupName' in data) || (data.linkedGroupName is string && data.linkedGroupName.size() <= 120)) &&
@@ -2307,7 +2307,7 @@ service cloud.firestore {
 
       allow create: if isSignedIn() &&
                        isValidId(offeringId) &&
-                       isTeacherAccount(request.auth.uid) &&
+                       (isTeacherAccount(request.auth.uid) || isPlatformOwner()) &&
                        incoming().teacherId == request.auth.uid &&
                        incoming().get('seatsTaken', 0) == 0 &&
                        isValidPublicOffering(incoming()) &&
