@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { collection, getDocs, limit, orderBy, query } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, limit, orderBy, query } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { CheckCircle2, Clock3, Loader2, Wallet, X } from 'lucide-react';
 import { db, functions } from '../lib/firebase';
@@ -32,6 +32,7 @@ interface PayoutReq {
 export function AdminPayoutsPage({ notify }: PageProps) {
   const [wallets, setWallets] = useState<WalletSummary[]>([]);
   const [payouts, setPayouts] = useState<PayoutReq[]>([]);
+  const [platformFee, setPlatformFee] = useState(15);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
 
@@ -47,14 +48,19 @@ export function AdminPayoutsPage({ notify }: PageProps) {
   async function loadAll() {
     setLoading(true);
     try {
-      const [wSnap, pSnap] = await Promise.all([
+      const [wSnap, pSnap, sSnap] = await Promise.all([
         getDocs(query(collection(db, 'teacher_wallets'), limit(100))),
         getDocs(query(collection(db, 'payout_requests'), orderBy('createdAt', 'desc'), limit(50))).catch(() =>
           getDocs(query(collection(db, 'payout_requests'), limit(50)))
         ),
+        getDoc(doc(db, 'platform_settings', 'marketplace')).catch(() => null),
       ]);
       setWallets(wSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<WalletSummary, 'id'>) })));
       setPayouts(pSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PayoutReq, 'id'>) })));
+      if (sSnap?.exists()) {
+        const feeVal = Number(sSnap.data()?.platformFeePerStudent ?? sSnap.data()?.feeAmount ?? 15);
+        if (Number.isFinite(feeVal) && feeVal >= 0) setPlatformFee(feeVal);
+      }
     } catch {
       notify('تعذر تحميل بيانات تسويات المدرسين', 'err');
     } finally {
@@ -102,7 +108,7 @@ export function AdminPayoutsPage({ notify }: PageProps) {
           <span>تسويات المدرسين وطلبات السحب</span>
         </h1>
         <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-          إجمالي مبيعات كل مدرس، عمولة المنصة الثابتة (15 ج.م / طالب)، وصافي المبلغ المستحق للتحويل
+          إجمالي مبيعات كل مدرس، عمولة المنصة ({platformFee} ج.م / طالب)، وصافي المبلغ المستحق للتحويل
         </p>
       </div>
 
@@ -195,7 +201,7 @@ export function AdminPayoutsPage({ notify }: PageProps) {
                   <tr>
                     <th className="py-3 px-4 font-bold">معرّف المدرس</th>
                     <th className="py-3 px-4 font-bold">إجمالي المبيعات</th>
-                    <th className="py-3 px-4 font-bold">عمولة المنصة (15 ج.م)</th>
+                    <th className="py-3 px-4 font-bold">عمولة المنصة ({platformFee} ج.م)</th>
                     <th className="py-3 px-4 font-bold">الرصيد المتاح</th>
                     <th className="py-3 px-4 font-bold">تم تحويله سابقاً</th>
                     <th className="py-3 px-4 font-bold">إجراء</th>

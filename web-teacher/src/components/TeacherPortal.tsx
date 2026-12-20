@@ -172,7 +172,22 @@ export function TeacherPortal({
   onLogout,
 }: TeacherPortalProps) {
   const qc = useQueryClient();
-  const [tab, setTab] = useState<PortalTab>('dashboard');
+  const [tab, setTab] = useState<PortalTab>(() => {
+    try {
+      const saved = sessionStorage.getItem('nexora_teacher_active_tab') as PortalTab | null;
+      if (saved) return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return 'dashboard';
+  });
+  useEffect(() => {
+    try {
+      sessionStorage.setItem('nexora_teacher_active_tab', tab);
+    } catch {
+      // ignore storage errors
+    }
+  }, [tab]);
   const [moreOpen, setMoreOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);

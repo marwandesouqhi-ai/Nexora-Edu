@@ -178,7 +178,22 @@ export function AdminShell({
   );
   const visibleNav = useMemo(() => visibleGroups.flatMap((g) => g.items), [visibleGroups]);
 
-  const [page, setPage] = useState<AdminPage>(() => visibleNav[0]?.id ?? 'overview');
+  const [page, setPage] = useState<AdminPage>(() => {
+    try {
+      const saved = sessionStorage.getItem('nexora_admin_active_page') as AdminPage | null;
+      if (saved && visibleNav.some((item) => item.id === saved)) return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return visibleNav[0]?.id ?? 'overview';
+  });
+  useEffect(() => {
+    try {
+      sessionStorage.setItem('nexora_admin_active_page', page);
+    } catch {
+      // ignore storage errors
+    }
+  }, [page]);
   const data = useOwnerData({ isSuperAdmin, permissions: perms }, page);
   const [search, setSearch] = useState('');
   const [modal, setModal] = useState<ModalState>(null);

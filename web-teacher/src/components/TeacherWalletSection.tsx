@@ -104,6 +104,7 @@ export function TeacherWalletSection({ teacherId }: { teacherId: string }) {
     totalPaidOut: 0,
     paidStudentsCount: 0,
   });
+  const [platformFee, setPlatformFee] = useState(15);
   const [rows, setRows] = useState<LedgerRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -123,10 +124,17 @@ export function TeacherWalletSection({ teacherId }: { teacherId: string }) {
 
   async function loadWalletSummary() {
     try {
-      // Single atomic counter read (1 Firestore read for all 3 KPI cards!)
-      const snap = await getDoc(doc(db, 'teacher_wallets', teacherId));
+      // Single atomic counter read + settings read
+      const [snap, sSnap] = await Promise.all([
+        getDoc(doc(db, 'teacher_wallets', teacherId)),
+        getDoc(doc(db, 'platform_settings', 'marketplace')).catch(() => null),
+      ]);
       if (snap.exists()) {
         setWallet(snap.data() as WalletDoc);
+      }
+      if (sSnap?.exists()) {
+        const feeVal = Number(sSnap.data()?.platformFeePerStudent ?? sSnap.data()?.feeAmount ?? 15);
+        if (Number.isFinite(feeVal) && feeVal >= 0) setPlatformFee(feeVal);
       }
     } catch {
       // Keep default zeros if wallet doc doesn't exist yet
@@ -239,7 +247,7 @@ export function TeacherWalletSection({ teacherId }: { teacherId: string }) {
         <div className="rounded-2xl border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#111827] p-4 space-y-1">
           <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
             <MinusCircle className="w-4 h-4 text-[#D97706] dark:text-[#FBBF24]" />
-            <span>خصم المنصة (15 ج.م / طالب)</span>
+            <span>خصم المنصة ({platformFee} ج.م / طالب)</span>
           </div>
           <div className="text-2xl font-black text-[#D97706] dark:text-[#FBBF24]">- {fee} ج.م</div>
           <div className="text-[11px] text-slate-500 dark:text-slate-400">عمولة ثابتة لكل اشتراك مدفوع</div>
@@ -348,7 +356,7 @@ export function TeacherWalletSection({ teacherId }: { teacherId: string }) {
                   <td className="py-3 px-4 font-bold text-slate-900 dark:text-white">{r.studentName}</td>
                   <td className="py-3 px-4 font-bold">{Number(r.subscriptionAmount || 0)} ج.م</td>
                   <td className="py-3 px-4 font-bold text-[#D97706] dark:text-[#FBBF24]">
-                    - {Number(r.platformFee ?? 15)} ج.م
+                    - {Number(r.platformFee ?? platformFee)} ج.م
                   </td>
                   <td className="py-3 px-4 font-black text-emerald-600 dark:text-emerald-400">
                     {Number(r.teacherNetAmount || 0)} ج.م
