@@ -5,7 +5,7 @@ const { onDocumentWritten, onDocumentCreated, onDocumentUpdated } = require('fir
 const { setGlobalOptions } = require('firebase-functions/v2');
 const { onCall, onRequest, HttpsError } = require('firebase-functions/v2/https');
 const { onSchedule } = require('firebase-functions/v2/scheduler');
-const { defineString } = require('firebase-functions/params');
+const { defineString, defineSecret } = require('firebase-functions/params');
 const INBOX = require('./inbox');
 const U = require('./usage');
 const P = require('./portal');
@@ -927,6 +927,79 @@ exports.checkExpiredSubscriptions = onSchedule(
 
 // ---- Teacher Wallet & Admin Payout Settlement (15 EGP flat platform fee per paid student) ----
 const WALLET = require('./payments/wallet');
+
+// ---- Dedicated EasyKash Zero-Trust Checkout (/checkout) ----
+const EASYKASH = require('./payments/easykash');
+const { redactForLog } = require('./payments/cryptoUtils');
+const EASYKASH_API_KEY_SECRET = defineSecret('EASYKASH_API_KEY');
+const EASYKASH_SECRET_KEY_SECRET = defineSecret('EASYKASH_SECRET_KEY');
+const DATA_ENCRYPTION_KEY_SECRET = defineSecret('DATA_ENCRYPTION_KEY');
+
+/** Callable: Zero-Trust EasyKash checkout (server price, AES-256-GCM phone encryption, rate limit). */
+exports.createEasyKashPayment = onCall(
+  {
+    region: REGION,
+    timeoutSeconds: 30,
+    cors: MARKETPLACE_ORIGINS,
+    secrets: [EASYKASH_API_KEY_SECRET, DATA_ENCRYPTION_KEY_SECRET],
+  },
+  async (request) => {
+    const uid = request.auth?.uid;
+    if (!uid) throw new HttpsError('unauthenticated', 'سجّل الدخول أولاً.');
+    try {
+      return await EASYKASH.createEasyKashPayment(db, uid, request.data || {}, {
+        apiKey: EASYKASH_API_KEY_SECRET.value(),
+        encryptionKey: DATA_ENCRYPTION_KEY_SECRET.value(),
+      });
+    } catch (e) {
+      if (e instanceof EASYKASH.EasyKashError) {
+        throw new HttpsError(e.code, e.message);
+      }
+      console.error('createEasyKashPayment error:', redactForLog(e?.message));
+      throw new HttpsError('internal', 'تعذر إنشاء طلب الدفع حالياً. حاول مرة أخرى.');
+    }
+  }
+);
+
+/** HTTP Webhook: verifies HMAC-SHA256 with timingSafeEqual, creates immutable receipt & activates enrollment. */
+exports.easyKashWebhook = onRequest(
+  {
+    region: REGION,
+    timeoutSeconds: 30,
+    secrets: [EASYKASH_SECRET_KEY_SECRET],
+  },
+  async (req, res) => {
+    if (req.method !== 'POST') {
+      res.status(405).json({ ok: false, error: 'METHOD_NOT_ALLOWED' });
+      return;
+    }
+    const ip = req.headers['x-forwarded-for'] || req.ip || 'unknown';
+    if (!checkWebhookRateLimit(ip)) {
+      res.status(429).json({ ok: false, error: 'RATE_LIMITED' });
+      return;
+    }
+    const rawBody = req.rawBody ? req.rawBody.toString('utf8') : JSON.stringify(req.body || {});
+    let body;
+    try {
+      body = req.body && typeof req.body === 'object' ? req.body : JSON.parse(rawBody);
+    } catch {
+      res.status(400).json({ ok: false, error: 'INVALID_JSON' });
+      return;
+    }
+    try {
+      const result = await EASYKASH.processEasyKashWebhook(db, {
+        rawBody,
+        headers: req.headers,
+        body,
+        secret: EASYKASH_SECRET_KEY_SECRET.value(),
+      });
+      res.status(result.httpStatus || 200).json(result);
+    } catch (e) {
+      console.error('easyKashWebhook error:', redactForLog(e?.message));
+      res.status(500).json({ ok: false, error: 'INTERNAL_ERROR' });
+    }
+  }
+);
 
 /** Teacher requests payout of their available walletBalance (atomic transaction). */
 exports.requestWalletPayout = onCall(

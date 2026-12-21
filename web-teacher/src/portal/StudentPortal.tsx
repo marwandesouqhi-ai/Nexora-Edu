@@ -594,6 +594,15 @@ function Dashboard({ card, phone }: { card: PortalCard; phone?: string }) {
         <div className="text-[11px] text-slate-500 dark:text-slate-400">
           اشتراك {monthName(now)}: {currentPaid ? 'تم السداد بالكامل' : current?.status === 'PARTIAL' ? `مدفوع جزئياً — المتبقي ${fmt(currentDue)} ${currency}` : `لم يُسدد بعد (${fmt(currentDue)} ${currency})`}
         </div>
+        <div className="pt-2 border-t border-[var(--glass-border)]">
+          <a
+            href="/payments-history"
+            className="text-xs font-bold text-[#1D4ED8] dark:text-[#60A5FA] hover:underline inline-flex items-center gap-1.5"
+          >
+            <CreditCard className="w-3.5 h-3.5" />
+            <span>سجل المدفوعات والإيصالات</span>
+          </a>
+        </div>
       </section>
 
       {/* Attendance */}

@@ -2601,6 +2601,24 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
 
+    match /payments/{paymentId} {
+      // Written exclusively by Cloud Functions (EasyKash checkout & webhook) via Admin SDK.
+      // Readable only by the owning student or billing admins / platform owner.
+      allow read: if isSignedIn() &&
+                     (existing().studentId == request.auth.uid ||
+                      isOwnerOrPerm('canManageBilling'));
+      allow create, update, delete: if false;
+    }
+
+    match /receipts/{receiptNumber} {
+      // Immutable frozen receipt snapshots — written exclusively by Cloud Functions via Admin SDK.
+      // Readable only by the owning student or billing admins / platform owner.
+      allow read: if isSignedIn() &&
+                     (existing().studentId == request.auth.uid ||
+                      isOwnerOrPerm('canManageBilling'));
+      allow create, update, delete: if false;
+    }
+
     match /student_push_tokens/{tokenId} {
       // Strictly server-side only (written by registerStudentPushToken, read by lesson push dispatcher via Admin SDK).
       allow read, write: if false;

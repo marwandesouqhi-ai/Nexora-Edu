@@ -12,6 +12,13 @@ import { logSecurityEvent } from './lib/securityLog';
 // Route-level code splitting: a student opening /portal no longer downloads the teacher dashboard (charts, QR scanner, exports).
 const TeacherPortal = lazy(() => import('./components/TeacherPortal').then((m) => ({ default: m.TeacherPortal })));
 const StudentPortal = lazy(() => import('./portal/StudentPortal').then((m) => ({ default: m.StudentPortal })));
+const CheckoutPage = lazy(() => import('./portal/CheckoutPage').then((m) => ({ default: m.CheckoutPage })));
+const PaymentStatusPage = lazy(() =>
+  import('./portal/PaymentStatusPage').then((m) => ({ default: m.PaymentStatusPage }))
+);
+const PaymentsHistoryPage = lazy(() =>
+  import('./portal/PaymentsHistoryPage').then((m) => ({ default: m.PaymentsHistoryPage }))
+);
 const PrivacyPolicy = lazy(() => import('./portal/PrivacyPolicy').then((m) => ({ default: m.PrivacyPolicy })));
 const ExplorePage = lazy(() => import('./marketplace/ExplorePage').then((m) => ({ default: m.ExplorePage })));
 const TeacherPublicPage = lazy(() =>
@@ -239,7 +246,13 @@ const TEACHER_ROUTES = new Set([
 export function App() {
   const path = window.location.pathname.replace(/\/+$/, '') || '/';
   const teacherMatch = path.match(/^\/teacher\/([^/]+)$/);
-  const isStudentRoute = path === '/explore' || path === '/portal' || Boolean(teacherMatch);
+  const isStudentRoute =
+    path === '/explore' ||
+    path === '/portal' ||
+    path === '/checkout' ||
+    path === '/payment-status' ||
+    path === '/payments-history' ||
+    Boolean(teacherMatch);
 
   useEffect(() => {
     if (!isStudentRoute) return;
@@ -274,6 +287,18 @@ export function App() {
     ) : path === '/portal' ? (
       <Suspense fallback={<RouteFallback />}>
         <StudentPortal />
+      </Suspense>
+    ) : path === '/checkout' ? (
+      <Suspense fallback={<RouteFallback />}>
+        <CheckoutPage />
+      </Suspense>
+    ) : path === '/payment-status' ? (
+      <Suspense fallback={<RouteFallback />}>
+        <PaymentStatusPage />
+      </Suspense>
+    ) : path === '/payments-history' ? (
+      <Suspense fallback={<RouteFallback />}>
+        <PaymentsHistoryPage />
       </Suspense>
     ) : path === '/reset' || path === '/reset/confirm' ? (
       <Suspense fallback={<RouteFallback />}>
