@@ -127,3 +127,81 @@ test('monitoring: quiet within 24h, but a breach is sent at once', async () => {
   await A.runOne('monitoring', { db: fakeDb({ monitoring: old }), usage: async () => ({ today: { reads: 5, writes: 5 } }), notify }, { force: true, now: NOW });
   assert.equal(sent, 2, 'the daily status line goes out after 24h');
 });
+
+test('planExpiry: buckets expiring, grace, and past-grace; respects autoDowngrade', async () => {
+  const DAY = 24 * 3600_000;
+  const makeDb = () => {
+    const updates = {};
+    const makeDoc = (id, data) => ({
+      id,
+      data: () => data,
+      ref: { set: async (u) => { updates[`ws:${id}`] = u; } },
+    });
+    const docs = [
+      makeDoc('soon', { teacherName: 'أحمد', ownerUid: 'u1', planTier: 'PRO', planExpiresAt: stamp(NOW + 3 * DAY) }),
+      makeDoc('grace', { teacherName: 'سارة', ownerUid: 'u2', planTier: 'PRO', planExpiresAt: stamp(NOW - 1 * DAY) }),
+      makeDoc('past', { teacherName: 'علي', ownerUid: 'u3', planTier: 'SCHOOL', planExpiresAt: stamp(NOW - 5 * DAY) }),
+      makeDoc('free', { teacherName: 'مجاني', ownerUid: 'u4', planTier: 'FREE', planExpiresAt: stamp(NOW - 10 * DAY) }),
+    ];
+    return {
+      updates,
+      collection(name) {
+        if (name === 'users') {
+          return { doc: (uid) => ({ set: async (u) => { updates[`user:${uid}`] = u; } }) };
+        }
+        const q = { where: () => q, limit: () => q, get: async () => ({ size: docs.length, docs }) };
+        return q;
+      },
+    };
+  };
+
+  const dbOff = makeDb();
+  const rOff = await A.runPlanExpiry({
+    db: dbOff,
+    settings: { config: { remindWithinDays: 7, graceDays: 3, autoDowngrade: false } },
+    now: NOW,
+  });
+  assert.equal(rOff.status, 'alert');
+  assert.match(rOff.alert, /أحمد/);
+  assert.match(rOff.alert, /سارة/);
+  assert.match(rOff.alert, /علي/);
+  assert.equal(Object.keys(dbOff.updates).length, 0, 'no downgrades when autoDowngrade is off');
+
+  const dbOn = makeDb();
+  const rOn = await A.runPlanExpiry({
+    db: dbOn,
+    settings: { config: { remindWithinDays: 7, graceDays: 3, autoDowngrade: true } },
+    now: NOW,
+  });
+  assert.equal(rOn.status, 'alert');
+  assert.equal(dbOn.updates['ws:past'].planTier, 'FREE');
+  assert.equal(dbOn.updates['user:u3'].planTier, 'FREE');
+  assert.equal(dbOn.updates['ws:grace'], undefined);
+  assert.equal(dbOn.updates['ws:soon'], undefined);
+});
+
+test('marketplaceAlerts formatters escape HTML and include offset/cap details', () => {
+  const payout = A.formatPayoutRequestAlert({
+    teacherName: 'أ. <b>خالد</b>',
+    grossAmount: 500,
+    offlineOffsetAmount: 100,
+    netAmount: 400,
+    method: 'INSTAPAY',
+  });
+  assert.match(payout, /&lt;b&gt;خالد&lt;\/b&gt;/);
+  assert.match(payout, /400\.00 ج\.م/);
+  assert.match(payout, /100\.00 ج\.م/);
+
+  const cap = A.formatCommissionCapAlert(
+    { displayName: 'أ. منى', offlineCommissionDue: 250, offlineCommissionLimit: 300 },
+    'near_cap'
+  );
+  assert.match(cap, /80%/);
+  assert.match(cap, /250\.00 ج\.م/);
+
+  const suspended = A.formatCommissionCapAlert(
+    { displayName: 'أ. منى', offlineCommissionDue: 320, offlineCommissionLimit: 300 },
+    'suspended'
+  );
+  assert.match(suspended, /إيقاف مؤقت/);
+});

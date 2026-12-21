@@ -1,7 +1,7 @@
 'use strict';
 const { initializeApp } = require('firebase-admin/app');
 const { getFirestore, FieldValue, Timestamp } = require('firebase-admin/firestore');
-const { onDocumentWritten, onDocumentCreated } = require('firebase-functions/v2/firestore');
+const { onDocumentWritten, onDocumentCreated, onDocumentUpdated } = require('firebase-functions/v2/firestore');
 const { setGlobalOptions } = require('firebase-functions/v2');
 const { onCall, onRequest, HttpsError } = require('firebase-functions/v2/https');
 const { onSchedule } = require('firebase-functions/v2/scheduler');
@@ -347,6 +347,44 @@ exports.adminAlertOnNewTeacher = onDocumentCreated(adminAlertOpts('teacher_works
     await A.notifyNewTeacher(d, getAdminConfig());
   } catch (err) {
     console.error('adminAlertOnNewTeacher error:', err?.message || 'unknown');
+  }
+});
+
+exports.adminAlertOnPayoutRequest = onDocumentCreated(adminAlertOpts('payout_requests/{requestId}'), async (event) => {
+  try {
+    const d = event.data?.data?.();
+    if (!d) return;
+    if (!(await alertEnabled('marketplaceAlerts'))) return;
+    if (!(await allowAlert(db, 'payout', d.teacherId))) return;
+    await A.broadcastToAdmins({ ...getAdminConfig(), htmlText: AUTO.formatPayoutRequestAlert(d) });
+  } catch (err) {
+    console.error('adminAlertOnPayoutRequest error:', err?.message || 'unknown');
+  }
+});
+
+exports.adminAlertOnCommissionCap = onDocumentUpdated(adminAlertOpts('public_teachers/{teacherId}'), async (event) => {
+  try {
+    const before = event.data?.before?.data?.();
+    const after = event.data?.after?.data?.();
+    if (!before || !after) return;
+    const beforeDue = Number(before.offlineCommissionDue ?? 0);
+    const afterDue = Number(after.offlineCommissionDue ?? 0);
+    const cap = Number(after.offlineCommissionLimit ?? 300);
+    let reason = null;
+    if (before.commissionSuspended !== true && after.commissionSuspended === true) {
+      reason = 'suspended';
+    } else if (cap > 0 && beforeDue < cap * 0.8 && afterDue >= cap * 0.8 && after.commissionSuspended !== true) {
+      reason = 'near_cap';
+    }
+    if (!reason) return;
+    if (!(await alertEnabled('marketplaceAlerts'))) return;
+    if (!(await allowAlert(db, 'commission', event.params.teacherId))) return;
+    await A.broadcastToAdmins({
+      ...getAdminConfig(),
+      htmlText: AUTO.formatCommissionCapAlert({ ...after, teacherId: event.params.teacherId }, reason),
+    });
+  } catch (err) {
+    console.error('adminAlertOnCommissionCap error:', err?.message || 'unknown');
   }
 });
 

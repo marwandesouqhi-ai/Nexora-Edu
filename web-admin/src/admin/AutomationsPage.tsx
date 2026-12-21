@@ -4,6 +4,7 @@ import { httpsCallable } from 'firebase/functions';
 import {
   Bug,
   Box,
+  CalendarClock,
   Clock,
   Database,
   FlaskConical,
@@ -19,6 +20,7 @@ import {
   ScrollText,
   Send,
   Shield,
+  Wallet,
   Workflow,
 } from 'lucide-react';
 import { db, functions } from '../lib/firebase';
@@ -26,7 +28,7 @@ import { userMessage } from '../lib/userMessage';
 import type { PageProps } from './pageTypes';
 import { Badge, cardCls, ghostBtn, inputCls, primaryBtn } from './ui';
 
-type AutoId = 'security' | 'backup' | 'monitoring' | 'digest' | 'planAlerts' | 'supportAlerts';
+type AutoId = 'security' | 'backup' | 'monitoring' | 'digest' | 'planExpiry' | 'planAlerts' | 'supportAlerts' | 'marketplaceAlerts';
 type Kind = 'trigger' | 'auto' | 'external' | 'sink';
 type Icon = typeof Shield;
 
@@ -87,6 +89,19 @@ const AUTOS: Record<AutoId, AutoDef> = {
       { key: 'expiringWithinDays', label: 'تنبيه الباقات اللي تنتهي خلال (أيام)', min: 1, max: 90 },
     ],
   },
+  planExpiry: {
+    label: 'انتهاء الباقات',
+    sub: 'تذكير وتخفيض تلقائي',
+    about: 'يفحص الباقات المدفوعة اللي قربت تنتهي أو دخلت فترة السماح، ويبعت لك تقرير على تليجرام. ولو فعّلت التخفيض التلقائي، أي باقة تتجاوز فترة السماح بترجع تلقائي لـ FREE.',
+    icon: CalendarClock,
+    defaults: { enabled: false, intervalHours: 24, config: { remindWithinDays: 7, graceDays: 3, autoDowngrade: false } },
+    fields: [
+      { key: 'remindWithinDays', label: 'التنبيه قبل الانتهاء (أيام)', min: 1, max: 60 },
+      { key: 'graceDays', label: 'فترة السماح بعد الانتهاء (أيام)', min: 0, max: 30 },
+      { key: 'autoDowngrade', label: 'تخفيض تلقائي لباقة FREE بعد فترة السماح', min: 0, max: 1, kind: 'bool' },
+    ],
+    note: 'التخفيض التلقائي مقفول افتراضيًا عشان تتأكد من القائمة على تليجرام الأول.',
+  },
   planAlerts: {
     event: true,
     label: 'تنبيه طلب ترقية',
@@ -102,6 +117,15 @@ const AUTOS: Record<AutoId, AutoDef> = {
     sub: 'فوري على تليجرام',
     about: 'أول ما حد يفتح تذكرة دعم فني، بتوصلك رسالة فورية على تليجرام الإدارة. إيقافه بيوقف الرسائل دي بس، والتذاكر نفسها بتفضل ظاهرة في لوحة الإدارة.',
     icon: LifeBuoy,
+    defaults: { enabled: true, intervalHours: 24, config: {} },
+    fields: [],
+  },
+  marketplaceAlerts: {
+    event: true,
+    label: 'تنبيهات السحب والكاش',
+    sub: 'فوري على تليجرام',
+    about: 'رسالة فورية على تليجرام الإدارة أول ما مدرس يطلب سحب أرباح، أو لما مديونية عمولة الكاش توصل 80% من الحد أو يتوقف تلقائيًا من الدليل.',
+    icon: Wallet,
     defaults: { enabled: true, intervalHours: 24, config: {} },
     fields: [],
   },
@@ -130,24 +154,26 @@ const NODES: Node[] = [
   { id: 'sched', kind: 'trigger', x: 110, y: 150, label: 'الجدولة', sub: 'كل ساعة', icon: Clock },
   { id: 'manual', kind: 'trigger', x: 110, y: 350, label: 'تشغيل يدوي', sub: 'من هنا', icon: Hand },
   { id: 'evt', kind: 'trigger', x: 110, y: 500, label: 'حدث جديد', sub: 'طلب أو تذكرة', icon: Send },
-  { id: 'ghcron', kind: 'trigger', x: 110, y: 720, label: 'جدولة GitHub', sub: 'أسبوعي / ليلي', icon: GitBranch },
+  { id: 'ghcron', kind: 'trigger', x: 110, y: 950, label: 'جدولة GitHub', sub: 'أسبوعي / ليلي', icon: GitBranch },
   ...(Object.keys(AUTOS) as AutoId[]).map((id, i) => ({ id, kind: 'auto' as const, x: 450, y: 60 + i * 110, label: AUTOS[id].label, sub: AUTOS[id].sub, icon: AUTOS[id].icon })),
-  { id: 'audit', kind: 'external', x: 330, y: 720, label: EXTERNAL.audit.label, sub: EXTERNAL.audit.sub, icon: Bug },
-  { id: 'e2e', kind: 'external', x: 570, y: 720, label: EXTERNAL.e2e.label, sub: EXTERNAL.e2e.sub, icon: FlaskConical },
+  { id: 'audit', kind: 'external', x: 330, y: 950, label: EXTERNAL.audit.label, sub: EXTERNAL.audit.sub, icon: Bug },
+  { id: 'e2e', kind: 'external', x: 570, y: 950, label: EXTERNAL.e2e.label, sub: EXTERNAL.e2e.sub, icon: FlaskConical },
   { id: 'telegram', kind: 'sink', x: 860, y: 120, label: 'تليجرام الإدارة', sub: 'تنبيهات', icon: Send },
   { id: 'backups', kind: 'sink', x: 860, y: 240, label: 'نسخ Firestore', sub: 'تخزين', icon: Database },
   { id: 'log', kind: 'sink', x: 860, y: 360, label: 'سجل التشغيل', sub: 'آخر نتيجة', icon: ScrollText },
-  { id: 'github', kind: 'sink', x: 860, y: 720, label: 'تقرير GitHub', sub: 'Actions', icon: GitBranch },
+  { id: 'github', kind: 'sink', x: 860, y: 950, label: 'تقرير GitHub', sub: 'Actions', icon: GitBranch },
 ];
 const EDGES: [string, string][] = [
-  ['sched', 'security'], ['sched', 'backup'], ['sched', 'monitoring'], ['sched', 'digest'],
-  ['manual', 'security'], ['manual', 'backup'], ['manual', 'monitoring'], ['manual', 'digest'],
-  ['security', 'telegram'], ['monitoring', 'telegram'], ['digest', 'telegram'], ['planAlerts', 'telegram'], ['supportAlerts', 'telegram'], ['evt', 'planAlerts'], ['evt', 'supportAlerts'], ['backup', 'backups'],
-  ['security', 'log'], ['backup', 'log'], ['monitoring', 'log'], ['digest', 'log'],
+  ['sched', 'security'], ['sched', 'backup'], ['sched', 'monitoring'], ['sched', 'digest'], ['sched', 'planExpiry'],
+  ['manual', 'security'], ['manual', 'backup'], ['manual', 'monitoring'], ['manual', 'digest'], ['manual', 'planExpiry'],
+  ['security', 'telegram'], ['monitoring', 'telegram'], ['digest', 'telegram'], ['planExpiry', 'telegram'],
+  ['planAlerts', 'telegram'], ['supportAlerts', 'telegram'], ['marketplaceAlerts', 'telegram'],
+  ['evt', 'planAlerts'], ['evt', 'supportAlerts'], ['evt', 'marketplaceAlerts'], ['backup', 'backups'],
+  ['security', 'log'], ['backup', 'log'], ['monitoring', 'log'], ['digest', 'log'], ['planExpiry', 'log'],
   ['ghcron', 'audit'], ['ghcron', 'e2e'], ['audit', 'github'], ['e2e', 'github'],
 ];
 const W = 1000;
-const H = 820;
+const H = 1050;
 const NW = 190;
 const NH = 66;
 const Z: Record<Kind, number> = { trigger: 26, auto: 64, external: 44, sink: 48 };

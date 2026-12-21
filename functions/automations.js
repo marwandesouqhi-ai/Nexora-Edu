@@ -19,10 +19,11 @@ const DEFAULTS = {
   backup: { enabled: false, intervalHours: 24, config: { retentionDays: 7 } },
   monitoring: { enabled: false, intervalHours: 6, config: { readsPerDay: 40000, writesPerDay: 16000, cooldownHours: 12 } },
   digest: { enabled: false, intervalHours: 24, config: { lookbackDays: 7, expiringWithinDays: 7 } },
+  planExpiry: { enabled: false, intervalHours: 24, config: { remindWithinDays: 7, graceDays: 3, autoDowngrade: false } },
 };
 const IDS = Object.keys(DEFAULTS);
 // Event-driven alerts: they only have an on/off switch and are never run by the scheduler or "run now".
-const EVENT_IDS = ['planAlerts', 'supportAlerts'];
+const EVENT_IDS = ['planAlerts', 'supportAlerts', 'marketplaceAlerts'];
 
 const num = (v, fallback, min = 0, max = Number.MAX_SAFE_INTEGER) => {
   const n = Number(v);
@@ -72,7 +73,13 @@ async function runSecurity({ db, settings, now = Date.now() }) {
   };
 }
 
-const TITLES = { security: 'فحص الأمان', backup: 'النسخ الاحتياطي', monitoring: 'مراقبة الاستهلاك', digest: 'الملخص الدوري' };
+const TITLES = {
+  security: 'فحص الأمان',
+  backup: 'النسخ الاحتياطي',
+  monitoring: 'مراقبة الاستهلاك',
+  digest: 'الملخص الدوري',
+  planExpiry: 'انتهاء الباقات',
+};
 
 const backupBase = (project, databaseId) =>
   `https://firestore.googleapis.com/v1/projects/${project}/databases/${databaseId}/backupSchedules`;
@@ -157,7 +164,108 @@ async function runDigest({ db, settings, now = Date.now() }) {
   };
 }
 
-const RUNNERS = { security: runSecurity, backup: runBackup, monitoring: runMonitoring, digest: runDigest };
+async function runPlanExpiry({ db, settings, now = Date.now() }) {
+  const cfg = { ...DEFAULTS.planExpiry.config, ...(settings.config || {}) };
+  const remindDays = num(cfg.remindWithinDays, 7, 1, 60);
+  const graceDays = num(cfg.graceDays, 3, 0, 30);
+  const autoDowngrade = cfg.autoDowngrade === true;
+  const horizon = new Date(now + remindDays * DAY);
+  const snap = await db.collection('teacher_workspaces').where('planExpiresAt', '<=', horizon).limit(500).get();
+
+  const expiringSoon = [];
+  const inGrace = [];
+  const pastGrace = [];
+
+  for (const doc of snap.docs) {
+    const d = doc.data() || {};
+    const tier = String(d.planTier || 'FREE').toUpperCase();
+    if (tier === 'FREE') continue;
+    const expMs = millis(d.planExpiresAt);
+    if (!expMs) continue;
+    const label = escapeHtml(String(d.teacherName || d.ownerName || d.workspaceCode || doc.id || 'مدرس'));
+    const entry = { doc, data: d, label, tier };
+    if (expMs > now) {
+      expiringSoon.push(entry);
+    } else if (now - expMs < graceDays * DAY) {
+      inGrace.push(entry);
+    } else {
+      pastGrace.push(entry);
+    }
+  }
+
+  let downgraded = 0;
+  if (autoDowngrade && pastGrace.length > 0) {
+    for (const item of pastGrace) {
+      if (item.doc.ref && typeof item.doc.ref.set === 'function') {
+        await item.doc.ref.set({ planTier: 'FREE', planDowngradedAt: new Date(now), updatedAt: new Date(now) }, { merge: true });
+        downgraded += 1;
+      }
+      if (item.data.ownerUid && typeof db.collection === 'function') {
+        await db.collection('users').doc(item.data.ownerUid).set({ planTier: 'FREE', updatedAt: new Date(now) }, { merge: true });
+      }
+    }
+  }
+
+  const total = expiringSoon.length + inGrace.length + pastGrace.length;
+  const message =
+    total === 0
+      ? `لا توجد باقات مدفوعة تنتهي خلال ${remindDays} يوم.`
+      : `تنتهي قريبًا: ${expiringSoon.length} • في السماح: ${inGrace.length} • متجاوزة: ${pastGrace.length}${autoDowngrade ? ` (تم تحويل ${downgraded} لـ FREE)` : ''}`;
+
+  const sample = (arr) => arr.slice(0, 8).map((x) => `${x.label} (${escapeHtml(x.tier)})`).join('، ');
+  const alertLines = ['⏳ <b>متابعة انتهاء الباقات — NexoraEDU</b>', ''];
+  if (expiringSoon.length) alertLines.push(`• تنتهي خلال ${remindDays} يوم (${expiringSoon.length}): ${sample(expiringSoon)}`);
+  if (inGrace.length) alertLines.push(`• في فترة السماح (${inGrace.length}): ${sample(inGrace)}`);
+  if (pastGrace.length) {
+    alertLines.push(
+      `• متجاوزة فترة السماح (${pastGrace.length})${autoDowngrade ? ` — تم التحويل لـ FREE: ${downgraded}` : ''}: ${sample(pastGrace)}`
+    );
+  }
+
+  return {
+    status: total > 0 ? 'alert' : 'ok',
+    message,
+    alert: total > 0 ? alertLines.join('\n') : null,
+  };
+}
+
+function formatPayoutRequestAlert(d = {}) {
+  const teacher = escapeHtml(String(d.teacherName || d.teacherId || 'مدرس'));
+  const gross = Number(d.grossAmount ?? d.amount ?? 0).toFixed(2);
+  const offset = Number(d.offlineOffsetAmount ?? 0);
+  const net = Number(d.netAmount ?? d.amount ?? 0).toFixed(2);
+  const method = escapeHtml(String(d.method || d.payoutMethod || 'غير محدد'));
+  const lines = [
+    '💸 <b>طلب سحب أرباح جديد — NexoraEDU</b>',
+    '',
+    `👨‍🏫 المدرس: ${teacher}`,
+    `💰 المبلغ المطلوب: ${net} ج.م`,
+  ];
+  if (offset > 0) lines.push(`⚖️ خصم عمولة كاش تلقائي: ${offset.toFixed(2)} ج.م (من ${gross} ج.م)`);
+  lines.push(`🏦 الوسيلة: ${method}`);
+  return lines.join('\n');
+}
+
+function formatCommissionCapAlert(d = {}, reason = 'near_cap') {
+  const teacher = escapeHtml(String(d.displayName || d.teacherName || d.teacherId || 'مدرس'));
+  const due = Number(d.offlineCommissionDue ?? 0).toFixed(2);
+  const cap = Number(d.offlineCommissionLimit ?? 300).toFixed(2);
+  const header =
+    reason === 'suspended'
+      ? '⛔ <b>إيقاف مؤقت بسبب عمولة الكاش — NexoraEDU</b>'
+      : '⚠️ <b>مدرس اقترب من حد عمولة الكاش — NexoraEDU</b>';
+  return [
+    header,
+    '',
+    `👨‍🏫 المدرس: ${teacher}`,
+    `💵 المستحق الحالي: ${due} ج.م / الحد: ${cap} ج.م`,
+    reason === 'suspended'
+      ? 'تم إيقاف قبول اشتراكات جديدة وإخفاء المدرس مؤقتًا من الدليل حتى السداد.'
+      : 'وصل المدرس إلى 80% أو أكثر من حد المديونية النقدية.',
+  ].join('\n');
+}
+
+const RUNNERS = { security: runSecurity, backup: runBackup, monitoring: runMonitoring, digest: runDigest, planExpiry: runPlanExpiry };
 
 /**
  * Runs one automation and records the outcome. `deps` carries db, a Telegram sender, the
@@ -223,4 +331,18 @@ async function runDue(deps, now = Date.now()) {
   return results;
 }
 
-module.exports = { DEFAULTS, IDS, EVENT_IDS, isDue, runOne, runDue, runSecurity, runBackup, runMonitoring, runDigest };
+module.exports = {
+  DEFAULTS,
+  IDS,
+  EVENT_IDS,
+  isDue,
+  runOne,
+  runDue,
+  runSecurity,
+  runBackup,
+  runMonitoring,
+  runDigest,
+  runPlanExpiry,
+  formatPayoutRequestAlert,
+  formatCommissionCapAlert,
+};
