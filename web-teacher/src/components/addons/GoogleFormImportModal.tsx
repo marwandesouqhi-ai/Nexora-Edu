@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { deleteApp, initializeApp } from 'firebase/app';
 import {
   browserPopupRedirectResolver,
@@ -10,7 +10,7 @@ import {
 } from 'firebase/auth';
 import { AlertCircle, CheckCircle2, FileInput, FileText, Loader2, Search, Trash2 } from 'lucide-react';
 import type { QuestionDifficulty } from '../../types/models';
-import { firebaseConfig } from '../../lib/firebase';
+import { auth, firebaseConfig } from '../../lib/firebase';
 import { importQuestionsBatch } from '../../lib/addonsApi';
 import {
   examErrorMessage,
@@ -38,8 +38,68 @@ const formatDateAr = (iso: string | null) => {
   }
 };
 
+interface CachedGFormsSession {
+  token: string;
+  email: string | null;
+  expiresAt: number;
+  forms: GoogleFormSummary[] | null;
+}
+
+const GFORMS_CACHE_TTL_MS = 50 * 60 * 1000;
+const memorySessionCache = new Map<string, CachedGFormsSession>();
+
+const cacheKey = (teacherId: string) => `nexora_gforms_cache_${teacherId}`;
+
+function readCachedSession(teacherId: string): CachedGFormsSession | null {
+  const key = cacheKey(teacherId);
+  const now = Date.now();
+  try {
+    const raw = window.sessionStorage.getItem(key);
+    if (raw) {
+      const parsed = JSON.parse(raw) as CachedGFormsSession;
+      if (parsed && typeof parsed.token === 'string' && typeof parsed.expiresAt === 'number') {
+        if (parsed.expiresAt > now + 60_000) {
+          memorySessionCache.set(key, parsed);
+          return parsed;
+        }
+      }
+      window.sessionStorage.removeItem(key);
+    }
+  } catch {
+    // sessionStorage unavailable; fall back to in-memory cache
+  }
+  const mem = memorySessionCache.get(key);
+  if (mem && mem.expiresAt > now + 60_000) {
+    return mem;
+  }
+  if (mem) {
+    memorySessionCache.delete(key);
+  }
+  return null;
+}
+
+function writeCachedSession(teacherId: string, entry: CachedGFormsSession): void {
+  const key = cacheKey(teacherId);
+  memorySessionCache.set(key, entry);
+  try {
+    window.sessionStorage.setItem(key, JSON.stringify(entry));
+  } catch {
+    // ignore storage quota/privacy errors; in-memory cache still works
+  }
+}
+
+function clearCachedSession(teacherId: string): void {
+  const key = cacheKey(teacherId);
+  memorySessionCache.delete(key);
+  try {
+    window.sessionStorage.removeItem(key);
+  } catch {
+    // ignore storage errors
+  }
+}
+
 /**
- * Lets teachers connect their Google account once (temporary in-memory popup, never affects main session),
+ * Lets teachers connect their Google account once (cached for ~50 minutes per teacher session),
  * pick any of their recent Google Forms from a searchable list (or paste a link manually),
  * review/fix any missing answer keys, and import straight into the Question Bank / Exam engine.
  */
@@ -58,8 +118,10 @@ export function GoogleFormImportModal({
   onDone: (madeExam: boolean) => void;
   onToast: (msg: string) => void;
 }) {
-  const [accessToken, setAccessToken] = useState<string | null>(null);
-  const [formsList, setFormsList] = useState<GoogleFormSummary[] | null>(null);
+  const [initialCache] = useState<CachedGFormsSession | null>(() => readCachedSession(teacherId));
+  const [accessToken, setAccessToken] = useState<string | null>(initialCache?.token ?? null);
+  const [connectedEmail, setConnectedEmail] = useState<string | null>(initialCache?.email ?? null);
+  const [formsList, setFormsList] = useState<GoogleFormSummary[] | null>(initialCache?.forms ?? null);
   const [formSearch, setFormSearch] = useState('');
   const [showManualUrl, setShowManualUrl] = useState(false);
   const [formUrl, setFormUrl] = useState('');
@@ -87,7 +149,9 @@ export function GoogleFormImportModal({
   const goodCount = (rows?.length ?? 0) - badCount;
   const examTooBig = target === 'bank_exam' && goodCount > 200;
 
-  const acquireGoogleToken = async (): Promise<string> => {
+  const acquireGoogleToken = async (
+    forceSwitch = false
+  ): Promise<{ token: string; email: string | null }> => {
     const secondaryApp = initializeApp(firebaseConfig, `gforms-import-${Date.now()}`);
     const secondaryAuth = initializeAuth(secondaryApp, {
       persistence: inMemoryPersistence,
@@ -97,13 +161,17 @@ export function GoogleFormImportModal({
       const provider = new GoogleAuthProvider();
       provider.addScope('https://www.googleapis.com/auth/drive.metadata.readonly');
       provider.addScope('https://www.googleapis.com/auth/forms.body.readonly');
-      provider.setCustomParameters({ prompt: 'select_account' });
+      if (forceSwitch) {
+        provider.setCustomParameters({ prompt: 'select_account' });
+      } else if (auth.currentUser?.email) {
+        provider.setCustomParameters({ login_hint: auth.currentUser.email });
+      }
       const res = await signInWithPopup(secondaryAuth, provider);
       const cred = GoogleAuthProvider.credentialFromResult(res);
       if (!cred?.accessToken) {
         throw new Error('لم يتم الحصول على إذن قراءة من Google.');
       }
-      return cred.accessToken;
+      return { token: cred.accessToken, email: res.user?.email ?? null };
     } finally {
       void signOut(secondaryAuth)
         .catch(() => undefined)
@@ -115,14 +183,52 @@ export function GoogleFormImportModal({
     }
   };
 
-  const connectAndListForms = async () => {
+  const connectAndListForms = async (forceSwitch = false, retried = false): Promise<void> => {
     setLoading(true);
     setErr(null);
     try {
-      const token = accessToken || (await acquireGoogleToken());
-      setAccessToken(token);
-      const res = await listGoogleFormsApi(token);
+      let token = forceSwitch ? null : accessToken;
+      let email = forceSwitch ? null : connectedEmail;
+      if (forceSwitch) {
+        clearCachedSession(teacherId);
+        setAccessToken(null);
+        setConnectedEmail(null);
+        setFormsList(null);
+      }
+      if (!token) {
+        const fresh = await acquireGoogleToken(forceSwitch);
+        token = fresh.token;
+        email = fresh.email;
+        setAccessToken(token);
+        setConnectedEmail(email);
+      }
+      let res: { forms: GoogleFormSummary[] };
+      try {
+        res = await listGoogleFormsApi(token);
+      } catch (apiErr) {
+        const apiCode = (apiErr as { code?: string })?.code || '';
+        if (apiCode === 'functions/unauthenticated' && !retried && !forceSwitch) {
+          clearCachedSession(teacherId);
+          setAccessToken(null);
+          setConnectedEmail(null);
+          setFormsList(null);
+          const fresh = await acquireGoogleToken(false);
+          token = fresh.token;
+          email = fresh.email;
+          setAccessToken(token);
+          setConnectedEmail(email);
+          res = await listGoogleFormsApi(token);
+        } else {
+          throw apiErr;
+        }
+      }
       setFormsList(res.forms);
+      writeCachedSession(teacherId, {
+        token,
+        email,
+        expiresAt: Date.now() + GFORMS_CACHE_TTL_MS,
+        forms: res.forms,
+      });
       if (res.forms.length === 0) {
         setErr('لا توجد نماذج Google Forms في هذا الحساب. يمكنك لصق رابط نموذج يدوياً أو اختيار حساب Google آخر.');
       }
@@ -135,13 +241,25 @@ export function GoogleFormImportModal({
       } else if (code === 'auth/unauthorized-domain') {
         setErr('هذا النطاق غير مضاف في قائمة Authorized Domains داخل Firebase Authentication.');
       } else {
-        if (code === 'functions/unauthenticated') setAccessToken(null);
+        if (code === 'functions/unauthenticated') {
+          clearCachedSession(teacherId);
+          setAccessToken(null);
+          setConnectedEmail(null);
+          setFormsList(null);
+        }
         setErr(examErrorMessage(e));
       }
     } finally {
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    if (initialCache?.token && initialCache.forms === null) {
+      void connectAndListForms(false, true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const importByIdOrUrl = async (targetUrlOrId: string, existingToken?: string | null) => {
     if (!targetUrlOrId.trim()) {
@@ -151,8 +269,21 @@ export function GoogleFormImportModal({
     setLoadingFormId(targetUrlOrId);
     setErr(null);
     try {
-      const token = existingToken ?? accessToken ?? (await acquireGoogleToken());
-      setAccessToken(token);
+      let token = existingToken ?? accessToken;
+      let email = connectedEmail;
+      if (!token) {
+        const fresh = await acquireGoogleToken(false);
+        token = fresh.token;
+        email = fresh.email;
+        setAccessToken(token);
+        setConnectedEmail(email);
+        writeCachedSession(teacherId, {
+          token,
+          email,
+          expiresAt: Date.now() + GFORMS_CACHE_TTL_MS,
+          forms: formsList,
+        });
+      }
       const data = await importGoogleFormQuestionsApi(targetUrlOrId.trim(), token);
       setRows(data.questions);
       setSkipped(data.skipped || 0);
@@ -172,7 +303,12 @@ export function GoogleFormImportModal({
       } else if (code === 'auth/unauthorized-domain') {
         setErr('هذا النطاق غير مضاف في قائمة Authorized Domains داخل Firebase Authentication.');
       } else {
-        if (code === 'functions/unauthenticated') setAccessToken(null);
+        if (code === 'functions/unauthenticated') {
+          clearCachedSession(teacherId);
+          setAccessToken(null);
+          setConnectedEmail(null);
+          setFormsList(null);
+        }
         setErr(examErrorMessage(e));
       }
     } finally {
@@ -270,15 +406,22 @@ export function GoogleFormImportModal({
                 <span>{formsList ? 'تحديث نماذجي من Google' : 'عرض نماذجي بحساب Google'}</span>
               </button>
 
-              {formsList ? (
+              {connectedEmail ? (
+                <span
+                  dir="ltr"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/50 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>متصل: {connectedEmail}</span>
+                </span>
+              ) : null}
+
+              {formsList || connectedEmail ? (
                 <button
                   type="button"
-                  onClick={() => {
-                    setAccessToken(null);
-                    setFormsList(null);
-                    setErr(null);
-                  }}
-                  className="text-xs font-bold text-slate-500 hover:text-[var(--accent)] cursor-pointer px-2 py-1"
+                  disabled={loading}
+                  onClick={() => void connectAndListForms(true)}
+                  className="text-xs font-bold text-slate-500 hover:text-[var(--accent)] cursor-pointer px-2 py-1 disabled:opacity-60"
                 >
                   تغيير الحساب
                 </button>
