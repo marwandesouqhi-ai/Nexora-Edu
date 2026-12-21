@@ -11,10 +11,13 @@ import {
   Laptop,
   Loader2,
   MapPin,
+  Moon,
   Share2,
   Star,
+  Sun,
   Users,
 } from 'lucide-react';
+import { useDarkMode } from '../hooks/useDarkMode';
 import { auth, db } from '../lib/firebase';
 import {
   fetchMarketplaceSettings,
@@ -40,6 +43,7 @@ interface TeacherPublicPageProps {
 }
 
 export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
+  const [isDark, toggleDark] = useDarkMode();
   const [teacher, setTeacher] = useState<PublicTeacher | null>(null);
   const [offerings, setOfferings] = useState<PublicOffering[]>([]);
   const [settings, setSettings] = useState<MarketplaceSettings>(DEFAULT_MARKETPLACE_SETTINGS);
@@ -107,6 +111,12 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
       }
     });
   }, []);
+
+  useEffect(() => {
+    if (teacher?.displayName) {
+      document.title = `${teacher.displayName} — NexoraEDU`;
+    }
+  }, [teacher?.displayName]);
 
   useEffect(() => {
     let alive = true;
@@ -202,9 +212,19 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
             <ArrowRight className="w-4 h-4" />
             <span>العودة لدليل المدرسين</span>
           </a>
-          <a href="/portal" className="text-xs font-bold text-[#1D4ED8] hover:underline">
-            بوابة الطالب / طلباتي
-          </a>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={toggleDark}
+              aria-label={isDark ? 'التبديل للوضع الفاتح' : 'التبديل للوضع الداكن'}
+              className="w-9 h-9 rounded-full border border-slate-200 dark:border-[#1F2937] flex items-center justify-center text-slate-600 dark:text-slate-300 hover:text-[#1D4ED8] cursor-pointer"
+            >
+              {isDark ? <Sun className="w-4 h-4 text-amber-300" /> : <Moon className="w-4 h-4" />}
+            </button>
+            <a href="/portal" className="text-xs font-bold text-[#1D4ED8] hover:underline">
+              بوابة الطالب / طلباتي
+            </a>
+          </div>
         </div>
       </header>
 
@@ -213,7 +233,7 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <div className="flex items-center gap-2 flex-wrap">
-                <h1 className="text-2xl font-black">{teacher.displayName}</h1>
+                <h1 dir="auto" className="text-2xl font-black">{teacher.displayName}</h1>
                 {teacher.verified ? <BadgeCheck className="w-5 h-5 text-[#1D4ED8]" /> : null}
                 {Number(teacher.ratingsCount || 0) > 0 ? (
                   <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/50 px-2.5 py-0.5 text-xs font-bold text-amber-700 dark:text-amber-300">
@@ -242,7 +262,7 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
             </div>
           </div>
 
-          {teacher.bio ? <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">{teacher.bio}</p> : null}
+          {teacher.bio ? <p dir="auto" className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">{teacher.bio}</p> : null}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-slate-600 dark:text-slate-300 pt-2 border-t border-slate-100 dark:border-[#1F2937]">
             {(teacher.gradeLevels || []).length > 0 ? (

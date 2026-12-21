@@ -1121,12 +1121,6 @@ export function TeacherPortal({
         </div>
 
         <div className="mt-auto shrink-0 space-y-2 pt-3 border-t border-[var(--glass-border)]">
-          {expanded ? (
-            <div className="px-3 py-2 rounded-full bg-[var(--glass-bg-soft)] border border-[var(--glass-border)] text-[11px] flex items-center justify-center gap-2 text-[var(--mint)] font-bold">
-              <Lock className="w-3.5 h-3.5 shrink-0" />
-              <span>تشفير معزول AES-256-GCM</span>
-            </div>
-          ) : null}
           <button
             type="button"
             onClick={onLogout}
@@ -1249,6 +1243,15 @@ export function TeacherPortal({
                 Ctrl+K
               </kbd>
             </button>
+            <button
+              type="button"
+              onClick={onToggleDark}
+              aria-label={isDark ? 'التبديل للوضع الفاتح' : 'التبديل للوضع الداكن'}
+              title={isDark ? 'الوضع الفاتح' : 'الوضع الداكن'}
+              className="glass-pill-btn h-10 w-10 rounded-full flex items-center justify-center cursor-pointer transition"
+            >
+              {isDark ? <Sun className="w-4 h-4 text-amber-300" /> : <Moon className="w-4 h-4 text-slate-600" />}
+            </button>
             {!isOwnerInspecting ? (
               <NotificationsInbox
                 uid={profile.userId}
@@ -1293,6 +1296,15 @@ export function TeacherPortal({
               >
                 <Search className="w-4 h-4 text-[var(--accent)]" />
                 <span className="hidden sm:inline font-medium">بحث</span>
+              </button>
+              <button
+                type="button"
+                onClick={onToggleDark}
+                aria-label={isDark ? 'التبديل للوضع الفاتح' : 'التبديل للوضع الداكن'}
+                title={isDark ? 'الوضع الفاتح' : 'الوضع الداكن'}
+                className="glass-pill-btn h-10 w-10 rounded-full flex items-center justify-center cursor-pointer transition"
+              >
+                {isDark ? <Sun className="w-4 h-4 text-amber-300" /> : <Moon className="w-4 h-4 text-slate-600" />}
               </button>
               {!isOwnerInspecting ? (
                 <NotificationsInbox
@@ -1478,21 +1490,42 @@ export function TeacherPortal({
           {/* TAB: STUDENTS */}
           {tab === 'students' ? (
             <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+                <div className="flex items-center gap-2">
+                  <h2 className="text-lg font-black text-[var(--text-main)]">الطلاب والمجموعات</h2>
+                  <span className="px-2.5 py-0.5 rounded-full bg-[var(--accent-soft)] text-[var(--accent)] text-xs font-bold tabular-nums">
+                    {filteredStudents.length.toLocaleString('en-US')} طالب
+                  </span>
+                </div>
+                <div className="relative w-full sm:w-64">
+                  <Search className="w-4 h-4 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="search"
+                    value={searchText}
+                    onChange={(e) => setSearchText(e.target.value)}
+                    placeholder="بحث بالاسم أو الموبايل..."
+                    aria-label="بحث عن طالب"
+                    className="w-full ps-9 pe-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-xs outline-none focus:border-[var(--accent-border)]"
+                  />
+                </div>
+              </div>
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2 overflow-x-auto">
-                  {['الكل', ...groups].map((g) => (
-                    <button
-                      key={g}
-                      onClick={() => setSelectedGroup(g)}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap ${
-                        selectedGroup === g
-                          ? 'accent-btn'
-                          : 'glass-card'
-                      }`}
-                    >
-                      {g}
-                    </button>
-                  ))}
+                <div className="relative max-w-full">
+                  <div className="flex items-center gap-2 overflow-x-auto pb-1 pe-6">
+                    {['الكل', ...groups].map((g) => (
+                      <button
+                        key={g}
+                        onClick={() => setSelectedGroup(g)}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap cursor-pointer ${
+                          selectedGroup === g
+                            ? 'accent-btn'
+                            : 'glass-card'
+                        }`}
+                      >
+                        {g}
+                      </button>
+                    ))}
+                  </div>
                 </div>
                 {canManageStudents ? (
                   <div className="flex gap-2 flex-wrap">
@@ -1575,7 +1608,7 @@ export function TeacherPortal({
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <div className="font-bold text-sm text-slate-900 dark:text-white truncate">
+                        <div dir="auto" className="font-bold text-sm text-slate-900 dark:text-white truncate">
                           {stu.fullName}
                         </div>
                         <div dir="ltr" className="text-xs text-slate-500 dark:text-slate-400 text-end mt-0.5">
@@ -1704,7 +1737,7 @@ export function TeacherPortal({
                     {filteredStudents.map((stu) => (
                       <tr key={stu.id}>
                         <td className="py-3 px-4">
-                          <div className="font-bold text-sm">{stu.fullName}</div>
+                          <div dir="auto" className="font-bold text-sm">{stu.fullName}</div>
                           <div className="text-[11px] text-slate-500 dark:text-slate-400">
                             {stu.guardianPhone || stu.phone || 'بدون هاتف'}
                           </div>
@@ -1819,7 +1852,7 @@ export function TeacherPortal({
                   onClick={handleLoadMoreStudents}
                   className="w-full py-2.5 rounded-xl glass-card text-xs font-bold text-[var(--accent)]"
                 >
-                  تحميل المزيد (Cursor Pagination)
+                  تحميل المزيد
                 </button>
               ) : null}
             </div>
@@ -3247,7 +3280,7 @@ function AssistantsSection({
 
           <div>
             <label htmlFor="assistant-username" className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
-              اسم المستخدم (Username)
+              اسم المساعد
             </label>
             <input
               id="assistant-username"
@@ -3641,32 +3674,51 @@ function AnnouncementsSection({
         className="lg:col-span-5 p-5 rounded-2xl glass-card space-y-3"
       >
         <h3 className="font-bold text-sm">إرسال رسالة / إعلان للمجموعة</h3>
-        <select
-          value={groupName}
-          onChange={(e) => setGroupName(e.target.value)}
-          className="w-full px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-base sm:text-xs font-bold outline-none focus:border-[var(--accent-border)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50"
-        >
-          <option value="الكل">جميع الطلاب</option>
-          {groups.map((g) => (
-            <option key={g} value={g}>
-              {g}
-            </option>
-          ))}
-        </select>
-        <input
-          type="text"
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-          placeholder="عنوان الإعلان"
-          className="w-full px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-base sm:text-xs outline-none focus:border-[var(--accent-border)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50"
-        />
-        <textarea
-          rows={4}
-          value={body}
-          onChange={(e) => setBody(e.target.value)}
-          placeholder="نص الرسالة..."
-          className="w-full px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-base sm:text-xs outline-none focus:border-[var(--accent-border)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50"
-        />
+        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+          تظهر الرسالة فوراً داخل بوابة الطالب وولي الأمر (لا تُرسل واتساب).
+        </p>
+        <label className="block space-y-1">
+          <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300">المجموعة المستهدفة</span>
+          <select
+            value={groupName}
+            onChange={(e) => setGroupName(e.target.value)}
+            className="w-full px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-base sm:text-xs font-bold outline-none focus:border-[var(--accent-border)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50"
+          >
+            <option value="الكل">جميع الطلاب ({students.length})</option>
+            {groups.map((g) => (
+              <option key={g} value={g}>
+                {g} ({students.filter((s) => s.groupName === g).length})
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="block space-y-1">
+          <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300">عنوان الرسالة</span>
+          <input
+            type="text"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="مثال: تعديل موعد حصة الجمعة"
+            className="w-full px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-base sm:text-xs outline-none focus:border-[var(--accent-border)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50"
+          />
+        </label>
+        <label className="block space-y-1">
+          <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300">نص الرسالة</span>
+          <textarea
+            rows={4}
+            value={body}
+            onChange={(e) => setBody(e.target.value)}
+            placeholder="اكتب تفاصيل الرسالة للطلاب..."
+            className="w-full px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-base sm:text-xs outline-none focus:border-[var(--accent-border)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50"
+          />
+        </label>
+        {title.trim() && body.trim() ? (
+          <div className="p-2.5 rounded-xl bg-[var(--accent-soft)] border border-[var(--accent-border)] text-[11px] text-[var(--accent)] font-semibold">
+            معاينة الإرسال: ستصل إلى{' '}
+            <strong>{groupName === 'الكل' ? `جميع الطلاب (${students.length})` : `${groupName} (${students.filter((s) => s.groupName === groupName).length})`}</strong>{' '}
+            داخل البوابة.
+          </div>
+        ) : null}
         {sendError ? <p className="text-xs font-bold text-red-600 dark:text-red-400">{sendError}</p> : null}
         <button className="w-full py-2.5 rounded-xl accent-btn text-xs font-bold flex items-center justify-center gap-2">
           <Send className="w-4 h-4" />
@@ -4496,7 +4548,16 @@ function SupportSection({
         onSubmit={handleSubmit}
         className="lg:col-span-5 p-5 rounded-2xl glass-card space-y-3"
       >
-        <h3 className="font-bold text-sm">إرسال تذكرة دعم فني لمالك المنصة</h3>
+        <h3 className="font-bold text-sm">إرسال تذكرة دعم فني</h3>
+        <a
+          href="https://wa.me/201060723106"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="w-full py-2 rounded-xl bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-xs font-bold flex items-center justify-center gap-2 hover:bg-emerald-500/20 transition"
+        >
+          <MessageCircle className="w-4 h-4" />
+          <span>تواصل سريع عبر واتساب الدعم</span>
+        </a>
         <input
           type="text"
           value={subject}
@@ -4524,8 +4585,14 @@ function SupportSection({
           >
             <div className="flex items-center justify-between">
               <span className="font-bold text-sm">{t.subject}</span>
-              <span className="px-2 py-0.5 rounded-full bg-[var(--glass-bg-soft)] font-bold">
-                {t.status}
+              <span className={`px-2 py-0.5 rounded-full font-bold ${
+                t.status === 'RESOLVED'
+                  ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                  : t.status === 'IN_PROGRESS'
+                  ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300'
+                  : 'bg-[var(--glass-bg-soft)] text-slate-700 dark:text-slate-300'
+              }`}>
+                {t.status === 'RESOLVED' ? 'تم الحل' : t.status === 'IN_PROGRESS' ? 'قيد المراجعة' : t.status === 'OPEN' ? 'مفتوحة' : t.status}
               </span>
             </div>
             <p className="text-slate-500 dark:text-slate-300">{t.description}</p>

@@ -15,7 +15,7 @@ import { enterExamFullscreen } from '../lib/antiCheat';
 import { OnlineExamRunner } from './OnlineExamRunner';
 
 const cardCls = 'rounded-2xl glass-card p-5';
-const when = (ms: number | null) => (ms ? new Date(ms).toLocaleString('ar-EG', { dateStyle: 'medium', timeStyle: 'short' }) : null);
+const when = (ms: number | null) => (ms ? new Date(ms).toLocaleString('ar-EG-u-nu-latn', { timeZone: 'Africa/Cairo', dateStyle: 'medium', timeStyle: 'short' }) : null);
 
 function statusText(e: StudentExamItem): { text: string; cls: string } {
   if (e.status === 'submitted') {

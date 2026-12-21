@@ -360,14 +360,18 @@ export function TeacherDashboard({
                 <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent)] animate-pulse" />
                 <span>حضور اليوم المباشر</span>
               </div>
-              <div className="text-4xl sm:text-5xl font-bold tracking-tight tabular-nums text-[var(--text-main)]">
-                {canAttendance && recorded ? `${t.pct}%` : '—'}
+              <div className="text-2xl sm:text-3xl font-bold tracking-tight tabular-nums text-[var(--text-main)]">
+                {canAttendance
+                  ? recorded
+                    ? `اتسجل ${num(t.present + t.absent)} من ${num(students.length)}`
+                    : 'لم يُسجَّل بعد'
+                  : '—'}
               </div>
               <p className={`text-xs mt-1 ${muted}`}>
                 {canAttendance
                   ? recorded
-                    ? `تم تسجيل ${num(t.present + t.absent)} من أصل ${num(students.length)} طالب`
-                    : 'لم يُسجَّل حضور اليوم بعد'
+                    ? `نسبة الحضور بين المسجلين: ${t.pct}%`
+                    : 'اضغط «تحضير سريع الآن» لبدء تسجيل حضور اليوم'
                   : 'عرض الحضور غير متاح لصلاحيتك'}
               </p>
             </div>
@@ -440,7 +444,7 @@ export function TeacherDashboard({
                 {exams.list.length ? `${exams.avg}%` : '—'}
               </div>
               <div className={`text-[11px] mt-1 ${muted}`}>
-                {exams.list.length ? `نجاح ${exams.pass}%` : canExams ? 'لا توجد نتائج بعد' : 'متاح في باقة أعلى'}
+                {exams.list.length ? `متوسط الدرجات • نسبة النجاح ${exams.pass}%` : canExams ? 'لا توجد نتائج بعد' : 'متاح في باقة أعلى'}
               </div>
             </div>
           </button>
@@ -466,8 +470,8 @@ export function TeacherDashboard({
                   {moneyReady ? formatCurrency(money.collected) : '—'}
                 </div>
                 {moneyReady ? (
-                  <span className="inline-block text-[11px] font-bold tabular-nums px-2 py-0.5 rounded-full bg-[var(--mint-soft)] text-[var(--mint)]">
-                    تحصيل {money.pct}%
+                    <span className="inline-block text-[11px] font-bold tabular-nums px-2 py-0.5 rounded-full bg-[var(--mint-soft)] text-[var(--mint)]">
+                    تحصيل {Math.round(money.pct)}%
                   </span>
                 ) : null}
               </div>
@@ -528,7 +532,7 @@ export function TeacherDashboard({
             {chartData.some((d) => d.present + d.absent > 0) ? (
               <div className="h-64 sm:h-72 w-full" dir="ltr">
                 <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart data={chartData} margin={{ top: 10, right: 8, left: -18, bottom: 0 }}>
+                  <AreaChart data={chartData} margin={{ top: 10, right: 20, left: -8, bottom: 0 }}>
                     <defs>
                       <linearGradient id="teacher-att-grad" x1="0" y1="0" x2="0" y2="1">
                         <stop offset="0%" stopColor={chartColor} stopOpacity={isDark ? 0.22 : 0.18} />
@@ -542,6 +546,7 @@ export function TeacherDashboard({
                       axisLine={false}
                       tickLine={false}
                       interval={0}
+                      padding={{ left: 16, right: 16 }}
                       tickFormatter={(v: string) => (v.length > 22 ? `${v.slice(0, 21)}…` : v)}
                     />
                     <YAxis tick={axisTick} axisLine={false} tickLine={false} allowDecimals={false} />

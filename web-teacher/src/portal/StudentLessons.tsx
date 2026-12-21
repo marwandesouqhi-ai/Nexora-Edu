@@ -235,7 +235,7 @@ export function StudentLessons({ code, phone }: { code: string; phone: string })
                   <div className="flex items-center gap-1 text-[11px] text-slate-500 dark:text-slate-400">
                     <CalendarClock className="w-3.5 h-3.5 text-[#1D4ED8]" />
                     <span>
-                      {new Date(l.startsAtMs).toLocaleString('ar-EG', { dateStyle: 'medium', timeStyle: 'short' })} • {l.durationMinutes} دقيقة
+                      {new Date(l.startsAtMs).toLocaleString('ar-EG-u-nu-latn', { timeZone: 'Africa/Cairo', dateStyle: 'medium', timeStyle: 'short' })} • {l.durationMinutes} دقيقة
                     </span>
                   </div>
                 ) : null}

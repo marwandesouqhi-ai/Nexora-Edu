@@ -433,13 +433,13 @@ export function ExplorePage() {
                     </div>
                   </div>
 
-                  {t.bio ? <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2 leading-relaxed">{t.bio}</p> : null}
+                  {t.bio ? <p dir="auto" className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2 leading-relaxed">{t.bio}</p> : null}
 
                   <div className="flex flex-wrap gap-1.5">
-                    {t.serviceModes?.includes('ONLINE') ? (
+                    {t.serviceModes?.includes('ONLINE') && (t.onlineMonthlyFee ?? 0) > 0 ? (
                       <span className="inline-flex items-center gap-1 rounded-full bg-sky-50 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300 px-2.5 py-1 text-[11px] font-bold">
                         <Laptop className="w-3 h-3" />
-                        أونلاين — متاح من أي مكان
+                        أونلاين
                       </span>
                     ) : null}
                     {t.serviceModes?.includes('OFFLINE') ? (
@@ -478,6 +478,7 @@ export function ExplorePage() {
                       {(() => {
                         const hasOn = Boolean(t.serviceModes?.includes('ONLINE') && (t.onlineMonthlyFee ?? 0) > 0);
                         const hasOff = Boolean(t.serviceModes?.includes('OFFLINE') && (t.offlineMonthlyFee ?? 0) > 0);
+                        const curLabel = settings.currency === 'EGP' ? 'ج.م' : settings.currency;
                         if (hasOn && hasOff && t.onlineMonthlyFee !== t.offlineMonthlyFee && modeFilter === 'ALL') {
                           const pOn = computeDisplayPrice(t.onlineMonthlyFee!, settings);
                           const pOff = computeDisplayPrice(t.offlineMonthlyFee!, settings);
@@ -485,11 +486,11 @@ export function ExplorePage() {
                             <>
                               <div>
                                 <span className="text-slate-500 dark:text-slate-400">أونلاين: </span>
-                                <span className="font-black text-[#1D4ED8] dark:text-[#60A5FA]">{pOn.totalAmount} {settings.currency}</span>
+                                <span className="font-black text-[#1D4ED8] dark:text-[#60A5FA]">{pOn.totalAmount.toLocaleString('en-US')} {curLabel}</span>
                               </div>
                               <div>
                                 <span className="text-slate-500 dark:text-slate-400">سنتر: </span>
-                                <span className="font-black text-emerald-600 dark:text-emerald-400">{pOff.totalAmount} {settings.currency}</span>
+                                <span className="font-black text-emerald-600 dark:text-emerald-400">{pOff.totalAmount.toLocaleString('en-US')} {curLabel}</span>
                               </div>
                             </>
                           );
@@ -506,12 +507,12 @@ export function ExplorePage() {
                             <>
                               <span className="text-slate-400">يبدأ من </span>
                               <span className="font-black text-[#1D4ED8] dark:text-[#60A5FA]">
-                                {pEff.totalAmount} {settings.currency}
+                                {pEff.totalAmount.toLocaleString('en-US')} {curLabel}
                               </span>
                             </>
                           );
                         }
-                        return <span className="text-slate-400">اطلع على الأسعار</span>;
+                        return <span className="text-slate-400">لا توجد مجموعات متاحة حالياً</span>;
                       })()}
                     </div>
                     <a

@@ -473,7 +473,7 @@ function BubblePanel({
 // ---------------- result ----------------
 
 function ResultScreen({ result, onDone }: { result: ExamResultView; onDone: () => void }) {
-  const when = result.resultsAvailableAt ? new Date(result.resultsAvailableAt).toLocaleString('ar-EG') : null;
+  const when = result.resultsAvailableAt ? new Date(result.resultsAvailableAt).toLocaleString('ar-EG-u-nu-latn', { timeZone: 'Africa/Cairo' }) : null;
   return (
     <div dir="rtl" className="fixed inset-0 z-50 overflow-y-auto bg-[var(--bg-base)] p-4">
       <div className="w-full max-w-lg mx-auto my-6 rounded-3xl glass-card p-6 text-center space-y-3">

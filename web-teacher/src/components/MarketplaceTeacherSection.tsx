@@ -597,7 +597,7 @@ export function MarketplaceTeacherSection({
                 onClick={() => setReqFilter(k)}
                 className={`rounded-full px-3 py-1 text-xs font-bold border ${
                   reqFilter === k
-                    ? 'bg-slate-900 text-white dark:bg-[#1D4ED8] border-transparent'
+                    ? 'bg-[#1D4ED8] text-white border-transparent'
                     : 'border-slate-200 dark:border-[#1F2937] text-slate-600 dark:text-slate-300'
                 }`}
               >
@@ -1219,7 +1219,7 @@ export function MarketplaceTeacherSection({
                   onClick={() => toggleGrade(g)}
                   className={`rounded-full px-3 py-1 font-bold border ${
                     gradeLevels.includes(g)
-                      ? 'bg-slate-900 text-white dark:bg-[#1D4ED8] border-transparent'
+                      ? 'bg-[#1D4ED8] text-white border-transparent'
                       : 'border-slate-300 dark:border-[#1F2937]'
                   }`}
                 >

@@ -219,6 +219,23 @@ export function TeacherWalletSection({ teacherId }: { teacherId: string }) {
   const net = Number(wallet.walletBalance || 0);
   const paidCount = Number(wallet.paidStudentsCount || 0);
 
+  if (loading) {
+    return (
+      <div className="space-y-5" dir="rtl" aria-busy="true">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="rounded-2xl border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#111827] p-4 space-y-2.5">
+              <div className="h-3.5 w-28 rounded bg-slate-200 dark:bg-slate-800/70 animate-pulse" />
+              <div className="h-7 w-24 rounded bg-slate-200 dark:bg-slate-800/70 animate-pulse" />
+              <div className="h-3 w-36 rounded bg-slate-200 dark:bg-slate-800/70 animate-pulse" />
+            </div>
+          ))}
+        </div>
+        <div className="h-16 rounded-2xl bg-slate-200/70 dark:bg-slate-800/50 animate-pulse" />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-5" dir="rtl">
       {toast ? (
@@ -238,7 +255,7 @@ export function TeacherWalletSection({ teacherId }: { teacherId: string }) {
         <div className="rounded-2xl border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#111827] p-4 space-y-1">
           <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
             <BadgeDollarSign className="w-4 h-4 text-[#1D4ED8] dark:text-[#3B82F6]" />
-            <span>إجمالي المبيعات (Gross Revenue)</span>
+            <span>إجمالي المبيعات</span>
           </div>
           <div className="text-2xl font-black text-slate-900 dark:text-white">{gross} ج.م</div>
           <div className="text-[11px] text-slate-500 dark:text-slate-400">من {paidCount} طالب دافع</div>

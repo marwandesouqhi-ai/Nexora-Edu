@@ -27,7 +27,7 @@ import { auth } from '../lib/firebase';
 import { logSecurityEvent } from '../lib/securityLog';
 import { useDarkMode } from '../hooks/useDarkMode';
 import { InstallAndNotifyBanner } from '../components/InstallAndNotifyBanner';
-import { AdBannerSlot } from '../components/ads/AdBannerSlot';
+import { formatDateDMY, formatCairoDateTime } from '../lib/utils';
 import { HelpCircle } from 'lucide-react';
 import { StudentExams } from './StudentExams';
 import { StudentRequestsSection } from '../marketplace/StudentRequestsSection';
@@ -50,7 +50,7 @@ const monthKeyNow = () => {
 };
 const AR_MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
 const monthName = (k: string) => `${AR_MONTHS[Number(k.split('-')[1]) - 1] ?? k} ${k.split('-')[0]}`;
-const fmt = (n: number) => n.toLocaleString('ar-EG');
+const fmt = (n: number) => Number(n || 0).toLocaleString('en-US');
 
 const ATT_LABEL: Record<string, { text: string; cls: string }> = {
   PRESENT: { text: 'حاضر', cls: 'bg-emerald-100 text-emerald-700 dark:bg-[var(--accent-soft)] dark:text-emerald-300' },
@@ -285,7 +285,6 @@ export function StudentPortal() {
                 {activeId && activePhone && activeId.startsWith('STU-') ? (
                   <StudentLessons code={activeId} phone={activePhone} />
                 ) : null}
-                <AdBannerSlot placement="student_portal" />
                 <CrossDiscoverySection
                   excludeTeacherId={card.teacherId}
                   gradeLevel={card.gradeLevel}
@@ -560,9 +559,14 @@ function Dashboard({ card, phone }: { card: PortalCard; phone?: string }) {
         <div className="grid grid-cols-2 gap-2">
           <div className="rounded-xl bg-[var(--glass-bg-soft)] px-3 py-3">
             <div className="text-[10px] text-slate-500 dark:text-slate-400">المبلغ المستحق</div>
-            <div className={`text-xl font-black ${totalDue > 0 ? 'text-red-600 dark:text-red-400' : 'text-[var(--accent)]'}`}>
+            <div className={`text-xl font-black ${totalDue > 0 ? 'text-red-600 dark:text-red-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
               {fmt(totalDue)} <span className="text-xs font-bold">{currency}</span>
             </div>
+            {totalDue === 0 ? (
+              <span className="inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
+                مدفوع بالكامل
+              </span>
+            ) : null}
           </div>
           <div className="rounded-xl bg-[var(--glass-bg-soft)] px-3 py-3">
             <div className="text-[10px] text-slate-500 dark:text-slate-400">آخر دفعة</div>
@@ -614,7 +618,7 @@ function Dashboard({ card, phone }: { card: PortalCard; phone?: string }) {
                 };
                 return (
                   <div key={date} className="py-2 flex items-center justify-between text-xs">
-                    <span dir="ltr" className="font-mono">{date}</span>
+                    <span dir="ltr" className="font-mono">{formatDateDMY(date)}</span>
                     <span className="text-slate-500 dark:text-slate-400">{a.checkIn ? `دخول ${a.checkIn}` : ''}</span>
                     <span className={`px-2.5 py-0.5 rounded-full font-bold ${ui.cls}`}>{ui.text}</span>
                   </div>
@@ -639,13 +643,13 @@ function Dashboard({ card, phone }: { card: PortalCard; phone?: string }) {
               return (
                 <div key={e.id} className="rounded-xl bg-[var(--glass-bg-soft)] px-3 py-2.5">
                   <div className="flex items-center justify-between text-xs">
-                    <span className="font-bold">{e.title}</span>
+                    <span dir="auto" className="font-bold">{e.title}</span>
                     <span className="font-black">{fmt(e.score)} / {fmt(e.max)}</span>
                   </div>
                   <div className="mt-1.5 h-1.5 rounded-full bg-slate-200 dark:bg-[var(--glass-bg)] overflow-hidden">
                     <div className={`h-full ${p >= 50 ? 'bg-[var(--accent)]' : 'bg-red-500'}`} style={{ width: `${Math.min(100, p)}%` }} />
                   </div>
-                  <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-1">{e.date}</div>
+                  <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-1">{formatDateDMY(e.date)}</div>
                 </div>
               );
             })}
@@ -656,7 +660,7 @@ function Dashboard({ card, phone }: { card: PortalCard; phone?: string }) {
       <StudentExams card={card} phone={phone} />
 
       <p className="text-center text-[10px] text-slate-600 dark:text-slate-400 pb-6">
-        {updated ? `آخر تحديث للبيانات: ${updated.toLocaleString('ar-EG')}` : 'بيانات للعرض فقط'} · للعرض فقط
+        {updated ? `آخر تحديث: ${formatCairoDateTime(updated)}` : 'بيانات للعرض فقط'}
       </p>
     </div>
   );

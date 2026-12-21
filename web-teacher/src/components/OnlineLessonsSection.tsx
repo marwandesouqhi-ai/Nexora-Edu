@@ -283,7 +283,7 @@ export function OnlineLessonsSection({
         <div>
           <h2 className="text-xl font-black text-slate-900 dark:text-white">الحصص الأونلاين</h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            بث مباشر مجاني داخل المنصة (Jitsi / YouTube Live) أو مسجل (YouTube Unlisted) أو روابط Zoom / Meet مع تسجيل حضور تلقائي
+            بث مباشر داخل المنصة أو حصص مسجلة بروابط خاصة مع تسجيل حضور تلقائي للطلاب
           </p>
         </div>
         <button
