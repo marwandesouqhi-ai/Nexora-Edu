@@ -931,25 +931,26 @@ const WALLET = require('./payments/wallet');
 // ---- Dedicated EasyKash Zero-Trust Checkout (/checkout) ----
 const EASYKASH = require('./payments/easykash');
 const { redactForLog } = require('./payments/cryptoUtils');
-const EASYKASH_API_KEY_SECRET = defineSecret('EASYKASH_API_KEY');
-const EASYKASH_SECRET_KEY_SECRET = defineSecret('EASYKASH_SECRET_KEY');
-const DATA_ENCRYPTION_KEY_SECRET = defineSecret('DATA_ENCRYPTION_KEY');
 
-/** Callable: Zero-Trust EasyKash checkout (server price, AES-256-GCM phone encryption, rate limit). */
+/**
+ * Callable: Zero-Trust EasyKash checkout (server price, AES-256-GCM phone encryption, rate limit).
+ * TODO: Once EASYKASH_API_KEY, EASYKASH_SECRET_KEY & DATA_ENCRYPTION_KEY are set in Secret Manager,
+ * re-attach `secrets: ['EASYKASH_API_KEY', 'DATA_ENCRYPTION_KEY']` to bind them from Secret Manager.
+ * Fails closed safely whenever keys are missing.
+ */
 exports.createEasyKashPayment = onCall(
   {
     region: REGION,
     timeoutSeconds: 30,
     cors: MARKETPLACE_ORIGINS,
-    secrets: [EASYKASH_API_KEY_SECRET, DATA_ENCRYPTION_KEY_SECRET],
   },
   async (request) => {
     const uid = request.auth?.uid;
     if (!uid) throw new HttpsError('unauthenticated', 'سجّل الدخول أولاً.');
     try {
       return await EASYKASH.createEasyKashPayment(db, uid, request.data || {}, {
-        apiKey: EASYKASH_API_KEY_SECRET.value(),
-        encryptionKey: DATA_ENCRYPTION_KEY_SECRET.value(),
+        apiKey: (process.env.EASYKASH_API_KEY || '').trim(),
+        encryptionKey: (process.env.DATA_ENCRYPTION_KEY || '').trim(),
       });
     } catch (e) {
       if (e instanceof EASYKASH.EasyKashError) {
@@ -961,12 +962,14 @@ exports.createEasyKashPayment = onCall(
   }
 );
 
-/** HTTP Webhook: verifies HMAC-SHA256 with timingSafeEqual, creates immutable receipt & activates enrollment. */
+/**
+ * HTTP Webhook: verifies HMAC-SHA256 with timingSafeEqual, creates immutable receipt & activates enrollment.
+ * TODO: Re-attach `secrets: ['EASYKASH_SECRET_KEY']` once set in Secret Manager. Fails closed (503) without it.
+ */
 exports.easyKashWebhook = onRequest(
   {
     region: REGION,
     timeoutSeconds: 30,
-    secrets: [EASYKASH_SECRET_KEY_SECRET],
   },
   async (req, res) => {
     if (req.method !== 'POST') {
@@ -991,7 +994,7 @@ exports.easyKashWebhook = onRequest(
         rawBody,
         headers: req.headers,
         body,
-        secret: EASYKASH_SECRET_KEY_SECRET.value(),
+        secret: (process.env.EASYKASH_SECRET_KEY || '').trim(),
       });
       res.status(result.httpStatus || 200).json(result);
     } catch (e) {
