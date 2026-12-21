@@ -29,7 +29,12 @@ interface PayoutReq {
   note?: string;
 }
 
-export function AdminPayoutsPage({ notify }: PageProps) {
+export function AdminPayoutsPage({ notify, data }: PageProps) {
+  const nameOf = (teacherId?: string) => {
+    if (!teacherId) return '—';
+    const ws = data.workspaces.find((w) => w.ownerUid === teacherId || w.createdByUid === teacherId || w.id === teacherId);
+    return ws?.teacherName || teacherId;
+  };
   const [wallets, setWallets] = useState<WalletSummary[]>([]);
   const [payouts, setPayouts] = useState<PayoutReq[]>([]);
   const [platformFee, setPlatformFee] = useState<number | null>(null);
@@ -145,7 +150,7 @@ export function AdminPayoutsPage({ notify }: PageProps) {
                       const isSettled = p.status === 'settled' || p.status === 'PAID';
                       return (
                         <tr key={p.id}>
-                          <td className="py-3 px-4 font-bold">{p.teacherName || p.teacherId}</td>
+                          <td className="py-3 px-4 font-bold">{p.teacherName || nameOf(p.teacherId)}</td>
                           <td className="py-3 px-4 text-slate-500">
                             {Number(p.grossRevenueSnapshot || 0)} /{' '}
                             <span className="text-[#D97706] font-bold">{Number(p.totalPlatformFeeSnapshot || 0)}</span>
@@ -175,7 +180,7 @@ export function AdminPayoutsPage({ notify }: PageProps) {
                                   setSettleTarget({
                                     payoutId: p.id,
                                     teacherId: p.teacherId,
-                                    teacherName: p.teacherName || p.teacherId,
+                                    teacherName: p.teacherName || nameOf(p.teacherId),
                                     amount: p.amount,
                                   })
                                 }
@@ -202,7 +207,7 @@ export function AdminPayoutsPage({ notify }: PageProps) {
               <table className="w-full text-xs text-right whitespace-nowrap">
                 <thead className="bg-[#F8FAFC] dark:bg-[#0A0F1C] border-b border-slate-200 dark:border-[#1F2937]">
                   <tr>
-                    <th className="py-3 px-4 font-bold">معرّف المدرس</th>
+                    <th className="py-3 px-4 font-bold">المدرس</th>
                     <th className="py-3 px-4 font-bold">إجمالي المبيعات</th>
                     <th className="py-3 px-4 font-bold">عمولة المنصة ({platformFee ?? '…'} ج.م)</th>
                     <th className="py-3 px-4 font-bold">الرصيد المتاح</th>
@@ -215,7 +220,7 @@ export function AdminPayoutsPage({ notify }: PageProps) {
                     const bal = Number(w.walletBalance || 0);
                     return (
                       <tr key={w.id}>
-                        <td className="py-3 px-4 font-mono text-[11px]" dir="ltr">{w.teacherId || w.id}</td>
+                        <td className="py-3 px-4 font-bold" title={w.teacherId || w.id}>{nameOf(w.teacherId || w.id)}</td>
                         <td className="py-3 px-4 font-bold">{Number(w.grossRevenue || 0)} ج.م</td>
                         <td className="py-3 px-4 font-bold text-[#D97706] dark:text-[#FBBF24]">
                           {Number(w.totalPlatformFee || 0)} ج.م
@@ -231,7 +236,7 @@ export function AdminPayoutsPage({ notify }: PageProps) {
                               onClick={() =>
                                 setSettleTarget({
                                   teacherId: w.teacherId || w.id,
-                                  teacherName: w.teacherId || w.id,
+                                  teacherName: nameOf(w.teacherId || w.id),
                                   amount: bal,
                                 })
                               }

@@ -282,7 +282,9 @@ export function TransactionsLedgerPage({ search: globalSearch }: PageProps) {
                   <td className="py-3 px-3 text-slate-600 dark:text-slate-300">{formatDateTime(r.paidAt)}</td>
                   <td className="py-3 px-3 font-bold text-slate-900 dark:text-white">{r.studentName}</td>
                   <td className="py-3 px-3 text-slate-700 dark:text-slate-200">{r.teacherName}</td>
-                  <td className="py-3 px-3 text-slate-500 dark:text-slate-400">{r.groupId}</td>
+                  <td className="py-3 px-3 text-slate-500 dark:text-slate-400" title={r.groupId}>
+                    {/^[a-z0-9_-]+$/i.test(r.groupId || '') ? '—' : r.groupId}
+                  </td>
                   <td className="py-3 px-3 font-bold">{Number(r.subscriptionAmount || 0)} ج.م</td>
                   <td className="py-3 px-3 text-[#D97706] dark:text-[#FBBF24] font-bold">{Number(r.gatewayFee || 0)} ج.م</td>
                   <td className="py-3 px-3 font-black text-[#1D4ED8] dark:text-[#3B82F6]">{Number(r.totalPaid || 0)} ج.م</td>

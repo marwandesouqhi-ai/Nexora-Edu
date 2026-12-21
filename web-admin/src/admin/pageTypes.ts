@@ -16,6 +16,7 @@ export type AdminPage =
   | 'team'
   | 'support'
   | 'inbox'
+  | 'assistants'
   | 'security'
   | 'status'
   | 'automations'

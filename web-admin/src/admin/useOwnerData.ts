@@ -40,7 +40,7 @@ export function useOwnerData(access?: AdminAccessContext, activePage: AdminPage 
   const [hasMoreSecurityLogs, setHasMoreSecurityLogs] = useState(false);
 
   const needWorkspaces =
-    ['overview', 'teachers', 'payments', 'requests', 'students', 'status', 'reports', 'broadcasts', 'support'].includes(
+    ['overview', 'teachers', 'payments', 'payouts', 'requests', 'students', 'status', 'reports', 'broadcasts', 'support'].includes(
       activePage
     ) &&
     (can('canManageTeachers') ||
@@ -66,7 +66,7 @@ export function useOwnerData(access?: AdminAccessContext, activePage: AdminPage 
   const needSecurity = can('canViewSecurity');
 
   const needStaff =
-    ['overview', 'teachers', 'support'].includes(activePage) &&
+    ['overview', 'teachers', 'support', 'assistants'].includes(activePage) &&
     (can('canManageSupport') || can('canManageTeachers') || can('canViewOverview'));
 
   const needOverview =

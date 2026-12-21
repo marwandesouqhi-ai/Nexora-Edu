@@ -72,7 +72,7 @@ const CAT_LABEL: Record<string, string> = {
 };
 const STATUS_LABEL = { OPEN: 'مفتوحة', IN_PROGRESS: 'قيد المعالجة', RESOLVED: 'تم الحل' } as const;
 
-export function SupportPage({ data, notify, openReply }: PageProps) {
+export function AssistantsPanel({ data, notify }: PageProps) {
   const [toggleTarget, setToggleTarget] = useState<{ uid: string; name: string; active: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -93,35 +93,6 @@ export function SupportPage({ data, notify, openReply }: PageProps) {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-xl font-black text-slate-900 dark:text-white">الدعم الفني</h1>
-
-      <div className={`${cardCls} p-5`}>
-        <h2 className="font-black text-sm mb-3 text-slate-900 dark:text-white">تذاكر الدعم الفني</h2>
-        {data.tickets.length === 0 ? (
-          <Empty>لا توجد تذاكر.</Empty>
-        ) : (
-          <div className="divide-y divide-slate-100 dark:divide-[#243447]">
-            {data.tickets.map((t) => (
-              <div key={t.id} className="py-3 flex items-start justify-between gap-3">
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2">
-                    <span className="font-bold text-sm text-slate-900 dark:text-white">{t.subject}</span>
-                    <Badge tone={t.status === 'RESOLVED' ? 'ok' : t.status === 'OPEN' ? 'warn' : 'muted'}>{STATUS_LABEL[t.status]}</Badge>
-                  </div>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">{t.description}</p>
-                  <p className="text-[11px] text-slate-400">
-                    {t.reporterName} ({t.reporterEmail}) · {CAT_LABEL[t.category] ?? t.category}
-                    {t.affiliatedTeacherName ? ` · ${t.affiliatedTeacherName}` : ''}
-                  </p>
-                  {t.ownerReply ? <p className="text-xs text-emerald-700 dark:text-emerald-300">ردّك: {t.ownerReply}</p> : null}
-                </div>
-                <button className={ghostBtn} onClick={() => openReply(t)}>رد وتحديث الحالة</button>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-
       <div className={`${cardCls} p-5 overflow-x-auto`}>
         <h2 className="font-black text-sm mb-3 text-slate-900 dark:text-white">مساعدو المدرسين وصلاحياتهم (في السناتر)</h2>
         {data.staff.length === 0 ? (
@@ -181,6 +152,42 @@ export function SupportPage({ data, notify, openReply }: PageProps) {
           onClose={() => setToggleTarget(null)}
         />
       ) : null}
+    </div>
+  );
+}
+
+export function SupportPage({ data, notify, openReply }: PageProps) {
+  return (
+    <div className="space-y-6">
+      <h1 className="text-xl font-black text-slate-900 dark:text-white">الدعم الفني</h1>
+
+      <div className={`${cardCls} p-5`}>
+        <h2 className="font-black text-sm mb-3 text-slate-900 dark:text-white">تذاكر الدعم الفني</h2>
+        {data.tickets.length === 0 ? (
+          <Empty>لا توجد تذاكر.</Empty>
+        ) : (
+          <div className="divide-y divide-slate-100 dark:divide-[#243447]">
+            {data.tickets.map((t) => (
+              <div key={t.id} className="py-3 flex items-start justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold text-sm text-slate-900 dark:text-white">{t.subject}</span>
+                    <Badge tone={t.status === 'RESOLVED' ? 'ok' : t.status === 'OPEN' ? 'warn' : 'muted'}>{STATUS_LABEL[t.status]}</Badge>
+                  </div>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">{t.description}</p>
+                  <p className="text-[11px] text-slate-400">
+                    {t.reporterName} ({t.reporterEmail}) · {CAT_LABEL[t.category] ?? t.category}
+                    {t.affiliatedTeacherName ? ` · ${t.affiliatedTeacherName}` : ''}
+                  </p>
+                  {t.ownerReply ? <p className="text-xs text-emerald-700 dark:text-emerald-300">ردّك: {t.ownerReply}</p> : null}
+                </div>
+                <button className={ghostBtn} onClick={() => openReply(t)}>رد وتحديث الحالة</button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
     </div>
   );
 }

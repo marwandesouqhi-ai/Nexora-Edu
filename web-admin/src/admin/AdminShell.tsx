@@ -44,7 +44,7 @@ import { RequestsPage } from './RequestsPage';
 const MarketplacePage = lazy(() => import('./MarketplacePage').then((m) => ({ default: m.MarketplacePage })));
 const TransactionsLedgerPage = lazy(() => import('./TransactionsLedgerPage').then((m) => ({ default: m.TransactionsLedgerPage })));
 const AdminPayoutsPage = lazy(() => import('./AdminPayoutsPage').then((m) => ({ default: m.AdminPayoutsPage })));
-import { ReportsPage, StudentsPage, SupportPage } from './InsightPages';
+import { AssistantsPanel, ReportsPage, StudentsPage, SupportPage } from './InsightPages';
 import { AdsPage } from './AdsPage';
 import { BroadcastsPage } from './BroadcastsPage';
 import { SecurityLogsPage } from './SecurityLogsPage';
@@ -63,14 +63,13 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
     title: 'الرئيسية والمالية',
     items: [
       { id: 'overview', label: 'لوحة التحكم الرئيسية', icon: Home },
-      { id: 'marketplace', label: 'دليل المدرسين والعمولات', icon: GraduationCap },
       { id: 'transactions', label: 'الماليات', icon: Receipt },
     ],
   },
   {
     title: 'المدرسون والطلاب',
     items: [
-      { id: 'teachers', label: 'إدارة المدرسين والسناتر', icon: GraduationCap },
+      { id: 'teachers', label: 'المدرسون والسناتر', icon: GraduationCap },
       { id: 'students', label: 'قاعدة الطلاب الإجمالية', icon: Users },
     ],
   },
@@ -105,6 +104,12 @@ const SUPPORT_TABS: { id: AdminPage; label: string }[] = [
   { id: 'support', label: 'تذاكر الدعم' },
   { id: 'inbox', label: 'البريد' },
 ];
+const TEACHER_TABS: { id: AdminPage; label: string }[] = [
+  { id: 'teachers', label: 'إدارة المدرسين' },
+  { id: 'marketplace', label: 'الدليل والعمولات' },
+  { id: 'assistants', label: 'المساعدون' },
+];
+const isTeacherPage = (p: AdminPage) => TEACHER_TABS.some((t) => t.id === p);
 const isSupportPage = (p: AdminPage) => SUPPORT_TABS.some((t) => t.id === p);
 const isMoneyPage = (p: AdminPage) => MONEY_TABS.some((t) => t.id === p);
 
@@ -120,6 +125,8 @@ function canAccessPage(
       return permissions.canViewOverview;
     case 'teachers':
       return permissions.canManageTeachers;
+    case 'assistants':
+      return Boolean(permissions.canManageSupport || permissions.canManageTeachers);
     case 'marketplace':
       return Boolean(permissions.canManageTeachers || permissions.canManageBilling);
     case 'plans':
@@ -193,6 +200,11 @@ export function AdminShell({
             return first ? { ...item, id: first.id } : item;
           })
           .map((item) => {
+            if (item.id !== 'teachers') return item;
+            const first = TEACHER_TABS.find((t) => canAccessPage(t.id, isSuperAdmin, perms));
+            return first ? { ...item, id: first.id } : item;
+          })
+          .map((item) => {
             if (item.id !== 'support' && item.id !== 'inbox') return item;
             const first = SUPPORT_TABS.find((t) => canAccessPage(t.id, isSuperAdmin, perms));
             return first ? { ...item, id: first.id } : item;
@@ -206,7 +218,7 @@ export function AdminShell({
   const [page, setPage] = useState<AdminPage>(() => {
     try {
       const saved = sessionStorage.getItem('nexora_admin_active_page') as AdminPage | null;
-      if (saved && (visibleNav.some((item) => item.id === saved) || ((isMoneyPage(saved) || isSupportPage(saved)) && canAccessPage(saved, isSuperAdmin, perms)))) return saved;
+      if (saved && (visibleNav.some((item) => item.id === saved) || ((isMoneyPage(saved) || isSupportPage(saved) || isTeacherPage(saved)) && canAccessPage(saved, isSuperAdmin, perms)))) return saved;
     } catch {
       // ignore storage errors
     }
@@ -343,7 +355,7 @@ export function AdminShell({
             )}
             {group.items.map(({ id, label, icon: Icon }) => {
               const showBadge = id === 'security' && unresolvedCritical > 0;
-              const active = page === id || (isMoneyPage(id) && isMoneyPage(page)) || (isSupportPage(id) && isSupportPage(page));
+              const active = page === id || (isMoneyPage(id) && isMoneyPage(page)) || (isSupportPage(id) && isSupportPage(page)) || (isTeacherPage(id) && isTeacherPage(page));
               return (
                 <button
                   key={id}
@@ -541,16 +553,38 @@ export function AdminShell({
             </div>
           ) : page === 'overview' ? (
             <OverviewPage {...props} />
-          ) : page === 'teachers' ? (
-            <TeachersPage {...props} />
+          ) : isTeacherPage(page) ? (
+            <div className="space-y-5">
+              <div className="flex flex-wrap gap-2" role="tablist" aria-label="أقسام المدرسين">
+                {TEACHER_TABS.filter((t) => canAccessPage(t.id, isSuperAdmin, perms)).map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={page === t.id}
+                    onClick={() => go(t.id, '')}
+                    className={`px-4 py-2 rounded-xl text-xs font-bold cursor-pointer transition ${
+                      page === t.id ? 'accent-btn' : 'glass-card text-[var(--text-muted)] hover:text-[var(--text-main)]'
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+              {page === 'teachers' ? (
+                <TeachersPage {...props} />
+              ) : page === 'assistants' ? (
+                <AssistantsPanel {...props} />
+              ) : (
+                <Suspense fallback={<AdminSkeleton />}>
+                  <MarketplacePage {...props} />
+                </Suspense>
+              )}
+            </div>
           ) : page === 'plans' ? (
             <PlansPage {...props} />
           ) : page === 'requests' ? (
             <RequestsPage {...props} />
-          ) : page === 'marketplace' ? (
-            <Suspense fallback={<AdminSkeleton />}>
-              <MarketplacePage {...props} />
-            </Suspense>
           ) : page === 'status' ? (
             <StatusPage {...props} />
           ) : page === 'students' ? (

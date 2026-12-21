@@ -378,6 +378,7 @@ export function AdsPage({ data, notify, search }: PageProps) {
   const [editor, setEditor] = useState<AdFormInitial | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; title: string } | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [showTemplates, setShowTemplates] = useState(false);
 
   const ads = data.ads ?? [];
   const activeAdsCount = ads.filter((a) => a.isActive).length;
@@ -446,61 +447,18 @@ export function AdsPage({ data, notify, search }: PageProps) {
         </div>
       </div>
 
-      {/* Quick 12-Template Gallery */}
-      <div className={`${cardCls} p-5 space-y-4`}>
-        <div className="flex items-center justify-between">
-          <div>
-            <h2 className="font-black text-base text-slate-900 dark:text-white">
-              قوالب جاهزة بضغطة زر (12 تصميم تعليمي)
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              اختر أي قالب وعدّل العنوان ورابط الواتساب وانشره فوراً بدون مصمم جرافيك
-            </p>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {AD_TEMPLATES.map((preset) => (
-            <div
-              key={preset.id}
-              className="rounded-2xl border border-slate-200 dark:border-[#243447] p-3 space-y-2.5 bg-slate-50/50 dark:bg-[#0D1318]/40"
-            >
-              <AdBannerVisual
-                ad={{
-                  bannerMode: 'template',
-                  templateId: preset.id,
-                  headline: preset.headline,
-                  subheadline: preset.subheadline,
-                  ctaText: preset.ctaText,
-                  sponsorName: preset.sponsorName,
-                  accentTheme: preset.accentTheme,
-                  imageUrl: null,
-                }}
-              />
-              <div className="flex items-center justify-between gap-2 px-1">
-                <span className="text-[11px] font-bold text-slate-500">
-                  الاستهداف: {PLACEMENT_LABEL[preset.defaultPlacement]}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setEditor({ preset })}
-                  className="px-3 py-1.5 rounded-xl bg-[#10B981] hover:bg-[#059669] text-white text-xs font-bold cursor-pointer"
-                >
-                  استخدام هذا القالب
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-
       {/* Campaigns Table */}
       <div className={`${cardCls} p-5 overflow-x-auto`}>
-        <h2 className="font-black text-base mb-4 text-slate-900 dark:text-white">
-          الحملات الإعلانية ({fmtNum(filteredAds.length)})
-        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+          <h2 className="font-black text-base text-slate-900 dark:text-white">
+            الحملات الإعلانية ({fmtNum(filteredAds.length)})
+          </h2>
+          <button type="button" className={ghostBtn} onClick={() => setShowTemplates((v) => !v)}>
+            {showTemplates ? 'إخفاء القوالب' : 'إنشاء من قالب'}
+          </button>
+        </div>
         {filteredAds.length === 0 ? (
-          <Empty>لا توجد حملات مسجلة بعد — اختر أحد القوالب الجاهزة بالأعلى للبدء.</Empty>
+          <Empty>لا توجد حملات مسجلة بعد — اختر أحد القوالب الجاهزة بالأسفل للبدء.</Empty>
         ) : (
           <table className="w-full text-xs">
             <thead>
@@ -595,6 +553,56 @@ export function AdsPage({ data, notify, search }: PageProps) {
           </table>
         )}
       </div>
+
+      {/* Quick 12-Template Gallery */}
+      {showTemplates || ads.length === 0 ? (
+      <div className={`${cardCls} p-5 space-y-4`}>
+        <div className="flex items-center justify-between">
+          <div>
+            <h2 className="font-black text-base text-slate-900 dark:text-white">
+              قوالب جاهزة بضغطة زر (12 تصميم تعليمي)
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              اختر أي قالب وعدّل العنوان ورابط الواتساب وانشره فوراً بدون مصمم جرافيك
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+          {AD_TEMPLATES.map((preset) => (
+            <div
+              key={preset.id}
+              className="rounded-2xl border border-slate-200 dark:border-[#243447] p-3 space-y-2.5 bg-slate-50/50 dark:bg-[#0D1318]/40"
+            >
+              <AdBannerVisual
+                ad={{
+                  bannerMode: 'template',
+                  templateId: preset.id,
+                  headline: preset.headline,
+                  subheadline: preset.subheadline,
+                  ctaText: preset.ctaText,
+                  sponsorName: preset.sponsorName,
+                  accentTheme: preset.accentTheme,
+                  imageUrl: null,
+                }}
+              />
+              <div className="flex items-center justify-between gap-2 px-1">
+                <span className="text-[11px] font-bold text-slate-500">
+                  الاستهداف: {PLACEMENT_LABEL[preset.defaultPlacement]}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setEditor({ preset })}
+                  className="px-3 py-1.5 rounded-xl bg-[#10B981] hover:bg-[#059669] text-white text-xs font-bold cursor-pointer"
+                >
+                  استخدام هذا القالب
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+      ) : null}
 
       {editor ? (
         <AdEditorModal
