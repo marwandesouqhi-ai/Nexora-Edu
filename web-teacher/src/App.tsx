@@ -8,6 +8,7 @@ import { useDarkMode } from './hooks/useDarkMode';
 import { ThemeSwitch } from './components/ThemeSwitch';
 import { PRODUCT_NAME } from './lib/brand';
 import { logSecurityEvent } from './lib/securityLog';
+import { crossHostRedirect, hostKind, TEACHER_ORIGIN } from './lib/hosts';
 
 // Route-level code splitting: a student opening /portal no longer downloads the teacher dashboard (charts, QR scanner, exports).
 const TeacherPortal = lazy(() => import('./components/TeacherPortal').then((m) => ({ default: m.TeacherPortal })));
@@ -23,6 +24,9 @@ const PrivacyPolicy = lazy(() => import('./portal/PrivacyPolicy').then((m) => ({
 const ExplorePage = lazy(() => import('./marketplace/ExplorePage').then((m) => ({ default: m.ExplorePage })));
 const TeacherPublicPage = lazy(() =>
   import('./marketplace/TeacherPublicPage').then((m) => ({ default: m.TeacherPublicPage }))
+);
+const StudentLandingPage = lazy(() =>
+  import('./marketplace/StudentLandingPage').then((m) => ({ default: m.StudentLandingPage }))
 );
 const ForTeachersPage = lazy(() =>
   import('./marketplace/ForTeachersPage').then((m) => ({ default: m.ForTeachersPage }))
@@ -285,6 +289,19 @@ export function App() {
     path === '/payments-history' ||
     Boolean(teacherMatch);
 
+  // Students live on nexoraedu.app and teachers on teachers.nexoraedu.app: send each page to its own host.
+  const redirectTarget = crossHostRedirect(path, TEACHER_ROUTES);
+  useEffect(() => {
+    if (redirectTarget) window.location.replace(redirectTarget);
+  }, [redirectTarget]);
+
+  // The static <link rel="canonical"> names the student site; the teacher host must not claim it.
+  useEffect(() => {
+    if (hostKind() !== 'teacher') return;
+    const link = document.querySelector('link[rel="canonical"]');
+    if (link) link.setAttribute('href', `${TEACHER_ORIGIN}${path === '/' ? '/' : path}`);
+  }, [path]);
+
   useEffect(() => {
     if (!isStudentRoute) return;
     const setAttr = (selector: string, attr: string, value: string) => {
@@ -298,8 +315,13 @@ export function App() {
     document.title = path === '/explore' ? 'NexoraEDU للطلاب | دليل المدرسين' : 'NexoraEDU للطلاب | بوابة الطالب';
   }, [isStudentRoute, path]);
 
-  const content =
-    path === '/privacy' ? (
+  const content = redirectTarget ? (
+    <RouteFallback />
+  ) : path === '/' && hostKind() === 'student' ? (
+    <Suspense fallback={<RouteFallback />}>
+      <StudentLandingPage />
+    </Suspense>
+  ) : path === '/privacy' ? (
       <Suspense fallback={<RouteFallback />}>
         <PrivacyPolicy />
       </Suspense>

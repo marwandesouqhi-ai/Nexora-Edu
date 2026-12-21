@@ -25,6 +25,7 @@ import { sendTeacherWelcomeEmail } from '../services/emailService';
 import { logFirestoreFailure, logSecurityEvent } from '../lib/securityLog';
 import { generateCode } from '../lib/utils';
 import type { StaffAccess, UserProfile } from '../types/models';
+import { teacherOrigin } from '../lib/hosts';
 
 export interface TeacherSignupInput {
   fullName: string;
@@ -353,7 +354,7 @@ export function useAuthPortal(): AuthPortalState {
         teacherName: displayName,
         planName: starterName,
         maxStudents: maxStudents === null ? 'غير محدود' : String(maxStudents),
-        portalUrl: typeof window !== 'undefined' ? window.location.origin : 'https://nexora-edu-app.web.app',
+        portalUrl: teacherOrigin(),
       }).catch(() => undefined);
 
       try {

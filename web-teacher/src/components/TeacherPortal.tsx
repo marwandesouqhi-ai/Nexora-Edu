@@ -146,6 +146,7 @@ import { FEATURE_REGISTRY, isFeatureEnabled, type FeatureKey } from '../lib/feat
 import { isAtLimit, usePlanUsage } from '../hooks/usePlanUsage';
 import type { ThemeMode } from '../hooks/useDarkMode';
 import { userMessage } from '../lib/userMessage';
+import { teacherOrigin } from '../lib/hosts';
 
 type PortalTab =
   | 'dashboard'
@@ -3345,7 +3346,7 @@ function AssistantsSection({
 
   const shareText = (info: NonNullable<typeof createdInfo>) =>
     `مرحباً ${info.username}، تم إنشاء حسابك كمساعد للأستاذ ${teacherName} على منصة NexoraEDU:\n` +
-    `• رابط الدخول: ${window.location.origin}\n` +
+    `• رابط الدخول: ${teacherOrigin()}\n` +
     `• البريد الإلكتروني: ${info.email}\n` +
     `• كلمة المرور المؤقتة: ${info.tempPassword}\n` +
     (info.permissions.length ? `• الصلاحيات: ${info.permissions.join('، ')}\n` : '') +
@@ -3363,7 +3364,7 @@ function AssistantsSection({
     ].filter((x): x is string => Boolean(x));
     return (
       `مرحباً ${st.assistantUsername || st.assistantName}، تذكير ببيانات دخولك كمساعد للأستاذ ${teacherName} على منصة NexoraEDU:\n` +
-      `• رابط الدخول: ${window.location.origin}\n` +
+      `• رابط الدخول: ${teacherOrigin()}\n` +
       (st.assistantEmail ? `• البريد الإلكتروني: ${st.assistantEmail}\n` : '') +
       (perms.length ? `• صلاحياتك الحالية: ${perms.join('، ')}\n` : '') +
       `لو نسيت كلمة المرور، تواصل مع المدرس لإعادة تعيينها.`

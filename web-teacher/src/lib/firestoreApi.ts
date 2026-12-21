@@ -76,6 +76,7 @@ import type {
   WorkspaceSummary,
 } from '../types/models';
 import { userMessage } from '../lib/userMessage';
+import { teacherOrigin } from './hosts';
 
 export async function getOrCreateWorkspaceCryptoKey(teacherId: string): Promise<CryptoKey | null> {
   const keyRef = doc(db, 'workspace_keys', teacherId);
@@ -1201,7 +1202,7 @@ export async function createAssistantAccount(params: {
       assistantName: username,
       teacherName: params.teacherName,
       email,
-      loginUrl: typeof window !== 'undefined' ? window.location.origin : 'https://nexora-edu-app.web.app',
+      loginUrl: teacherOrigin(),
     }).catch(() => undefined);
 
     return { assistantUid: uid, assistantCode, email, username };

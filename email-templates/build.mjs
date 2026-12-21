@@ -25,8 +25,8 @@ const C = {
   warnBg: '#FFFBEB', warnLine: '#FCD9A0', warnText: '#92400E',
 };
 const FONT = "'Cairo','Segoe UI',Tahoma,Arial,sans-serif";
-const LOGO_URL = 'https://nexora-edu-app.web.app/icon-192.png'; // = web-teacher/public/icon-192.png
-const APP_URL = 'https://nexora-edu-app.web.app';
+const LOGO_URL = 'https://nexoraedu.app/icon-192.png'; // = web-teacher/public/icon-192.png
+const APP_URL = 'https://teachers.nexoraedu.app'; // teacher CRM host (students live on https://nexoraedu.app)
 const SUPPORT_EMAIL = 'nexoraedu.support@gmail.com';
 
 const row = (label, value, ltr = false, last = false) => `

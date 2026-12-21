@@ -9,7 +9,6 @@ import {
   ChevronDown,
   CreditCard,
   GraduationCap,
-  Lock,
   MapPin,
   MessageCircle,
   Moon,
@@ -254,13 +253,6 @@ export function ForTeachersPage() {
             دخول
           </a>
 
-          <a
-            href="/signup"
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white px-4 py-2 text-xs font-bold shadow-sm transition"
-          >
-            <span>ابدأ مجاناً</span>
-            <ArrowLeft className="w-3.5 h-3.5" />
-          </a>
 
           <button
             type="button"
@@ -706,12 +698,6 @@ export function ForTeachersPage() {
               تقدر تستورد جميع طلابك ومجموعاتهم وأرقام أولياء الأمور من ملف Excel في ثوانٍ — أو ابعت الشيت لفريقنا وهنجهّز حسابك بالكامل <b>مجاناً في 10 دقايق</b>، وتكسب كمان إعفاء عمولة على أول 10 طلاب لما تدعو زميلك.
             </p>
           </div>
-          <a
-            href="/signup"
-            className="shrink-0 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-900 font-black text-sm px-6 py-3 shadow transition"
-          >
-            ابدأ الآن مجاناً ←
-          </a>
         </section>
 
         {/* FAQ Accordion */}
@@ -743,24 +729,6 @@ export function ForTeachersPage() {
               );
             })}
           </div>
-        </section>
-
-        {/* Bottom CTA Strip */}
-        <section className="rounded-3xl bg-gradient-to-l from-[#0F172A] to-[#1E3A8A] text-white p-8 sm:p-10 flex flex-col md:flex-row items-center justify-between gap-6">
-          <div className="space-y-2 text-center md:text-start">
-            <div className="inline-flex items-center gap-2 text-amber-300 text-xs font-bold">
-              <Lock className="w-4 h-4" />
-              <span>بيانات طلابك مشفّرة بالكامل (AES-256-GCM) ومراجعة سريعة لتفعيل حسابك</span>
-            </div>
-            <h3 className="text-2xl sm:text-3xl font-black">جاهز تجرّب المنصة مع أول مجموعة؟</h3>
-          </div>
-          <a
-            href="/signup"
-            className="shrink-0 inline-flex items-center gap-2 rounded-2xl bg-[#F59E0B] hover:bg-[#D97706] text-slate-950 px-8 py-4 text-sm font-black shadow-lg transition"
-          >
-            <span>ابدأ حسابك المجاني</span>
-            <ArrowLeft className="w-4 h-4" />
-          </a>
         </section>
       </main>
 

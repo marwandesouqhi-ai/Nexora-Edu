@@ -14,6 +14,7 @@ import {
 import { db, functions, PORTAL } from './firebase';
 import { httpsCallable } from 'firebase/functions';
 import type { Student } from '../types/models';
+import { studentOrigin } from './hosts';
 
 /**
  * Student / parent portal read-model.
@@ -102,17 +103,11 @@ async function proofIdsFor(student: PortalIdentity): Promise<string[]> {
 }
 
 export function portalLink(code: string): string {
-  const origin =
-    PORTAL === 'admin'
-      ? window.location.origin.replace('nexora-edu-admin', 'nexora-edu-app')
-      : window.location.origin;
-  return `${origin}/portal?c=${encodeURIComponent(code)}`;
+  return `${studentOrigin()}/portal?c=${encodeURIComponent(code)}`;
 }
 
 function appOrigin(): string {
-  return PORTAL === 'admin'
-    ? window.location.origin.replace('nexora-edu-admin', 'nexora-edu-app')
-    : window.location.origin;
+  return studentOrigin();
 }
 
 export function buildStudentInviteUrl(token: string): string {

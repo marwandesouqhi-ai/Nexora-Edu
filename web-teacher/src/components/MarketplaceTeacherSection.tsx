@@ -40,6 +40,7 @@ import {
   type PublicOffering,
   type PublicTeacher,
 } from '../types/marketplace';
+import { studentOrigin } from '../lib/hosts';
 
 interface MarketplaceTeacherSectionProps {
   teacherId: string;
@@ -352,7 +353,7 @@ export function MarketplaceTeacherSection({
     setPendingAction({ kind: 'reject', request: r });
   }
 
-  const publicUrl = `${typeof window !== 'undefined' ? window.location.origin : 'https://nexora-edu-app.web.app'}/teacher/${encodeURIComponent(teacherId)}`;
+  const publicUrl = `${studentOrigin()}/teacher/${encodeURIComponent(teacherId)}`;
 
   async function handleCopyShareLink() {
     try {
@@ -388,7 +389,7 @@ export function MarketplaceTeacherSection({
   }
 
   function handleSendWelcomeWhatsApp(r: EnrollmentRequest) {
-    const portalUrl = `${typeof window !== 'undefined' ? window.location.origin : 'https://nexora-edu-app.web.app'}/portal`;
+    const portalUrl = `${studentOrigin()}/portal`;
     const msg =
       `أهلاً ${r.studentName} 👋\n` +
       `تم قبول اشتراكك في "${r.offeringTitle}" مع ${r.teacherName || teacherName}!\n` +

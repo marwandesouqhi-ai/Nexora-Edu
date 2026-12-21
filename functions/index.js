@@ -110,6 +110,7 @@ const EXAM = require('./onlineExam');
 const PORTAL_ORIGINS = [
   'https://nexoraedu.app',
   'https://www.nexoraedu.app',
+  'https://teachers.nexoraedu.app',
   'https://nexora-edu-app.web.app',
   'https://nexora-edu-app.firebaseapp.com',
   'http://localhost:5173',
