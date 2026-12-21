@@ -103,6 +103,7 @@ const AccountSettingsCard = lazy(() => import('./AccountSettingsCard').then((m) 
 const BulkGradingModal = lazy(() => import('./BulkGradingModal').then((m) => ({ default: m.BulkGradingModal })));
 const StudentDetailPanel = lazy(() => import('./StudentDetailPanel').then((m) => ({ default: m.StudentDetailPanel })));
 const TeacherDashboard = lazy(() => import('./TeacherDashboard').then((m) => ({ default: m.TeacherDashboard })));
+const TeacherPaymentsSection = lazy(() => import('./TeacherPaymentsSection').then((m) => ({ default: m.TeacherPaymentsSection })));
 const TeacherWalletSection = lazy(() => import('./TeacherWalletSection').then((m) => ({ default: m.TeacherWalletSection })));
 const QrScannerModal = lazy(() => import('./QrScannerModal').then((m) => ({ default: m.QrScannerModal })));
 const CollectionPie = lazy(() => import('./CollectionPie'));
@@ -156,6 +157,8 @@ type PortalTab =
   | 'academics'
   | 'finance'
   | 'wallet'
+  | 'earnings'
+  | 'onlinePayments'
   | 'myplan'
   | 'support'
   | 'settings';
@@ -194,6 +197,8 @@ const PATH_TO_TAB: Record<string, PortalTab> = {
   '/finance': 'finance',
   '/expenses': 'finance',
   '/wallet': 'wallet',
+  '/money/earnings': 'earnings',
+  '/money/online-payments': 'onlinePayments',
   '/money': 'subscriptions',
   '/myplan': 'myplan',
   '/support': 'support',
@@ -212,6 +217,8 @@ const TAB_TO_PATH: Record<PortalTab, string> = {
   academics: '/exams',
   finance: '/expenses',
   wallet: '/wallet',
+  earnings: '/money/earnings',
+  onlinePayments: '/money/online-payments',
   myplan: '/myplan',
   support: '/support',
   settings: '/settings',
@@ -1112,7 +1119,8 @@ export function TeacherPortal({
       </div>
     ) : null;
 
-  const isMoneyTab = tab === 'subscriptions' || tab === 'finance' || tab === 'wallet';
+  const isMoneyTab =
+    tab === 'subscriptions' || tab === 'finance' || tab === 'wallet' || tab === 'earnings' || tab === 'onlinePayments';
   const isNavActive = (id: PortalTab) => (id === 'subscriptions' ? isMoneyTab : tab === id);
 
   const moneyTabsBar = isMoneyTab ? (
@@ -1122,6 +1130,8 @@ export function TeacherPortal({
           { id: 'subscriptions' as const, label: 'التحصيل من الطلاب', show: canManageSubscriptions },
           { id: 'finance' as const, label: 'المصروفات والربح', show: canViewFinance },
           { id: 'wallet' as const, label: 'المحفظة والسحب', show: !isAssistant && !isOwnerInspecting },
+          { id: 'earnings' as const, label: 'أرباح الدليل والتسويات', show: !isAssistant && !isOwnerInspecting && canManageRequests },
+          { id: 'onlinePayments' as const, label: 'مدفوعات ومشتركو الدليل', show: !isAssistant && !isOwnerInspecting && canManageRequests },
         ]
       )
         .filter((t) => t.show)
@@ -2531,6 +2541,25 @@ export function TeacherPortal({
             </div>
           ) : null}
 
+          {(tab === 'earnings' || tab === 'onlinePayments') && !isAssistant && !isOwnerInspecting && canManageRequests ? (
+            <div className="space-y-5">
+              {moneyTabsBar}
+              <Suspense fallback={<div className="py-12 text-center text-xs text-slate-400">جارٍ التحميل...</div>}>
+                {tab === 'earnings' ? (
+                  <MarketplaceTeacherSection
+                    teacherId={workspaceTeacherId}
+                    teacherName={workspaceTeacherName}
+                    defaultSubject={workspaceSubject || ''}
+                    isAssistant={isAssistant}
+                    view="earnings"
+                  />
+                ) : (
+                  <TeacherPaymentsSection teacherId={workspaceTeacherId} />
+                )}
+              </Suspense>
+            </div>
+          ) : null}
+
           {tab === 'wallet' && !isAssistant && !isOwnerInspecting ? (
             <div className="space-y-5">
               {moneyTabsBar}
@@ -2716,6 +2745,7 @@ export function TeacherPortal({
                 teacherName={workspaceTeacherName}
                 defaultSubject={workspaceSubject || ''}
                 isAssistant={isAssistant}
+                existingGroups={groups.filter((g) => g !== 'الكل')}
               />
             </Suspense>
           ) : null}

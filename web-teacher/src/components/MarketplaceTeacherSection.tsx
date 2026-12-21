@@ -46,6 +46,10 @@ interface MarketplaceTeacherSectionProps {
   teacherName: string;
   defaultSubject?: string;
   isAssistant: boolean;
+  /** 'earnings' renders only the earnings/settlements view (used inside the Money page). */
+  view?: 'full' | 'earnings';
+  /** Groups the teacher already has: offerings are linked to one instead of creating a duplicate. */
+  existingGroups?: string[];
 }
 
 export function MarketplaceTeacherSection({
@@ -53,8 +57,12 @@ export function MarketplaceTeacherSection({
   teacherName,
   defaultSubject = '',
   isAssistant,
+  view = 'full',
+  existingGroups = [],
 }: MarketplaceTeacherSectionProps) {
-  const [subTab, setSubTab] = useState<'requests' | 'offerings' | 'earnings' | 'online_payments' | 'profile'>('requests');
+  const [subTab, setSubTab] = useState<'requests' | 'offerings' | 'earnings' | 'online_payments' | 'profile'>(
+    view === 'earnings' ? 'earnings' : 'requests'
+  );
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<{ ok: boolean; text: string } | null>(null);
@@ -254,7 +262,7 @@ export function MarketplaceTeacherSection({
           isOpenForEnrollment: true,
           scheduleSummary: offSchedule,
           locationLabel: offLocation,
-          linkedGroupName: offGroupName || offTitle,
+          linkedGroupName: offGroupName.trim() || offTitle,
         }
       );
       setShowAddOffering(false);
@@ -393,6 +401,8 @@ export function MarketplaceTeacherSection({
 
   return (
     <div className="space-y-5">
+      {view === 'full' ? (
+        <>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-xl font-black text-slate-900 dark:text-white">صفحتي العامة وطلبات الاشتراك</h2>
@@ -501,6 +511,9 @@ export function MarketplaceTeacherSection({
         );
       })() : null}
 
+        </>
+      ) : null}
+
       {toast ? (
         <div
           className={`rounded-xl px-4 py-3 text-xs font-bold border ${
@@ -513,6 +526,7 @@ export function MarketplaceTeacherSection({
         </div>
       ) : null}
 
+      {view === 'full' ? (
       <div className="flex flex-wrap gap-2 border-b border-slate-200 dark:border-[#1F2937] pb-2">
         <button
           type="button"
@@ -540,28 +554,6 @@ export function MarketplaceTeacherSection({
             </button>
             <button
               type="button"
-              onClick={() => setSubTab('earnings')}
-              className={`rounded-xl px-4 py-2 text-xs font-bold cursor-pointer ${
-                subTab === 'earnings'
-                  ? 'bg-[#1D4ED8] text-white'
-                  : 'bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937]'
-              }`}
-            >
-              أرباحي والتسويات
-            </button>
-            <button
-              type="button"
-              onClick={() => setSubTab('online_payments')}
-              className={`rounded-xl px-4 py-2 text-xs font-bold cursor-pointer ${
-                subTab === 'online_payments'
-                  ? 'bg-[#1D4ED8] text-white'
-                  : 'bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937]'
-              }`}
-            >
-              المدفوعات والمشتركين
-            </button>
-            <button
-              type="button"
               onClick={() => setSubTab('profile')}
               className={`rounded-xl px-4 py-2 text-xs font-bold cursor-pointer ${
                 subTab === 'profile'
@@ -574,6 +566,7 @@ export function MarketplaceTeacherSection({
           </>
         ) : null}
       </div>
+      ) : null}
 
       {subTab === 'requests' ? (
         <div className="space-y-3">
@@ -790,12 +783,28 @@ export function MarketplaceTeacherSection({
                 placeholder="عدد المقاعد (0 = غير محدود)"
                 className="rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] text-slate-900 dark:text-slate-100 px-3 py-2 outline-none focus:border-[#1D4ED8]"
               />
-              <input
-                value={offGroupName}
-                onChange={(e) => setOffGroupName(e.target.value)}
-                placeholder="اسم المجموعة الداخلية عند قبول الطالب"
-                className="rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] text-slate-900 dark:text-slate-100 px-3 py-2 outline-none focus:border-[#1D4ED8]"
-              />
+              {existingGroups.length > 0 ? (
+                <select
+                  value={existingGroups.includes(offGroupName) ? offGroupName : offGroupName ? '__new__' : ''}
+                  onChange={(e) => setOffGroupName(e.target.value === '__new__' ? ' ' : e.target.value)}
+                  aria-label="المجموعة التي سينضم لها الطالب"
+                  className="rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] text-slate-900 dark:text-slate-100 px-3 py-2 outline-none focus:border-[#1D4ED8]"
+                >
+                  <option value="">اعرض مجموعة موجودة عندي...</option>
+                  {existingGroups.map((g) => (
+                    <option key={g} value={g}>{g}</option>
+                  ))}
+                  <option value="__new__">مجموعة جديدة (اكتب اسمها)</option>
+                </select>
+              ) : null}
+              {existingGroups.length === 0 || (offGroupName !== '' && !existingGroups.includes(offGroupName)) ? (
+                <input
+                  value={offGroupName.trim() === '' ? '' : offGroupName}
+                  onChange={(e) => setOffGroupName(e.target.value)}
+                  placeholder="اسم المجموعة الجديدة عند قبول الطالب"
+                  className="rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] text-slate-900 dark:text-slate-100 px-3 py-2 outline-none focus:border-[#1D4ED8]"
+                />
+              ) : null}
               <input
                 value={offSchedule}
                 onChange={(e) => setOffSchedule(e.target.value)}
