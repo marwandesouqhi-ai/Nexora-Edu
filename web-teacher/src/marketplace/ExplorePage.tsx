@@ -140,6 +140,7 @@ export function ExplorePage() {
         return { teacher: t, distanceKm };
       })
       .filter(({ teacher: t, distanceKm }) => {
+        if (t.commissionSuspended === true) return false;
         if (subjectFilter !== 'ALL' && !t.subjects?.includes(subjectFilter)) return false;
         if (gradeFilter !== 'ALL' && !t.gradeLevels?.includes(gradeFilter)) return false;
         if (modeFilter !== 'ALL' && !t.serviceModes?.includes(modeFilter)) return false;
@@ -473,17 +474,45 @@ export function ExplorePage() {
                   ) : null}
 
                   <div className="mt-auto pt-3 border-t border-slate-100 dark:border-[#1F2937] flex items-center justify-between gap-2">
-                    <div className="text-xs">
-                      {t.minMonthlyFee > 0 ? (
-                        <>
-                          <span className="text-slate-400">يبدأ من </span>
-                          <span className="font-black text-[#1D4ED8] dark:text-[#60A5FA]">
-                            {priceInfo.totalAmount} {settings.currency}
-                          </span>
-                        </>
-                      ) : (
-                        <span className="text-slate-400">اطلع على الأسعار</span>
-                      )}
+                    <div className="text-xs space-y-0.5">
+                      {(() => {
+                        const hasOn = Boolean(t.serviceModes?.includes('ONLINE') && (t.onlineMonthlyFee ?? 0) > 0);
+                        const hasOff = Boolean(t.serviceModes?.includes('OFFLINE') && (t.offlineMonthlyFee ?? 0) > 0);
+                        if (hasOn && hasOff && t.onlineMonthlyFee !== t.offlineMonthlyFee && modeFilter === 'ALL') {
+                          const pOn = computeDisplayPrice(t.onlineMonthlyFee!, settings);
+                          const pOff = computeDisplayPrice(t.offlineMonthlyFee!, settings);
+                          return (
+                            <>
+                              <div>
+                                <span className="text-slate-500 dark:text-slate-400">أونلاين: </span>
+                                <span className="font-black text-[#1D4ED8] dark:text-[#60A5FA]">{pOn.totalAmount} {settings.currency}</span>
+                              </div>
+                              <div>
+                                <span className="text-slate-500 dark:text-slate-400">سنتر: </span>
+                                <span className="font-black text-emerald-600 dark:text-emerald-400">{pOff.totalAmount} {settings.currency}</span>
+                              </div>
+                            </>
+                          );
+                        }
+                        const effectiveFee =
+                          modeFilter === 'ONLINE' && hasOn
+                            ? t.onlineMonthlyFee!
+                            : modeFilter === 'OFFLINE' && hasOff
+                            ? t.offlineMonthlyFee!
+                            : t.minMonthlyFee || 0;
+                        if (effectiveFee > 0) {
+                          const pEff = computeDisplayPrice(effectiveFee, settings);
+                          return (
+                            <>
+                              <span className="text-slate-400">يبدأ من </span>
+                              <span className="font-black text-[#1D4ED8] dark:text-[#60A5FA]">
+                                {pEff.totalAmount} {settings.currency}
+                              </span>
+                            </>
+                          );
+                        }
+                        return <span className="text-slate-400">اطلع على الأسعار</span>;
+                      })()}
                     </div>
                     <a
                       href={`/teacher/${encodeURIComponent(t.teacherId)}`}

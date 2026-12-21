@@ -91,6 +91,8 @@ export function MarketplaceTeacherSection({
   const [locBusy, setLocBusy] = useState(false);
   const [onlinePlatform, setOnlinePlatform] = useState('Zoom / بث مباشر');
   const [minMonthlyFee, setMinMonthlyFee] = useState('200');
+  const [onlineMonthlyFee, setOnlineMonthlyFee] = useState('150');
+  const [offlineMonthlyFee, setOfflineMonthlyFee] = useState('250');
 
   // New offering draft
   const [showAddOffering, setShowAddOffering] = useState(false);
@@ -100,6 +102,8 @@ export function MarketplaceTeacherSection({
   const [offMode, setOffMode] = useState<DeliveryMode>('OFFLINE');
   const [offCycle, setOffCycle] = useState<BillingCycle>('MONTHLY');
   const [offPrice, setOffPrice] = useState('200');
+  const [offOnlinePrice, setOffOnlinePrice] = useState('150');
+  const [offOfflinePrice, setOffOfflinePrice] = useState('250');
   const [offSeats, setOffSeats] = useState('30');
   const [offSchedule, setOffSchedule] = useState('');
   const [offLocation, setOffLocation] = useState('');
@@ -136,6 +140,8 @@ export function MarketplaceTeacherSection({
         setLocationLng(typeof prof.locationLng === 'number' ? prof.locationLng : null);
         setOnlinePlatform(prof.onlinePlatform || '');
         setMinMonthlyFee(String(prof.minMonthlyFee || 0));
+        setOnlineMonthlyFee(String(prof.onlineMonthlyFee ?? prof.minMonthlyFee ?? 0));
+        setOfflineMonthlyFee(String(prof.offlineMonthlyFee ?? prof.minMonthlyFee ?? 0));
       }
     } catch {
       setToast({ ok: false, text: 'تعذر تحميل بيانات دليل المنصة' });
@@ -188,7 +194,15 @@ export function MarketplaceTeacherSection({
           locationLat,
           locationLng,
           onlinePlatform,
-          minMonthlyFee: Number(minMonthlyFee) || 0,
+          onlineMonthlyFee: serviceModes.includes('ONLINE') ? Math.max(0, Number(onlineMonthlyFee) || 0) : null,
+          offlineMonthlyFee: serviceModes.includes('OFFLINE') ? Math.max(0, Number(offlineMonthlyFee) || 0) : null,
+          minMonthlyFee: (() => {
+            const activeFees = [
+              serviceModes.includes('ONLINE') ? Math.max(0, Number(onlineMonthlyFee) || 0) : null,
+              serviceModes.includes('OFFLINE') ? Math.max(0, Number(offlineMonthlyFee) || 0) : null,
+            ].filter((v): v is number => v !== null && v > 0);
+            return activeFees.length ? Math.min(...activeFees) : Number(minMonthlyFee) || 0;
+          })(),
           currency: settings.currency,
         },
         status
@@ -227,7 +241,15 @@ export function MarketplaceTeacherSection({
           gradeLevel: offGrade,
           deliveryMode: offMode,
           billingCycle: offCycle,
-          price: Number(offPrice) || 0,
+          price:
+            offMode === 'HYBRID'
+              ? (() => {
+                  const vals = [Math.max(0, Number(offOnlinePrice) || 0), Math.max(0, Number(offOfflinePrice) || 0)].filter((v) => v > 0);
+                  return vals.length ? Math.min(...vals) : 0;
+                })()
+              : Number(offPrice) || 0,
+          onlinePrice: offMode === 'HYBRID' ? Math.max(0, Number(offOnlinePrice) || 0) : null,
+          offlinePrice: offMode === 'HYBRID' ? Math.max(0, Number(offOfflinePrice) || 0) : null,
           currency: settings.currency,
           seatsTotal: Number(offSeats) || 0,
           isOpenForEnrollment: true,
@@ -737,15 +759,41 @@ export function MarketplaceTeacherSection({
                 <option value="PER_SESSION">بالحصة</option>
                 <option value="COURSE">كورس كامل</option>
               </select>
-              <input
-                type="number"
-                required
-                min={0}
-                value={offPrice}
-                onChange={(e) => setOffPrice(e.target.value)}
-                placeholder={`سعرك (${currencyLabel})`}
-                className="rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] text-slate-900 dark:text-slate-100 px-3 py-2 outline-none focus:border-[#1D4ED8]"
-              />
+              {offMode === 'HYBRID' ? (
+                <>
+                  <input
+                    type="number"
+                    required
+                    min={0}
+                    value={offOnlinePrice}
+                    onChange={(e) => setOffOnlinePrice(e.target.value)}
+                    placeholder={`سعر الأونلاين (${currencyLabel})`}
+                    aria-label="سعر اشتراك الأونلاين"
+                    className="rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] text-slate-900 dark:text-slate-100 px-3 py-2 outline-none focus:border-[#1D4ED8]"
+                  />
+                  <input
+                    type="number"
+                    required
+                    min={0}
+                    value={offOfflinePrice}
+                    onChange={(e) => setOffOfflinePrice(e.target.value)}
+                    placeholder={`سعر الحضور بالسنتر (${currencyLabel})`}
+                    aria-label="سعر اشتراك الحضور في السنتر"
+                    className="rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] text-slate-900 dark:text-slate-100 px-3 py-2 outline-none focus:border-[#1D4ED8]"
+                  />
+                </>
+              ) : (
+                <input
+                  type="number"
+                  required
+                  min={0}
+                  value={offPrice}
+                  onChange={(e) => setOffPrice(e.target.value)}
+                  placeholder={offMode === 'ONLINE' ? `سعر الأونلاين (${currencyLabel})` : `سعر الحضور بالسنتر (${currencyLabel})`}
+                  aria-label={offMode === 'ONLINE' ? 'سعر اشتراك الأونلاين' : 'سعر اشتراك الحضور في السنتر'}
+                  className="rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] text-slate-900 dark:text-slate-100 px-3 py-2 outline-none focus:border-[#1D4ED8]"
+                />
+              )}
               <input
                 type="number"
                 min={0}
@@ -808,7 +856,18 @@ export function MarketplaceTeacherSection({
                       {off.subject} • {off.gradeLevel} • {DELIVERY_MODE_LABEL[off.deliveryMode]}
                     </div>
                     <div>
-                      <strong>{off.price} {off.currency}</strong> / {BILLING_CYCLE_LABEL[off.billingCycle]}
+                      {off.deliveryMode === 'HYBRID' && (off.onlinePrice || off.offlinePrice) ? (
+                        <>
+                          <strong>أونلاين: {off.onlinePrice ?? off.price} {off.currency}</strong>
+                          {' • '}
+                          <strong>سنتر: {off.offlinePrice ?? off.price} {off.currency}</strong>
+                          {' / '}{BILLING_CYCLE_LABEL[off.billingCycle]}
+                        </>
+                      ) : (
+                        <>
+                          <strong>{off.price} {off.currency}</strong> / {BILLING_CYCLE_LABEL[off.billingCycle]}
+                        </>
+                      )}
                       {off.seatsTotal > 0 ? ` • مقاعد محجوزة: ${off.seatsTaken}/${off.seatsTotal}` : ''}
                     </div>
                   </div>
@@ -844,10 +903,46 @@ export function MarketplaceTeacherSection({
           }
           const paidOut = payouts.filter((p) => p.status === 'PAID').reduce((s, p) => s + Number(p.amount || 0), 0);
           const pendingPayout = payouts.filter((p) => p.status === 'PENDING').reduce((s, p) => s + Number(p.amount || 0), 0);
-          const available = Math.max(0, onlineCollected - paidOut - pendingPayout);
+          const offsetTotal = payouts
+            .filter((p) => p.status === 'PAID' || p.status === 'PENDING')
+            .reduce((s, p) => s + Number((p as { offsetCommissionAmount?: number }).offsetCommissionAmount || 0), 0);
+          const rawAvailable = Math.max(0, onlineCollected - paidOut - pendingPayout - offsetTotal);
+          const debtLimit = Math.max(0, Number(settings.offlineCommissionLimit ?? 300) || 0);
+          const isSuspended = Boolean(profile?.commissionSuspended) || (debtLimit > 0 && offlineFeeDue >= debtLimit);
+          const available = Math.max(0, rawAvailable - offlineFeeDue);
 
           return (
             <div className="space-y-4">
+              {offlineFeeDue > 0 ? (
+                <div
+                  role="alert"
+                  className={`rounded-2xl border p-4 text-xs leading-relaxed space-y-1.5 ${
+                    isSuspended
+                      ? 'bg-red-50 dark:bg-red-950/30 border-red-200 dark:border-red-900/60 text-red-800 dark:text-red-200'
+                      : 'bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800/50 text-amber-900 dark:text-amber-200'
+                  }`}
+                >
+                  <div className="font-black text-sm">
+                    {isSuspended
+                      ? 'تم إيقاف استقبال طلبات الاشتراك الجديدة مؤقتاً بسبب مديونية عمولات الدفع النقدي'
+                      : 'تنبيه: لديك عمولات دفع نقدي (سنتر) مستحقة للمنصة'}
+                  </div>
+                  <p>
+                    المستحق الحالي: <strong>{offlineFeeDue} {currencyLabel}</strong>
+                    {debtLimit > 0 ? ` من الحد المسموح (${debtLimit} ${currencyLabel})` : ''}.
+                    {rawAvailable > 0
+                      ? ` عند طلب سحب أرباح الأونلاين سيتم خصمها تلقائياً (مقاصة تلقائية).`
+                      : ' يرجى سداد المستحق عبر التحويل وإبلاغ الإدارة لتحديث الحالة.'}
+                  </p>
+                  {settings.instapay || settings.vodafoneCash ? (
+                    <div className="flex flex-wrap gap-3 pt-1 font-bold">
+                      {settings.instapay ? <span dir="ltr">InstaPay: {settings.instapay}</span> : null}
+                      {settings.vodafoneCash ? <span dir="ltr">Vodafone Cash: {settings.vodafoneCash}</span> : null}
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
                 <div className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-4">
                   <div className="text-xs text-slate-500">إجمالي مبيعات الدليل</div>
@@ -878,6 +973,9 @@ export function MarketplaceTeacherSection({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   طلبات السحب المعلقة حالياً: <strong>{pendingPayout} {currencyLabel}</strong>
+                  {offlineFeeDue > 0 && rawAvailable > 0 ? (
+                    <> • خصم مقاصة عمولات الكاش: <strong className="text-amber-600">-{Math.min(rawAvailable, offlineFeeDue)} {currencyLabel}</strong></>
+                  ) : null}
                 </p>
                 <button
                   type="button"
@@ -1266,16 +1364,30 @@ export function MarketplaceTeacherSection({
                 className="w-full rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] text-slate-900 dark:text-slate-100 px-3 py-2 outline-none focus:border-[#1D4ED8]"
               />
             </div>
-            <div>
-              <label className="font-bold block mb-1">أقل سعر اشتراك شهري ({currencyLabel})</label>
-              <input
-                type="number"
-                min={0}
-                value={minMonthlyFee}
-                onChange={(e) => setMinMonthlyFee(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] text-slate-900 dark:text-slate-100 px-3 py-2 outline-none focus:border-[#1D4ED8]"
-              />
-            </div>
+            {serviceModes.includes('ONLINE') ? (
+              <div>
+                <label className="font-bold block mb-1">سعر الاشتراك الشهري — أونلاين ({currencyLabel})</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={onlineMonthlyFee}
+                  onChange={(e) => setOnlineMonthlyFee(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] text-slate-900 dark:text-slate-100 px-3 py-2 outline-none focus:border-[#1D4ED8]"
+                />
+              </div>
+            ) : null}
+            {serviceModes.includes('OFFLINE') ? (
+              <div>
+                <label className="font-bold block mb-1">سعر الاشتراك الشهري — حضوري بالسنتر ({currencyLabel})</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={offlineMonthlyFee}
+                  onChange={(e) => setOfflineMonthlyFee(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] text-slate-900 dark:text-slate-100 px-3 py-2 outline-none focus:border-[#1D4ED8]"
+                />
+              </div>
+            ) : null}
           </div>
 
           <div className="flex flex-wrap justify-end gap-2 pt-3 border-t border-slate-100 dark:border-[#1F2937]">

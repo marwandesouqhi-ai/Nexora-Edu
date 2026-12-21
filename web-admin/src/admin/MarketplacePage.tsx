@@ -92,6 +92,7 @@ interface MarketplaceSettingsDoc {
   vodafoneCash: string;
   gatewayEnabled: boolean;
   gatewayProvider: 'NONE' | 'PAYMOB' | 'FAWRY' | 'KASHIER';
+  offlineCommissionLimit: number;
 }
 
 const DEFAULT_SETTINGS: MarketplaceSettingsDoc = {
@@ -104,6 +105,7 @@ const DEFAULT_SETTINGS: MarketplaceSettingsDoc = {
   vodafoneCash: '',
   gatewayEnabled: false,
   gatewayProvider: 'NONE',
+  offlineCommissionLimit: 300,
 };
 
 const LISTING_BADGE: Record<string, string> = {
@@ -605,8 +607,18 @@ export function MarketplacePage({ notify }: PageProps) {
             </div>
           </div>
 
-          <div>
-            <label className="font-bold block mb-1">تعليمات الدفع اليدوي للطالب</label>
+            <div>
+              <label className="font-bold block mb-1">الحد الأقصى لمديونية عمولات الكاش (0 لإلغاء الحد)</label>
+              <input
+                type="number"
+                min={0}
+                value={settings.offlineCommissionLimit}
+                onChange={(e) => setSettings({ ...settings, offlineCommissionLimit: Math.max(0, Number(e.target.value) || 0) })}
+                className="w-full rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] px-3 py-2 outline-none"
+              />
+            </div>
+            <div>
+              <label className="font-bold block mb-1">تعليمات الدفع اليدوي للطالب</label>
             <textarea
               rows={2}
               value={settings.manualPaymentInstructions}

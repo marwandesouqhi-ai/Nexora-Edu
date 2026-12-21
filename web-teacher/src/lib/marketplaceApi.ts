@@ -93,6 +93,14 @@ export async function saveTeacherPublicProfile(
     onlinePlatform: String(payload.onlinePlatform || '').trim().slice(0, 120),
     sampleVideoUrl: String(payload.sampleVideoUrl || '').trim().slice(0, 300),
     minMonthlyFee: Math.max(0, Number(payload.minMonthlyFee) || 0),
+    onlineMonthlyFee:
+      payload.onlineMonthlyFee === null || payload.onlineMonthlyFee === undefined
+        ? null
+        : Math.max(0, Number(payload.onlineMonthlyFee) || 0),
+    offlineMonthlyFee:
+      payload.offlineMonthlyFee === null || payload.offlineMonthlyFee === undefined
+        ? null
+        : Math.max(0, Number(payload.offlineMonthlyFee) || 0),
     currency: payload.currency || 'EGP',
     locationLat:
       typeof payload.locationLat === 'number' && Number.isFinite(payload.locationLat) && payload.locationLat >= -90 && payload.locationLat <= 90
@@ -186,6 +194,14 @@ export async function savePublicOffering(
     deliveryMode: offering.deliveryMode,
     billingCycle: offering.billingCycle,
     price: Math.max(0, Number(offering.price) || 0),
+    onlinePrice:
+      offering.deliveryMode === 'HYBRID' && offering.onlinePrice !== null && offering.onlinePrice !== undefined
+        ? Math.max(0, Number(offering.onlinePrice) || 0)
+        : null,
+    offlinePrice:
+      offering.deliveryMode === 'HYBRID' && offering.offlinePrice !== null && offering.offlinePrice !== undefined
+        ? Math.max(0, Number(offering.offlinePrice) || 0)
+        : null,
     currency: offering.currency || 'EGP',
     seatsTotal: Math.max(0, Math.floor(Number(offering.seatsTotal) || 0)),
     isOpenForEnrollment: offering.isOpenForEnrollment,
@@ -240,6 +256,7 @@ export async function submitEnrollmentRequestApi(input: {
   studentPhone: string;
   guardianPhone?: string;
   gradeLevel?: string;
+  selectedMode?: 'ONLINE' | 'OFFLINE';
   paymentMethod: PaymentMethod;
   paymentRef?: string;
   studentNote?: string;

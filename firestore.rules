@@ -2243,10 +2243,10 @@ service cloud.firestore {
                  'serviceModes', 'governorate', 'city', 'area', 'centerName',
                  'addressHint', 'onlinePlatform', 'sampleVideoUrl',
                  'locationLat', 'locationLng',
-                 'minMonthlyFee', 'currency', 'listingStatus', 'verified',
+                 'minMonthlyFee', 'onlineMonthlyFee', 'offlineMonthlyFee', 'currency', 'listingStatus', 'verified',
                  'featured', 'totalActiveOfferings', 'reviewNote',
                  'approvalStatus', 'isPubliclyVisible', 'rejectionReason',
-                 'submittedForReviewAt', 'reviewedAt',
+                 'submittedForReviewAt', 'reviewedAt', 'commissionSuspended',
                  'createdAt', 'updatedAt'
                ]) &&
                data.teacherId is string && isValidId(data.teacherId) &&
@@ -2267,6 +2267,8 @@ service cloud.firestore {
                (!('locationLat' in data) || data.locationLat == null || (data.locationLat is number && data.locationLat >= -90 && data.locationLat <= 90)) &&
                (!('locationLng' in data) || data.locationLng == null || (data.locationLng is number && data.locationLng >= -180 && data.locationLng <= 180)) &&
                (!('minMonthlyFee' in data) || (data.minMonthlyFee is number && data.minMonthlyFee >= 0 && data.minMonthlyFee <= 100000)) &&
+               (!('onlineMonthlyFee' in data) || data.onlineMonthlyFee == null || (data.onlineMonthlyFee is number && data.onlineMonthlyFee >= 0 && data.onlineMonthlyFee <= 100000)) &&
+               (!('offlineMonthlyFee' in data) || data.offlineMonthlyFee == null || (data.offlineMonthlyFee is number && data.offlineMonthlyFee >= 0 && data.offlineMonthlyFee <= 100000)) &&
                (!('currency' in data) || (data.currency is string && data.currency.size() <= 12)) &&
                (!('verified' in data) || data.verified is bool) &&
                (!('featured' in data) || data.featured is bool) &&
@@ -2277,6 +2279,7 @@ service cloud.firestore {
                (!('rejectionReason' in data) || data.rejectionReason == null || (data.rejectionReason is string && data.rejectionReason.size() <= 500)) &&
                (!('submittedForReviewAt' in data) || data.submittedForReviewAt == null || data.submittedForReviewAt is timestamp) &&
                (!('reviewedAt' in data) || data.reviewedAt == null || data.reviewedAt is timestamp) &&
+               (!('commissionSuspended' in data) || data.commissionSuspended is bool) &&
                (!('createdAt' in data) || isValidTimestamp(data.createdAt)) &&
                (!('updatedAt' in data) || isValidTimestamp(data.updatedAt));
       }
@@ -2321,7 +2324,7 @@ service cloud.firestore {
                            'serviceModes', 'governorate', 'city', 'area',
                            'centerName', 'addressHint', 'onlinePlatform',
                            'sampleVideoUrl', 'locationLat', 'locationLng',
-                           'minMonthlyFee', 'currency',
+                           'minMonthlyFee', 'onlineMonthlyFee', 'offlineMonthlyFee', 'currency',
                            'listingStatus', 'approvalStatus', 'submittedForReviewAt', 'updatedAt'
                          ]) &&
                          (incoming().listingStatus in ['DRAFT', 'PENDING_REVIEW', 'HIDDEN'] ||
@@ -2343,7 +2346,7 @@ service cloud.firestore {
         return data.keys().hasOnly([
                  'teacherId', 'teacherName', 'teacherPublished', 'subject',
                  'gradeLevel', 'title', 'description', 'deliveryMode',
-                 'billingCycle', 'price', 'currency', 'seatsTotal',
+                 'billingCycle', 'price', 'onlinePrice', 'offlinePrice', 'currency', 'seatsTotal',
                  'seatsTaken', 'isOpenForEnrollment', 'scheduleSummary',
                  'locationLabel', 'linkedGroupName', 'requiresPaymentProof',
                  'createdAt', 'updatedAt'
@@ -2355,6 +2358,8 @@ service cloud.firestore {
                (!('title' in data) || (data.title is string && data.title.size() <= 120)) &&
                (!('description' in data) || (data.description is string && data.description.size() <= 500)) &&
                data.price is number && data.price >= 0 && data.price <= 100000 &&
+               (!('onlinePrice' in data) || data.onlinePrice == null || (data.onlinePrice is number && data.onlinePrice >= 0 && data.onlinePrice <= 100000)) &&
+               (!('offlinePrice' in data) || data.offlinePrice == null || (data.offlinePrice is number && data.offlinePrice >= 0 && data.offlinePrice <= 100000)) &&
                (!('currency' in data) || (data.currency is string && data.currency.size() <= 12)) &&
                (!('seatsTotal' in data) || (data.seatsTotal is number && data.seatsTotal >= 0 && data.seatsTotal <= 10000)) &&
                data.deliveryMode in ['ONLINE', 'OFFLINE', 'HYBRID'] &&
@@ -2394,7 +2399,7 @@ service cloud.firestore {
                          incoming().diff(existing()).affectedKeys().hasOnly([
                            'teacherName', 'teacherPublished', 'subject',
                            'gradeLevel', 'title', 'description', 'deliveryMode',
-                           'billingCycle', 'price', 'currency', 'seatsTotal',
+                           'billingCycle', 'price', 'onlinePrice', 'offlinePrice', 'currency', 'seatsTotal',
                            'isOpenForEnrollment', 'scheduleSummary',
                            'locationLabel', 'linkedGroupName',
                            'requiresPaymentProof', 'updatedAt'

@@ -48,6 +48,7 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
   const [profile, setProfile] = useState<StudentProfileDraft | null>(null);
 
   const [selectedOffering, setSelectedOffering] = useState<PublicOffering | null>(null);
+  const [selectedMode, setSelectedMode] = useState<'ONLINE' | 'OFFLINE'>('OFFLINE');
   const [authOpen, setAuthOpen] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('CASH_AT_CENTER');
   const [paymentRef, setPaymentRef] = useState('');
@@ -131,7 +132,9 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
 
   function openEnroll(off: PublicOffering) {
     setSubmitMsg(null);
-    setPaymentMethod(off.deliveryMode === 'ONLINE' ? 'INSTAPAY' : 'CASH_AT_CENTER');
+    const initialMode: 'ONLINE' | 'OFFLINE' = off.deliveryMode === 'ONLINE' ? 'ONLINE' : 'OFFLINE';
+    setSelectedMode(initialMode);
+    setPaymentMethod(initialMode === 'ONLINE' ? 'INSTAPAY' : 'CASH_AT_CENTER');
     setPaymentRef('');
     setStudentNote('');
     if (!user || !profile?.phone || !profile?.displayName) {
@@ -154,6 +157,7 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
         studentPhone: profile.phone,
         guardianPhone: profile.guardianPhone,
         gradeLevel: profile.gradeLevel || selectedOffering.gradeLevel,
+        selectedMode: selectedOffering.deliveryMode === 'HYBRID' ? selectedMode : undefined,
         paymentMethod,
         paymentRef,
         studentNote,
@@ -275,6 +279,13 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
           </div>
         </section>
 
+        <div className="rounded-2xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/50 p-4 text-xs leading-relaxed text-emerald-900 dark:text-emerald-200 space-y-1">
+          <div className="font-black text-sm">مزايا الاشتراك الرسمي عبر منصة NexoraEDU</div>
+          <p>
+            عند التسجيل من خلال المنصة تحصل تلقائياً على: <strong>بطاقة حضور QR</strong>، <strong>الامتحانات الأونلاين</strong>، <strong>بوابة الطالب</strong>، و<strong>لوحة متابعة ولي الأمر</strong>. تظهر بيانات التواصل المباشرة مع المدرس بعد تأكيد طلب الاشتراك لضمان حقوقك.
+          </p>
+        </div>
+
         <section className="space-y-3">
           <h2 className="text-lg font-black">المجموعات والباقات المتاحة للاشتراك ({offerings.length})</h2>
           {offerings.length === 0 ? (
@@ -332,15 +343,29 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
 
                     <div className="mt-auto pt-3 border-t border-slate-100 dark:border-[#1F2937] flex items-center justify-between gap-2">
                       <div>
-                        <div className="text-base font-black text-[#1D4ED8] dark:text-[#60A5FA]">
-                          {p.totalAmount} {settings.currency}{' '}
-                          <span className="text-[11px] font-normal text-slate-500">/ {BILLING_CYCLE_LABEL[off.billingCycle]}</span>
-                        </div>
-                        {settings.feeMode === 'ADD_TO_PRICE' && p.platformFee > 0 ? (
-                          <div className="text-[10px] text-slate-400">
-                            سعر المدرس {off.price} + رسوم المنصة {p.platformFee} {settings.currency}
+                        {off.deliveryMode === 'HYBRID' && (off.onlinePrice || off.offlinePrice) ? (
+                          <div className="space-y-0.5">
+                            <div className="text-xs font-black text-[#1D4ED8] dark:text-[#60A5FA]">
+                              أونلاين: {computeDisplayPrice(off.onlinePrice ?? off.price, settings).totalAmount} {settings.currency}
+                            </div>
+                            <div className="text-xs font-black text-emerald-600 dark:text-emerald-400">
+                              سنتر: {computeDisplayPrice(off.offlinePrice ?? off.price, settings).totalAmount} {settings.currency}
+                            </div>
+                            <div className="text-[10px] text-slate-400">/ {BILLING_CYCLE_LABEL[off.billingCycle]}</div>
                           </div>
-                        ) : null}
+                        ) : (
+                          <>
+                            <div className="text-base font-black text-[#1D4ED8] dark:text-[#60A5FA]">
+                              {p.totalAmount} {settings.currency}{' '}
+                              <span className="text-[11px] font-normal text-slate-500">/ {BILLING_CYCLE_LABEL[off.billingCycle]}</span>
+                            </div>
+                            {settings.feeMode === 'ADD_TO_PRICE' && p.platformFee > 0 ? (
+                              <div className="text-[10px] text-slate-400">
+                                سعر المدرس {off.price} + رسوم المنصة {p.platformFee} {settings.currency}
+                              </div>
+                            ) : null}
+                          </>
+                        )}
                       </div>
 
                       <button
@@ -407,14 +432,52 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
               </div>
             ) : (
               <form onSubmit={handleSubmit} className="space-y-3">
+                {selectedOffering.deliveryMode === 'HYBRID' ? (
+                  <div className="space-y-1.5">
+                    <div className="text-xs font-bold text-slate-600 dark:text-slate-300">اختر نظام الدراسة</div>
+                    <div className="grid grid-cols-2 gap-2">
+                      {(['ONLINE', 'OFFLINE'] as const).map((m) => {
+                        const active = selectedMode === m;
+                        const mPrice = m === 'ONLINE'
+                          ? selectedOffering.onlinePrice ?? selectedOffering.price
+                          : selectedOffering.offlinePrice ?? selectedOffering.price;
+                        return (
+                          <button
+                            key={m}
+                            type="button"
+                            onClick={() => {
+                              setSelectedMode(m);
+                              setPaymentMethod(m === 'ONLINE' ? 'INSTAPAY' : 'CASH_AT_CENTER');
+                            }}
+                            className={`rounded-xl border p-2.5 text-xs font-bold text-center cursor-pointer transition ${
+                              active
+                                ? 'border-[#1D4ED8] bg-blue-50 dark:bg-blue-500/15 text-[#1D4ED8] dark:text-[#60A5FA]'
+                                : 'border-slate-200 dark:border-[#1F2937] text-slate-600 dark:text-slate-300'
+                            }`}
+                          >
+                            <div>{m === 'ONLINE' ? 'أونلاين' : 'حضوري (سنتر)'}</div>
+                            <div className="text-[11px] font-black mt-0.5">{mPrice} {settings.currency}</div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : null}
+
                 {(() => {
-                  const p = computeDisplayPrice(selectedOffering.price, settings);
+                  const chosenBasePrice =
+                    selectedOffering.deliveryMode === 'HYBRID'
+                      ? selectedMode === 'ONLINE'
+                        ? selectedOffering.onlinePrice ?? selectedOffering.price
+                        : selectedOffering.offlinePrice ?? selectedOffering.price
+                      : selectedOffering.price;
+                  const p = computeDisplayPrice(chosenBasePrice, settings);
                   return (
                     <div className="rounded-xl bg-slate-50 dark:bg-[#1B253A] p-3 text-xs space-y-1">
                       <div className="flex justify-between">
                         <span className="text-slate-500">سعر المدرس</span>
                         <span className="font-bold">
-                          {selectedOffering.price} {settings.currency}
+                          {chosenBasePrice} {settings.currency}
                         </span>
                       </div>
                       {settings.feeMode === 'ADD_TO_PRICE' && p.platformFee > 0 ? (

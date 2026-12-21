@@ -13,6 +13,7 @@ const DEFAULT_MARKETPLACE_SETTINGS = {
   vodafoneCash: '',
   gatewayEnabled: false,
   gatewayProvider: 'NONE', // 'NONE' | 'PAYMOB' | 'FAWRY' | 'KASHIER'
+  offlineCommissionLimit: 300, // 0 disables the offline debt cap
 };
 
 const MAX_PENDING_PER_STUDENT = 5;
@@ -128,7 +129,44 @@ async function canActForTeacher(db, actorUid, teacherId) {
 
 async function loadMarketplaceSettings(db) {
   const snap = await db.collection('platform_settings').doc('marketplace').get();
-  return snap.exists ? { ...DEFAULT_MARKETPLACE_SETTINGS, ...snap.data() } : { ...DEFAULT_MARKETPLACE_SETTINGS };
+  const raw = snap.exists ? { ...DEFAULT_MARKETPLACE_SETTINGS, ...snap.data() } : { ...DEFAULT_MARKETPLACE_SETTINGS };
+  return {
+    ...raw,
+    offlineCommissionLimit: Math.max(0, Number(raw.offlineCommissionLimit ?? DEFAULT_MARKETPLACE_SETTINGS.offlineCommissionLimit) || 0),
+  };
+}
+
+const ONLINE_METHODS = new Set(['INSTAPAY', 'WALLET_TRANSFER', 'ONLINE_GATEWAY']);
+
+function isUnpaidOfflineCommission(r) {
+  if (!r || r.status !== 'APPROVED') return false;
+  const isOnline = ONLINE_METHODS.has(String(r.paymentMethod || '').toUpperCase());
+  return !isOnline && r.commissionStatus === 'UNPAID' && Number(r.platformFee || 0) > 0;
+}
+
+/**
+ * Recomputes a teacher's unpaid cash commission and toggles `public_teachers/{teacherId}.commissionSuspended`
+ * based on `settings.offlineCommissionLimit` (0 disables suspension).
+ */
+async function syncCommissionSuspension(db, { FieldValue }, teacherId, settings) {
+  if (!teacherId) return { offlineCommissionDue: 0, suspended: false };
+  const limit = Math.max(0, Number(settings?.offlineCommissionLimit ?? DEFAULT_MARKETPLACE_SETTINGS.offlineCommissionLimit) || 0);
+  const snap = await db.collection('enrollment_requests').where('teacherId', '==', teacherId).get();
+  let offlineCommissionDue = 0;
+  for (const d of snap.docs) {
+    const r = d.data();
+    if (isUnpaidOfflineCommission(r)) offlineCommissionDue += Number(r.platformFee || 0);
+  }
+  const suspended = limit > 0 && offlineCommissionDue >= limit;
+  const tRef = db.collection('public_teachers').doc(teacherId);
+  const tSnap = await tRef.get();
+  if (tSnap.exists && Boolean(tSnap.data()?.commissionSuspended) !== suspended) {
+    await tRef.update({
+      commissionSuspended: suspended,
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+  }
+  return { offlineCommissionDue, suspended };
 }
 
 /**
@@ -193,7 +231,20 @@ async function submitEnrollmentRequest(db, { FieldValue }, uid, payload = {}, en
       throw makeError('resource-exhausted', `لا يمكنك إرسال أكثر من ${MAX_PENDING_PER_STUDENT} طلبات معلقة في نفس الوقت`);
     }
 
-    const fee = calculateFee(offering.price, settings);
+    const rawOfferingMode = String(offering.deliveryMode || 'OFFLINE').toUpperCase();
+    const selectedModeRaw = String(payload.selectedMode || '').toUpperCase();
+    let effectiveDeliveryMode = rawOfferingMode;
+    let unitPrice = offering.price;
+    if (rawOfferingMode === 'HYBRID') {
+      effectiveDeliveryMode = selectedModeRaw === 'ONLINE' ? 'ONLINE' : 'OFFLINE';
+      if (effectiveDeliveryMode === 'ONLINE' && typeof offering.onlinePrice === 'number' && offering.onlinePrice > 0) {
+        unitPrice = offering.onlinePrice;
+      } else if (effectiveDeliveryMode === 'OFFLINE' && typeof offering.offlinePrice === 'number' && offering.offlinePrice > 0) {
+        unitPrice = offering.offlinePrice;
+      }
+    }
+
+    const fee = calculateFee(unitPrice, settings);
     const chosenProvider =
       settings.gatewayEnabled && paymentMethod === 'ONLINE_GATEWAY' ? settings.gatewayProvider : 'MANUAL';
     const intent = await createPaymentIntent({
@@ -218,7 +269,7 @@ async function submitEnrollmentRequest(db, { FieldValue }, uid, payload = {}, en
       offeringTitle: offering.title || '',
       subject: offering.subject || '',
       linkedGroupName: offering.linkedGroupName || offering.title || 'عام',
-      deliveryMode: offering.deliveryMode || 'OFFLINE',
+      deliveryMode: effectiveDeliveryMode,
       billingCycle: offering.billingCycle || 'MONTHLY',
       teacherPrice: fee.teacherPrice,
       platformFee: fee.platformFee,
@@ -312,6 +363,27 @@ async function approveEnrollmentRequest(db, { FieldValue }, actorUid, requestId,
   const keyMaterial = keySnap.data()?.keyMaterial;
   if (!keyMaterial || Buffer.from(keyMaterial, 'base64').length !== 32) {
     throw makeError('failed-precondition', 'مفتاح تشفير مساحة المعلم غير صالح');
+  }
+
+  // Offline Debt Cap: block new approvals once unpaid cash commission reaches the platform limit.
+  const settings = await loadMarketplaceSettings(db);
+  const debtLimit = settings.offlineCommissionLimit;
+  const existingEnrollSnap = await db.collection('enrollment_requests').where('teacherId', '==', peekData.teacherId).get();
+  let currentOfflineDue = 0;
+  for (const d of existingEnrollSnap.docs) {
+    const row = d.data();
+    if (isUnpaidOfflineCommission(row)) currentOfflineDue += Number(row.platformFee || 0);
+  }
+  if (debtLimit > 0 && currentOfflineDue >= debtLimit) {
+    const tRef = db.collection('public_teachers').doc(peekData.teacherId);
+    const tSnap = await tRef.get();
+    if (tSnap.exists) {
+      await tRef.update({ commissionSuspended: true, updatedAt: FieldValue.serverTimestamp() }).catch(() => undefined);
+    }
+    throw makeError(
+      'failed-precondition',
+      `تجاوزت مديونية عمولات الدفع النقدي (${currentOfflineDue} ${settings.currency}) الحد المسموح (${debtLimit} ${settings.currency}). يرجى سداد المستحق عبر إنستاباي أو فودافون كاش لإعادة قبول الطلبات والظهور في الدليل.`
+    );
   }
 
   const monthKey = options.monthKey || currentMonthKey();
@@ -457,6 +529,17 @@ async function approveEnrollmentRequest(db, { FieldValue }, actorUid, requestId,
     return { ok: true, alreadyApproved: false, studentId, joinCode, guardianCode };
   });
 
+  if (debtLimit > 0 && !ONLINE_METHODS.has(String(peekData.paymentMethod || '').toUpperCase())) {
+    const nextDue = currentOfflineDue + Number(peekData.platformFee || 0);
+    if (nextDue >= debtLimit) {
+      const tRef = db.collection('public_teachers').doc(peekData.teacherId);
+      const tSnap = await tRef.get();
+      if (tSnap.exists) {
+        await tRef.update({ commissionSuspended: true, updatedAt: FieldValue.serverTimestamp() }).catch(() => undefined);
+      }
+    }
+  }
+
   return result;
 }
 
@@ -506,6 +589,7 @@ async function updateCommissionStatus(db, { FieldValue }, actorUid, requestId, n
     commissionUpdatedByUid: actorUid,
     updatedAt: FieldValue.serverTimestamp(),
   });
+  await syncCommissionSuspension(db, { FieldValue }, snap.data()?.teacherId, await loadMarketplaceSettings(db)).catch(() => undefined);
   return { ok: true, commissionStatus: status };
 }
 
@@ -562,13 +646,22 @@ function summarizeTeacherSettlement(enrollments = [], payouts = []) {
 
   let paidOut = 0;
   let pendingPayouts = 0;
+  let offsetCommissionTotal = 0;
   for (const p of payouts) {
     const amt = Number(p.amount || 0);
-    if (p.status === 'PAID') paidOut += amt;
-    else if (p.status === 'PENDING') pendingPayouts += amt;
+    if (p.status === 'PAID') {
+      paidOut += amt;
+      offsetCommissionTotal += Number(p.offsetCommissionAmount || 0);
+    } else if (p.status === 'PENDING') {
+      pendingPayouts += amt;
+      offsetCommissionTotal += Number(p.offsetCommissionAmount || 0);
+    }
   }
 
-  const availableForPayout = Math.max(0, onlineCollectedByPlatform - paidOut - pendingPayouts);
+  // Auto-Offset: unpaid offline cash commissions are deducted before releasing online earnings.
+  const rawAvailableForPayout = Math.max(0, onlineCollectedByPlatform - paidOut - pendingPayouts - offsetCommissionTotal);
+  const autoOffsetAmount = Math.min(rawAvailableForPayout, offlineCommissionDue);
+  const availableForPayout = Math.max(0, rawAvailableForPayout - offlineCommissionDue);
   return {
     approvedCount,
     grossTeacherSales,
@@ -576,6 +669,9 @@ function summarizeTeacherSettlement(enrollments = [], payouts = []) {
     onlineCollectedByPlatform,
     paidOut,
     pendingPayouts,
+    offsetCommissionTotal,
+    rawAvailableForPayout,
+    autoOffsetAmount,
     availableForPayout,
     offlineCommissionDue,
   };
@@ -614,10 +710,37 @@ async function requestTeacherPayout(db, { FieldValue }, actorUid, payload = {}) 
       pSnap.docs.map((d) => d.data())
     );
     if (amount > summary.availableForPayout) {
+      const offsetHint =
+        summary.offlineCommissionDue > 0
+          ? ` (بعد خصم مقاصة عمولات الكاش ${summary.offlineCommissionDue})`
+          : '';
       throw makeError(
         'failed-precondition',
-        `المبلغ المطلوب (${amount}) أكبر من الرصيد المتاح للسحب (${summary.availableForPayout})`
+        `المبلغ المطلوب (${amount}) أكبر من الرصيد المتاح للسحب (${summary.availableForPayout})${offsetHint}`
       );
+    }
+
+    // Auto-Offset: settle all unpaid offline cash commissions atomically using online earnings.
+    let offsetCommissionAmount = 0;
+    if (summary.offlineCommissionDue > 0 && summary.rawAvailableForPayout >= summary.offlineCommissionDue) {
+      offsetCommissionAmount = summary.offlineCommissionDue;
+      for (const docSnap of eSnap.docs) {
+        if (isUnpaidOfflineCommission(docSnap.data())) {
+          tx.update(docSnap.ref, {
+            commissionStatus: 'COLLECTED',
+            commissionOffsetPayoutId: newRef.id,
+            updatedAt: FieldValue.serverTimestamp(),
+          });
+        }
+      }
+      const tRef = db.collection('public_teachers').doc(actorUid);
+      const tSnap = await tx.get(tRef);
+      if (tSnap.exists && tSnap.data()?.commissionSuspended === true) {
+        tx.update(tRef, {
+          commissionSuspended: false,
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+      }
     }
 
     const docData = {
@@ -625,6 +748,7 @@ async function requestTeacherPayout(db, { FieldValue }, actorUid, payload = {}) 
       teacherId: actorUid,
       teacherName,
       amount,
+      offsetCommissionAmount,
       currency: sanitizeStr(payload.currency || 'EGP', 10),
       method,
       destination,
@@ -641,6 +765,7 @@ async function requestTeacherPayout(db, { FieldValue }, actorUid, payload = {}) 
       ok: true,
       payoutId: newRef.id,
       amount,
+      offsetCommissionAmount,
       status: 'PENDING',
       remainingAvailable: Math.max(0, summary.availableForPayout - amount),
     };

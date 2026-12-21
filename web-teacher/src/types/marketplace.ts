@@ -17,6 +17,7 @@ export interface MarketplaceSettings {
   vodafoneCash: string;
   gatewayEnabled: boolean;
   gatewayProvider: 'NONE' | 'PAYMOB' | 'FAWRY' | 'KASHIER';
+  offlineCommissionLimit?: number;
 }
 
 export const DEFAULT_MARKETPLACE_SETTINGS: MarketplaceSettings = {
@@ -29,6 +30,7 @@ export const DEFAULT_MARKETPLACE_SETTINGS: MarketplaceSettings = {
   vodafoneCash: '',
   gatewayEnabled: false,
   gatewayProvider: 'NONE',
+  offlineCommissionLimit: 300,
 };
 
 export interface PublicTeacher {
@@ -49,6 +51,8 @@ export interface PublicTeacher {
   onlinePlatform: string;
   sampleVideoUrl?: string;
   minMonthlyFee: number;
+  onlineMonthlyFee?: number | null;
+  offlineMonthlyFee?: number | null;
   currency: string;
   verified: boolean;
   featured?: boolean;
@@ -62,6 +66,7 @@ export interface PublicTeacher {
   ratingsCount?: number;
   ratingsSum?: number;
   listingStatus: ListingStatus;
+  commissionSuspended?: boolean;
   reviewNote?: string;
   totalActiveOfferings?: number;
   updatedAt?: unknown;
@@ -79,6 +84,8 @@ export interface PublicOffering {
   deliveryMode: DeliveryMode;
   billingCycle: BillingCycle;
   price: number;
+  onlinePrice?: number | null;
+  offlinePrice?: number | null;
   currency: string;
   seatsTotal: number;
   seatsTaken: number;

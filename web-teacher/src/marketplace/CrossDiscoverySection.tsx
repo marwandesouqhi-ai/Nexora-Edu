@@ -26,7 +26,7 @@ export function CrossDiscoverySection({ excludeTeacherId, gradeLevel, currentSub
         if (!alive) return;
         const all = snap.docs
           .map((d) => ({ teacherId: d.id, ...(d.data() as Omit<PublicTeacher, 'teacherId'>) }))
-          .filter((t) => t.teacherId !== excludeTeacherId);
+          .filter((t) => t.teacherId !== excludeTeacherId && t.commissionSuspended !== true);
 
         const g = String(gradeLevel || '').trim();
         const s = String(currentSubject || '').trim();

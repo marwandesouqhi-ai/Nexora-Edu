@@ -170,8 +170,10 @@ test('summarizeTeacherSettlement separates online payable balance from offline c
   assert.equal(summary.onlineCollectedByPlatform, 535);
   assert.equal(summary.paidOut, 200);
   assert.equal(summary.pendingPayouts, 100);
-  assert.equal(summary.availableForPayout, 235);
+  assert.equal(summary.rawAvailableForPayout, 235);
   assert.equal(summary.offlineCommissionDue, 15);
+  assert.equal(summary.autoOffsetAmount, 15);
+  assert.equal(summary.availableForPayout, 220);
 });
 
 test('payment webhook HMAC verification accepts valid signature and rejects tampered/missing', () => {
@@ -233,4 +235,178 @@ test('processVerifiedPaymentEvent enforces amount/currency match and idempotent 
   });
   assert.equal(ok2.ok, true);
   assert.equal(ok2.duplicate, true);
+});
+
+test('submitEnrollmentRequest charges separate onlinePrice vs offlinePrice for HYBRID offerings', async () => {
+  const store = new Map([
+    ['users/s1', { displayName: 'علي محمد', phone: '01012345678', gradeLevel: 'تالتة ثانوي' }],
+    ['platform_settings/marketplace', { platformFeePerStudent: 15, feeMode: 'ADD_TO_PRICE', currency: 'EGP' }],
+    [
+      'public_offerings/off_hyb',
+      {
+        teacherId: 't1',
+        teacherName: 'أحمد',
+        teacherPublished: true,
+        isOpenForEnrollment: true,
+        deliveryMode: 'HYBRID',
+        billingCycle: 'MONTHLY',
+        title: 'مجموعة الفيزياء',
+        subject: 'فيزياء',
+        gradeLevel: 'تالتة ثانوي',
+        price: 150,
+        onlinePrice: 150,
+        offlinePrice: 250,
+        seatsTotal: 50,
+        seatsTaken: 0,
+      },
+    ],
+  ]);
+
+  const makeDb = () => ({
+    collection: (col) => ({
+      doc: (id) => ({
+        path: `${col}/${id}`,
+        get: async () => ({ exists: store.has(`${col}/${id}`), data: () => store.get(`${col}/${id}`) }),
+      }),
+      where: (field, _op, val) => ({
+        __query: { col, field, val },
+      }),
+    }),
+    runTransaction: async (fn) => {
+      const tx = {
+        get: async (ref) => {
+          if (ref.__query) {
+            const docs = [];
+            for (const [k, v] of store.entries()) {
+              if (k.startsWith(`${ref.__query.col}/`) && v[ref.__query.field] === ref.__query.val) {
+                docs.push({ data: () => v });
+              }
+            }
+            return { docs };
+          }
+          return { exists: store.has(ref.path), data: () => store.get(ref.path) };
+        },
+        set: (ref, data) => store.set(ref.path, data),
+      };
+      return fn(tx);
+    },
+  });
+
+  const fv = { serverTimestamp: () => 'TS' };
+  const onlineRes = await MKT.submitEnrollmentRequest(makeDb(), { FieldValue: fv }, 's1', {
+    offeringId: 'off_hyb',
+    selectedMode: 'ONLINE',
+    paymentMethod: 'INSTAPAY',
+  }, {});
+  assert.equal(onlineRes.teacherPrice, 150);
+  assert.equal(onlineRes.totalAmount, 165);
+  assert.equal(store.get(`enrollment_requests/${onlineRes.requestId}`).deliveryMode, 'ONLINE');
+
+  // Clear previous request to test OFFLINE selection on the same student
+  store.delete(`enrollment_requests/${onlineRes.requestId}`);
+
+  const offlineRes = await MKT.submitEnrollmentRequest(makeDb(), { FieldValue: fv }, 's1', {
+    offeringId: 'off_hyb',
+    selectedMode: 'OFFLINE',
+    paymentMethod: 'CASH_AT_CENTER',
+  }, {});
+  assert.equal(offlineRes.teacherPrice, 250);
+  assert.equal(offlineRes.totalAmount, 265);
+  assert.equal(store.get(`enrollment_requests/${offlineRes.requestId}`).deliveryMode, 'OFFLINE');
+});
+
+test('requestTeacherPayout auto-offsets unpaid offline commissions and lifts suspension', async () => {
+  const store = new Map([
+    ['users/t1', { accountMode: 'TEACHER', displayName: 'أحمد' }],
+    ['public_teachers/t1', { teacherId: 't1', commissionSuspended: true }],
+    ['enrollment_requests/e_on', { teacherId: 't1', status: 'APPROVED', paymentMethod: 'ONLINE_GATEWAY', paymentStatus: 'PAID', teacherPrice: 300, platformFee: 15, teacherNetAmount: 285, commissionStatus: 'COLLECTED' }],
+    ['enrollment_requests/e_cash', { teacherId: 't1', status: 'APPROVED', paymentMethod: 'CASH_AT_CENTER', paymentStatus: 'PAID', teacherPrice: 200, platformFee: 35, teacherNetAmount: 200, commissionStatus: 'UNPAID' }],
+  ]);
+
+  const fakeDb = {
+    collection: (col) => ({
+      doc: (id = 'pay_auto') => {
+        const path = `${col}/${id}`;
+        return {
+          id,
+          path,
+          get: async () => ({ exists: store.has(path), data: () => store.get(path) }),
+        };
+      },
+      where: (field, _op, val) => ({ __query: { col, field, val } }),
+    }),
+    runTransaction: async (fn) => {
+      const tx = {
+        get: async (ref) => {
+          if (ref.__query) {
+            const docs = [];
+            for (const [k, v] of store.entries()) {
+              if (k.startsWith(`${ref.__query.col}/`) && v[ref.__query.field] === ref.__query.val) {
+                docs.push({ ref: { path: k }, data: () => v });
+              }
+            }
+            return { docs };
+          }
+          return { exists: store.has(ref.path), data: () => store.get(ref.path) };
+        },
+        set: (ref, data) => store.set(ref.path, data),
+        update: (ref, patch) => store.set(ref.path, { ...store.get(ref.path), ...patch }),
+      };
+      return fn(tx);
+    },
+  };
+
+  const fv = { serverTimestamp: () => 'TS' };
+  // Net available after auto-offsetting 35 EGP cash commission from 285 EGP = 250 EGP
+  await assert.rejects(
+    () => MKT.requestTeacherPayout(fakeDb, { FieldValue: fv }, 't1', { amount: 260, destination: '01012345678' }),
+    (err) => err.code === 'failed-precondition'
+  );
+
+  const ok = await MKT.requestTeacherPayout(fakeDb, { FieldValue: fv }, 't1', { amount: 250, destination: '01012345678' });
+  assert.equal(ok.offsetCommissionAmount, 35);
+  assert.equal(ok.remainingAvailable, 0);
+  assert.equal(store.get('enrollment_requests/e_cash').commissionStatus, 'COLLECTED');
+  assert.equal(store.get('public_teachers/t1').commissionSuspended, false);
+});
+
+test('approveEnrollmentRequest blocks new approvals when offlineCommissionDue >= offlineCommissionLimit', async () => {
+  const keyB64 = Buffer.alloc(32, 7).toString('base64');
+  const store = new Map([
+    ['users/t1', { accountMode: 'TEACHER', displayName: 'أحمد' }],
+    ['workspace_keys/t1', { keyMaterial: keyB64 }],
+    ['platform_settings/marketplace', { offlineCommissionLimit: 30, currency: 'EGP' }],
+    ['public_teachers/t1', { teacherId: 't1', commissionSuspended: false }],
+    ['enrollment_requests/req_old', { teacherId: 't1', status: 'APPROVED', paymentMethod: 'CASH_AT_CENTER', commissionStatus: 'UNPAID', platformFee: 30 }],
+    ['enrollment_requests/req_new', { teacherId: 't1', status: 'PENDING', paymentMethod: 'CASH_AT_CENTER', studentName: 'سارة', studentPhone: '01011112222', offeringId: 'off1' }],
+  ]);
+
+  const fakeDb = {
+    collection: (col) => ({
+      doc: (id) => {
+        const path = `${col}/${id}`;
+        return {
+          id,
+          path,
+          get: async () => ({ exists: store.has(path), data: () => store.get(path) }),
+          update: async (patch) => store.set(path, { ...store.get(path), ...patch }),
+        };
+      },
+      where: (field, _op, val) => ({
+        get: async () => {
+          const docs = [];
+          for (const [k, v] of store.entries()) {
+            if (k.startsWith(`${col}/`) && v[field] === val) docs.push({ data: () => v });
+          }
+          return { docs };
+        },
+      }),
+    }),
+  };
+
+  await assert.rejects(
+    () => MKT.approveEnrollmentRequest(fakeDb, { FieldValue: { serverTimestamp: () => 'TS' } }, 't1', 'req_new', {}),
+    (err) => err.code === 'failed-precondition'
+  );
+  assert.equal(store.get('public_teachers/t1').commissionSuspended, true);
 });
