@@ -34,7 +34,8 @@ import {
   Timestamp,
   type DocumentSnapshot,
 } from 'firebase/firestore';
-import { auth, db, firebaseConfig, FIRESTORE_DATABASE_ID, attachAppCheck } from './firebase';
+import { auth, db, storage, firebaseConfig, FIRESTORE_DATABASE_ID, attachAppCheck } from './firebase';
+import { getDownloadURL, ref as storageRef, uploadBytes } from 'firebase/storage';
 import { addDailyUsage } from './dailyLimits';
 import { sendAssistantInviteEmail, sendPlanUpgradedEmail } from '../services/emailService';
 import { logFirestoreFailure, withAudit } from './securityLog';
@@ -1412,12 +1413,95 @@ export async function fetchSchedules(teacherId: string): Promise<ClassSchedule[]
   return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ClassSchedule, 'id'>) }));
 }
 
+export async function createClassSchedule(params: {
+  teacherId: string;
+  teacherName: string;
+  groupName: string;
+  dayOfWeek: ClassSchedule['dayOfWeek'];
+  startTime: string;
+  endTime?: string | null;
+  location?: string | null;
+  notes?: string | null;
+  recipientUids: string[];
+}): Promise<string> {
+  const ref = doc(collection(db, 'class_schedules'));
+  const uids = Array.from(new Set(params.recipientUids.filter((u) => typeof u === 'string' && u.length > 0))).slice(0, 500);
+  await setDoc(ref, {
+    teacherId: params.teacherId,
+    teacherName: params.teacherName.trim().slice(0, 80) || 'المدرس',
+    groupName: params.groupName.trim().slice(0, 60),
+    dayOfWeek: params.dayOfWeek,
+    startTime: params.startTime.trim().slice(0, 20),
+    endTime: params.endTime?.trim() ? params.endTime.trim().slice(0, 20) : null,
+    location: params.location?.trim() ? params.location.trim().slice(0, 120) : null,
+    notes: params.notes?.trim() ? params.notes.trim().slice(0, 400) : null,
+    recipientUids: uids,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  return ref.id;
+}
+
+export async function deleteClassSchedule(scheduleId: string): Promise<void> {
+  await deleteDoc(doc(db, 'class_schedules', scheduleId));
+}
+
 export async function fetchStudyMaterials(teacherId: string): Promise<StudyMaterial[]> {
   const snap = await getDocs(
     query(collection(db, 'study_materials'), where('teacherId', '==', teacherId), limit(50))
   );
   trackWorkspaceReads(teacherId, Math.max(1, snap.size));
   return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<StudyMaterial, 'id'>) }));
+}
+
+export async function uploadStudyMaterialFile(teacherId: string, file: File): Promise<string> {
+  if (file.size > 10 * 1024 * 1024) {
+    throw new Error('حجم الملف يجب ألا يتجاوز 10 ميجابايت.');
+  }
+  const okExt = /\.(pdf|png|jpe?g|webp)$/i.test(file.name);
+  const okMime = /^(application\/pdf|image\/(png|jpeg|webp))$/.test(file.type);
+  if (!okExt || !okMime) {
+    throw new Error('يُسمح فقط بملفات PDF أو صور (PNG / JPG / WEBP).');
+  }
+  const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80);
+  const fileRef = storageRef(storage, `materials/${teacherId}/${Date.now()}_${safeName}`);
+  await uploadBytes(fileRef, file, { contentType: file.type });
+  return getDownloadURL(fileRef);
+}
+
+export async function createStudyMaterial(params: {
+  teacherId: string;
+  teacherName: string;
+  groupName: string;
+  materialType: StudyMaterial['materialType'];
+  title: string;
+  description?: string | null;
+  resourceUrl?: string | null;
+  dueDateLabel?: string | null;
+  recipientUids: string[];
+}): Promise<string> {
+  const ref = doc(collection(db, 'study_materials'));
+  const uids = Array.from(new Set(params.recipientUids.filter((u) => typeof u === 'string' && u.length > 0))).slice(0, 500);
+  const rawUrl = params.resourceUrl?.trim() || '';
+  const validUrl = rawUrl && /^https?:\/\/.+/.test(rawUrl) ? rawUrl.slice(0, 600) : null;
+  await setDoc(ref, {
+    teacherId: params.teacherId,
+    teacherName: params.teacherName.trim().slice(0, 80) || 'المدرس',
+    groupName: params.groupName.trim().slice(0, 60),
+    materialType: params.materialType,
+    title: params.title.trim().slice(0, 120),
+    description: params.description?.trim() ? params.description.trim().slice(0, 1000) : null,
+    resourceUrl: validUrl,
+    dueDateLabel: params.dueDateLabel?.trim() ? params.dueDateLabel.trim().slice(0, 40) : null,
+    recipientUids: uids,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  return ref.id;
+}
+
+export async function deleteStudyMaterial(materialId: string): Promise<void> {
+  await deleteDoc(doc(db, 'study_materials', materialId));
 }
 
 export async function fetchTeacherExpensesPage(

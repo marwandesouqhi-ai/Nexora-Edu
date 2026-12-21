@@ -39,11 +39,15 @@ import { ChevronDown, LayoutGrid, Monitor, PanelRightClose, PanelRightOpen, Rock
 import { db } from '../lib/firebase';
 import {
   createAssistantAccount,
+  createClassSchedule,
   createExamResult,
   createOrUpdateStudent,
+  createStudyMaterial,
   createSupportTicket,
   createTeacherExpense,
+  deleteClassSchedule,
   deleteStudentRecord,
+  deleteStudyMaterial,
   deleteTeacherExpense,
   fetchAnnouncementsPage,
   fetchAssistantsAndInvites,
@@ -63,6 +67,7 @@ import {
   recordBulkAttendanceBatch,
   saveSubscriptionPayment,
   searchStudentsPrefix,
+  uploadStudyMaterialFile,
   sendGroupAnnouncement,
   updateStaffPermissions,
 } from '../lib/firestoreApi';
@@ -123,6 +128,7 @@ import {
   publishPortalCard,
 } from '../lib/portalApi';
 import { absenceMessage, examMessage, welcomeMessage, paymentReceiptMessage, paymentReminderMessage } from '../lib/whatsappTemplates';
+import { safeHttpsUrl } from '../lib/utils';
 import { MyPlanSection } from './MyPlan';
 import { FeatureLockBadge, PlanUsageCard, TierLockPill, UpgradeModal, type UpgradeReason } from './PlanUsage';
 import { InstallAndNotifyBanner } from './InstallAndNotifyBanner';
@@ -2405,6 +2411,7 @@ export function TeacherPortal({
           {tab === 'academics' ? (
             <AcademicsSection
               teacherId={workspaceTeacherId}
+              teacherName={workspaceTeacherName}
               students={allLoadedStudents}
               exams={exams}
               schedules={schedules}
@@ -3695,6 +3702,7 @@ function AnnouncementsSection({
 
 function AcademicsSection({
   teacherId,
+  teacherName,
   students,
   exams,
   schedules,
@@ -3709,10 +3717,11 @@ function AcademicsSection({
   onRefresh,
 }: {
   teacherId: string;
+  teacherName: string;
   students: Student[];
   exams: { id: string; studentId?: string; studentName: string; examTitle: string; score: number; maxScore: number; examDateLabel: string }[];
-  schedules: { id: string; groupName: string; dayOfWeek: string; startTime: string; location?: string | null }[];
-  materials: { id: string; title: string; groupName: string; materialType: string }[];
+  schedules: { id: string; groupName: string; dayOfWeek: string; startTime: string; endTime?: string | null; location?: string | null }[];
+  materials: { id: string; title: string; groupName: string; materialType: string; description?: string | null; resourceUrl?: string | null; dueDateLabel?: string | null }[];
   canEdit: boolean;
   examsEnabled: boolean;
   whatsappEnabled: boolean;
@@ -3722,11 +3731,144 @@ function AcademicsSection({
   onLockedWhatsapp: () => void;
   onRefresh: () => void;
 }) {
+  const DAY_LABELS: Record<string, string> = {
+    SAT: 'السبت',
+    SUN: 'الأحد',
+    MON: 'الاثنين',
+    TUE: 'الثلاثاء',
+    WED: 'الأربعاء',
+    THU: 'الخميس',
+    FRI: 'الجمعة',
+  };
+  const MATERIAL_LABELS: Record<string, string> = {
+    NOTES_PDF: 'مذكرة PDF',
+    HOMEWORK: 'واجب',
+    SUMMARY: 'ملخص',
+    EXAM_MODEL: 'نموذج امتحان',
+    VIDEO: 'فيديو',
+  };
+  const groupNames = useMemo(() => {
+    const set = new Set<string>();
+    students.forEach((s) => s.groupName && set.add(s.groupName));
+    schedules.forEach((sc) => sc.groupName && set.add(sc.groupName));
+    return Array.from(set);
+  }, [students, schedules]);
+
+  const recipientUidsForGroup = (grp: string) => {
+    const out: string[] = [];
+    for (const s of students) {
+      if (s.groupName === grp) {
+        if (s.studentUid) out.push(s.studentUid);
+        if (s.guardianUid) out.push(s.guardianUid);
+      }
+    }
+    return Array.from(new Set(out)).slice(0, 500);
+  };
+
   const [studentId, setStudentId] = useState(students[0]?.id || '');
   const [examTitle, setExamTitle] = useState('');
   const [score, setScore] = useState('');
   const [maxScore, setMaxScore] = useState('100');
   const [examError, setExamError] = useState('');
+
+  // Class Schedule state
+  const [showAddSched, setShowAddSched] = useState(false);
+  const [schedGroup, setSchedGroup] = useState(groupNames[0] || '');
+  const [schedDay, setSchedDay] = useState<'SAT' | 'SUN' | 'MON' | 'TUE' | 'WED' | 'THU' | 'FRI'>('SAT');
+  const [schedStart, setSchedStart] = useState('04:00 م');
+  const [schedEnd, setSchedEnd] = useState('');
+  const [schedLoc, setSchedLoc] = useState('');
+  const [schedBusy, setSchedBusy] = useState(false);
+  const [schedError, setSchedError] = useState('');
+
+  // Study Material state
+  const [showAddMat, setShowAddMat] = useState(false);
+  const [matTitle, setMatTitle] = useState('');
+  const [matType, setMatType] = useState<'NOTES_PDF' | 'HOMEWORK' | 'SUMMARY' | 'EXAM_MODEL' | 'VIDEO'>('NOTES_PDF');
+  const [matGroup, setMatGroup] = useState(groupNames[0] || '');
+  const [matUrl, setMatUrl] = useState('');
+  const [matFile, setMatFile] = useState<File | null>(null);
+  const [matDue, setMatDue] = useState('');
+  const [matDesc, setMatDesc] = useState('');
+  const [matBusy, setMatBusy] = useState(false);
+  const [matError, setMatError] = useState('');
+
+  const handleAddSchedule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const grp = schedGroup.trim();
+    if (!grp || !schedStart.trim()) {
+      setSchedError('أدخل اسم المجموعة ووقت البداية.');
+      return;
+    }
+    setSchedBusy(true);
+    setSchedError('');
+    try {
+      await createClassSchedule({
+        teacherId,
+        teacherName,
+        groupName: grp,
+        dayOfWeek: schedDay,
+        startTime: schedStart.trim(),
+        endTime: schedEnd.trim() || null,
+        location: schedLoc.trim() || null,
+        recipientUids: recipientUidsForGroup(grp),
+      });
+      setShowAddSched(false);
+      setSchedEnd('');
+      setSchedLoc('');
+      onRefresh();
+      // Best-effort sync portal cards for students in that group
+      students.filter((s) => s.groupName === grp).slice(0, 20).forEach((s) => void publishPortalCard(s).catch(() => undefined));
+    } catch (err) {
+      setSchedError(userMessage(err, 'تعذر حفظ الموعد.'));
+    } finally {
+      setSchedBusy(false);
+    }
+  };
+
+  const handleAddMaterial = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const title = matTitle.trim();
+    const grp = matGroup.trim();
+    if (!title || !grp) {
+      setMatError('أدخل عنوان المذكرة/الواجب والمجموعة.');
+      return;
+    }
+    setMatBusy(true);
+    setMatError('');
+    try {
+      let url = matUrl.trim() || null;
+      if (matFile) {
+        url = await uploadStudyMaterialFile(teacherId, matFile);
+      } else if (url && !/^https?:\/\/.+/.test(url)) {
+        setMatError('الرابط يجب أن يبدأ بـ https://');
+        setMatBusy(false);
+        return;
+      }
+      await createStudyMaterial({
+        teacherId,
+        teacherName,
+        groupName: grp,
+        materialType: matType,
+        title,
+        description: matDesc.trim() || null,
+        resourceUrl: url,
+        dueDateLabel: matDue.trim() || null,
+        recipientUids: recipientUidsForGroup(grp),
+      });
+      setShowAddMat(false);
+      setMatTitle('');
+      setMatUrl('');
+      setMatFile(null);
+      setMatDue('');
+      setMatDesc('');
+      onRefresh();
+    } catch (err) {
+      setMatError(userMessage(err, 'تعذر حفظ المذكرة أو الواجب.'));
+    } finally {
+      setMatBusy(false);
+    }
+  };
 
   const handleAddExam = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -3885,36 +4027,251 @@ function AcademicsSection({
       </div>
 
       <div className="p-5 rounded-2xl glass-card space-y-2.5">
-        <h3 className="font-bold text-sm">جدول الحصص ({schedules.length})</h3>
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="font-bold text-sm">جدول الحصص ({schedules.length})</h3>
+          {canEdit ? (
+            <button
+              type="button"
+              onClick={() => {
+                setShowAddSched((v) => !v);
+                setSchedError('');
+                if (!schedGroup && groupNames[0]) setSchedGroup(groupNames[0]);
+              }}
+              className="min-h-11 px-3 rounded-xl accent-btn text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>{showAddSched ? 'إغلاق' : 'إضافة موعد'}</span>
+            </button>
+          ) : null}
+        </div>
+
+        {showAddSched && canEdit ? (
+          <form onSubmit={handleAddSchedule} className="p-3 rounded-xl bg-[var(--glass-bg-soft)] border border-[var(--glass-border)] space-y-2 text-xs">
+            <input
+              list="sched-groups-list"
+              value={schedGroup}
+              onChange={(e) => setSchedGroup(e.target.value)}
+              placeholder="اسم المجموعة"
+              aria-label="اسم المجموعة"
+              className="w-full px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--bg-base)] outline-none focus:border-[var(--accent-border)]"
+            />
+            <datalist id="sched-groups-list">
+              {groupNames.map((g) => (
+                <option key={g} value={g} />
+              ))}
+            </datalist>
+            <div className="grid grid-cols-2 gap-2">
+              <select
+                value={schedDay}
+                onChange={(e) => setSchedDay(e.target.value as typeof schedDay)}
+                aria-label="اليوم"
+                className="px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--bg-base)] outline-none focus:border-[var(--accent-border)]"
+              >
+                {Object.entries(DAY_LABELS).map(([k, v]) => (
+                  <option key={k} value={k}>{v}</option>
+                ))}
+              </select>
+              <input
+                value={schedStart}
+                onChange={(e) => setSchedStart(e.target.value)}
+                placeholder="مثال: 04:00 م"
+                aria-label="وقت البداية"
+                className="px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--bg-base)] outline-none focus:border-[var(--accent-border)]"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <input
+                value={schedEnd}
+                onChange={(e) => setSchedEnd(e.target.value)}
+                placeholder="وقت النهاية (اختياري)"
+                aria-label="وقت النهاية"
+                className="px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--bg-base)] outline-none focus:border-[var(--accent-border)]"
+              />
+              <input
+                value={schedLoc}
+                onChange={(e) => setSchedLoc(e.target.value)}
+                placeholder="المكان / السنتر (اختياري)"
+                aria-label="المكان أو السنتر"
+                className="px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--bg-base)] outline-none focus:border-[var(--accent-border)]"
+              />
+            </div>
+            {schedError ? <p role="alert" className="text-[11px] font-bold text-red-600 dark:text-red-300">{schedError}</p> : null}
+            <button type="submit" disabled={schedBusy} className="w-full min-h-11 rounded-xl accent-btn font-bold cursor-pointer disabled:opacity-60">
+              {schedBusy ? 'جارٍ الحفظ...' : 'حفظ الموعد'}
+            </button>
+          </form>
+        ) : null}
+
         {schedules.length === 0 ? (
           <p className="text-xs text-slate-400">لا توجد حصص مسجلة في الجدول بعد.</p>
         ) : null}
         {schedules.map((sc) => (
-          <div key={sc.id} className="p-3 rounded-xl bg-[var(--glass-bg-soft)] text-xs">
-            <div className="font-bold">{sc.groupName}</div>
-            <div className="text-slate-400">
-              {sc.dayOfWeek} • {sc.startTime} {sc.location ? `• ${sc.location}` : ''}
+          <div key={sc.id} className="p-3 rounded-xl bg-[var(--glass-bg-soft)] text-xs flex items-start justify-between gap-2">
+            <div>
+              <div className="font-bold">{sc.groupName}</div>
+              <div className="text-slate-500 dark:text-slate-400">
+                {DAY_LABELS[sc.dayOfWeek] || sc.dayOfWeek} • {sc.startTime}
+                {sc.endTime ? ` - ${sc.endTime}` : ''}
+                {sc.location ? ` • ${sc.location}` : ''}
+              </div>
             </div>
+            {canEdit ? (
+              <button
+                type="button"
+                aria-label="حذف الموعد"
+                onClick={async () => {
+                  try {
+                    await deleteClassSchedule(sc.id);
+                    onRefresh();
+                  } catch {
+                    setSchedError('تعذر حذف الموعد.');
+                  }
+                }}
+                className="min-w-11 min-h-11 flex items-center justify-center rounded-xl text-red-500 hover:bg-red-500/10 cursor-pointer shrink-0"
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+            ) : null}
           </div>
         ))}
       </div>
 
       <div className="p-5 rounded-2xl glass-card space-y-2.5">
-        <h3 className="font-bold text-sm flex items-center gap-2">
-          <BookOpen className="w-4 h-4 text-[var(--accent)]" />
-          <span>المذكرات والواجبات ({materials.length})</span>
-        </h3>
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="font-bold text-sm flex items-center gap-2">
+            <BookOpen className="w-4 h-4 text-[var(--accent)]" />
+            <span>المذكرات والواجبات ({materials.length})</span>
+          </h3>
+          {canEdit ? (
+            <button
+              type="button"
+              onClick={() => {
+                setShowAddMat((v) => !v);
+                setMatError('');
+                if (!matGroup && groupNames[0]) setMatGroup(groupNames[0]);
+              }}
+              className="min-h-11 px-3 rounded-xl accent-btn text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>{showAddMat ? 'إغلاق' : 'إضافة'}</span>
+            </button>
+          ) : null}
+        </div>
+
+        {showAddMat && canEdit ? (
+          <form onSubmit={handleAddMaterial} className="p-3 rounded-xl bg-[var(--glass-bg-soft)] border border-[var(--glass-border)] space-y-2 text-xs">
+            <input
+              value={matTitle}
+              onChange={(e) => setMatTitle(e.target.value)}
+              placeholder="عنوان المذكرة أو الواجب"
+              aria-label="عنوان المذكرة أو الواجب"
+              className="w-full px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--bg-base)] outline-none focus:border-[var(--accent-border)]"
+            />
+            <div className="grid grid-cols-2 gap-2">
+              <select
+                value={matType}
+                onChange={(e) => setMatType(e.target.value as typeof matType)}
+                aria-label="النوع"
+                className="px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--bg-base)] outline-none focus:border-[var(--accent-border)]"
+              >
+                {Object.entries(MATERIAL_LABELS).map(([k, v]) => (
+                  <option key={k} value={k}>{v}</option>
+                ))}
+              </select>
+              <input
+                list="mat-groups-list"
+                value={matGroup}
+                onChange={(e) => setMatGroup(e.target.value)}
+                placeholder="اسم المجموعة"
+                aria-label="المجموعة"
+                className="px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--bg-base)] outline-none focus:border-[var(--accent-border)]"
+              />
+              <datalist id="mat-groups-list">
+                {groupNames.map((g) => (
+                  <option key={g} value={g} />
+                ))}
+              </datalist>
+            </div>
+            <input
+              value={matUrl}
+              onChange={(e) => setMatUrl(e.target.value)}
+              dir="ltr"
+              placeholder="رابط خارجي https://... (اختياري)"
+              aria-label="رابط المذكرة"
+              className="w-full px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--bg-base)] outline-none focus:border-[var(--accent-border)]"
+            />
+            <label className="block space-y-1">
+              <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">أو ارفع ملف PDF / صورة (حتى 10 ميجابايت)</span>
+              <input
+                type="file"
+                accept=".pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/png,image/jpeg,image/webp"
+                onChange={(e) => setMatFile(e.target.files?.[0] || null)}
+                className="block w-full text-[11px]"
+              />
+            </label>
+            {matType === 'HOMEWORK' ? (
+              <input
+                value={matDue}
+                onChange={(e) => setMatDue(e.target.value)}
+                placeholder="موعد التسليم (مثال: الجمعة 5 م)"
+                aria-label="موعد التسليم"
+                className="w-full px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--bg-base)] outline-none focus:border-[var(--accent-border)]"
+              />
+            ) : null}
+            <textarea
+              value={matDesc}
+              onChange={(e) => setMatDesc(e.target.value)}
+              placeholder="وصف أو ملاحظات للطلاب (اختياري)"
+              rows={2}
+              className="w-full px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--bg-base)] outline-none focus:border-[var(--accent-border)]"
+            />
+            {matError ? <p role="alert" className="text-[11px] font-bold text-red-600 dark:text-red-300">{matError}</p> : null}
+            <button type="submit" disabled={matBusy} className="w-full min-h-11 rounded-xl accent-btn font-bold cursor-pointer disabled:opacity-60">
+              {matBusy ? 'جارٍ الرفع والحفظ...' : 'حفظ المذكرة / الواجب'}
+            </button>
+          </form>
+        ) : null}
+
         {materials.length === 0 ? (
           <p className="text-xs text-slate-400">لا توجد مذكرات أو واجبات بعد.</p>
         ) : null}
-        {materials.map((m) => (
-          <div key={m.id} className="p-3 rounded-xl bg-[var(--glass-bg-soft)] text-xs">
-            <div className="font-bold">{m.title}</div>
-            <div className="text-slate-400">
-              {m.groupName} • {m.materialType}
+        {materials.map((m) => {
+          const safeUrl = safeHttpsUrl(m.resourceUrl);
+          return (
+            <div key={m.id} className="p-3 rounded-xl bg-[var(--glass-bg-soft)] text-xs flex items-start justify-between gap-2">
+              <div className="space-y-0.5 min-w-0">
+                <div className="font-bold truncate">{m.title}</div>
+                <div className="text-slate-500 dark:text-slate-400">
+                  {m.groupName} • {MATERIAL_LABELS[m.materialType] || m.materialType}
+                  {m.dueDateLabel ? ` • تسليم: ${m.dueDateLabel}` : ''}
+                </div>
+                {m.description ? <div className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2">{m.description}</div> : null}
+                {safeUrl ? (
+                  <a href={safeUrl} target="_blank" rel="noopener noreferrer" className="inline-block text-[11px] font-bold text-[var(--accent)] hover:underline mt-0.5">
+                    فتح الملف / الرابط
+                  </a>
+                ) : null}
+              </div>
+              {canEdit ? (
+                <button
+                  type="button"
+                  aria-label="حذف المذكرة أو الواجب"
+                  onClick={async () => {
+                    try {
+                      await deleteStudyMaterial(m.id);
+                      onRefresh();
+                    } catch {
+                      setMatError('تعذر حذف العنصر.');
+                    }
+                  }}
+                  className="min-w-11 min-h-11 flex items-center justify-center rounded-xl text-red-500 hover:bg-red-500/10 cursor-pointer shrink-0"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              ) : null}
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );
