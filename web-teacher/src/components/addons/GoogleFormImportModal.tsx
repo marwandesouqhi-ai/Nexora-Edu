@@ -1,6 +1,13 @@
 import { useState } from 'react';
 import { deleteApp, initializeApp } from 'firebase/app';
-import { GoogleAuthProvider, inMemoryPersistence, initializeAuth, signInWithPopup, signOut } from 'firebase/auth';
+import {
+  browserPopupRedirectResolver,
+  GoogleAuthProvider,
+  inMemoryPersistence,
+  initializeAuth,
+  signInWithPopup,
+  signOut,
+} from 'firebase/auth';
 import { AlertCircle, CheckCircle2, FileInput, FileText, Loader2, Search, Trash2 } from 'lucide-react';
 import type { QuestionDifficulty } from '../../types/models';
 import { firebaseConfig } from '../../lib/firebase';
@@ -82,7 +89,10 @@ export function GoogleFormImportModal({
 
   const acquireGoogleToken = async (): Promise<string> => {
     const secondaryApp = initializeApp(firebaseConfig, `gforms-import-${Date.now()}`);
-    const secondaryAuth = initializeAuth(secondaryApp, { persistence: inMemoryPersistence });
+    const secondaryAuth = initializeAuth(secondaryApp, {
+      persistence: inMemoryPersistence,
+      popupRedirectResolver: browserPopupRedirectResolver,
+    });
     try {
       const provider = new GoogleAuthProvider();
       provider.addScope('https://www.googleapis.com/auth/drive.metadata.readonly');
@@ -95,8 +105,13 @@ export function GoogleFormImportModal({
       }
       return cred.accessToken;
     } finally {
-      await signOut(secondaryAuth).catch(() => undefined);
-      await deleteApp(secondaryApp).catch(() => undefined);
+      void signOut(secondaryAuth)
+        .catch(() => undefined)
+        .finally(() => {
+          window.setTimeout(() => {
+            void deleteApp(secondaryApp).catch(() => undefined);
+          }, 1000);
+        });
     }
   };
 
@@ -115,6 +130,10 @@ export function GoogleFormImportModal({
       const code = (e as { code?: string })?.code || '';
       if (code === 'auth/popup-closed-by-user') {
         setErr('تم إغلاق نافذة تسجيل الدخول بحساب Google.');
+      } else if (code === 'auth/popup-blocked') {
+        setErr('المتصفح منع فتح نافذة تسجيل الدخول. اسمح بالنوافذ المنبثقة (Pop-ups) لهذا الموقع ثم أعد المحاولة.');
+      } else if (code === 'auth/unauthorized-domain') {
+        setErr('هذا النطاق غير مضاف في قائمة Authorized Domains داخل Firebase Authentication.');
       } else {
         if (code === 'functions/unauthenticated') setAccessToken(null);
         setErr(examErrorMessage(e));
@@ -148,6 +167,10 @@ export function GoogleFormImportModal({
       const code = (e as { code?: string })?.code || '';
       if (code === 'auth/popup-closed-by-user') {
         setErr('تم إغلاق نافذة تسجيل الدخول بحساب Google.');
+      } else if (code === 'auth/popup-blocked') {
+        setErr('المتصفح منع فتح نافذة تسجيل الدخول. اسمح بالنوافذ المنبثقة (Pop-ups) لهذا الموقع ثم أعد المحاولة.');
+      } else if (code === 'auth/unauthorized-domain') {
+        setErr('هذا النطاق غير مضاف في قائمة Authorized Domains داخل Firebase Authentication.');
       } else {
         if (code === 'functions/unauthenticated') setAccessToken(null);
         setErr(examErrorMessage(e));
