@@ -3252,6 +3252,7 @@ function AssistantsSection({
             <input
               id="assistant-username"
               type="text"
+              autoComplete="off"
               value={username}
               onChange={(e) => {
                 setUsername(e.target.value);
@@ -3270,6 +3271,7 @@ function AssistantsSection({
               id="assistant-email"
               type="email"
               dir="ltr"
+              autoComplete="off"
               value={email}
               onChange={(e) => {
                 setEmail(e.target.value);
@@ -3293,11 +3295,12 @@ function AssistantsSection({
                 توليد تلقائي
               </button>
             </div>
-            <div className="relative">
+            <div className="relative" dir="ltr">
               <input
                 id="assistant-password"
                 type={showPw ? 'text' : 'password'}
                 dir="ltr"
+                autoComplete="new-password"
                 value={tempPassword}
                 onChange={(e) => {
                   setTempPassword(e.target.value);
@@ -3310,7 +3313,7 @@ function AssistantsSection({
                 type="button"
                 onClick={() => setShowPw((v) => !v)}
                 aria-label={showPw ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'}
-                className="absolute end-1.5 top-1/2 -translate-y-1/2 min-w-11 min-h-11 flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-700 dark:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50 cursor-pointer"
+                className="absolute end-1 top-1/2 -translate-y-1/2 w-10 h-10 flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-700 dark:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50 cursor-pointer"
                 title={showPw ? 'إخفاء' : 'إظهار'}
               >
                 {showPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
