@@ -224,7 +224,7 @@ export function ReportsPage({ data, isDark, canExport }: PageProps) {
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-black text-slate-900 dark:text-white">تقارير إيرادات الباقات</h1>
+        <h1 className="text-xl font-black text-slate-900 dark:text-white">التقارير المالية</h1>
         <div className="flex flex-wrap gap-2">
           {canExport ? (<>
           <button className={ghostBtn} onClick={exportSummary}><Download className="w-4 h-4 inline me-1.5" />ملخص شهري</button>
