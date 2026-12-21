@@ -205,3 +205,138 @@ test('marketplaceAlerts formatters escape HTML and include offset/cap details', 
   );
   assert.match(suspended, /إيقاف مؤقت/);
 });
+
+test('examAutoFinalize: closes expired attempts, skips active, publishes after_close graded scores only', async () => {
+  const DAY = 24 * 3600_000;
+  const attempts = {
+    expired: {
+      examId: 'ex1',
+      teacherId: 't1',
+      studentId: 's1',
+      studentName: 'يوسف',
+      groupName: 'أ',
+      status: 'in_progress',
+      expiresAt: stamp(NOW - 5 * 60_000),
+      answers: { q1: 'A' },
+      questions: [{ id: 'q1', type: 'mcq', options: ['A', 'B'], correctAnswer: 'A', points: 2 }],
+    },
+    active: {
+      examId: 'ex1',
+      teacherId: 't1',
+      studentId: 's2',
+      status: 'in_progress',
+      expiresAt: stamp(NOW + 20 * 60_000),
+      answers: {},
+      questions: [],
+    },
+    graded: {
+      examId: 'ex1',
+      teacherId: 't1',
+      studentId: 's3',
+      studentName: 'نور',
+      groupName: 'أ',
+      status: 'submitted',
+      pendingManualGrading: false,
+      score: 4,
+      maxScore: 4,
+    },
+    essay: {
+      examId: 'ex1',
+      teacherId: 't1',
+      studentId: 's4',
+      studentName: 'كريم',
+      groupName: 'أ',
+      status: 'submitted',
+      pendingManualGrading: true,
+      score: 2,
+      maxScore: 5,
+    },
+  };
+  const exams = {
+    ex1: {
+      teacherId: 't1',
+      title: 'امتحان تجريبي',
+      published: true,
+      showResultsMode: 'after_close',
+      endsAt: stamp(NOW - 60_000),
+    },
+  };
+  const results = {};
+  const examUpdates = {};
+  const makeAttRef = (id) => ({
+    id,
+    firestore: db,
+    _attId: id,
+  });
+  const db = {
+    collection(name) {
+      if (name === 'exam_attempts') {
+        const filters = [];
+        const q = {
+          where: (f, _op, v) => { filters.push([f, v]); return q; },
+          limit: () => q,
+          get: async () => {
+            const matched = Object.entries(attempts).filter(([, a]) => filters.every(([f, v]) => a[f] === v));
+            return {
+              size: matched.length,
+              docs: matched.map(([id, a]) => ({ id, data: () => a, ref: makeAttRef(id) })),
+            };
+          },
+        };
+        return q;
+      }
+      if (name === 'generated_exams') {
+        const q = {
+          doc: (id) => ({
+            id,
+            get: async () => ({ exists: id in exams, data: () => exams[id] }),
+            set: async (u) => { examUpdates[id] = { ...(examUpdates[id] || {}), ...u }; },
+          }),
+          where: () => q,
+          limit: () => q,
+          get: async () => ({
+            size: 1,
+            docs: [{ id: 'ex1', data: () => exams.ex1, ref: { set: async (u) => { examUpdates.ex1 = u; } } }],
+          }),
+        };
+        return q;
+      }
+      if (name === 'exam_results') {
+        return { doc: (id) => ({ _resId: id }) };
+      }
+      return {};
+    },
+    runTransaction: async (fn) => {
+      const tx = {
+        get: async (ref) => ({ exists: ref._attId in attempts, data: () => attempts[ref._attId] }),
+        update: (ref, patch) => { attempts[ref._attId] = { ...attempts[ref._attId], ...patch }; },
+        set: (ref, doc) => { results[ref._resId] = doc; },
+      };
+      return fn(tx);
+    },
+    batch: () => {
+      const ops = [];
+      return {
+        set: (ref, doc) => ops.push([ref._resId, doc]),
+        commit: async () => { for (const [k, v] of ops) results[k] = v; },
+      };
+    },
+  };
+
+  const out = await A.runExamAutoFinalize({
+    db,
+    settings: { config: { autoPublishAfterClose: true, lookbackDays: 7 } },
+    now: NOW,
+  });
+
+  assert.equal(out.status, 'ok');
+  assert.equal(attempts.expired.status, 'submitted');
+  assert.equal(attempts.expired.submitReason, 'auto_timeout');
+  assert.equal(attempts.expired.score, 2);
+  assert.equal(attempts.active.status, 'in_progress');
+  assert.ok(results.attempt_expired, 'expired graded attempt published');
+  assert.ok(results.attempt_graded, 'previously graded attempt published');
+  assert.equal(results.attempt_essay, undefined, 'pending essay attempt must NOT be published');
+  assert.ok(examUpdates.ex1 && examUpdates.ex1.autoPublishedAt, 'exam marked as autoPublishedAt');
+  assert.ok(NOW - DAY < NOW); // sanity
+});

@@ -10,6 +10,7 @@
  */
 
 const { escapeHtml } = require('./telegramApi');
+const EXAM = require('./onlineExam');
 
 const DAY = 24 * 60 * 60 * 1000;
 const HOUR = 60 * 60 * 1000;
@@ -20,6 +21,7 @@ const DEFAULTS = {
   monitoring: { enabled: false, intervalHours: 6, config: { readsPerDay: 40000, writesPerDay: 16000, cooldownHours: 12 } },
   digest: { enabled: false, intervalHours: 24, config: { lookbackDays: 7, expiringWithinDays: 7 } },
   planExpiry: { enabled: false, intervalHours: 24, config: { remindWithinDays: 7, graceDays: 3, autoDowngrade: false } },
+  examAutoFinalize: { enabled: false, intervalHours: 1, config: { autoPublishAfterClose: true, lookbackDays: 7 } },
 };
 const IDS = Object.keys(DEFAULTS);
 // Event-driven alerts: they only have an on/off switch and are never run by the scheduler or "run now".
@@ -79,6 +81,7 @@ const TITLES = {
   monitoring: 'مراقبة الاستهلاك',
   digest: 'الملخص الدوري',
   planExpiry: 'انتهاء الباقات',
+  examAutoFinalize: 'إغلاق ونشر الامتحانات',
 };
 
 const backupBase = (project, databaseId) =>
@@ -265,7 +268,105 @@ function formatCommissionCapAlert(d = {}, reason = 'near_cap') {
   ].join('\n');
 }
 
-const RUNNERS = { security: runSecurity, backup: runBackup, monitoring: runMonitoring, digest: runDigest, planExpiry: runPlanExpiry };
+async function runExamAutoFinalize({ db, settings, now = Date.now() }) {
+  const cfg = { ...DEFAULTS.examAutoFinalize.config, ...(settings.config || {}) };
+  const autoPublish = cfg.autoPublishAfterClose !== false;
+  const lookbackDays = num(cfg.lookbackDays, 7, 1, 60);
+  const examCache = new Map();
+
+  const getExam = async (examId) => {
+    const id = String(examId || '');
+    if (!id) return null;
+    if (examCache.has(id)) return examCache.get(id);
+    const s = await db.collection('generated_exams').doc(id).get();
+    const data = s.exists ? s.data() : null;
+    examCache.set(id, data);
+    return data;
+  };
+
+  let closedAttempts = 0;
+  let pendingEssay = 0;
+  const openSnap = await db.collection('exam_attempts').where('status', '==', 'in_progress').limit(300).get();
+  for (const doc of openSnap.docs) {
+    const a = doc.data() || {};
+    const expMs = millis(a.expiresAt);
+    if (!expMs || now <= expMs + EXAM.GRACE_MS) continue;
+    const exam = await getExam(a.examId);
+    const finalized = await EXAM.finalizeAttempt(db, doc.ref, 'auto_timeout', a.answers || {}, now, exam);
+    closedAttempts += 1;
+    if (finalized && finalized.pendingManualGrading === true) pendingEssay += 1;
+  }
+
+  let publishedExams = 0;
+  let publishedScores = 0;
+  if (autoPublish) {
+    const cutoff = now - lookbackDays * DAY;
+    const endsSnap = await db.collection('generated_exams').where('endsAt', '<=', new Date(now)).limit(200).get();
+    for (const examDoc of endsSnap.docs) {
+      const exam = examDoc.data() || {};
+      if (exam.published !== true) continue;
+      if (EXAM.resultsMode(exam) !== 'after_close') continue;
+      if (exam.autoPublishedAt) continue;
+      const endsMs = millis(exam.endsAt);
+      if (!endsMs || endsMs < cutoff) continue;
+
+      const attSnap = await db
+        .collection('exam_attempts')
+        .where('teacherId', '==', exam.teacherId)
+        .where('examId', '==', examDoc.id)
+        .limit(500)
+        .get();
+      const todo = attSnap.docs.filter((d) => {
+        const ad = d.data() || {};
+        return ad.status === 'submitted' && ad.pendingManualGrading !== true;
+      });
+      for (let i = 0; i < todo.length; i += 400) {
+        const batch = db.batch();
+        for (const d of todo.slice(i, i + 400)) {
+          batch.set(db.collection('exam_results').doc(`attempt_${d.id}`), EXAM.resultDoc(d.data()));
+        }
+        await batch.commit();
+      }
+      if (examDoc.ref && typeof examDoc.ref.set === 'function') {
+        await examDoc.ref.set({ autoPublishedAt: new Date(now) }, { merge: true });
+      }
+      if (todo.length > 0) {
+        publishedExams += 1;
+        publishedScores += todo.length;
+      }
+    }
+  }
+
+  const changed = closedAttempts > 0 || publishedScores > 0;
+  const message = changed
+    ? `تم إغلاق ${closedAttempts} محاولة منتهية${pendingEssay ? ` (منها ${pendingEssay} مقالي معلّق)` : ''} • نشر ${publishedScores} نتيجة في ${publishedExams} امتحان.`
+    : 'لا توجد محاولات منتهية أو امتحانات جاهزة للنشر التلقائي.';
+
+  const alert = changed
+    ? [
+        '🎓 <b>إغلاق ونشر الامتحانات — NexoraEDU</b>',
+        '',
+        `• محاولات تم إغلاقها تلقائيًا: ${closedAttempts}${pendingEssay ? ` (${pendingEssay} تنتظر تصحيح مقالي)` : ''}`,
+        `• نتائج تم نشرها تلقائيًا: ${publishedScores} (${publishedExams} امتحان)`,
+      ].join('\n')
+    : null;
+
+  return {
+    status: 'ok',
+    message,
+    alert,
+    statusEveryMs: 24 * HOUR,
+  };
+}
+
+const RUNNERS = {
+  security: runSecurity,
+  backup: runBackup,
+  monitoring: runMonitoring,
+  digest: runDigest,
+  planExpiry: runPlanExpiry,
+  examAutoFinalize: runExamAutoFinalize,
+};
 
 /**
  * Runs one automation and records the outcome. `deps` carries db, a Telegram sender, the
@@ -343,6 +444,7 @@ module.exports = {
   runMonitoring,
   runDigest,
   runPlanExpiry,
+  runExamAutoFinalize,
   formatPayoutRequestAlert,
   formatCommissionCapAlert,
 };

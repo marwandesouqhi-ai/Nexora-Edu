@@ -678,6 +678,6 @@ async function publishExamResults(db, uid, data, now = Date.now()) {
 module.exports = {
   ExamError, GRACE_MS, COUNTED, VIOLATION_TYPES, attemptId, seededRandom, shuffled, windowState, computeExpiresAtMs, submitTiming,
   examAvailable, workspaceHasFeature, buildPaper, sanitizeQuestions, gradeAnswers, cleanAnswers,
-  normalizeAnswerText, resultView, resultsVisible, autoPublishResult, examQuestionCount,
+  normalizeAnswerText, resultView, resultsVisible, resultsMode, autoPublishResult, resultDoc, finalizeAttempt, examQuestionCount,
   verifyStudent, listStudentExams, startExamAttempt, submitExamAttempt, logExamViolation, approveExamAttempt, publishExamResults,
 };

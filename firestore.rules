@@ -1894,7 +1894,7 @@ service cloud.firestore {
     match /platform_automations/{autoId} {
       allow read: if isOwnerOrPerm('canManageAutomations');
       allow create: if isOwnerOrPerm('canManageAutomations') &&
-                       autoId in ['security', 'backup', 'monitoring', 'digest', 'planAlerts', 'supportAlerts', 'marketplaceAlerts', 'planExpiry'] &&
+                       autoId in ['security', 'backup', 'monitoring', 'digest', 'planAlerts', 'supportAlerts', 'marketplaceAlerts', 'planExpiry', 'examAutoFinalize'] &&
                        incoming().keys().hasOnly(['enabled', 'intervalHours', 'config']) &&
                        incoming().keys().hasAll(['enabled', 'intervalHours', 'config']) &&
                        incoming().enabled is bool &&

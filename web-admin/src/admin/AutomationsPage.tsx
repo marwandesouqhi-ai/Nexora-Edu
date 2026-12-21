@@ -10,6 +10,7 @@ import {
   FlaskConical,
   Gauge,
   GitBranch,
+  GraduationCap,
   Hand,
   Inbox,
   LifeBuoy,
@@ -28,7 +29,7 @@ import { userMessage } from '../lib/userMessage';
 import type { PageProps } from './pageTypes';
 import { Badge, cardCls, ghostBtn, inputCls, primaryBtn } from './ui';
 
-type AutoId = 'security' | 'backup' | 'monitoring' | 'digest' | 'planExpiry' | 'planAlerts' | 'supportAlerts' | 'marketplaceAlerts';
+type AutoId = 'security' | 'backup' | 'monitoring' | 'digest' | 'planExpiry' | 'examAutoFinalize' | 'planAlerts' | 'supportAlerts' | 'marketplaceAlerts';
 type Kind = 'trigger' | 'auto' | 'external' | 'sink';
 type Icon = typeof Shield;
 
@@ -102,6 +103,17 @@ const AUTOS: Record<AutoId, AutoDef> = {
     ],
     note: 'التخفيض التلقائي مقفول افتراضيًا عشان تتأكد من القائمة على تليجرام الأول.',
   },
+  examAutoFinalize: {
+    label: 'إغلاق ونشر الامتحانات',
+    sub: 'فحص كل ساعة',
+    about: 'يقفل المحاولات المفتوحة اللي وقتها خلص بـ auto_timeout ويحسب درجتها من إجابات السيرفر، وينشر نتائج الامتحانات المضبوطة على «بعد الإغلاق» تلقائيًا (مع ترك الأسئلة المقالية معلّقة للمدرس).',
+    icon: GraduationCap,
+    defaults: { enabled: false, intervalHours: 1, config: { autoPublishAfterClose: true, lookbackDays: 7 } },
+    fields: [
+      { key: 'lookbackDays', label: 'نطاق فحص الامتحانات المنتهية (أيام)', min: 1, max: 60 },
+      { key: 'autoPublishAfterClose', label: 'نشر نتائج امتحانات (بعد الإغلاق) تلقائيًا عند عدم وجود مقالي', min: 0, max: 1, kind: 'bool' },
+    ],
+  },
   planAlerts: {
     event: true,
     label: 'تنبيه طلب ترقية',
@@ -154,26 +166,26 @@ const NODES: Node[] = [
   { id: 'sched', kind: 'trigger', x: 110, y: 150, label: 'الجدولة', sub: 'كل ساعة', icon: Clock },
   { id: 'manual', kind: 'trigger', x: 110, y: 350, label: 'تشغيل يدوي', sub: 'من هنا', icon: Hand },
   { id: 'evt', kind: 'trigger', x: 110, y: 500, label: 'حدث جديد', sub: 'طلب أو تذكرة', icon: Send },
-  { id: 'ghcron', kind: 'trigger', x: 110, y: 950, label: 'جدولة GitHub', sub: 'أسبوعي / ليلي', icon: GitBranch },
+  { id: 'ghcron', kind: 'trigger', x: 110, y: 1060, label: 'جدولة GitHub', sub: 'أسبوعي / ليلي', icon: GitBranch },
   ...(Object.keys(AUTOS) as AutoId[]).map((id, i) => ({ id, kind: 'auto' as const, x: 450, y: 60 + i * 110, label: AUTOS[id].label, sub: AUTOS[id].sub, icon: AUTOS[id].icon })),
-  { id: 'audit', kind: 'external', x: 330, y: 950, label: EXTERNAL.audit.label, sub: EXTERNAL.audit.sub, icon: Bug },
-  { id: 'e2e', kind: 'external', x: 570, y: 950, label: EXTERNAL.e2e.label, sub: EXTERNAL.e2e.sub, icon: FlaskConical },
+  { id: 'audit', kind: 'external', x: 330, y: 1060, label: EXTERNAL.audit.label, sub: EXTERNAL.audit.sub, icon: Bug },
+  { id: 'e2e', kind: 'external', x: 570, y: 1060, label: EXTERNAL.e2e.label, sub: EXTERNAL.e2e.sub, icon: FlaskConical },
   { id: 'telegram', kind: 'sink', x: 860, y: 120, label: 'تليجرام الإدارة', sub: 'تنبيهات', icon: Send },
   { id: 'backups', kind: 'sink', x: 860, y: 240, label: 'نسخ Firestore', sub: 'تخزين', icon: Database },
   { id: 'log', kind: 'sink', x: 860, y: 360, label: 'سجل التشغيل', sub: 'آخر نتيجة', icon: ScrollText },
-  { id: 'github', kind: 'sink', x: 860, y: 950, label: 'تقرير GitHub', sub: 'Actions', icon: GitBranch },
+  { id: 'github', kind: 'sink', x: 860, y: 1060, label: 'تقرير GitHub', sub: 'Actions', icon: GitBranch },
 ];
 const EDGES: [string, string][] = [
-  ['sched', 'security'], ['sched', 'backup'], ['sched', 'monitoring'], ['sched', 'digest'], ['sched', 'planExpiry'],
-  ['manual', 'security'], ['manual', 'backup'], ['manual', 'monitoring'], ['manual', 'digest'], ['manual', 'planExpiry'],
-  ['security', 'telegram'], ['monitoring', 'telegram'], ['digest', 'telegram'], ['planExpiry', 'telegram'],
+  ['sched', 'security'], ['sched', 'backup'], ['sched', 'monitoring'], ['sched', 'digest'], ['sched', 'planExpiry'], ['sched', 'examAutoFinalize'],
+  ['manual', 'security'], ['manual', 'backup'], ['manual', 'monitoring'], ['manual', 'digest'], ['manual', 'planExpiry'], ['manual', 'examAutoFinalize'],
+  ['security', 'telegram'], ['monitoring', 'telegram'], ['digest', 'telegram'], ['planExpiry', 'telegram'], ['examAutoFinalize', 'telegram'],
   ['planAlerts', 'telegram'], ['supportAlerts', 'telegram'], ['marketplaceAlerts', 'telegram'],
   ['evt', 'planAlerts'], ['evt', 'supportAlerts'], ['evt', 'marketplaceAlerts'], ['backup', 'backups'],
-  ['security', 'log'], ['backup', 'log'], ['monitoring', 'log'], ['digest', 'log'], ['planExpiry', 'log'],
+  ['security', 'log'], ['backup', 'log'], ['monitoring', 'log'], ['digest', 'log'], ['planExpiry', 'log'], ['examAutoFinalize', 'log'],
   ['ghcron', 'audit'], ['ghcron', 'e2e'], ['audit', 'github'], ['e2e', 'github'],
 ];
 const W = 1000;
-const H = 1050;
+const H = 1160;
 const NW = 190;
 const NH = 66;
 const Z: Record<Kind, number> = { trigger: 26, auto: 64, external: 44, sink: 48 };
