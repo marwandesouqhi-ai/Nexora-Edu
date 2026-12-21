@@ -280,7 +280,7 @@ export function StudentPortal() {
             ) : null}
             {card ? (
               <>
-                <Dashboard card={card} />
+                <Dashboard card={card} phone={activePhone} />
                 {activeId && activePhone && activeId.startsWith('STU-') ? (
                   <StudentLessons code={activeId} phone={activePhone} />
                 ) : null}
@@ -470,7 +470,7 @@ function AttendanceQr({ card }: { card: PortalCard }) {
   );
 }
 
-function Dashboard({ card }: { card: PortalCard }) {
+function Dashboard({ card, phone }: { card: PortalCard; phone?: string }) {
   const currency = card.currency || 'ج.م';
   const now = monthKeyNow();
 
@@ -652,7 +652,7 @@ function Dashboard({ card }: { card: PortalCard }) {
         )}
       </section>
 
-      <StudentExams card={card} />
+      <StudentExams card={card} phone={phone} />
 
       <p className="text-center text-[10px] text-slate-600 dark:text-slate-400 pb-6">
         {updated ? `آخر تحديث للبيانات: ${updated.toLocaleString('ar-EG')}` : 'بيانات للعرض فقط'} · للعرض فقط

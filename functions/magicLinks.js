@@ -41,11 +41,12 @@ async function assertCanManageStudent(db, callerUid, studentId) {
   if (callerUid === student.teacherId) {
     return { student, teacherId: student.teacherId };
   }
-  const userSnap = await db.collection('users').doc(callerUid).get();
-  const user = userSnap.exists ? (userSnap.data() || {}) : {};
-  const isAssistant = (user.role === 'ASSISTANT' || user.accountMode === 'ASSISTANT')
-    && user.teacherId === student.teacherId
-    && user.isActive !== false;
+  // staff_access is the source of truth for assistant activation and permissions.
+  const staffSnap = await db.collection('staff_access').doc(callerUid).get();
+  const staff = staffSnap.exists ? (staffSnap.data() || {}) : {};
+  const isAssistant = staff.active === true
+    && staff.teacherId === student.teacherId
+    && staff.canManageStudents === true;
   if (!isAssistant) {
     throw httpError('permission-denied', 'غير مصرح لك بإدارة رابط هذا الطالب');
   }

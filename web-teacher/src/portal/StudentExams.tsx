@@ -1,5 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { onAuthStateChanged } from 'firebase/auth';
 import { FileText, Loader2, ShieldCheck } from 'lucide-react';
+import { auth } from '../lib/firebase';
 import type { PortalCard } from '../lib/portalApi';
 import {
   examErrorMessage,
@@ -27,11 +29,18 @@ function statusText(e: StudentExamItem): { text: string; cls: string } {
   return { text: 'متاح الآن', cls: 'bg-amber-500/15 text-amber-700 dark:text-amber-300' };
 }
 
-/** "Online exams" block of the student portal. Identity is the STUDENT code + phone, kept in memory only. */
-export function StudentExams({ card }: { card: PortalCard }) {
+/**
+ * "Online exams" block of the student portal.
+ * Automatically uses the signed-in Google/Email session (`request.auth.uid`), or the phone already verified
+ * in the current portal login, so registered students are NOT asked to re-enter their phone number.
+ * Falls back to code + phone only when neither is available or the session is not linked yet.
+ */
+export function StudentExams({ card, phone: sessionPhone }: { card: PortalCard; phone?: string }) {
+  const isParentView = Boolean(card.readOnly && card.role === 'PARENT');
   const [stage, setStage] = useState<'closed' | 'gate' | 'list'>('closed');
   const [code, setCode] = useState(card.studentCode);
-  const [phone, setPhone] = useState('');
+  const [phone, setPhone] = useState(sessionPhone || '');
+  const [authUid, setAuthUid] = useState<string | null>(() => auth.currentUser?.uid ?? null);
   const [identity, setIdentity] = useState<ExamIdentity | null>(null);
   const [items, setItems] = useState<StudentExamItem[]>([]);
   const [busy, setBusy] = useState(false);
@@ -39,11 +48,54 @@ export function StudentExams({ card }: { card: PortalCard }) {
   const [intro, setIntro] = useState<StudentExamItem | null>(null);
   const [running, setRunning] = useState<StartedExam | null>(null);
 
+  useEffect(() => onAuthStateChanged(auth, (u) => setAuthUid(u?.uid ?? null)), []);
+
   const load = async (id: ExamIdentity) => {
     const r = await listStudentExams(id);
     setItems(r.exams);
     setIdentity(id);
     setStage('list');
+  };
+
+  const openExams = async () => {
+    if (isParentView) return;
+    setBusy(true);
+    setError('');
+    try {
+      // 1) Prefer verified Google/Email Firebase Auth session — no phone prompt needed
+      if (authUid) {
+        try {
+          await load({
+            useSession: true,
+            code: card.studentCode,
+            studentId: card.studentId,
+            teacherId: card.teacherId,
+          });
+          return;
+        } catch (er) {
+          // If the signed-in account isn't linked to this student yet, fall through to phone if already known
+          if (sessionPhone && card.studentCode.startsWith('STU-')) {
+            await load({ code: card.studentCode.trim().toUpperCase(), phone: sessionPhone });
+            return;
+          }
+          setError(examErrorMessage(er));
+          setStage('gate');
+          return;
+        }
+      }
+      // 2) Student already verified code + phone in this portal session — don't ask again
+      if (sessionPhone && card.studentCode.startsWith('STU-')) {
+        await load({ code: card.studentCode.trim().toUpperCase(), phone: sessionPhone });
+        return;
+      }
+      // 3) Fallback: ask for code + phone
+      setStage('gate');
+    } catch (er) {
+      setError(examErrorMessage(er));
+      setStage('gate');
+    } finally {
+      setBusy(false);
+    }
   };
 
   const submitGate = async (e: React.FormEvent) => {
@@ -99,20 +151,28 @@ export function StudentExams({ card }: { card: PortalCard }) {
         <FileText className="w-4 h-4 text-[var(--accent)]" /> الامتحانات الأونلاين
       </h3>
 
-      {stage === 'closed' ? (
+      {isParentView ? (
+        <p className="text-xs text-slate-500 dark:text-slate-400">
+          الامتحانات الأونلاين متاحة من حساب الطالب فقط (ولي الأمر للمتابعة والقراءة فقط).
+        </p>
+      ) : null}
+
+      {!isParentView && stage === 'closed' ? (
         <button
           type="button"
-          onClick={() => setStage('gate')}
-          className="w-full min-h-11 rounded-xl bg-[var(--accent)]/10 text-[var(--accent)] font-bold text-sm cursor-pointer"
+          disabled={busy}
+          onClick={() => void openExams()}
+          className="w-full min-h-11 rounded-xl bg-[var(--accent)]/10 text-[var(--accent)] font-bold text-sm cursor-pointer disabled:opacity-60 flex items-center justify-center gap-2"
         >
+          {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
           عرض الامتحانات المتاحة
         </button>
       ) : null}
 
-      {stage === 'gate' ? (
+      {!isParentView && stage === 'gate' ? (
         <form onSubmit={submitGate} className="space-y-3">
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            الامتحانات للطالب فقط: اكتب كود الطالب (STU-) ورقم هاتفك المسجّل. كود ولي الأمر لا يفتح الامتحان.
+            الامتحانات للطالب فقط: سجّل بحسابك المرتبط بالمدرس (Google / البريد الإلكتروني) للدخول مباشرة، أو أدخل كود الطالب (STU-) ورقم هاتفك المسجّل.
           </p>
           <input dir="ltr" className={`${input} text-left`} value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} aria-label="كود الطالب" autoComplete="off" />
           <input dir="ltr" type="tel" inputMode="tel" className={`${input} text-left`} value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="01XXXXXXXXX" aria-label="رقم الهاتف" autoComplete="tel" />

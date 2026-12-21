@@ -116,8 +116,8 @@ async function hasCurrentSubscription(db, studentId, nowMs = Date.now()) {
 /**
  * Lists published lessons for the verified student's group WITHOUT ever returning the secret `url`.
  */
-async function listStudentLessons(db, data, nowMs = Date.now()) {
-  const verified = await verifyStudent(db, data);
+async function listStudentLessons(db, data, nowMs = Date.now(), callerUid = null) {
+  const verified = await verifyStudent(db, data, callerUid);
   const { card, student } = verified;
   const studentId = card.studentId;
   const teacherId = card.teacherId;
@@ -174,11 +174,11 @@ async function listStudentLessons(db, data, nowMs = Date.now()) {
  * Verifies: student identity, group match, active subscription, LIVE time window,
  * then idempotently records attendance (`PRESENT`) and increments `attendanceCount` once.
  */
-async function getLessonAccess(db, { FieldValue }, data, nowMs = Date.now()) {
+async function getLessonAccess(db, { FieldValue }, data, nowMs = Date.now(), callerUid = null) {
   const lessonId = String(data?.lessonId || '').trim();
   if (!lessonId) throw makeErr('invalid-argument', 'معرّف الحصة مطلوب');
 
-  const verified = await verifyStudent(db, data);
+  const verified = await verifyStudent(db, data, callerUid);
   const { card, student } = verified;
   const studentId = card.studentId;
   const teacherId = card.teacherId;
@@ -288,7 +288,7 @@ const DEAD_PUSH_CODES = new Set([
  * Strictly binds the token to `{ studentId, teacherId, groupName }` so live-lesson
  * notifications NEVER leak to students of other teachers or groups.
  */
-async function registerStudentPushToken(db, { FieldValue }, data) {
+async function registerStudentPushToken(db, { FieldValue }, data, callerUid = null) {
   const token = String(data?.token || '').trim();
   const deviceId = String(data?.deviceId || '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48);
   if (!token || token.length < 20 || token.length > 4096) {
@@ -298,7 +298,7 @@ async function registerStudentPushToken(db, { FieldValue }, data) {
     throw makeErr('invalid-argument', 'معرّف الجهاز غير صالح');
   }
 
-  const verified = await verifyStudent(db, data);
+  const verified = await verifyStudent(db, data, callerUid);
   const { card, student } = verified;
   const studentId = card.studentId;
   const teacherId = card.teacherId;

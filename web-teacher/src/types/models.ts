@@ -147,6 +147,9 @@ export interface StaffAccess {
   canManageStudents: boolean;
   canManageSubscriptions: boolean;
   canSendGroupMessages: boolean;
+  canManageExams?: boolean;
+  canManageLessons?: boolean;
+  canManageRequests?: boolean;
 }
 
 export interface AssistantInviteCode {
@@ -160,6 +163,9 @@ export interface AssistantInviteCode {
   canManageStudents: boolean;
   canManageSubscriptions: boolean;
   canSendGroupMessages: boolean;
+  canManageExams?: boolean;
+  canManageLessons?: boolean;
+  canManageRequests?: boolean;
   claimedByUid?: string | null;
 }
 

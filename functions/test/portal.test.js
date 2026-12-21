@@ -17,10 +17,41 @@ before(() => {
 const sha = (s) => nodeCrypto.createHash('sha256').update(s).digest('hex');
 const student = (o = {}) => ({ teacherId: 'T1', teacherName: 'أ. أحمد', subject: 'فيزياء', fullName: 'علي', gradeLevel: '3ث', groupName: 'أ', phone: '0100 000 0001', guardianPhone: '٠١٢٠٠٠٠٠٠٠٢', monthlyFee: 100, currency: 'ج.م', joinCode: 'STU-ABCDE', ...o });
 
+test('portal code and phone checks use timing-safe exact matching', () => {
+  assert.equal(P.safeEqual('STU-ABCDE', 'stu-abcde'), true);
+  assert.equal(P.safeEqual('STU-ABCDE', 'STU-ABCDE<script>'), false);
+  assert.equal(P.safeEqual('STU-ABCDE', 'STU-ABCD'), false);
+});
+
 test('hash is SHA-256("nexora-portal:CODE:last10") and folds Arabic digits', () => {
   assert.equal(P.proofId('stu-abcde', '01000000001'), sha('nexora-portal:STU-ABCDE:1000000001'));
   assert.equal(P.proofId('STU-ABCDE', '٠١٢٠٠٠٠٠٠٠٢'), sha('nexora-portal:STU-ABCDE:1200000002'));
   assert.equal(P.proofId('STU-ABCDE', '123'), null);
+});
+
+test('server portal lookup requires the right student/guardian code and registered phone', async () => {
+  const s = student({
+    teacherId: 'LOOKUP-T',
+    joinCode: 'STU-LOOKUP1',
+    guardianCode: 'PAR-LOOKUP1',
+    phone: '01012345678',
+    guardianPhone: '01112345678',
+  });
+  await db.collection('students').doc('LOOKUP-S').set(s);
+  await db.collection('student_codes').doc(s.joinCode).set({ teacherId: s.teacherId, studentId: 'LOOKUP-S' });
+  await db.collection('guardian_codes').doc(s.guardianCode).set({ teacherId: s.teacherId, studentId: 'LOOKUP-S' });
+  await P.syncStudent(db, 'LOOKUP-S', null, s);
+
+  const validStudent = await P.lookupStudentPortal(db, s.joinCode, s.phone);
+  assert.equal(validStudent.studentId, 'LOOKUP-S');
+  assert.equal(validStudent.studentName, s.fullName);
+  assert.equal('studentUid' in validStudent, false);
+  const validGuardian = await P.lookupStudentPortal(db, s.guardianCode, s.guardianPhone);
+  assert.equal(validGuardian.studentId, 'LOOKUP-S');
+  assert.equal(await P.lookupStudentPortal(db, s.joinCode, '01999999999'), null);
+  assert.equal(await P.lookupStudentPortal(db, 'STU-UNKNOWN', s.phone), null);
+  assert.equal(await P.lookupStudentPortal(db, 'STU-LOOKUP1<script>', s.phone), null);
+  assert.equal(await P.lookupStudentPortal(db, s.guardianCode, '01999999999'), null);
 });
 
 test('student create builds cards for student + guardian; phone change swaps hash', async () => {

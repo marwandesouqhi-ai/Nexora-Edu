@@ -18,6 +18,7 @@ import {
   Lock,
   LogOut,
   Megaphone,
+  MessageCircle,
   Moon,
   Plus,
   Link2,
@@ -331,6 +332,9 @@ export function TeacherPortal({
   const canManageStudents = !isAssistant || Boolean(staffAccess?.canManageStudents);
   const canManageSubscriptions = !isAssistant || Boolean(staffAccess?.canManageSubscriptions);
   const canSendGroupMessages = !isAssistant || Boolean(staffAccess?.canSendGroupMessages);
+  const canManageExams = !isAssistant || (staffAccess?.canManageExams ?? true);
+  const canManageLessons = !isAssistant || (staffAccess?.canManageLessons ?? (canManageStudents || canSendGroupMessages));
+  const canManageRequests = !isAssistant || (staffAccess?.canManageRequests ?? canManageStudents);
   const canManageAssistants = !isAssistant;
   const canViewFinance = !isAssistant;
 
@@ -943,13 +947,13 @@ export function TeacherPortal({
       lockedLimitKind: assistantsLocked ? 'assistants' : undefined,
     },
     { id: 'announcements', label: 'رسائل المجموعات', icon: <Megaphone className="w-4 h-4" />, visible: canSendGroupMessages },
-    { id: 'marketplace', label: 'دليل المنصة والطلبات', icon: <LayoutGrid className="w-4 h-4" />, visible: !isAssistant || canManageStudents },
-    { id: 'lessons', label: 'الحصص الأونلاين', icon: <Monitor className="w-4 h-4" />, visible: !isAssistant || canManageStudents || canSendGroupMessages },
+    { id: 'marketplace', label: 'دليل المنصة والطلبات', icon: <LayoutGrid className="w-4 h-4" />, visible: canManageRequests },
+    { id: 'lessons', label: 'الحصص الأونلاين', icon: <Monitor className="w-4 h-4" />, visible: canManageLessons },
     {
       id: 'academics',
       label: 'الامتحانات والجدول',
       icon: <GraduationCap className="w-4 h-4" />,
-      visible: true,
+      visible: canManageExams,
       lockedTier: !isOwnerInspecting && !planUsage.isLoading && !hasFeature('examsModule') ? 'Plus' : undefined,
     },
     {
@@ -3079,6 +3083,9 @@ function AssistantsSection({
   const [pStu, setPStu] = useState(true);
   const [pSub, setPSub] = useState(false);
   const [pMsg, setPMsg] = useState(false);
+  const [pExams, setPExams] = useState(false);
+  const [pLessons, setPLessons] = useState(false);
+  const [pReq, setPReq] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [createdInfo, setCreatedInfo] = useState<{
@@ -3086,6 +3093,7 @@ function AssistantsSection({
     email: string;
     tempPassword: string;
     phone?: string;
+    permissions: string[];
   } | null>(null);
 
   const blocked = isAtLimit(usedAssistants, maxAssistants);
@@ -3122,6 +3130,16 @@ function AssistantsSection({
 
     setSubmitting(true);
     try {
+      const enabledLabels = [
+        pQr ? 'مسح QR والحضور' : null,
+        pStu ? 'إدارة الطلاب' : null,
+        pSub ? 'تحصيل الاشتراكات' : null,
+        pMsg ? 'رسائل المجموعات' : null,
+        pExams ? 'الامتحانات والجدول والدرجات' : null,
+        pLessons ? 'الحصص الأونلاين' : null,
+        pReq ? 'طلبات الاشتراك' : null,
+      ].filter((x): x is string => Boolean(x));
+
       const res = await createAssistantAccount({
         teacherId,
         teacherName,
@@ -3133,12 +3151,16 @@ function AssistantsSection({
         canManageStudents: pStu,
         canManageSubscriptions: pSub,
         canSendGroupMessages: pMsg,
+        canManageExams: pExams,
+        canManageLessons: pLessons,
+        canManageRequests: pReq,
       });
       setCreatedInfo({
         username: res.username,
         email: res.email,
         tempPassword,
         phone: phone.trim() || undefined,
+        permissions: enabledLabels,
       });
       setUsername('');
       setEmail('');
@@ -3155,10 +3177,30 @@ function AssistantsSection({
 
   const shareText = (info: NonNullable<typeof createdInfo>) =>
     `مرحباً ${info.username}، تم إنشاء حسابك كمساعد للأستاذ ${teacherName} على منصة NexoraEDU:\n` +
-    `• رابط الدخول: https://nexora-edu-app.web.app\n` +
+    `• رابط الدخول: ${window.location.origin}\n` +
     `• البريد الإلكتروني: ${info.email}\n` +
     `• كلمة المرور المؤقتة: ${info.tempPassword}\n` +
+    (info.permissions.length ? `• الصلاحيات: ${info.permissions.join('، ')}\n` : '') +
     `ملاحظة: عند أول تسجيل دخول سيُطلب منك إجبارياً تعيين كلمة مرور جديدة.`;
+
+  const existingAssistantShareText = (st: StaffAccess) => {
+    const perms = [
+      st.canScanQr ? 'مسح QR والحضور' : null,
+      st.canManageStudents ? 'إدارة الطلاب' : null,
+      st.canManageSubscriptions ? 'تحصيل الاشتراكات' : null,
+      st.canSendGroupMessages ? 'رسائل المجموعات' : null,
+      (st.canManageExams ?? true) ? 'الامتحانات والجدول والدرجات' : null,
+      (st.canManageLessons ?? (st.canManageStudents || st.canSendGroupMessages)) ? 'الحصص الأونلاين' : null,
+      (st.canManageRequests ?? st.canManageStudents) ? 'طلبات الاشتراك' : null,
+    ].filter((x): x is string => Boolean(x));
+    return (
+      `مرحباً ${st.assistantUsername || st.assistantName}، تذكير ببيانات دخولك كمساعد للأستاذ ${teacherName} على منصة NexoraEDU:\n` +
+      `• رابط الدخول: ${window.location.origin}\n` +
+      (st.assistantEmail ? `• البريد الإلكتروني: ${st.assistantEmail}\n` : '') +
+      (perms.length ? `• صلاحياتك الحالية: ${perms.join('، ')}\n` : '') +
+      `لو نسيت كلمة المرور، تواصل مع المدرس لإعادة تعيينها.`
+    );
+  };
 
   const copyCredentials = async () => {
     if (!createdInfo) return;
@@ -3257,7 +3299,7 @@ function AssistantsSection({
                 type="button"
                 onClick={() => setShowPw((v) => !v)}
                 aria-label={showPw ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'}
-                className="absolute right-1.5 top-1/2 -translate-y-1/2 min-w-9 min-h-9 flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-700 dark:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50 cursor-pointer"
+                className="absolute end-1.5 top-1/2 -translate-y-1/2 min-w-11 min-h-11 flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-700 dark:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50 cursor-pointer"
                 title={showPw ? 'إخفاء' : 'إظهار'}
               >
                 {showPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -3267,7 +3309,7 @@ function AssistantsSection({
 
           <div>
             <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
-              رقم واتساب (اختياري)
+              رقم واتساب المساعد (لإرسال بيانات الحساب)
             </label>
             <input
               type="tel"
@@ -3288,6 +3330,9 @@ function AssistantsSection({
               ['إدارة الطلاب', pStu, setPStu],
               ['تحصيل الاشتراكات', pSub, setPSub],
               ['إرسال رسائل للمجموعات', pMsg, setPMsg],
+              ['إدارة الامتحانات والجدول والدرجات', pExams, setPExams],
+              ['إدارة الحصص الأونلاين', pLessons, setPLessons],
+              ['متابعة طلبات الاشتراك', pReq, setPReq],
             ].map(([label, val, setter]) => (
               <label key={label as string} className="flex items-center gap-2 cursor-pointer">
                 <input
@@ -3328,6 +3373,11 @@ function AssistantsSection({
                   {createdInfo.tempPassword}
                 </span>
               </div>
+              {createdInfo.phone ? (
+                <div dir="ltr" className="text-right">
+                  واتساب: <span className="font-mono font-bold">{createdInfo.phone}</span>
+                </div>
+              ) : null}
             </div>
             <p className="text-[11px] text-emerald-700 dark:text-emerald-300">
               عند أول دخول للمساعد سيُطلب منه إجبارياً تعيين كلمة مرور جديدة.
@@ -3335,18 +3385,19 @@ function AssistantsSection({
             <div className="flex flex-wrap gap-2 pt-1">
               <button
                 type="button"
-                onClick={copyCredentials}
-                className="px-3 py-1.5 rounded-xl bg-[var(--glass-bg)] backdrop-blur-xl border border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-200 font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                onClick={() => openWhatsApp(createdInfo.phone, shareText(createdInfo))}
+                className="flex-1 min-w-[140px] px-3 py-2 rounded-xl bg-[#22C55E] hover:bg-[#16A34A] text-white font-bold cursor-pointer inline-flex items-center justify-center gap-1.5"
               >
-                <Copy className="w-3.5 h-3.5" />
-                <span>نسخ بيانات الدخول</span>
+                <MessageCircle className="w-4 h-4 shrink-0" />
+                <span>إرسال عبر واتساب</span>
               </button>
               <button
                 type="button"
-                onClick={() => openWhatsApp(createdInfo.phone, shareText(createdInfo))}
-                className="px-3 py-1.5 rounded-xl bg-[#22C55E] text-white font-bold cursor-pointer"
+                onClick={copyCredentials}
+                className="px-3 py-2 rounded-xl bg-[var(--glass-bg)] backdrop-blur-xl border border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-200 font-bold inline-flex items-center gap-1.5 cursor-pointer"
               >
-                إرسال عبر واتساب
+                <Copy className="w-3.5 h-3.5" />
+                <span>نسخ البيانات</span>
               </button>
             </div>
           </div>
@@ -3388,21 +3439,32 @@ function AssistantsSection({
                   <div className="text-[11px] text-slate-400 mt-0.5">{st.assistantPhone}</div>
                 ) : null}
               </div>
-              <button
-                type="button"
-                onClick={async () => {
-                  await updateStaffPermissions(st.assistantUid, { active: !st.active });
-                  onChanged();
-                  onToast(st.active ? 'تم إيقاف حساب المساعد' : 'تم تفعيل حساب المساعد');
-                }}
-                className={`px-3 py-1 rounded-full text-xs font-bold cursor-pointer ${
-                  st.active
-                    ? 'bg-emerald-100 text-emerald-700 dark:bg-[var(--accent-soft)] dark:text-emerald-300'
-                    : 'bg-red-100 text-red-700 dark:bg-[#3D161E] dark:text-red-300'
-                }`}
-              >
-                {st.active ? 'نشط' : 'موقوف'}
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => openWhatsApp(st.assistantPhone, existingAssistantShareText(st))}
+                  className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#22C55E]/15 text-[#15803D] dark:text-[#4ADE80] hover:bg-[#22C55E]/25 inline-flex items-center gap-1 cursor-pointer"
+                  title="إرسال بيانات الدخول عبر واتساب"
+                >
+                  <MessageCircle className="w-3.5 h-3.5" />
+                  <span>واتساب</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await updateStaffPermissions(st.assistantUid, { active: !st.active });
+                    onChanged();
+                    onToast(st.active ? 'تم إيقاف حساب المساعد' : 'تم تفعيل حساب المساعد');
+                  }}
+                  className={`px-3 py-1 rounded-full text-xs font-bold cursor-pointer ${
+                    st.active
+                      ? 'bg-emerald-100 text-emerald-700 dark:bg-[var(--accent-soft)] dark:text-emerald-300'
+                      : 'bg-red-100 text-red-700 dark:bg-[#3D161E] dark:text-red-300'
+                  }`}
+                >
+                  {st.active ? 'نشط' : 'موقوف'}
+                </button>
+              </div>
             </div>
             <div className="pt-2 border-t border-[var(--glass-border)]">
               <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-2">
@@ -3415,25 +3477,38 @@ function AssistantsSection({
                     ['canManageStudents', 'إدارة الطلاب'],
                     ['canManageSubscriptions', 'تحصيل الاشتراكات'],
                     ['canSendGroupMessages', 'رسائل المجموعات'],
+                    ['canManageExams', 'الامتحانات والجدول'],
+                    ['canManageLessons', 'الحصص الأونلاين'],
+                    ['canManageRequests', 'طلبات الاشتراك'],
                   ] as const
-                ).map(([field, label]) => (
-                  <button
-                    key={field}
-                    type="button"
-                    onClick={async () => {
-                      await updateStaffPermissions(st.assistantUid, { [field]: !st[field] });
-                      onChanged();
-                      onToast('تم تحديث صلاحيات المساعد');
-                    }}
-                    className={`px-3 py-1.5 rounded-xl font-bold transition cursor-pointer ${
-                      st[field]
-                        ? 'accent-btn'
-                        : 'bg-[var(--glass-bg-soft)] text-slate-500 dark:text-slate-400'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
+                ).map(([field, label]) => {
+                  const isOn =
+                    field === 'canManageExams'
+                      ? st.canManageExams ?? true
+                      : field === 'canManageLessons'
+                      ? st.canManageLessons ?? (st.canManageStudents || st.canSendGroupMessages)
+                      : field === 'canManageRequests'
+                      ? st.canManageRequests ?? st.canManageStudents
+                      : Boolean(st[field]);
+                  return (
+                    <button
+                      key={field}
+                      type="button"
+                      onClick={async () => {
+                        await updateStaffPermissions(st.assistantUid, { [field]: !isOn });
+                        onChanged();
+                        onToast('تم تحديث صلاحيات المساعد');
+                      }}
+                      className={`px-3 py-1.5 rounded-xl font-bold transition cursor-pointer ${
+                        isOn
+                          ? 'accent-btn'
+                          : 'bg-[var(--glass-bg-soft)] text-slate-500 dark:text-slate-400'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
               </div>
             </div>
           </div>

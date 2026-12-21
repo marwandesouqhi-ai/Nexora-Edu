@@ -1,13 +1,21 @@
 import { httpsCallable } from 'firebase/functions';
 import { functions as fns } from './firebase';
 
-/** Student-side online exam calls (STUDENT code + phone, no Firebase Auth). The server owns time, shuffling and grading. */
+/**
+ * Student-side online exam calls.
+ * Primary identity: signed-in Firebase Auth session (Google/Email) verified server-side against `student.studentUid`.
+ * Fallback identity: legacy STUDENT code (`STU-...`) + phone. The server owns time, shuffling and grading.
+ */
 
 const call = <I, O>(name: string) => httpsCallable<I, O>(fns, name);
 
 export interface ExamIdentity {
-  code: string;
-  phone: string;
+  code?: string;
+  phone?: string;
+  /** When true, the server identifies the student from `request.auth.uid` (no phone required). */
+  useSession?: boolean;
+  studentId?: string;
+  teacherId?: string;
 }
 
 export type ExamAttemptStatus = 'not_started' | 'in_progress' | 'submitted';

@@ -213,12 +213,14 @@ const card = (extra = {}) => ({ teacherId: 'T1', studentId: 'S1', studentCode: '
 const seedCode = () => env.withSecurityRulesDisabled(async (c) => {
   await c.firestore(DB).doc('student_codes/STU-1').set({ teacherId: 'T1', studentId: 'S1' });
 });
-test('student/parent cannot create a fake card for themselves, even with their own workspace', async () => {
+test('student/parent cannot create a fake card for themselves or read raw cards', async () => {
   await seedCode();
   const d = as('KID');
   const free = 'b'.repeat(64);
   await assertFails(d.doc(`portal_cards/${free}`).set(card({ teacherId: 'KID', subs: {} })));
   await assertFails(d.doc(`portal_cards/${free}`).set(card({ teacherId: 'KID', studentId: 'NOPE' })));
+  await assertFails(d.doc(`portal_cards/${HASH}`).get());
+  await assertFails(d.collection('portal_cards').get());
 });
 test('card must match a live student and code of the teacher', async () => {
   await seedCode();

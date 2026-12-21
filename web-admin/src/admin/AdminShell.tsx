@@ -496,7 +496,7 @@ export function AdminShell({
             <SupportPage {...props} />
           ) : page === 'inbox' ? (
             <InboxPage {...props} />
-          ) : page === 'automations' && isSuperAdmin ? (
+          ) : page === 'automations' && canAccessPage('automations', isSuperAdmin, perms) ? (
             <Suspense
               fallback={
                 <div className="space-y-4" aria-busy="true">

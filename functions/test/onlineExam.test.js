@@ -112,6 +112,63 @@ test('verifyStudent: deleted student cannot take exams', async () => {
   await assert.rejects(X.verifyStudent(db, { code: 'STU-ABC12', phone: '01012345678' }), { code: 'permission-denied' });
 });
 
+function fakeSessionDb({ students = {}, studentCodes = {} }) {
+  return {
+    collection: (name) => ({
+      doc: (id) => ({
+        get: async () => {
+          const src = name === 'student_codes' ? studentCodes : students;
+          return { id, exists: id in src, data: () => src[id] };
+        },
+      }),
+      where: (field, _op, val) => ({
+        limit: () => ({
+          get: async () => {
+            const docs = Object.entries(students)
+              .filter(([, s]) => s[field] === val)
+              .map(([id, s]) => ({ id, data: () => s }));
+            return { docs };
+          },
+        }),
+      }),
+    }),
+  };
+}
+
+test('verifyStudent: Firebase Auth session works without phone and blocks unlinked/parent/inactive', async () => {
+  const db = fakeSessionDb({
+    students: {
+      s1: { teacherId: 't1', joinCode: 'STU-ABC12', fullName: 'علي', groupName: 'G1', studentUid: 'uid-1', status: 'ACTIVE' },
+      s2: { teacherId: 't1', joinCode: 'STU-DEL99', fullName: 'محذوف', groupName: 'G1', studentUid: 'uid-del', isDeleted: true },
+    },
+    studentCodes: {
+      'STU-ABC12': { studentId: 's1', teacherId: 't1' },
+    },
+  });
+
+  // 1) By studentId with matching session UID (no phone)
+  const byId = await X.verifyStudent(db, { useSession: true, studentId: 's1' }, 'uid-1');
+  assert.equal(byId.card.studentId, 's1');
+  assert.equal(byId.card.studentCode, 'STU-ABC12');
+
+  // 2) By STU- code with matching session UID (no phone)
+  const byCode = await X.verifyStudent(db, { code: 'stu-abc12' }, 'uid-1');
+  assert.equal(byCode.card.studentId, 's1');
+
+  // 3) By session UID query fallback (no studentId, no code, no phone)
+  const byQuery = await X.verifyStudent(db, { useSession: true }, 'uid-1');
+  assert.equal(byQuery.card.studentId, 's1');
+
+  // 4) Wrong UID rejected
+  await assert.rejects(X.verifyStudent(db, { useSession: true, studentId: 's1' }, 'uid-other'), { code: 'permission-denied' });
+
+  // 5) Deleted student rejected
+  await assert.rejects(X.verifyStudent(db, { useSession: true, studentId: 's2' }, 'uid-del'), { code: 'permission-denied' });
+
+  // 6) Guardian code always rejected even with session
+  await assert.rejects(X.verifyStudent(db, { useSession: true, code: 'PAR-ABC12' }, 'uid-1'), { code: 'permission-denied' });
+});
+
 // ---------- extension: normalization, short answer, results visibility, sheet mode ----------
 
 test('normalizeAnswerText folds Arabic variants, diacritics, tatweel, spaces and Latin case', () => {

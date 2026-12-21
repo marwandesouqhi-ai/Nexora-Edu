@@ -6,20 +6,41 @@ service firebase.storage {
       allow read, write: if false;
     }
 
+    // Admins live in Firestore (platform_owners / admin_team); no custom claim is ever set.
     function isAdmin() {
-      return request.auth != null && request.auth.token.admin == true;
+      return request.auth != null &&
+             (firestore.exists(/databases/(default)/documents/platform_owners/$(request.auth.uid)) ||
+              firestore.exists(/databases/(default)/documents/admin_team/$(request.auth.uid)));
+    }
+
+    // Active assistant of a teacher with exam permission (staff_access/{uid}).
+    function isExamAssistantOf(teacherId) {
+      return request.auth != null &&
+             firestore.exists(/databases/(default)/documents/staff_access/$(request.auth.uid)) &&
+             firestore.get(/databases/(default)/documents/staff_access/$(request.auth.uid)).data.active == true &&
+             firestore.get(/databases/(default)/documents/staff_access/$(request.auth.uid)).data.teacherId == teacherId &&
+             (firestore.get(/databases/(default)/documents/staff_access/$(request.auth.uid)).data.get('canManageExams', false) == true ||
+              firestore.get(/databases/(default)/documents/staff_access/$(request.auth.uid)).data.get('canManageStudents', false) == true);
+    }
+
+    // File extension must match the declared image type (client contentType alone is not trusted).
+    function hasImageExtension() {
+      return request.resource.name.matches('(?i).*\\.(webp|jpe?g|png)$');
     }
 
     function isCompressedImage() {
       return request.resource != null &&
              request.resource.size > 0 &&
              request.resource.size < 1 * 1024 * 1024 &&
-             request.resource.contentType.matches('image/(webp|jpeg|png)');
+             request.resource.contentType.matches('image/(webp|jpeg|png)') &&
+             hasImageExtension();
     }
 
     // Payment transfer receipts: strictly owner teacher or admin only
     match /receipts/{teacherId}/{fileName} {
-      allow read, delete: if request.auth != null && (request.auth.uid == teacherId || isAdmin());
+      // Receipts are financial audit evidence: teachers can read/upload but never delete.
+      allow read: if request.auth != null && (request.auth.uid == teacherId || isAdmin());
+      allow delete: if isAdmin();
       allow create, update: if request.auth != null && request.auth.uid == teacherId && isCompressedImage();
     }
 
@@ -31,8 +52,9 @@ service firebase.storage {
 
     // Exam question images & compressed study attachments: strictly owner teacher or admin only
     match /materials/{teacherId}/{fileName} {
-      allow read, delete: if request.auth != null && (request.auth.uid == teacherId || isAdmin());
-      allow create, update: if request.auth != null && request.auth.uid == teacherId && isCompressedImage();
+      allow read: if request.auth != null && (request.auth.uid == teacherId || isAdmin() || isExamAssistantOf(teacherId));
+      allow delete: if request.auth != null && (request.auth.uid == teacherId || isAdmin());
+      allow create, update: if request.auth != null && (request.auth.uid == teacherId || isExamAssistantOf(teacherId)) && isCompressedImage();
     }
 
     function isExamSheetFile() {
@@ -45,8 +67,9 @@ service firebase.storage {
     // Online exam sheets (PDF / page images): owner teacher or admin only. Students have no Firebase Auth:
     // they only ever get the tokenized download URL, returned by the startExamAttempt Cloud Function.
     match /exam_files/{teacherId}/{examId}/{fileName} {
-      allow read, delete: if request.auth != null && (request.auth.uid == teacherId || isAdmin());
-      allow create, update: if request.auth != null && (request.auth.uid == teacherId || isAdmin()) && isExamSheetFile();
+      allow read: if request.auth != null && (request.auth.uid == teacherId || isAdmin() || isExamAssistantOf(teacherId));
+      allow delete: if request.auth != null && (request.auth.uid == teacherId || isAdmin());
+      allow create, update: if request.auth != null && (request.auth.uid == teacherId || isAdmin() || isExamAssistantOf(teacherId)) && isExamSheetFile();
     }
 
     // Platform internal ad banners: public read, admin-only write/delete

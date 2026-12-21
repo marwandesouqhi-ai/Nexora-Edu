@@ -439,7 +439,12 @@ async function approveEnrollmentRequest(db, { FieldValue }, actorUid, requestId,
 
     tx.update(reqRef, {
       status: 'APPROVED',
-      paymentStatus: markPaidNow ? 'PAID' : r.paymentStatus,
+      // A teacher's manual "mark paid" must never flip an online-method request to PAID:
+      // that status feeds onlineCollectedByPlatform (withdrawable balance) and is only
+      // set by a verified gateway callback.
+      paymentStatus: markPaidNow && !['INSTAPAY', 'WALLET_TRANSFER', 'ONLINE_GATEWAY'].includes(String(r.paymentMethod || '').toUpperCase())
+        ? 'PAID'
+        : r.paymentStatus,
       teacherReply: reply,
       handledByUid: actorUid,
       createdStudentId: studentId,

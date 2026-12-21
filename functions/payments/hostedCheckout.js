@@ -353,9 +353,14 @@ async function processHostedPaymentWebhook(
     const subscriptionAmount = round2(enr.subscriptionAmount);
     const gatewayFee = round2(enr.gatewayFee ?? DEFAULT_GATEWAY_FEE_EGP);
     const expectedTotal = round2(subscriptionAmount + gatewayFee);
-    const actualAmount = round2(paidAmount ?? expectedTotal);
+    // Fail closed: a "paid" callback without a verifiable amount is never trusted.
+    const hasAmount = paidAmount !== undefined && paidAmount !== null && paidAmount !== '' && Number.isFinite(Number(paidAmount));
+    if (isPaid && !hasAmount) {
+      return { ok: false, httpStatus: 400, error: 'MISSING_PAID_AMOUNT' };
+    }
+    const actualAmount = round2(hasAmount ? paidAmount : expectedTotal);
 
-    if (isPaid && Math.round(actualAmount * 100) !== Math.round(expectedTotal * 100)) {
+    if (isPaid &&Math.round(actualAmount * 100) !== Math.round(expectedTotal * 100)) {
       tx.set(txRef, {
         transactionId: txDocId,
         enrollmentId: enrSnap.id,

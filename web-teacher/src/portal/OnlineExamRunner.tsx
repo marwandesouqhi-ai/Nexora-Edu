@@ -61,6 +61,7 @@ export function OnlineExamRunner({
   const [warning, setWarning] = useState<string | null>(null);
   const [result, setResult] = useState<ExamResultView | null>(null);
   const [busy, setBusy] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const [error, setError] = useState('');
   const finishedRef = useRef(false);
 
@@ -162,7 +163,7 @@ export function OnlineExamRunner({
       className="fixed inset-0 z-50 overflow-y-auto bg-[var(--bg-base)] text-[var(--text-main)] select-none"
       style={{ WebkitUserSelect: 'none', userSelect: 'none', WebkitTouchCallout: 'none' }}
     >
-      <ExamWatermark studentName={exam.studentName} studentRef={identity.code} />
+      <ExamWatermark studentName={exam.studentName} studentRef={identity.code || ''} />
       <header className="sticky top-0 z-30 bg-white/95 dark:bg-[var(--glass-bg)]/95 border-b border-[var(--glass-border)]">
         <div className={`${sheet ? 'max-w-7xl' : 'max-w-2xl'} mx-auto px-4 h-14 flex items-center gap-3`}>
           <div className="flex-1 min-w-0">
@@ -207,7 +208,7 @@ export function OnlineExamRunner({
                 busy={busy}
                 error={error}
                 onSubmit={() => {
-                  if (window.confirm(`تسليم الامتحان؟ أجبت على ${answered} من ${exam.questions.length}.`)) void finish();
+                  setConfirmOpen(true);
                 }}
               />
             </div>
@@ -224,7 +225,7 @@ export function OnlineExamRunner({
             type="button"
             disabled={busy}
             onClick={() => {
-              if (window.confirm(`تسليم الامتحان؟ أجبت على ${answered} من ${exam.questions.length}.`)) void finish();
+              setConfirmOpen(true);
             }}
             className="w-full min-h-12 rounded-xl accent-btn font-black text-sm cursor-pointer disabled:opacity-60 flex items-center justify-center gap-2"
           >
@@ -233,6 +234,22 @@ export function OnlineExamRunner({
           </button>
         </main>
       )}
+
+      {confirmOpen && !obscured ? (
+        <div className="fixed inset-0 z-[65] flex items-center justify-center p-6 bg-black/60" dir="rtl" role="dialog" aria-modal="true" aria-label="تأكيد التسليم" onKeyDown={(e) => { if (e.key === 'Escape') setConfirmOpen(false); }}>
+          <div className="max-w-sm w-full text-center space-y-4 bg-[var(--glass-bg)] backdrop-blur-xl rounded-3xl p-6">
+            <p className="font-bold text-sm">تسليم الامتحان؟ أجبت على {answered} من {exam.questions.length}.</p>
+            <div className="flex gap-2">
+              <button type="button" autoFocus className="flex-1 min-h-11 rounded-xl accent-btn font-black text-sm cursor-pointer" onClick={() => { setConfirmOpen(false); void finish(); }}>
+                تسليم
+              </button>
+              <button type="button" className="flex-1 min-h-11 rounded-xl border border-[var(--glass-border)] font-bold text-sm cursor-pointer" onClick={() => setConfirmOpen(false)}>
+                رجوع
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {obscured ? (
         <div className="fixed inset-0 z-[70] flex items-center justify-center p-6 bg-black/70" dir="rtl">

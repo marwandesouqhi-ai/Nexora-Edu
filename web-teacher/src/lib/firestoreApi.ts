@@ -1050,6 +1050,9 @@ export async function createAssistantInvite(params: {
   canManageStudents: boolean;
   canManageSubscriptions: boolean;
   canSendGroupMessages: boolean;
+  canManageExams?: boolean;
+  canManageLessons?: boolean;
+  canManageRequests?: boolean;
 }): Promise<string> {
   const assistantCode = generateCode('AST');
   const ws = await findTeacherWorkspaceDoc(params.teacherId);
@@ -1064,6 +1067,9 @@ export async function createAssistantInvite(params: {
     canManageStudents: params.canManageStudents,
     canManageSubscriptions: params.canManageSubscriptions,
     canSendGroupMessages: params.canSendGroupMessages,
+    canManageExams: Boolean(params.canManageExams),
+    canManageLessons: Boolean(params.canManageLessons),
+    canManageRequests: Boolean(params.canManageRequests),
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
@@ -1096,6 +1102,9 @@ export async function createAssistantAccount(params: {
   canManageStudents: boolean;
   canManageSubscriptions: boolean;
   canSendGroupMessages: boolean;
+  canManageExams?: boolean;
+  canManageLessons?: boolean;
+  canManageRequests?: boolean;
 }): Promise<{ assistantUid: string; assistantCode: string; email: string; username: string }> {
   const username = params.assistantUsername.trim();
   const email = params.assistantEmail.trim().toLowerCase();
@@ -1116,6 +1125,9 @@ export async function createAssistantAccount(params: {
     canManageStudents: params.canManageStudents,
     canManageSubscriptions: params.canManageSubscriptions,
     canSendGroupMessages: params.canSendGroupMessages,
+    canManageExams: Boolean(params.canManageExams),
+    canManageLessons: Boolean(params.canManageLessons),
+    canManageRequests: Boolean(params.canManageRequests),
   });
 
   const secondaryApp = initializeApp(
@@ -1150,6 +1162,9 @@ export async function createAssistantAccount(params: {
       canManageStudents: params.canManageStudents,
       canManageSubscriptions: params.canManageSubscriptions,
       canSendGroupMessages: params.canSendGroupMessages,
+      canManageExams: Boolean(params.canManageExams),
+      canManageLessons: Boolean(params.canManageLessons),
+      canManageRequests: Boolean(params.canManageRequests),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
@@ -1240,7 +1255,7 @@ export async function updateStaffPermissions(
   updates: Partial<
     Pick<
       StaffAccess,
-      'active' | 'canScanQr' | 'canManageStudents' | 'canManageSubscriptions' | 'canSendGroupMessages'
+      'active' | 'canScanQr' | 'canManageStudents' | 'canManageSubscriptions' | 'canSendGroupMessages' | 'canManageExams' | 'canManageLessons' | 'canManageRequests'
     >
   >
 ): Promise<void> {

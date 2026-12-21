@@ -189,7 +189,7 @@ test('PUBLIC / ANONYMOUS ACCESS', async () => {
   await assertFails(a.collection('students').get());
   await assertFails(a.collection('portal_cards').get());   // cannot enumerate cards
   await assertFails(a.collection('portal_cards').doc('not-a-hash').get());
-  await assertSucceeds(a.collection('portal_cards').doc(HASH).get());   // capability get by 64-hex id
+  await assertFails(a.collection('portal_cards').doc(HASH).get());   // direct card reads are server-only
   await assertFails(a.collection('portal_cards').doc(HASH).set({ teacherId: 'T1', studentId: 'S1', studentCode: 'STU-S1', studentName: 'x', updatedAt: past() }));
   await assertFails(a.collection('portal_cards').doc(HASH).delete());
 });
@@ -198,11 +198,14 @@ test('PORTAL CARD WRITE ISOLATION', async () => {
   const p = past();
   const card = { teacherId: 'T1', studentId: 'S1', studentCode: 'STU-S1', studentName: 'ط', updatedAt: p };
   await assertSucceeds(as('T1').collection('portal_cards').doc('d'.repeat(64)).set(card));
+  await assertFails(as('T1').collection('portal_cards').doc('d'.repeat(64)).get());
   await assertFails(as('T2').collection('portal_cards').doc('d'.repeat(64)).set({ ...card, teacherId: 'T2' }));   // overwrite someone else's card
   await assertFails(as('T2').collection('portal_cards').doc('d'.repeat(64)).delete());
   await assertFails(as('T2').collection('portal_cards').doc('e'.repeat(64)).set(card));                            // forge card for T1
+  await assertFails(owner().collection('portal_cards').doc('d'.repeat(64)).get()); // even owner clients use server SDK only
   await assertFails(as('STU1').collection('portal_cards').doc('f'.repeat(64)).set(card));
   await assertSucceeds(as('AFULL').collection('portal_cards').doc('9'.repeat(64)).set(card));
+  await assertFails(as('AFULL').collection('portal_cards').doc('9'.repeat(64)).get());
   await assertFails(as('AOFF').collection('portal_cards').doc('8'.repeat(64)).set(card));
 });
 

@@ -104,7 +104,7 @@ const ALLOWED_ADMIN_ORIGINS = [
 ];
 const usageHitsByUid = new Map();
 
-// ---- Online exams (student web portal, no Firebase Auth: STUDENT code + phone, see onlineExam.js) ----
+// ---- Online exams (student web portal: Firebase Auth session `request.auth.uid`, or legacy STUDENT code + phone, see onlineExam.js) ----
 const EXAM = require('./onlineExam');
 const PORTAL_ORIGINS = [
   'https://nexora-edu-app.web.app',
@@ -120,12 +120,16 @@ function examRateLimit(key) {
   if (recent.length >= 60) throw new HttpsError('resource-exhausted', 'محاولات كثيرة، انتظر قليلاً');
   recent.push(now);
   examHits.set(key, recent);
+  // prune stale keys so the in-memory map cannot grow without bound
+  if (examHits.size > 10_000) {
+    for (const [k, ts] of examHits) if (ts.every((t) => now - t >= 60_000)) examHits.delete(k);
+  }
 }
 function examCall(handler) {
   // App Check tokens are attached by the web app; enforcement stays off like the other callables until the
   // reCAPTCHA key is confirmed on the portal domain (set enforceAppCheck: true then).
   return onCall({ region: REGION, timeoutSeconds: 60, cors: PORTAL_ORIGINS, enforceAppCheck: false }, async (request) => {
-    examRateLimit(String(request.data?.code ?? '').toUpperCase().slice(0, 40) || 'anon');
+    examRateLimit(request.auth?.uid || String(request.data?.code ?? '').toUpperCase().slice(0, 40) || 'anon');
     try {
       return await handler(request);
     } catch (e) {
@@ -173,10 +177,10 @@ exports.lookupStudentPortal = onCall(
   }
 );
 
-exports.listStudentExams = examCall((r) => EXAM.listStudentExams(db, r.data));
-exports.startExamAttempt = examCall((r) => EXAM.startExamAttempt(db, r.data));
-exports.logExamViolation = examCall((r) => EXAM.logExamViolation(db, r.data));
-exports.submitExamAttempt = examCall((r) => EXAM.submitExamAttempt(db, r.data));
+exports.listStudentExams = examCall((r) => EXAM.listStudentExams(db, r.data, Date.now(), r.auth?.uid || null));
+exports.startExamAttempt = examCall((r) => EXAM.startExamAttempt(db, r.data, Date.now(), r.auth?.uid || null));
+exports.logExamViolation = examCall((r) => EXAM.logExamViolation(db, r.data, Date.now(), r.auth?.uid || null));
+exports.submitExamAttempt = examCall((r) => EXAM.submitExamAttempt(db, r.data, Date.now(), r.auth?.uid || null));
 exports.approveExamAttempt = onCall({ region: REGION, timeoutSeconds: 60, cors: PORTAL_ORIGINS }, async (request) => {
   if (!request.auth?.uid) throw new HttpsError('unauthenticated', 'sign in required');
   try {
@@ -686,7 +690,7 @@ exports.listStudentLessons = onCall(
     const code = String(request.data?.code || '').trim().toUpperCase();
     examRateLimit(`lessons_list_${code || 'anon'}`);
     try {
-      return await LESSONS.listStudentLessons(db, request.data || {});
+      return await LESSONS.listStudentLessons(db, request.data || {}, Date.now(), request.auth?.uid || null);
     } catch (e) {
       throw mapMktError(e);
     }
@@ -700,7 +704,7 @@ exports.getLessonAccess = onCall(
     const code = String(request.data?.code || '').trim().toUpperCase();
     examRateLimit(`lessons_access_${code || 'anon'}`);
     try {
-      return await LESSONS.getLessonAccess(db, { FieldValue }, request.data || {});
+      return await LESSONS.getLessonAccess(db, { FieldValue }, request.data || {}, Date.now(), request.auth?.uid || null);
     } catch (e) {
       throw mapMktError(e);
     }
@@ -714,7 +718,7 @@ exports.registerStudentPushToken = onCall(
     const code = String(request.data?.code || '').trim().toUpperCase();
     examRateLimit(`lessons_push_${code || 'anon'}`);
     try {
-      return await LESSONS.registerStudentPushToken(db, { FieldValue }, request.data || {});
+      return await LESSONS.registerStudentPushToken(db, { FieldValue }, request.data || {}, request.auth?.uid || null);
     } catch (e) {
       throw mapMktError(e);
     }

@@ -1,7 +1,10 @@
 'use strict';
 /**
- * Online exams for the web student portal (no Firebase Auth: the student proves identity with STUDENT code + phone,
- * exactly like portal_cards). All exam state lives in exam_attempts/{examId}_{studentId}, written ONLY here (Admin SDK).
+ * Online exams for the web student portal.
+ * Primary identity: verified Firebase Auth session (`request.auth.uid`) matched against `students/{id}.studentUid`
+ * (used when the student signs in with Google or Email/Password).
+ * Fallback identity: STUDENT code (`STU-...`) + phone proof (legacy `portal_cards`).
+ * All exam state lives in `exam_attempts/{examId}_{studentId}`, written ONLY here (Admin SDK).
  *
  * Pure helpers are exported for unit tests; the handlers take a Firestore instance and plain data.
  */
@@ -254,10 +257,78 @@ const cairoDateKey = (d = new Date()) => new Intl.DateTimeFormat('en-CA', { time
 
 // ---------- identity ----------
 
-/** STUDENT code + phone → portal card. A guardian code (PAR-) can never start an exam. */
-async function verifyStudent(db, data) {
+function studentToCard(studentId, s) {
+  return {
+    teacherId: s.teacherId,
+    studentId,
+    studentCode: String(s.joinCode || '').toUpperCase(),
+    studentName: s.fullName || '',
+    groupName: s.groupName || '',
+  };
+}
+
+/**
+ * Verifies the student taking/listing an exam:
+ * 1) Verified Firebase Auth session (`callerUid` from `request.auth.uid`) matched to `students.studentUid`
+ *    (when `data.useSession === true` or no phone is sent). No phone number is required.
+ * 2) Legacy STUDENT code (`STU-...`) + phone → portal card. A guardian code (`PAR-`) can never start an exam.
+ */
+async function verifyStudent(db, data, callerUid = null) {
   const code = String(data?.code ?? '').trim().toUpperCase();
   const phone = String(data?.phone ?? '');
+  if (code.startsWith('PAR-')) {
+    throw new ExamError('permission-denied', 'كود الطالب مطلوب (STU-...)، ولا يمكن لولي الأمر بدء الامتحان.');
+  }
+
+  const wantsSession = Boolean(callerUid && (data?.useSession === true || !phone.trim()));
+  if (wantsSession) {
+    let studentId = '';
+    let s = null;
+    const reqStudentId = String(data?.studentId ?? '').trim();
+    const reqTeacherId = String(data?.teacherId ?? '').trim();
+
+    if (reqStudentId && /^[A-Za-z0-9_-]{1,128}$/.test(reqStudentId)) {
+      const stu = await db.collection('students').doc(reqStudentId).get();
+      if (stu.exists) {
+        const candidate = stu.data();
+        if (candidate && candidate.studentUid === callerUid && (!reqTeacherId || candidate.teacherId === reqTeacherId)) {
+          studentId = stu.id;
+          s = candidate;
+        }
+      }
+    } else if (/^STU-[A-Z0-9]{3,20}$/.test(code)) {
+      const codeSnap = await db.collection('student_codes').doc(code).get();
+      const mappedId = codeSnap.exists ? codeSnap.data()?.studentId : null;
+      if (typeof mappedId === 'string' && mappedId) {
+        const stu = await db.collection('students').doc(mappedId).get();
+        if (stu.exists) {
+          const candidate = stu.data();
+          if (candidate && candidate.studentUid === callerUid && String(candidate.joinCode || '').toUpperCase() === code
+              && (!codeSnap.data()?.teacherId || codeSnap.data().teacherId === candidate.teacherId)
+              && (!reqTeacherId || candidate.teacherId === reqTeacherId)) {
+            studentId = stu.id;
+            s = candidate;
+          }
+        }
+      }
+    } else {
+      const q = await db.collection('students').where('studentUid', '==', callerUid).limit(10).get();
+      const active = q.docs
+        .map((d) => ({ id: d.id, data: d.data() }))
+        .filter((x) => x.data && x.data.isDeleted !== true && x.data.status !== 'INACTIVE');
+      const picked = reqTeacherId ? active.find((x) => x.data.teacherId === reqTeacherId) : active[0];
+      if (picked) {
+        studentId = picked.id;
+        s = picked.data;
+      }
+    }
+
+    if (!s || s.isDeleted === true || s.status === 'INACTIVE') {
+      throw new ExamError('permission-denied', 'حسابك غير مرتبط بملف طالب نشط لدى المدرس بعد.');
+    }
+    return { proofId: null, card: studentToCard(studentId, s), student: s };
+  }
+
   if (!/^STU-[A-Z0-9]{3,20}$/.test(code)) throw new ExamError('permission-denied', 'كود الطالب مطلوب (STU-...)، ولا يمكن لولي الأمر بدء الامتحان.');
   const pid = P.proofId(code, phone);
   if (!pid) throw new ExamError('invalid-argument', 'رقم الهاتف غير صحيح');
@@ -327,8 +398,8 @@ function resultView(a, exam, now = Date.now()) {
   return base;
 }
 
-async function listStudentExams(db, data, now = Date.now()) {
-  const { card, student } = await verifyStudent(db, data);
+async function listStudentExams(db, data, now = Date.now(), callerUid = null) {
+  const { card, student } = await verifyStudent(db, data, callerUid);
   if (!(await teacherFeatureOn(db, card.teacherId))) return { serverNow: now, exams: [] };
   // single-field filter only (no composite index); `published` and the group are filtered in memory
   const snap = await db.collection('generated_exams').where('teacherId', '==', card.teacherId).limit(200).get();
@@ -379,8 +450,8 @@ function startPayload(exam, attempt, now) {
   };
 }
 
-async function startExamAttempt(db, data, now = Date.now()) {
-  const { card, student } = await verifyStudent(db, data);
+async function startExamAttempt(db, data, now = Date.now(), callerUid = null) {
+  const { card, student } = await verifyStudent(db, data, callerUid);
   if (!(await teacherFeatureOn(db, card.teacherId))) throw new ExamError('failed-precondition', 'الميزة غير مفعّلة');
   const { exam } = await loadExam(db, data?.examId, card, now);
   const ref = db.collection('exam_attempts').doc(attemptId(exam.id, card.studentId));
@@ -490,8 +561,8 @@ function resultDoc(a) {
   };
 }
 
-async function submitExamAttempt(db, data, now = Date.now()) {
-  const { card } = await verifyStudent(db, data);
+async function submitExamAttempt(db, data, now = Date.now(), callerUid = null) {
+  const { card } = await verifyStudent(db, data, callerUid);
   const { exam } = await loadExam(db, data?.examId, card, now);
   const ref = db.collection('exam_attempts').doc(attemptId(exam.id, card.studentId));
   const snap = await ref.get();
@@ -504,8 +575,8 @@ async function submitExamAttempt(db, data, now = Date.now()) {
   return { serverNow: now, ...resultView(done, exam, now) };
 }
 
-async function logExamViolation(db, data, now = Date.now()) {
-  const { card } = await verifyStudent(db, data);
+async function logExamViolation(db, data, now = Date.now(), callerUid = null) {
+  const { card } = await verifyStudent(db, data, callerUid);
   const { exam } = await loadExam(db, data?.examId, card, now);
   const type = String(data?.type ?? '');
   if (!VIOLATION_TYPES.includes(type)) throw new ExamError('invalid-argument', 'نوع مخالفة غير معروف');
@@ -519,7 +590,9 @@ async function logExamViolation(db, data, now = Date.now()) {
     const counted = COUNTED.includes(type);
     const count = (a.violationsCount || 0) + (counted ? 1 : 0);
     const exceeded = counted && count >= a.maxViolations;
-    const patch = { violationsCount: count, flagged: a.flagged || exceeded, answers: cleanAnswers(a.questions, data?.answers) };
+    const patch = { violationsCount: count, flagged: a.flagged || exceeded };
+    // Never accept client answers once the time window is over (late edits).
+    if (submitTiming(a, now) === 'on_time') patch.answers = cleanAnswers(a.questions, data?.answers);
     // the log is capped; the counter keeps counting
     if ((a.violations || []).length < MAX_VIOLATION_LOG) {
       patch.violations = FieldValue.arrayUnion({ type, at: now, counted });
@@ -530,7 +603,9 @@ async function logExamViolation(db, data, now = Date.now()) {
 
   let finalized = null;
   if (out.exceeded) {
-    finalized = await finalizeAttempt(db, ref, 'auto_violations', data?.answers, now, exam);
+    // Late attempts are closed as a timeout using the stored answers only.
+    const late = submitTiming(out.a, now) === 'late';
+    finalized = await finalizeAttempt(db, ref, late ? 'auto_timeout' : 'auto_violations', late ? out.a.answers || {} : data?.answers, now, exam);
   }
   return {
     serverNow: now,

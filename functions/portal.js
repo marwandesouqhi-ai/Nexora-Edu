@@ -29,6 +29,47 @@ function proofId(code, phone) {
   return nodeCrypto.createHash('sha256').update(`nexora-portal:${String(code).trim().toUpperCase()}:${p}`).digest('hex');
 }
 
+function safeEqual(a, b) {
+  const left = Buffer.from(String(a || '').toUpperCase());
+  const right = Buffer.from(String(b || '').toUpperCase());
+  return left.length === right.length && nodeCrypto.timingSafeEqual(left, right);
+}
+
+/** Verify portal credentials server-side without exposing the Firestore card document path. */
+async function lookupStudentPortal(db, code, phone) {
+  const normalizedCode = typeof code === 'string' ? code.trim().toUpperCase() : '';
+  const normalizedPhone = normalizePhone(phone);
+  if (!/^(STU|PAR)-[A-Z0-9_-]{2,18}$/.test(normalizedCode) || !normalizedPhone) return null;
+
+  const codeCollection = normalizedCode.startsWith('PAR-') ? 'guardian_codes' : 'student_codes';
+  const codeSnap = await db.collection(codeCollection).doc(normalizedCode).get();
+  if (!codeSnap.exists) return null;
+  const codeData = codeSnap.data() || {};
+  if (typeof codeData.studentId !== 'string' || typeof codeData.teacherId !== 'string') return null;
+
+  const studentSnap = await db.collection('students').doc(codeData.studentId).get();
+  if (!studentSnap.exists) return null;
+  const student = studentSnap.data() || {};
+  if (student.isDeleted === true || student.teacherId !== codeData.teacherId) return null;
+  if (normalizedCode.startsWith('STU-') && !safeEqual(student.joinCode, normalizedCode)) return null;
+  if (normalizedCode.startsWith('PAR-') && !safeEqual(student.guardianCode, normalizedCode)) return null;
+
+  const key = student.encrypted || String(student.phone || '').startsWith(ENC_PREFIX) || String(student.guardianPhone || '').startsWith(ENC_PREFIX)
+    ? await workspaceKey(db, student.teacherId)
+    : null;
+  const registeredPhones = [student.phone, student.guardianPhone].map((p) => normalizePhone(decrypt(p, key))).filter(Boolean);
+  if (!registeredPhones.some((p) => safeEqual(p, normalizedPhone))) return null;
+
+  const id = proofId(normalizedCode, normalizedPhone);
+  if (!id) return null;
+  const cardSnap = await db.collection('portal_cards').doc(id).get();
+  if (!cardSnap.exists) return null;
+  const card = cardSnap.data() || {};
+  if (card.studentId !== codeData.studentId || card.teacherId !== codeData.teacherId) return null;
+  const { studentUid: _studentUid, ...studentPortalCard } = card;
+  return studentPortalCard;
+}
+
 function decrypt(value, keyBuf) {
   if (!value || typeof value !== 'string') return null;
   if (!value.startsWith(ENC_PREFIX)) return value;
@@ -155,5 +196,5 @@ async function patchStudentCards(db, studentId, patch) {
 }
 
 module.exports = {
-  normalizePhone, proofId, decrypt, proofIdsFor, buildCard, syncStudent, patchStudentCards, subEntry, attEntry, examEntry, sameStudent,
+  normalizePhone, proofId, safeEqual, lookupStudentPortal, decrypt, proofIdsFor, buildCard, syncStudent, patchStudentCards, subEntry, attEntry, examEntry, sameStudent,
 };
