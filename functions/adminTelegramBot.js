@@ -2,7 +2,7 @@
 
 const { escapeHtml, verifyWebhookSecret, createTelegramApi } = require('./telegramApi');
 
-const ADMIN_PANEL_URL = 'https://nexora-edu-admin.web.app';
+const ADMIN_PANEL_URL = 'https://platform-admin.nexoraedu.app';
 
 const METHOD_AR = {
   INSTAPAY: 'إنستا باي',

@@ -1,6 +1,6 @@
 # NexoraEDU — Google Play Store Listing (copy & paste)
 
-> Privacy Policy URL: **https://nexora-edu-app.web.app/privacy**
+> Privacy Policy URL: **https://nexoraedu.app/privacy**
 > Support email placeholder: `nexoraedu.support@gmail.com` (edit in `web-teacher/src/portal/PrivacyPolicy.tsx` → `SUPPORT_EMAIL`).
 
 > ⚠️ Google Play limits the app title to **30 characters**. The two titles requested in the brief are 32 characters each, so they would be rejected. Use the "Safe" titles below (or the long ones as the *store-page tagline* in the graphic/feature text).
@@ -53,7 +53,7 @@ NexoraEDU (نيكسورا إديو) هو التطبيق المتكامل لإد�
 
 الباقات: Starter تجربة مجانية لمدة 15 يوماً حتى 100 طالب بحدود استخدام يومية، وباقات Pro وPlus وCenter للأعداد الأكبر والمساعدين.
 
-سياسة الخصوصية: https://nexora-edu-app.web.app/privacy
+سياسة الخصوصية: https://nexoraedu.app/privacy
 ```
 
 ---
@@ -104,7 +104,7 @@ NexoraEDU is the all-in-one app for private tutors and educational centers. Save
 
 Plans: a free 15-day Starter trial up to 100 students with daily usage limits, plus Pro, Plus and Center plans for larger classes and more assistants.
 
-Privacy Policy: https://nexora-edu-app.web.app/privacy
+Privacy Policy: https://nexoraedu.app/privacy
 ```
 
 ---
@@ -116,7 +116,7 @@ Privacy Policy: https://nexora-edu-app.web.app/privacy
 |---|---|
 | Does the app collect or share any required user data types? | **Yes** |
 | Is all user data encrypted in transit? | **Yes** (HTTPS/TLS) |
-| Do you provide a way for users to request data deletion? | **Yes** — in-app settings / support email; web URL: `https://nexora-edu-app.web.app/privacy` |
+| Do you provide a way for users to request data deletion? | **Yes** — in-app settings / support email; web URL: `https://nexoraedu.app/privacy` |
 | Is data shared with third parties? | **No** (Google Firebase acts as a service provider/processor — declare as *not shared*) |
 | Data used for advertising / sold? | **No** |
 
@@ -160,7 +160,7 @@ Steps:
 2. Students tab: demo students and groups already exist.
 3. Attendance: tap "Scan QR" (use any student's QR card) or mark attendance manually.
 4. Subscriptions: view paid/overdue students.
-5. Student/parent portal (no login): https://nexora-edu-app.web.app/portal
+5. Student/parent portal (no login): https://nexoraedu.app/portal
    Demo student code: DEMO_STUDENT_CODE   Phone: DEMO_PHONE
 
 No 2-step verification, SMS code or paid step is required for the demo accounts.
@@ -169,6 +169,6 @@ No 2-step verification, SMS code or paid step is required for the demo accounts.
 **Pre-submission checklist**
 - [ ] Demo teacher account exists with ≥5 students, attendance, payments, exams (created from the Super Admin panel).
 - [ ] Demo student portal card works at `/portal`.
-- [ ] Privacy policy URL opens without login: https://nexora-edu-app.web.app/privacy
+- [ ] Privacy policy URL opens without login: https://nexoraedu.app/privacy
 - [ ] Replace `nexoraedu.support@gmail.com` with a real, monitored mailbox.
 - [ ] Declare Play Billing only if you later sell plans inside the app (current plans are paid outside the app via bank transfer — confirm this complies with Play's payments policy for your use case; if the app sells digital subscriptions to consumers, Play Billing may be required).

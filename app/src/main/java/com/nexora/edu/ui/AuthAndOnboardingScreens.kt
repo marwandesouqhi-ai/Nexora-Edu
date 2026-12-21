@@ -287,7 +287,7 @@ fun AuthScreen(
 
             val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
             androidx.compose.material3.TextButton(
-                onClick = { runCatching { uriHandler.openUri("https://nexora-edu-app.web.app/privacy") } },
+                onClick = { runCatching { uriHandler.openUri("https://nexoraedu.app/privacy") } },
                 modifier = Modifier.testTag("privacy_policy_link")
             ) {
                 Text(

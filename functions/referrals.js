@@ -23,7 +23,7 @@ function httpError(code, message) {
 }
 
 /** Ensure caller has a referral summary document & code, returning their stats. */
-async function getOrCreateReferralSummary(db, { Timestamp }, callerUid, origin = 'https://nexora-edu-app.web.app') {
+async function getOrCreateReferralSummary(db, { Timestamp }, callerUid, origin = 'https://teachers.nexoraedu.app') {
   if (!callerUid || typeof callerUid !== 'string') {
     throw httpError('unauthenticated', 'سجّل الدخول أولاً');
   }
@@ -54,7 +54,7 @@ async function getOrCreateReferralSummary(db, { Timestamp }, callerUid, origin =
 
   const latest = (await refDoc.get()).data() || {};
   const finalCode = latest.referralCode || code;
-  const safeOrigin = /^https?:\/\//.test(String(origin)) ? String(origin).replace(/\/+$/, '') : 'https://nexora-edu-app.web.app';
+  const safeOrigin = /^https?:\/\//.test(String(origin)) ? String(origin).replace(/\/+$/, '') : 'https://teachers.nexoraedu.app';
   return {
     referralCode: finalCode,
     shareUrl: `${safeOrigin}/signup?ref=${encodeURIComponent(finalCode)}`,
