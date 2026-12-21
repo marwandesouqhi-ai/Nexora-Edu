@@ -81,8 +81,36 @@ export async function compressImage(
     maxInputBytes = 20 * 1024 * 1024,
   } = opts;
 
-  if (!file.type.startsWith('image/')) throw new Error('الملف المختار ليس صورة.');
+  if (!/^image\/(jpeg|png|webp|gif|heic|heif|bmp|avif)$/.test(file.type)) {
+    throw new Error('الملف المختار ليس صورة مدعومة (JPG أو PNG أو WebP).');
+  }
   if (file.size > maxInputBytes) throw new Error('الصورة كبيرة جداً (أكثر من 20 ميجابايت).');
+
+  if (/\.(svgz?|html?|xhtml|xml|js|mjs|cjs|php|exe|bat|cmd|sh|ps1|vbs|dll|scr)$/i.test(file.name)) {
+    throw new Error('الملف غير آمن أو ليس صورة حقيقية (يُسمح بصور JPG / PNG / WebP فقط).');
+  }
+  const head = new Uint8Array(await file.slice(0, 64).arrayBuffer());
+  const ascii = new TextDecoder('latin1').decode(head).trimStart().toLowerCase();
+  const isJpeg = head.length >= 3 && head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff;
+  const isPng =
+    head.length >= 8 &&
+    head[0] === 0x89 && head[1] === 0x50 && head[2] === 0x4e && head[3] === 0x47 &&
+    head[4] === 0x0d && head[5] === 0x0a && head[6] === 0x1a && head[7] === 0x0a;
+  const isWebp =
+    head.length >= 12 &&
+    head[0] === 0x52 && head[1] === 0x49 && head[2] === 0x46 && head[3] === 0x46 &&
+    head[8] === 0x57 && head[9] === 0x45 && head[10] === 0x42 && head[11] === 0x50;
+  const isGif = head.length >= 4 && head[0] === 0x47 && head[1] === 0x49 && head[2] === 0x46 && head[3] === 0x38;
+  const isBmp = head.length >= 2 && head[0] === 0x42 && head[1] === 0x4d;
+  const isIsoBmff =
+    head.length >= 8 && head[4] === 0x66 && head[5] === 0x74 && head[6] === 0x79 && head[7] === 0x70;
+  if (
+    ascii.startsWith('<svg') || ascii.startsWith('<?xml') || ascii.startsWith('<!doc') ||
+    ascii.startsWith('<html') || ascii.startsWith('<script') || ascii.startsWith('<?php') ||
+    (!isJpeg && !isPng && !isWebp && !isGif && !isBmp && !isIsoBmff)
+  ) {
+    throw new Error('الملف غير آمن أو ليس صورة حقيقية (يُسمح بصور JPG / PNG / WebP فقط).');
+  }
 
   let bitmap: ImageBitmap;
   try {

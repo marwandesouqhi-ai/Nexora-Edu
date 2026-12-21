@@ -50,18 +50,28 @@ service firebase.storage {
       allow create, update: if request.auth != null && request.auth.uid == userId && isCompressedImage();
     }
 
+    function isSafePdf(maxBytes) {
+      return request.resource != null &&
+             request.resource.size > 0 &&
+             request.resource.size <= maxBytes &&
+             request.resource.contentType == 'application/pdf' &&
+             request.resource.name.matches('(?i).*\\.pdf$');
+    }
+
     // Exam question images & compressed study attachments: strictly owner teacher or admin only
     match /materials/{teacherId}/{fileName} {
       allow read: if request.auth != null && (request.auth.uid == teacherId || isAdmin() || isExamAssistantOf(teacherId));
       allow delete: if request.auth != null && (request.auth.uid == teacherId || isAdmin());
-      allow create, update: if request.auth != null && (request.auth.uid == teacherId || isExamAssistantOf(teacherId)) && isCompressedImage();
+      allow create, update: if request.auth != null && (request.auth.uid == teacherId || isExamAssistantOf(teacherId)) && (isCompressedImage() || isSafePdf(10 * 1024 * 1024));
     }
 
     function isExamSheetFile() {
-      return request.resource != null &&
-             request.resource.size > 0 &&
-             ((request.resource.contentType == 'application/pdf' && request.resource.size <= 15 * 1024 * 1024) ||
-              (request.resource.contentType.matches('image/(webp|jpeg|png)') && request.resource.size <= 2 * 1024 * 1024));
+      return isSafePdf(15 * 1024 * 1024) ||
+             (request.resource != null &&
+              request.resource.size > 0 &&
+              request.resource.size <= 2 * 1024 * 1024 &&
+              request.resource.contentType.matches('image/(webp|jpeg|png)') &&
+              hasImageExtension());
     }
 
     // Online exam sheets (PDF / page images): owner teacher or admin only. Students have no Firebase Auth:

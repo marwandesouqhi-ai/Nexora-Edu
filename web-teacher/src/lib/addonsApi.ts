@@ -16,6 +16,7 @@ import {
 } from 'firebase/firestore';
 import { deleteObject, getDownloadURL, ref as storageRef, uploadBytes } from 'firebase/storage';
 import { db, storage } from './firebase';
+import { sanitizeFileName, validateSafePdf } from './fileSecurity';
 import type { ExamAttempt, GeneratedExam, QuestionItem, SheetFile, SheetItem, ShowResultsMode } from '../types/models';
 
 /** Firestore + rules for the custom add-ons (daily digest, question bank). Loaded lazily by their views only. */
@@ -110,17 +111,27 @@ export async function uploadQuestionImage(teacherId: string, blob: Blob): Promis
   const ext = blob.type === 'image/webp' ? 'webp' : blob.type === 'image/png' ? 'png' : 'jpg';
   const path = `materials/${teacherId}/q_${Date.now()}_${rand6()}.${ext}`;
   const r = storageRef(storage, path);
-  await uploadBytes(r, blob, { contentType: blob.type });
+  await uploadBytes(r, blob, {
+    contentType: blob.type,
+    contentDisposition: `inline; filename="q.${ext}"`,
+  });
   return { url: await getDownloadURL(r), path };
 }
 
 /** Exam sheet page (PDF <= 15 MB or compressed image <= 2 MB) under /exam_files/{teacherId}/{examId}. */
 export async function uploadExamSheetFile(teacherId: string, examId: string, blob: Blob, name: string, index: number): Promise<SheetFile> {
+  if (blob.type === 'application/pdf') {
+    await validateSafePdf(blob, 15 * 1024 * 1024, name);
+  }
   const ext = blob.type === 'application/pdf' ? 'pdf' : blob.type === 'image/webp' ? 'webp' : blob.type === 'image/png' ? 'png' : 'jpg';
   const path = `exam_files/${teacherId}/${examId}/p${String(index + 1).padStart(2, '0')}_${rand6()}.${ext}`;
+  const safeBase = sanitizeFileName((name || 'sheet').replace(/\.[^.]+$/, ''), 64);
   const r = storageRef(storage, path);
-  await uploadBytes(r, blob, { contentType: blob.type });
-  return { url: await getDownloadURL(r), path, name: name.slice(0, 120), mime: blob.type };
+  await uploadBytes(r, blob, {
+    contentType: blob.type,
+    contentDisposition: `inline; filename="${safeBase}.${ext}"`,
+  });
+  return { url: await getDownloadURL(r), path, name: sanitizeFileName(name || `sheet.${ext}`, 120), mime: blob.type };
 }
 
 export async function fetchGeneratedExams(teacherId: string): Promise<GeneratedExam[]> {

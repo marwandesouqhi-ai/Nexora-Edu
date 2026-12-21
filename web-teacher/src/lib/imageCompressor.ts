@@ -5,7 +5,9 @@
  * - Converts automatically to WebP (with JPEG fallback) at balanced quality so output stays under ~150 KB.
  */
 
-export type ImagePresetName = 'receipt' | 'examQuestion' | 'adBanner' | 'avatar' | 'logo';
+import { validateImageMagicBytes } from './fileSecurity';
+
+export type ImagePresetName = 'receipt' | 'examQuestion' | 'adBanner' | 'avatar' | 'logo' | 'studyMaterial';
 
 export interface CompressOptions {
   /** Hard ceiling for the resulting data-URL length. */
@@ -26,6 +28,7 @@ export const IMAGE_PRESETS: Record<ImagePresetName, Required<Omit<CompressOption
   adBanner: { maxSide: 1280, maxChars: 200_000, maxBytes: 150 * 1024, qualities: [0.80, 0.70, 0.58] },
   avatar: { maxSide: 400, maxChars: 110_000, maxBytes: 80 * 1024, qualities: [0.78, 0.66, 0.54] },
   logo: { maxSide: 400, maxChars: 110_000, maxBytes: 80 * 1024, qualities: [0.80, 0.68, 0.56] },
+  studyMaterial: { maxSide: 1600, maxChars: 420_000, maxBytes: 300 * 1024, qualities: [0.80, 0.70, 0.58] },
 };
 
 export interface CompressResult {
@@ -85,6 +88,7 @@ export async function compressImage(
     throw new Error('الملف المختار ليس صورة مدعومة (JPG أو PNG أو WebP).');
   }
   if (file.size > maxInputBytes) throw new Error('الصورة كبيرة جداً (أكثر من 20 ميجابايت).');
+  await validateImageMagicBytes(file, file.name);
 
   let bitmap: ImageBitmap;
   try {

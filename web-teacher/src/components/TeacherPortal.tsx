@@ -3850,7 +3850,7 @@ function AcademicsSection({
       let url = matUrl.trim() || null;
       if (matFile) {
         url = await uploadStudyMaterialFile(teacherId, matFile);
-      } else if (url && !/^https?:\/\/.+/.test(url)) {
+      } else if (url && !/^https:\/\/.+/.test(url)) {
         setMatError('الرابط يجب أن يبدأ بـ https://');
         setMatBusy(false);
         return;
@@ -4220,7 +4220,7 @@ function AcademicsSection({
               className="w-full px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--bg-base)] outline-none focus:border-[var(--accent-border)]"
             />
             <label className="block space-y-1">
-              <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">أو ارفع ملف PDF / صورة (حتى 10 ميجابايت)</span>
+              <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">أو ارفع ملف PDF أو صورة (يتم ضغط الصور وفحص الملفات تلقائياً)</span>
               <input
                 type="file"
                 accept=".pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/png,image/jpeg,image/webp"

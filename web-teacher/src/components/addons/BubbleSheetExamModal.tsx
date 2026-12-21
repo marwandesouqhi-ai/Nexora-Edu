@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, FileText, ImagePlus, Trash2 } from 'lucide-react';
 import type { SheetFile, SheetItem } from '../../types/models';
 import { newExamId, removeStorageFile, saveGeneratedExam, uploadExamSheetFile } from '../../lib/addonsApi';
 import { compressImage } from '../../lib/imageCompressor';
+import { validateSafePdf } from '../../lib/fileSecurity';
 import { userMessage } from '../../lib/userMessage';
 import { AddonModal, addonGhostBtn, addonInput, addonPrimaryBtn } from './AddonModal';
 
@@ -95,12 +96,16 @@ export function BubbleSheetExamModal({
       return cur.filter((_, k) => k !== i);
     });
 
-  const pickPdf = (f: File | undefined) => {
+  const pickPdf = async (f: File | undefined) => {
     if (!f) return;
-    if (f.type !== 'application/pdf') return setErr('اختر ملف PDF');
-    if (f.size > MAX_PDF) return setErr('ملف PDF أكبر من 15 ميجابايت');
-    setErr(null);
-    setPdf(f);
+    try {
+      await validateSafePdf(f, MAX_PDF, f.name);
+      setErr(null);
+      setPdf(f);
+    } catch (e) {
+      setPdf(null);
+      setErr(userMessage(e, 'ملف PDF غير صالح أو غير آمن.'));
+    }
   };
 
   const hasFiles = source === 'pdf' ? pdf !== null : pages.length > 0;
@@ -259,7 +264,7 @@ export function BubbleSheetExamModal({
               <label className={`${addonGhostBtn} inline-flex`}>
                 <FileText className="w-4 h-4" />
                 <span>{pdf ? pdf.name : 'اختيار ملف PDF (حتى 15 ميجابايت)'}</span>
-                <input type="file" accept="application/pdf" className="sr-only" onChange={(e) => pickPdf(e.target.files?.[0])} />
+                <input type="file" accept="application/pdf" className="sr-only" onChange={(e) => { void pickPdf(e.target.files?.[0]); e.target.value = ''; }} />
               </label>
               <p className="text-[11px] text-amber-700 dark:text-amber-400 font-bold">
                 تنبيه: بعض متصفحات الموبايل (iPhone / Android) تعرض الصفحة الأولى فقط من الـ PDF داخل الامتحان. إن كان طلابك على الموبايل فالأفضل رفع صور الصفحات.

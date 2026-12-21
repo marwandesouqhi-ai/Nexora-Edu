@@ -36,6 +36,8 @@ import {
 } from 'firebase/firestore';
 import { auth, db, storage, firebaseConfig, FIRESTORE_DATABASE_ID, attachAppCheck } from './firebase';
 import { getDownloadURL, ref as storageRef, uploadBytes } from 'firebase/storage';
+import { compressImage } from './imageCompressor';
+import { sanitizeFileName, validateSafePdf } from './fileSecurity';
 import { addDailyUsage } from './dailyLimits';
 import { sendAssistantInviteEmail, sendPlanUpgradedEmail } from '../services/emailService';
 import { logFirestoreFailure, withAudit } from './securityLog';
@@ -1455,18 +1457,35 @@ export async function fetchStudyMaterials(teacherId: string): Promise<StudyMater
 }
 
 export async function uploadStudyMaterialFile(teacherId: string, file: File): Promise<string> {
-  if (file.size > 10 * 1024 * 1024) {
-    throw new Error('حجم الملف يجب ألا يتجاوز 10 ميجابايت.');
+  const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
+  const isImage = /^image\/(jpeg|png|webp|gif|heic|heif|bmp|avif)$/.test(file.type);
+
+  if (isPdf) {
+    await validateSafePdf(file, 10 * 1024 * 1024, file.name);
+    const base = sanitizeFileName(file.name.replace(/\.pdf$/i, ''), 72);
+    const safeName = `${base}.pdf`;
+    const fileRef = storageRef(storage, `materials/${teacherId}/${Date.now()}_${safeName}`);
+    await uploadBytes(fileRef, file, {
+      contentType: 'application/pdf',
+      contentDisposition: `inline; filename="${safeName}"`,
+    });
+    return getDownloadURL(fileRef);
   }
-  const okExt = /\.(pdf|png|jpe?g|webp)$/i.test(file.name);
-  const okMime = /^(application\/pdf|image\/(png|jpeg|webp))$/.test(file.type);
-  if (!okExt || !okMime) {
-    throw new Error('يُسمح فقط بملفات PDF أو صور (PNG / JPG / WEBP).');
+
+  if (isImage) {
+    const compressed = await compressImage(file, 'studyMaterial');
+    const ext = compressed.mime === 'image/webp' ? 'webp' : 'jpg';
+    const base = sanitizeFileName(file.name.replace(/\.[^.]+$/, ''), 72);
+    const safeName = `${base}.${ext}`;
+    const fileRef = storageRef(storage, `materials/${teacherId}/${Date.now()}_${safeName}`);
+    await uploadBytes(fileRef, compressed.blob, {
+      contentType: compressed.mime,
+      contentDisposition: `inline; filename="${safeName}"`,
+    });
+    return getDownloadURL(fileRef);
   }
-  const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80);
-  const fileRef = storageRef(storage, `materials/${teacherId}/${Date.now()}_${safeName}`);
-  await uploadBytes(fileRef, file, { contentType: file.type });
-  return getDownloadURL(fileRef);
+
+  throw new Error('يُسمح فقط بملفات PDF الآمنة أو صور (PNG / JPG / WEBP).');
 }
 
 export async function createStudyMaterial(params: {
@@ -1483,7 +1502,7 @@ export async function createStudyMaterial(params: {
   const ref = doc(collection(db, 'study_materials'));
   const uids = Array.from(new Set(params.recipientUids.filter((u) => typeof u === 'string' && u.length > 0))).slice(0, 500);
   const rawUrl = params.resourceUrl?.trim() || '';
-  const validUrl = rawUrl && /^https?:\/\/.+/.test(rawUrl) ? rawUrl.slice(0, 600) : null;
+  const validUrl = rawUrl && /^https:\/\/.+/.test(rawUrl) ? rawUrl.slice(0, 600) : null;
   await setDoc(ref, {
     teacherId: params.teacherId,
     teacherName: params.teacherName.trim().slice(0, 80) || 'المدرس',

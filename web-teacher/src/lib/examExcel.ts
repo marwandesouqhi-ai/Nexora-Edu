@@ -1,4 +1,5 @@
 import type { QuestionType } from '../types/models';
+import { inspectZip } from './studentImport';
 
 /**
  * Excel (.xlsx) template + importer for the question bank. exceljs is loaded on demand (it is large), CSV is never read or written.
@@ -160,13 +161,27 @@ export class ExamExcelError extends Error {}
 
 type CellVal = unknown;
 
+function stripUnsafeChars(s: string): string {
+  return s
+    .replace(/[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, ' ')
+    .trim();
+}
+
 function cellText(v: CellVal): string {
   if (v == null) return '';
-  if (typeof v === 'string') return v.trim();
+  if (typeof v === 'string') return stripUnsafeChars(v);
   if (typeof v === 'number' || typeof v === 'boolean') return String(v);
   if (v instanceof Date) return v.toISOString();
-  const o = v as { richText?: { text: string }[]; text?: unknown; result?: unknown; hyperlink?: string };
-  if (Array.isArray(o.richText)) return o.richText.map((t) => t.text).join('').trim();
+  const o = v as {
+    richText?: { text: string }[];
+    text?: unknown;
+    result?: unknown;
+    formula?: unknown;
+    sharedFormula?: unknown;
+    hyperlink?: unknown;
+  };
+  if ('formula' in o || 'sharedFormula' in o || 'hyperlink' in o) return '';
+  if (Array.isArray(o.richText)) return stripUnsafeChars(o.richText.map((t) => t.text).join(''));
   if (o.result != null) return cellText(o.result);
   if (o.text != null) return cellText(o.text);
   return '';
@@ -180,10 +195,17 @@ export async function parseExamExcel(file: File): Promise<ParsedExamFile> {
   if (!/\.xlsx$/i.test(file.name)) throw new ExamExcelError('اختر ملف Excel بصيغة .xlsx (لا يُقبل CSV أو صيغ أخرى).');
   if (file.size > MAX_IMPORT_BYTES) throw new ExamExcelError('الملف كبير جداً (الحد الأقصى 5 ميجابايت).');
 
+  const buf = await file.arrayBuffer();
+  try {
+    inspectZip(buf);
+  } catch (e) {
+    throw new ExamExcelError(e instanceof Error ? e.message : 'الملف غير سليم أو غير آمن.');
+  }
+
   const ExcelJS = (await import('exceljs')).default;
   const wb = new ExcelJS.Workbook();
   try {
-    await wb.xlsx.load(await file.arrayBuffer());
+    await wb.xlsx.load(buf);
   } catch {
     throw new ExamExcelError('تعذر قراءة الملف. تأكد أنه ملف .xlsx سليم، أو نزّل القالب وأعد المحاولة.');
   }
