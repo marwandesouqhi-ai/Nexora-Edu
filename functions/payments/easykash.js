@@ -263,7 +263,7 @@ async function createEasyKashPayment(
   const maskedPhone = maskEgyptianPhone(phoneForMask);
   const encryptedPhone = encryptAES256GCM(studentPhone, encryptionKey);
   const encryptedWalletPhone = paymentMethod === 'wallet' ? encryptAES256GCM(walletPhone, encryptionKey) : null;
-  const redirectBackUrl = `https://nexora-edu-app.web.app/payment-status?ref=${encodeURIComponent(paymentId)}`;
+  const redirectBackUrl = `https://nexoraedu.app/payment-status?ref=${encodeURIComponent(paymentId)}`;
 
   // Persist pending payment BEFORE calling external gateway
   await db.collection('payments').doc(paymentId).set({

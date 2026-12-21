@@ -97,6 +97,7 @@ exports.portalOnExamWritten = onDocumentWritten(opts('exam_results/{id}'), async
 });
 
 const ALLOWED_ADMIN_ORIGINS = [
+  'https://platform-admin.nexoraedu.app',
   'https://nexora-edu-admin.web.app',
   'https://nexora-edu-admin.firebaseapp.com',
   'http://localhost:5174',
@@ -107,6 +108,8 @@ const usageHitsByUid = new Map();
 // ---- Online exams (student web portal: Firebase Auth session `request.auth.uid`, or legacy STUDENT code + phone, see onlineExam.js) ----
 const EXAM = require('./onlineExam');
 const PORTAL_ORIGINS = [
+  'https://nexoraedu.app',
+  'https://www.nexoraedu.app',
   'https://nexora-edu-app.web.app',
   'https://nexora-edu-app.firebaseapp.com',
   'http://localhost:5173',
@@ -1123,7 +1126,7 @@ exports.getMyReferralSummary = onCall(
   { region: REGION, timeoutSeconds: 30, cors: PORTAL_ORIGINS },
   async (request) => {
     try {
-      const origin = request.rawRequest?.headers?.origin || 'https://nexora-edu-app.web.app';
+      const origin = request.rawRequest?.headers?.origin || 'https://nexoraedu.app';
       return await REFERRALS.getOrCreateReferralSummary(db, { Timestamp }, request.auth?.uid, origin);
     } catch (e) {
       throw mapMktError(e);
