@@ -55,6 +55,121 @@ interface TutorialVideo {
 }
 const DEFAULT_TUTORIAL_VIDEOS: TutorialVideo[] = [];
 
+const FEATURE_GROUPS: { title: string; blurb: string; items: string[] }[] = [
+  {
+    title: 'الطلاب والمجموعات',
+    blurb: 'ابدأ منظّم من أول يوم',
+    items: [
+      'إضافة الطلاب يدوياً أو استيراد قائمة كاملة من ملف',
+      'مجموعات بمواعيد وأسعار مستقلة لكل مجموعة',
+      'ملف كامل لكل طالب: بياناته وحضوره ودرجاته ومدفوعاته في شاشة واحدة',
+      'كارت طالب جاهز للطباعة والمشاركة',
+      'رابط دعوة لمرة واحدة ينضم به الطالب بنفسه',
+    ],
+  },
+  {
+    title: 'الحضور والغياب',
+    blurb: 'تسجيل في ثانية بدل الورقة',
+    items: [
+      'مسح كارت QR موحّد بالكاميرا لتسجيل الحضور فوراً',
+      'كشف حضور سريع للمجموعة كلها بضغطة',
+      'كارت واحد للطالب عند كل مدرسيه، وكل مدرس يرى بياناته فقط',
+      'رابط متابعة لولي الأمر بدون تسجيل دخول',
+    ],
+  },
+  {
+    title: 'الاشتراكات والتحصيل',
+    blurb: 'اعرف مين دفع ومين متأخر',
+    items: [
+      'متابعة اشتراك كل طالب وحالة الدفع',
+      'تسجيل التحصيل يدوياً مع نسبة التحصيل لكل مجموعة',
+      'دفع إلكتروني للطلاب عبر بوابة دفع آمنة مع إيصالات محفوظة',
+      'سجل مدفوعات كامل يظهر للطالب أيضاً',
+    ],
+  },
+  {
+    title: 'الحصص الأونلاين',
+    blurb: 'لايف ومسجّلة بحماية',
+    items: [
+      'حصص مباشرة داخل المنصة أو عبر يوتيوب',
+      'علامة مائية باسم وكود الطالب على المحتوى',
+      'تسجيل حضور تلقائي للطلاب المنضمين',
+      'المحتوى يظهر للمشتركين فقط',
+    ],
+  },
+  {
+    title: 'الامتحانات وبنك الأسئلة',
+    blurb: 'من الاختبار للنتيجة',
+    items: [
+      'بنك أسئلة تبني منه الامتحانات بسرعة',
+      'امتحانات أونلاين بتصحيح تلقائي',
+      'تصحيح جماعي ورصد الدرجات',
+      'جدول للامتحانات والمواعيد',
+      'إرسال النتائج لولي الأمر',
+    ],
+  },
+  {
+    title: 'الماليات والأرباح',
+    blurb: 'صورة واضحة لفلوسك',
+    items: [
+      'تسجيل المصروفات وحساب صافي الربح',
+      'تقارير مالية ورسوم بيانية',
+      'محفظة بإجمالي المبيعات وعمولة المنصة والرصيد القابل للسحب',
+      'طلب سحب وتسويات شفافة لأرباح الدليل',
+    ],
+  },
+  {
+    title: 'التواصل مع الطلاب وأولياء الأمور',
+    blurb: 'الكل على نفس الصفحة',
+    items: [
+      'رسائل جماعية لمجموعة كاملة',
+      'إشعارات داخل المنصة وعلى الموبايل',
+      'تقرير جاهز لولي الأمر على واتساب',
+      'مركز دعم فني للمدرس',
+    ],
+  },
+  {
+    title: 'الفريق والمساعدين',
+    blurb: 'وزّع الشغل بأمان',
+    items: [
+      'أضف مساعدين بحسابات منفصلة',
+      'تحكم دقيق في صلاحيات كل مساعد',
+      'حجب المصروفات والأرباح عن المساعدين',
+    ],
+  },
+  {
+    title: 'صفحتك العامة ودليل المدرسين',
+    blurb: 'طلاب جدد يوصلولك',
+    items: [
+      'صفحة عامة باسمك وصورتك ومجموعاتك',
+      'ظهور في دليل المدرسين مع ميزة «الأقرب ليا»',
+      'تقديم الطلاب على مجموعاتك أونلاين',
+      'تقييمات موثّقة من الطلاب المشتركين فقط',
+      'دعوة زميل واكسبوا الاتنين',
+    ],
+  },
+  {
+    title: 'بوابة الطالب',
+    blurb: 'تجربة كاملة للطالب',
+    items: [
+      'دخول الطالب ومتابعة اشتراكاته',
+      'حضور الحصص والامتحانات من نفس البوابة',
+      'سجل المدفوعات والإيصالات',
+      'تثبيت التطبيق على الموبايل بدون متجر',
+    ],
+  },
+  {
+    title: 'الأمان والخصوصية',
+    blurb: 'بياناتك ملكك',
+    items: [
+      'مساحة عمل معزولة لكل مدرس',
+      'تشفير الهواتف والملاحظات',
+      'مراجعة الحساب قبل الظهور للطلاب',
+      'مظهر فاتح وداكن وتجربة تعمل على أي جهاز',
+    ],
+  },
+];
+
 const FAQS = [
   {
     q: 'هل التسجيل وتجربة المنصة مجاني للمدرسين؟',
@@ -116,6 +231,7 @@ export function ForTeachersPage() {
 
           <nav className="hidden md:flex items-center gap-5 me-6 text-xs font-bold text-slate-600 dark:text-slate-300">
             <a href="#features" className="hover:text-[#1D4ED8] transition">المميزات</a>
+            <a href="#all-features" className="hover:text-[#1D4ED8] transition">كل الخدمات</a>
             <a href="#compare" className="hover:text-[#1D4ED8] transition">قبل وبعد</a>
             <a href="#guide" className="hover:text-[#1D4ED8] transition">دليل البث السريع</a>
             <a href="#faq" className="hover:text-[#1D4ED8] transition">أسئلة شائعة</a>
@@ -129,6 +245,13 @@ export function ForTeachersPage() {
           >
             <GraduationCap className="w-4 h-4 text-[#1D4ED8]" />
             <span>دليل المدرسين</span>
+          </a>
+
+          <a
+            href="/?login=1"
+            className="inline-flex items-center rounded-xl border border-slate-200 dark:border-[#1F2937] px-3 py-2 text-xs font-bold hover:border-[#1D4ED8] transition"
+          >
+            دخول
           </a>
 
           <a
@@ -179,7 +302,7 @@ export function ForTeachersPage() {
                 <ArrowLeft className="w-4 h-4" />
               </a>
               <a
-                href="/"
+                href="/?login=1"
                 className="inline-flex items-center gap-2 rounded-2xl border border-slate-300 dark:border-[#1F2937] bg-white dark:bg-[#111827] px-6 py-3.5 text-sm font-bold hover:border-[#1D4ED8] transition"
               >
                 <span>عندي حساب بالفعل</span>
@@ -335,6 +458,39 @@ export function ForTeachersPage() {
                 <h3 className="font-black text-sm text-slate-900 dark:text-white">{title}</h3>
                 <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">{desc}</p>
               </div>
+            ))}
+          </div>
+        </section>
+
+        {/* Every service, grouped */}
+        <section id="all-features" className="space-y-6">
+          <div className="text-center max-w-2xl mx-auto space-y-2">
+            <h2 className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white">
+              كل الخدمات اللي هتلاقيها في NexoraEDU
+            </h2>
+            <p className="text-sm text-slate-500 dark:text-slate-400">
+              من أول إضافة الطالب لحد تسوية أرباحك — كل خطوة ليها أداة جاهزة
+            </p>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {FEATURE_GROUPS.map((g) => (
+              <article
+                key={g.title}
+                className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-5 space-y-3"
+              >
+                <div>
+                  <h3 className="font-black text-base text-slate-900 dark:text-white">{g.title}</h3>
+                  <p className="text-[11px] font-bold text-[#1D4ED8] dark:text-[#60A5FA]">{g.blurb}</p>
+                </div>
+                <ul className="space-y-1.5">
+                  {g.items.map((it) => (
+                    <li key={it} className="flex items-start gap-2 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                      <CheckCircle2 className="w-3.5 h-3.5 mt-0.5 text-emerald-500 shrink-0" />
+                      <span>{it}</span>
+                    </li>
+                  ))}
+                </ul>
+              </article>
             ))}
           </div>
         </section>

@@ -136,6 +136,20 @@ function SessionLoadingScreen() {
   return <AppShellSkeleton label="جارٍ تحميل حسابك..." />;
 }
 
+const RETURNING_KEY = 'nexora_returning_teacher';
+
+/** True only for the bare root link, for visitors who never signed in on this device and did not ask for login. */
+function showLandingFirst(): boolean {
+  if (window.location.pathname.replace(/\/+$/, '') !== '') return false;
+  const params = new URLSearchParams(window.location.search);
+  if (params.has('login')) return false;
+  try {
+    return localStorage.getItem(RETURNING_KEY) !== '1';
+  } catch {
+    return true;
+  }
+}
+
 function PortalRoot() {
   const {
     initializing,
@@ -152,11 +166,28 @@ function PortalRoot() {
 
   const [isDark, toggleDark, themeMode, setThemeMode] = useDarkMode();
 
+  useEffect(() => {
+    if (!user) return;
+    try {
+      localStorage.setItem(RETURNING_KEY, '1');
+    } catch {
+      // ignore storage restrictions
+    }
+  }, [user]);
+
   if (initializing) {
     return <SessionLoadingScreen />;
   }
 
   if (loading || !user || !profile) {
+    // First-time visitors opening the root link see the services page; returning teachers go straight to login.
+    if (showLandingFirst()) {
+      return (
+        <Suspense fallback={<RouteFallback />}>
+          <ForTeachersPage />
+        </Suspense>
+      );
+    }
     return (
       <AuthGateScreen
         loading={loading}
