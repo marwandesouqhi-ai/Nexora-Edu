@@ -5,21 +5,17 @@ import { AdminNotificationsBell } from './AdminNotificationsBell';
 import { AmbientBg, ThemeSwitch } from '../components/ThemeSwitch';
 import {
   Activity,
-  BarChart3,
-  CreditCard,
   GraduationCap,
   Home,
   Inbox,
   LifeBuoy,
   LogOut,
-  Mail,
   Megaphone,
   Menu,
   Package,
   Pin,
   PinOff,
   Receipt,
-  Wallet,
   RefreshCw,
   Search,
   Send,
@@ -68,10 +64,7 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
     items: [
       { id: 'overview', label: 'لوحة التحكم الرئيسية', icon: Home },
       { id: 'marketplace', label: 'دليل المدرسين والعمولات', icon: GraduationCap },
-      { id: 'transactions', label: 'سجل المعاملات والاشتراكات', icon: Receipt },
-      { id: 'payouts', label: 'تسويات المدرسين', icon: Wallet },
-      { id: 'payments', label: 'المدفوعات والفواتير', icon: CreditCard },
-      { id: 'reports', label: 'التقارير المالية والأرباح', icon: BarChart3 },
+      { id: 'transactions', label: 'الماليات', icon: Receipt },
     ],
   },
   {
@@ -84,8 +77,7 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
   {
     title: 'التواصل والدعم',
     items: [
-      { id: 'support', label: 'الدعم الفني', icon: LifeBuoy },
-      { id: 'inbox', label: 'بريد الدعم', icon: Mail },
+      { id: 'support', label: 'الدعم والبريد', icon: LifeBuoy },
       { id: 'ads', label: 'إدارة الإعلانات', icon: Megaphone },
       { id: 'landing', label: 'محتوى صفحة الشرح والفيديوهات', icon: Video },
       { id: 'broadcasts', label: 'إرسال الإشعارات', icon: Send },
@@ -101,6 +93,20 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
     ],
   },
 ];
+
+/** The finance hub: one sidebar entry, four tabs. Order = default landing order. */
+const MONEY_TABS: { id: AdminPage; label: string }[] = [
+  { id: 'transactions', label: 'المعاملات' },
+  { id: 'payouts', label: 'التسويات' },
+  { id: 'payments', label: 'الفواتير' },
+  { id: 'reports', label: 'التقارير' },
+];
+const SUPPORT_TABS: { id: AdminPage; label: string }[] = [
+  { id: 'support', label: 'تذاكر الدعم' },
+  { id: 'inbox', label: 'البريد' },
+];
+const isSupportPage = (p: AdminPage) => SUPPORT_TABS.some((t) => t.id === p);
+const isMoneyPage = (p: AdminPage) => MONEY_TABS.some((t) => t.id === p);
 
 function canAccessPage(
   page: AdminPage,
@@ -179,7 +185,19 @@ export function AdminShell({
     () =>
       NAV_GROUPS.map((g) => ({
         title: g.title,
-        items: g.items.filter((item) => canAccessPage(item.id, isSuperAdmin, perms)),
+        items: g.items
+          .map((item) => {
+            if (item.id !== 'transactions') return item;
+            // The finance entry lands on the first tab this admin may open.
+            const first = MONEY_TABS.find((t) => canAccessPage(t.id, isSuperAdmin, perms));
+            return first ? { ...item, id: first.id } : item;
+          })
+          .map((item) => {
+            if (item.id !== 'support' && item.id !== 'inbox') return item;
+            const first = SUPPORT_TABS.find((t) => canAccessPage(t.id, isSuperAdmin, perms));
+            return first ? { ...item, id: first.id } : item;
+          })
+          .filter((item) => canAccessPage(item.id, isSuperAdmin, perms)),
       })).filter((g) => g.items.length > 0),
     [isSuperAdmin, perms]
   );
@@ -188,7 +206,7 @@ export function AdminShell({
   const [page, setPage] = useState<AdminPage>(() => {
     try {
       const saved = sessionStorage.getItem('nexora_admin_active_page') as AdminPage | null;
-      if (saved && visibleNav.some((item) => item.id === saved)) return saved;
+      if (saved && (visibleNav.some((item) => item.id === saved) || ((isMoneyPage(saved) || isSupportPage(saved)) && canAccessPage(saved, isSuperAdmin, perms)))) return saved;
     } catch {
       // ignore storage errors
     }
@@ -325,7 +343,7 @@ export function AdminShell({
             )}
             {group.items.map(({ id, label, icon: Icon }) => {
               const showBadge = id === 'security' && unresolvedCritical > 0;
-              const active = page === id;
+              const active = page === id || (isMoneyPage(id) && isMoneyPage(page)) || (isSupportPage(id) && isSupportPage(page));
               return (
                 <button
                   key={id}
@@ -489,27 +507,49 @@ export function AdminShell({
             </div>
           ) : data.loading ? (
             <AdminSkeleton />
+          ) : isMoneyPage(page) ? (
+            <div className="space-y-5">
+              <div className="flex flex-wrap gap-2" role="tablist" aria-label="أقسام الماليات">
+                {MONEY_TABS.filter((t) => canAccessPage(t.id, isSuperAdmin, perms)).map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={page === t.id}
+                    onClick={() => go(t.id, '')}
+                    className={`px-4 py-2 rounded-xl text-xs font-bold cursor-pointer transition ${
+                      page === t.id ? 'accent-btn' : 'glass-card text-[var(--text-muted)] hover:text-[var(--text-main)]'
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+              {page === 'transactions' ? (
+                <Suspense fallback={<AdminSkeleton />}>
+                  <TransactionsLedgerPage {...props} />
+                </Suspense>
+              ) : page === 'payouts' ? (
+                <Suspense fallback={<AdminSkeleton />}>
+                  <AdminPayoutsPage {...props} />
+                </Suspense>
+              ) : page === 'payments' ? (
+                <PaymentsPage {...props} />
+              ) : (
+                <ReportsPage {...props} />
+              )}
+            </div>
           ) : page === 'overview' ? (
             <OverviewPage {...props} />
           ) : page === 'teachers' ? (
             <TeachersPage {...props} />
           ) : page === 'plans' ? (
             <PlansPage {...props} />
-          ) : page === 'payments' ? (
-            <PaymentsPage {...props} />
           ) : page === 'requests' ? (
             <RequestsPage {...props} />
           ) : page === 'marketplace' ? (
             <Suspense fallback={<AdminSkeleton />}>
               <MarketplacePage {...props} />
-            </Suspense>
-          ) : page === 'transactions' ? (
-            <Suspense fallback={<AdminSkeleton />}>
-              <TransactionsLedgerPage {...props} />
-            </Suspense>
-          ) : page === 'payouts' ? (
-            <Suspense fallback={<AdminSkeleton />}>
-              <AdminPayoutsPage {...props} />
             </Suspense>
           ) : page === 'status' ? (
             <StatusPage {...props} />
@@ -523,10 +563,26 @@ export function AdminShell({
             </Suspense>
           ) : page === 'broadcasts' ? (
             <BroadcastsPage {...props} />
-          ) : page === 'support' ? (
-            <SupportPage {...props} />
-          ) : page === 'inbox' ? (
-            <InboxPage {...props} />
+          ) : isSupportPage(page) ? (
+            <div className="space-y-5">
+              <div className="flex flex-wrap gap-2" role="tablist" aria-label="أقسام الدعم">
+                {SUPPORT_TABS.filter((t) => canAccessPage(t.id, isSuperAdmin, perms)).map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={page === t.id}
+                    onClick={() => go(t.id, '')}
+                    className={`px-4 py-2 rounded-xl text-xs font-bold cursor-pointer transition ${
+                      page === t.id ? 'accent-btn' : 'glass-card text-[var(--text-muted)] hover:text-[var(--text-main)]'
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+              {page === 'support' ? <SupportPage {...props} /> : <InboxPage {...props} />}
+            </div>
           ) : page === 'automations' && canAccessPage('automations', isSuperAdmin, perms) ? (
             <Suspense
               fallback={

@@ -8,7 +8,10 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { Download, LifeBuoy, TrendingUp, UserCheck, Users } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+import { collection, getDocs, limit, orderBy, query, Timestamp, where } from 'firebase/firestore';
+import { Coins, Download, LifeBuoy, TrendingUp, UserCheck, Users } from 'lucide-react';
+import { db } from '../lib/firebase';
 import { exportXlsx } from '../lib/utils';
 import { tsToDate } from '../lib/firestoreApi';
 import { fmtDate, fmtNum, lastKeys, monthKeyOf, monthLabel, paymentDate, planState, revenueByMonth } from './derive';
@@ -36,6 +39,30 @@ export function exportPaymentsXlsx(payments: PageProps['data']['payments']) {
 
 export function OverviewPage({ data, isDark, go, openPayment, openInvoice, inspect, canExport }: PageProps) {
   const { workspaces, payments, tickets, overview, studentCounts, teacherContacts } = data;
+
+  // Per-student commissions collected this month (the platform's per-student fee model).
+  const commissionsQ = useQuery({
+    queryKey: ['overview', 'commissions', monthKeyOf(new Date())],
+    staleTime: 2 * 60 * 1000,
+    queryFn: async () => {
+      const start = new Date();
+      start.setDate(1);
+      start.setHours(0, 0, 0, 0);
+      const snap = await getDocs(
+        query(collection(db, 'transactions'), where('paidAt', '>=', Timestamp.fromDate(start)), orderBy('paidAt', 'desc'), limit(1000))
+      );
+      let total = 0;
+      let count = 0;
+      snap.docs.forEach((d) => {
+        const t = d.data();
+        if (t.status === 'paid') {
+          total += Number(t.platformFee || 0);
+          count += 1;
+        }
+      });
+      return { total, count, capped: snap.size >= 1000 };
+    },
+  });
   const keys = lastKeys(6);
   const platformByMonth = revenueByMonth(payments);
   const thisKey = keys[keys.length - 1];
@@ -98,9 +125,22 @@ export function OverviewPage({ data, isDark, go, openPayment, openInvoice, inspe
       </div>
 
       {/* 4 Glass KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
         <StatCard
-          title="إيرادات المنصة هذا الشهر"
+          title="عمولات هذا الشهر"
+          value={commissionsQ.isLoading ? '…' : commissionsQ.data ? `${fmtNum(commissionsQ.data.total)} ج.م` : '—'}
+          icon={<Coins className="w-5 h-5" />}
+          iconCls="bg-[var(--mint-soft)] text-[var(--mint)]"
+          footer={
+            commissionsQ.data
+              ? `عن ${fmtNum(commissionsQ.data.count)} طالب مسدد${commissionsQ.data.capped ? ' (أول 1000 معاملة)' : ''}`
+              : commissionsQ.isError
+                ? 'تعذر تحميل العمولات'
+                : 'جارٍ التحميل...'
+          }
+        />
+        <StatCard
+          title="إيرادات الباقات هذا الشهر"
           value={`${fmtNum(thisRev)} ج.م`}
           icon={<TrendingUp className="w-5 h-5" />}
           iconCls="bg-[var(--accent-soft)] text-[var(--accent)]"
