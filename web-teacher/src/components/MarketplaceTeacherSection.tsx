@@ -50,6 +50,9 @@ interface MarketplaceTeacherSectionProps {
   view?: 'full' | 'earnings';
   /** Groups the teacher already has: offerings are linked to one instead of creating a duplicate. */
   existingGroups?: string[];
+  /** Opens the add-offering form prefilled for this group (from the students page). */
+  initialOfferGroup?: string | null;
+  onInitialOfferHandled?: () => void;
 }
 
 export function MarketplaceTeacherSection({
@@ -59,6 +62,8 @@ export function MarketplaceTeacherSection({
   isAssistant,
   view = 'full',
   existingGroups = [],
+  initialOfferGroup = null,
+  onInitialOfferHandled,
 }: MarketplaceTeacherSectionProps) {
   const [subTab, setSubTab] = useState<'requests' | 'offerings' | 'earnings' | 'online_payments' | 'profile'>(
     view === 'earnings' ? 'earnings' : 'requests'
@@ -115,6 +120,16 @@ export function MarketplaceTeacherSection({
   const [offSchedule, setOffSchedule] = useState('');
   const [offLocation, setOffLocation] = useState('');
   const [offGroupName, setOffGroupName] = useState('');
+
+  useEffect(() => {
+    if (!initialOfferGroup || view !== 'full') return;
+    setSubTab('offerings');
+    setShowAddOffering(true);
+    setOffGroupName(initialOfferGroup);
+    setOffTitle(initialOfferGroup);
+    onInitialOfferHandled?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialOfferGroup]);
 
   async function loadAll() {
     setLoading(true);

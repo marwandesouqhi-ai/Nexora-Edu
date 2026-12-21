@@ -37,6 +37,8 @@ import {
 } from 'lucide-react';
 import { ChevronDown, LayoutGrid, Monitor, PanelRightClose, PanelRightOpen, Rocket, Settings, X as CloseIcon } from 'lucide-react';
 import { db } from '../lib/firebase';
+import { fetchTeacherOfferings, savePublicOffering } from '../lib/marketplaceApi';
+import type { PublicOffering } from '../types/marketplace';
 import {
   createAssistantAccount,
   createClassSchedule,
@@ -1003,6 +1005,43 @@ export function TeacherPortal({
 
 
   const [detailStudent, setDetailStudent] = useState<Student | null>(null);
+  const [groupOfferings, setGroupOfferings] = useState<PublicOffering[]>([]);
+  const [offerBusy, setOfferBusy] = useState(false);
+  const [offerGroupDraft, setOfferGroupDraft] = useState<string | null>(null);
+  const canOfferGroups = !isAssistant && !isOwnerInspecting && canManageRequests;
+  useEffect(() => {
+    if (!canOfferGroups || tab !== 'students' || !workspaceTeacherId) return;
+    let alive = true;
+    fetchTeacherOfferings(workspaceTeacherId, false)
+      .then((list) => alive && setGroupOfferings(list))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [canOfferGroups, tab, workspaceTeacherId]);
+  const toggleGroupOffering = async (group: string) => {
+    const existing = groupOfferings.find((o) => o.linkedGroupName === group);
+    if (!existing) {
+      setOfferGroupDraft(group);
+      setTab('marketplace');
+      return;
+    }
+    setOfferBusy(true);
+    try {
+      const { id, teacherId: _t, teacherName: _n, teacherPublished: _p, seatsTaken: _s, createdAt: _c, updatedAt: _u, ...rest } = existing;
+      void _t; void _n; void _p; void _s; void _c; void _u;
+      await savePublicOffering(
+        workspaceTeacherId,
+        workspaceTeacherName,
+        existing.teacherPublished,
+        { ...rest, isOpenForEnrollment: !existing.isOpenForEnrollment },
+        id
+      );
+      setGroupOfferings((list) => list.map((o) => (o.id === id ? { ...o, isOpenForEnrollment: !o.isOpenForEnrollment } : o)));
+    } finally {
+      setOfferBusy(false);
+    }
+  };
 
   /** Slim row: WhatsApp (guardian) + QR + edit + "⋯" opening the full student page. */
   const studentRowActions = (stu: Student, variant: 'mobile' | 'desktop') => {
@@ -1692,6 +1731,28 @@ export function TeacherPortal({
                   />
                 </div>
               </div>
+              {canOfferGroups && selectedGroup !== 'الكل' ? (() => {
+                const off = groupOfferings.find((o) => o.linkedGroupName === selectedGroup);
+                const open = Boolean(off?.isOpenForEnrollment);
+                return (
+                  <div className="flex flex-wrap items-center gap-3 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] px-3 py-2 text-xs">
+                    <span className="font-bold">«{selectedGroup}»</span>
+                    <span className={open ? 'text-emerald-600 dark:text-emerald-400 font-bold' : 'text-slate-500'}>
+                      {off ? (open ? 'معروضة للطلاب في صفحتك العامة' : 'غير معروضة للطلاب حاليًا') : 'غير معروضة — لم تُنشأ لها باقة اشتراك'}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={offerBusy}
+                      role="switch"
+                      aria-checked={open}
+                      onClick={() => void toggleGroupOffering(selectedGroup)}
+                      className="ms-auto px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer accent-btn disabled:opacity-60"
+                    >
+                      {!off ? 'اعرضها للطلاب' : open ? 'إيقاف العرض' : 'تفعيل العرض'}
+                    </button>
+                  </div>
+                );
+              })() : null}
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="relative max-w-full">
                   <div className="flex items-center gap-2 overflow-x-auto pb-1 pe-6">
@@ -2746,6 +2807,8 @@ export function TeacherPortal({
                 defaultSubject={workspaceSubject || ''}
                 isAssistant={isAssistant}
                 existingGroups={groups.filter((g) => g !== 'الكل')}
+                initialOfferGroup={offerGroupDraft}
+                onInitialOfferHandled={() => setOfferGroupDraft(null)}
               />
             </Suspense>
           ) : null}
