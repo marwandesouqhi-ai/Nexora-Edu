@@ -3775,8 +3775,18 @@ function AcademicsSection({
   const [showAddSched, setShowAddSched] = useState(false);
   const [schedGroup, setSchedGroup] = useState(groupNames[0] || '');
   const [schedDay, setSchedDay] = useState<'SAT' | 'SUN' | 'MON' | 'TUE' | 'WED' | 'THU' | 'FRI'>('SAT');
-  const [schedStart, setSchedStart] = useState('04:00 م');
+  const [schedStart, setSchedStart] = useState('16:00');
   const [schedEnd, setSchedEnd] = useState('');
+
+  const formatTime12hAr = (hhmm: string): string => {
+    const [hStr, mStr] = hhmm.split(':');
+    const h = Number(hStr);
+    const m = Number(mStr);
+    if (!Number.isFinite(h) || !Number.isFinite(m)) return hhmm;
+    const period = h >= 12 ? 'م' : 'ص';
+    const h12 = h % 12 === 0 ? 12 : h % 12;
+    return `${String(h12).padStart(2, '0')}:${String(m).padStart(2, '0')} ${period}`;
+  };
   const [schedLoc, setSchedLoc] = useState('');
   const [schedBusy, setSchedBusy] = useState(false);
   const [schedError, setSchedError] = useState('');
@@ -3808,8 +3818,8 @@ function AcademicsSection({
         teacherName,
         groupName: grp,
         dayOfWeek: schedDay,
-        startTime: schedStart.trim(),
-        endTime: schedEnd.trim() || null,
+        startTime: formatTime12hAr(schedStart.trim()),
+        endTime: schedEnd.trim() ? formatTime12hAr(schedEnd.trim()) : null,
         location: schedLoc.trim() || null,
         recipientUids: recipientUidsForGroup(grp),
       });
@@ -4060,41 +4070,50 @@ function AcademicsSection({
                 <option key={g} value={g} />
               ))}
             </datalist>
-            <div className="grid grid-cols-2 gap-2">
-              <select
-                value={schedDay}
-                onChange={(e) => setSchedDay(e.target.value as typeof schedDay)}
-                aria-label="اليوم"
-                className="px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--bg-base)] outline-none focus:border-[var(--accent-border)]"
-              >
-                {Object.entries(DAY_LABELS).map(([k, v]) => (
-                  <option key={k} value={k}>{v}</option>
-                ))}
-              </select>
-              <input
-                value={schedStart}
-                onChange={(e) => setSchedStart(e.target.value)}
-                placeholder="مثال: 04:00 م"
-                aria-label="وقت البداية"
-                className="px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--bg-base)] outline-none focus:border-[var(--accent-border)]"
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <label className="space-y-1">
+                <span className="block text-[11px] font-bold text-slate-500 dark:text-slate-400">اليوم</span>
+                <select
+                  value={schedDay}
+                  onChange={(e) => setSchedDay(e.target.value as typeof schedDay)}
+                  aria-label="اليوم"
+                  className="w-full min-h-11 px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--bg-base)] outline-none focus:border-[var(--accent-border)]"
+                >
+                  {Object.entries(DAY_LABELS).map(([k, v]) => (
+                    <option key={k} value={k}>{v}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="space-y-1">
+                <span className="block text-[11px] font-bold text-slate-500 dark:text-slate-400">وقت البداية</span>
+                <input
+                  type="time"
+                  dir="ltr"
+                  value={schedStart}
+                  onChange={(e) => setSchedStart(e.target.value)}
+                  aria-label="وقت البداية"
+                  className="w-full min-h-11 px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--bg-base)] outline-none focus:border-[var(--accent-border)]"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="block text-[11px] font-bold text-slate-500 dark:text-slate-400">وقت النهاية (اختياري)</span>
+                <input
+                  type="time"
+                  dir="ltr"
+                  value={schedEnd}
+                  onChange={(e) => setSchedEnd(e.target.value)}
+                  aria-label="وقت النهاية"
+                  className="w-full min-h-11 px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--bg-base)] outline-none focus:border-[var(--accent-border)]"
+                />
+              </label>
             </div>
-            <div className="grid grid-cols-2 gap-2">
-              <input
-                value={schedEnd}
-                onChange={(e) => setSchedEnd(e.target.value)}
-                placeholder="وقت النهاية (اختياري)"
-                aria-label="وقت النهاية"
-                className="px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--bg-base)] outline-none focus:border-[var(--accent-border)]"
-              />
-              <input
-                value={schedLoc}
-                onChange={(e) => setSchedLoc(e.target.value)}
-                placeholder="المكان / السنتر (اختياري)"
-                aria-label="المكان أو السنتر"
-                className="px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--bg-base)] outline-none focus:border-[var(--accent-border)]"
-              />
-            </div>
+            <input
+              value={schedLoc}
+              onChange={(e) => setSchedLoc(e.target.value)}
+              placeholder="المكان / السنتر (اختياري)"
+              aria-label="المكان أو السنتر"
+              className="w-full min-h-11 px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--bg-base)] outline-none focus:border-[var(--accent-border)]"
+            />
             {schedError ? <p role="alert" className="text-[11px] font-bold text-red-600 dark:text-red-300">{schedError}</p> : null}
             <button type="submit" disabled={schedBusy} className="w-full min-h-11 rounded-xl accent-btn font-bold cursor-pointer disabled:opacity-60">
               {schedBusy ? 'جارٍ الحفظ...' : 'حفظ الموعد'}
