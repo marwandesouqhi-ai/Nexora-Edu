@@ -6,9 +6,10 @@ const STORAGE_KEY = 'nexora_sidebar_pinned_v1';
 export function useSidebarPin(): [boolean, () => void] {
   const [pinned, setPinned] = useState<boolean>(() => {
     try {
-      return localStorage.getItem(STORAGE_KEY) === '1';
+      const saved = localStorage.getItem(STORAGE_KEY);
+      return saved === null ? true : saved === '1';
     } catch {
-      return false;
+      return true;
     }
   });
 

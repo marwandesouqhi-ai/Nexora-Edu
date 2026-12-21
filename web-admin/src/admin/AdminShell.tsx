@@ -300,7 +300,18 @@ export function AdminShell({
         ) : null}
       </div>
 
-      <nav className="p-3 space-y-4 flex-1 overflow-y-auto">
+      <nav className={`p-3 space-y-4 flex-1 overflow-y-auto ${!expanded ? '[scrollbar-width:none] [&::-webkit-scrollbar]:hidden' : ''}`}>
+        {!expanded && !isDrawer ? (
+          <button
+            type="button"
+            onClick={toggleSidebarPin}
+            title="توسيع القائمة"
+            aria-label="توسيع القائمة"
+            className="w-full min-h-10 flex items-center justify-center rounded-full glass-pill-btn text-[var(--accent)] cursor-pointer"
+          >
+            <Pin className="w-4 h-4" />
+          </button>
+        ) : null}
         {visibleGroups.map((group) => (
           <div key={group.title} className="space-y-1">
             {expanded ? (
@@ -407,6 +418,15 @@ export function AdminShell({
               <Menu className="w-4 h-4" />
             </button>
             <AdminBrandMark size={32} className="lg:hidden shrink-0" />
+            <button
+              type="button"
+              aria-label={sidebarPinned ? 'طي القائمة' : 'توسيع القائمة'}
+              title={sidebarPinned ? 'طي القائمة' : 'توسيع القائمة'}
+              className="hidden lg:flex glass-pill-btn w-11 h-11 items-center justify-center rounded-full shrink-0 cursor-pointer"
+              onClick={toggleSidebarPin}
+            >
+              <Menu className="w-4 h-4" />
+            </button>
 
             <div className="flex-1 min-w-0 max-w-xl relative">
               <Search className="w-4 h-4 absolute start-3.5 top-1/2 -translate-y-1/2 text-[var(--text-subtle)] pointer-events-none" />
