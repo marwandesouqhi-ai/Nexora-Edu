@@ -18,7 +18,7 @@ export const FIRESTORE_DATABASE_ID =
 export const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY || 'AIzaSyAr59pYtBzZJ9g90LSaztmgtnzJfbOAz2I',
   authDomain:
-    import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || 'gen-lang-client-0125290990.firebaseapp.com',
+    import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || 'nexora-edu-app.web.app',
   projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || 'gen-lang-client-0125290990',
   storageBucket:
     import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || 'gen-lang-client-0125290990.firebasestorage.app',
