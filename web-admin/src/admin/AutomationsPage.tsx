@@ -196,6 +196,7 @@ const isAuto = (id: string): id is AutoId => id in AUTOS;
 function useAutomations() {
   const [map, setMap] = useState<Partial<Record<AutoId, Settings>>>({});
   const [err, setErr] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   useEffect(
     () =>
       onSnapshot(
@@ -207,8 +208,12 @@ function useAutomations() {
           });
           setMap(next);
           setErr(false);
+          setLoaded(true);
         },
-        () => setErr(true)
+        () => {
+          setErr(true);
+          setLoaded(true);
+        }
       ),
     []
   );
@@ -217,7 +222,7 @@ function useAutomations() {
     const d = AUTOS[id].defaults;
     return s ? { ...d, ...s, config: { ...d.config, ...(s.config || {}) } } : d;
   };
-  return { get, err };
+  return { get, err, loaded };
 }
 
 const statusTone = (s?: string) => (s === 'ok' ? 'ok' : s === 'alert' ? 'warn' : s === 'error' ? 'bad' : 'muted');
@@ -228,12 +233,12 @@ const when = (s: Settings) => {
 };
 
 export function AutomationsPage({ notify, isDark }: PageProps) {
-  const { get, err } = useAutomations();
+  const { get, err, loaded } = useAutomations();
   const [selected, setSelected] = useState<string>('security');
   const [busy, setBusy] = useState<string | null>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const [boxW, setBoxW] = useState(900);
-  const [view, setView] = useState<'3d' | 'list'>(() => (typeof window !== 'undefined' && window.innerWidth < 760 ? 'list' : '3d'));
+  const [view, setView] = useState<'3d' | 'list'>('list');
   const [rot, setRot] = useState({ x: 42, z: -10 });
   const drag = useRef<{ x: number; y: number; rx: number; rz: number; moved: boolean } | null>(null);
 
@@ -557,7 +562,7 @@ export function AutomationsPage({ notify, isDark }: PageProps) {
             <Icon className="w-5 h-5 text-[var(--accent)]" />
             <span className="flex-1 min-w-0">
               <span className="block text-sm font-extrabold">{def.label}</span>
-              <span className="block text-[11px] opacity-70">{s.enabled ? 'يعمل' : 'متوقف'}{def.event ? '' : ` • ${statusWord(s.lastStatus)}`}</span>
+              <span className="block text-[11px] opacity-70">{!loaded ? '…' : <>{s.enabled ? 'يعمل' : 'متوقف'}{def.event ? '' : ` • ${statusWord(s.lastStatus)}`}</>}</span>
             </span>
           </button>
         );

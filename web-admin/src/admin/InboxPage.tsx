@@ -170,6 +170,7 @@ export function InboxPage({ notify, canReplyInbox }: PageProps) {
   const [threads, setThreads] = useState<Thread[] | null>(null);
   const [loadError, setLoadError] = useState('');
   const [sync, setSync] = useState<SyncState | null>(null);
+  const [syncLoaded, setSyncLoaded] = useState(false);
   const [filter, setFilter] = useState<Filter>('all');
   const [q, setQ] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -199,8 +200,14 @@ export function InboxPage({ notify, canReplyInbox }: PageProps) {
     () =>
       onSnapshot(
         doc(db, 'inbox_state', 'imap'),
-        (snap) => setSync(snap.exists() ? (snap.data() as SyncState) : null),
-        () => setSync(null)
+        (snap) => {
+          setSync(snap.exists() ? (snap.data() as SyncState) : null);
+          setSyncLoaded(true);
+        },
+        () => {
+          setSync(null);
+          setSyncLoaded(true);
+        }
       ),
     []
   );
@@ -293,6 +300,8 @@ export function InboxPage({ notify, canReplyInbox }: PageProps) {
         <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 dark:bg-red-900/20 dark:border-red-900/50 p-3 text-xs text-red-700 dark:text-red-300">
           تعذرت آخر مزامنة للبريد: <span dir="ltr">{sync.lastError}</span>
         </div>
+      ) : !syncLoaded ? (
+        <div className="h-4 w-40 rounded bg-slate-200/70 dark:bg-white/10 animate-pulse" aria-hidden="true" />
       ) : !sync ? (
         <div className="rounded-2xl border border-amber-200 bg-amber-50 dark:bg-amber-900/20 dark:border-amber-900/50 p-3 text-xs text-amber-800 dark:text-amber-300">
           لم تبدأ مزامنة البريد بعد. ستظهر الرسائل هنا بعد ضبط كلمة مرور التطبيق ونشر دالة المزامنة.

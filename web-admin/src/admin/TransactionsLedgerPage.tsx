@@ -179,21 +179,21 @@ export function TransactionsLedgerPage({ search: globalSearch }: PageProps) {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="rounded-2xl border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#111827] p-4">
           <div className="text-[11px] text-slate-500 dark:text-slate-400">عمليات مدفوعة</div>
-          <div className="text-2xl font-black text-slate-900 dark:text-white mt-1">{totals.paidCount}</div>
+          <div className="text-2xl font-black text-slate-900 dark:text-white mt-1">{loading ? '…' : totals.paidCount}</div>
         </div>
         <div className="rounded-2xl border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#111827] p-4">
           <div className="text-[11px] text-slate-500 dark:text-slate-400">إجمالي المحصّل</div>
-          <div className="text-2xl font-black text-[#1D4ED8] dark:text-[#3B82F6] mt-1">{totals.gross} ج.م</div>
+          <div className="text-2xl font-black text-[#1D4ED8] dark:text-[#3B82F6] mt-1">{loading ? '…' : `${totals.gross} ج.م`}</div>
         </div>
         <div className="rounded-2xl border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#111827] p-4">
           <div className="text-[11px] text-slate-500 dark:text-slate-400">رسوم البوابة / عمولة المنصة</div>
           <div className="text-xl font-black text-[#D97706] dark:text-[#FBBF24] mt-1">
-            {totals.fees} / {totals.platform} ج.م
+            {loading ? '…' : `${totals.fees} / ${totals.platform} ج.م`}
           </div>
         </div>
         <div className="rounded-2xl border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#111827] p-4">
           <div className="text-[11px] text-slate-500 dark:text-slate-400">صافي مستحقات المدرسين</div>
-          <div className="text-2xl font-black text-emerald-600 dark:text-emerald-400 mt-1">{totals.teacherNet} ج.م</div>
+          <div className="text-2xl font-black text-emerald-600 dark:text-emerald-400 mt-1">{loading ? '…' : `${totals.teacherNet} ج.م`}</div>
         </div>
       </div>
 

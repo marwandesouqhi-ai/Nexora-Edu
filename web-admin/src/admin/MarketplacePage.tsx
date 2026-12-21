@@ -142,6 +142,8 @@ export function MarketplacePage({ notify }: PageProps) {
   const [tab, setTab] = useState<'teachers' | 'commissions' | 'settings'>('teachers');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [teacherQuery, setTeacherQuery] = useState('');
+  const [teacherStatus, setTeacherStatus] = useState<'ALL' | TeacherListingRow['listingStatus']>('ALL');
 
   const [teachers, setTeachers] = useState<TeacherListingRow[]>([]);
   const [enrollments, setEnrollments] = useState<EnrollmentRow[]>([]);
@@ -242,6 +244,17 @@ export function MarketplacePage({ notify }: PageProps) {
     void loadAll();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const visibleTeachers = useMemo(() => {
+    const q = teacherQuery.trim().toLowerCase();
+    return teachers.filter((t) => {
+      if (teacherStatus !== 'ALL' && t.listingStatus !== teacherStatus) return false;
+      if (!q) return true;
+      return [t.displayName, (t.subjects || []).join(' '), t.governorate, t.city, t.phone]
+        .filter(Boolean)
+        .some((v) => String(v).toLowerCase().includes(q));
+    });
+  }, [teachers, teacherQuery, teacherStatus]);
 
   const stats = useMemo(() => {
     const pendingTeachers = teachers.filter((t) => t.listingStatus === 'PENDING_REVIEW').length;
@@ -403,12 +416,37 @@ export function MarketplacePage({ notify }: PageProps) {
 
       {tab === 'teachers' ? (
         <div className="space-y-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="search"
+              value={teacherQuery}
+              onChange={(e) => setTeacherQuery(e.target.value)}
+              placeholder="ابحث باسم المدرس أو المادة أو المحافظة أو الموبايل..."
+              aria-label="بحث في المدرسين"
+              className="flex-1 min-w-[220px] rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] px-3 py-2 text-xs outline-none focus:border-[#1D4ED8]"
+            />
+            <select
+              value={teacherStatus}
+              onChange={(e) => setTeacherStatus(e.target.value as typeof teacherStatus)}
+              aria-label="فلتر الحالة"
+              className="rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] px-3 py-2 text-xs outline-none"
+            >
+              <option value="ALL">كل الحالات</option>
+              {Object.entries(LISTING_LABEL).map(([k, v]) => (
+                <option key={k} value={k}>{v}</option>
+              ))}
+            </select>
+          </div>
           {teachers.length === 0 ? (
             <div className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-8 text-center text-xs text-slate-500">
               لا توجد طلبات نشر مدرسين بعد.
             </div>
+          ) : visibleTeachers.length === 0 ? (
+            <div className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-8 text-center text-xs text-slate-500">
+              لا توجد نتائج مطابقة للبحث.
+            </div>
           ) : (
-            teachers.map((t) => (
+            visibleTeachers.map((t) => (
               <div
                 key={t.teacherId}
                 className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
@@ -476,7 +514,7 @@ export function MarketplacePage({ notify }: PageProps) {
                     className="inline-flex items-center gap-1 rounded-xl bg-red-50 dark:bg-red-500/15 text-red-700 dark:text-red-300 px-3 py-1.5 font-bold disabled:opacity-60"
                   >
                     <X className="w-3.5 h-3.5" />
-                    <span>رفض / طلب تعديل</span>
+                    <span>{t.listingStatus === 'PUBLISHED' ? 'إرجاع للتعديل' : 'رفض / طلب تعديل'}</span>
                   </button>
                   <button
                     type="button"

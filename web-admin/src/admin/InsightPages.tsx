@@ -223,7 +223,7 @@ export function ReportsPage({ data, isDark, canExport }: PageProps) {
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-black text-slate-900 dark:text-white">التقارير المالية والأرباح</h1>
+        <h1 className="text-xl font-black text-slate-900 dark:text-white">تقارير إيرادات الباقات</h1>
         <div className="flex flex-wrap gap-2">
           {canExport ? (<>
           <button className={ghostBtn} onClick={exportSummary}><Download className="w-4 h-4 inline me-1.5" />ملخص شهري</button>
@@ -233,13 +233,13 @@ export function ReportsPage({ data, isDark, canExport }: PageProps) {
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <StatCard title="إجمالي الإيرادات" value={`${fmtNum(total)} ج.م`} icon={<Download className="w-5 h-5" />} />
+        <StatCard title="إجمالي إيرادات الباقات" value={`${fmtNum(total)} ج.م`} icon={<Download className="w-5 h-5" />} />
         <StatCard title="عدد العمليات" value={fmtNum(payments.length)} icon={<Users className="w-5 h-5" />} iconCls="bg-sky-50 text-sky-600 dark:bg-sky-900/30 dark:text-sky-300" />
         <StatCard title="متوسط العملية" value={`${fmtNum(payments.length ? total / payments.length : 0)} ج.م`} icon={<GraduationCap className="w-5 h-5" />} iconCls="bg-indigo-50 text-indigo-600 dark:bg-indigo-900/30 dark:text-indigo-300" />
       </div>
 
       <div className={`${cardCls} p-5`}>
-        <h2 className="font-black text-sm mb-3 text-slate-900 dark:text-white">الإيرادات خلال آخر 12 شهراً</h2>
+        <h2 className="font-black text-sm mb-3 text-slate-900 dark:text-white">إيرادات الباقات خلال آخر 12 شهراً</h2>
         <div className="h-64" dir="ltr">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={chart}>
