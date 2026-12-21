@@ -7,6 +7,10 @@
 export const STUDENT_ORIGIN = 'https://nexoraedu.app';
 export const TEACHER_ORIGIN = 'https://teachers.nexoraedu.app';
 
+/** Old production addresses that now only forward. Localhost and preview channels are untouched. */
+const LEGACY_STUDENT_HOSTS = new Set(['nexora-edu-app.web.app']);
+const LEGACY_TEACHER_HOSTS = new Set(['nexora-edu-teachers.web.app']);
+
 export type HostKind = 'student' | 'teacher' | 'legacy';
 
 const STUDENT_HOSTS = new Set(['nexoraedu.app', 'www.nexoraedu.app']);
@@ -57,6 +61,13 @@ export function crossHostRedirect(path: string, teacherRoutes: ReadonlySet<strin
   if (typeof window === 'undefined') return null;
   const kind = hostKind();
   const tail = `${path === '/' ? '' : path}${window.location.search}${window.location.hash}`;
+  // The old *.web.app addresses forward to the custom domains, keeping path, query and hash.
+  const host = window.location.hostname.toLowerCase();
+  if (LEGACY_STUDENT_HOSTS.has(host) || LEGACY_TEACHER_HOSTS.has(host)) {
+    const teacherSide =
+      LEGACY_TEACHER_HOSTS.has(host) || isTeacherPath(path, teacherRoutes) || path === '/reset' || path === '/reset/confirm';
+    return `${teacherSide ? TEACHER_ORIGIN : STUDENT_ORIGIN}${tail}`;
+  }
   if (kind === 'student' && isTeacherPath(path, teacherRoutes)) return `${TEACHER_ORIGIN}${tail}`;
   if (kind === 'teacher' && isStudentPath(path)) return `${STUDENT_ORIGIN}${tail}`;
   return null;

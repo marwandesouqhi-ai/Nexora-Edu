@@ -18,8 +18,14 @@ window.addEventListener('vite:preloadError', (event) => {
   }
 });
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <AdminApp />
-  </StrictMode>
-);
+// The old Firebase address only forwards to the custom admin domain (path, query and hash are kept).
+const ADMIN_ORIGIN = 'https://platform-admin.nexoraedu.app';
+if (window.location.hostname === 'nexora-edu-admin.web.app') {
+  window.location.replace(`${ADMIN_ORIGIN}${window.location.pathname}${window.location.search}${window.location.hash}`);
+} else {
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <AdminApp />
+    </StrictMode>
+  );
+}
