@@ -5,6 +5,7 @@ import { exportXlsx } from '../lib/utils';
 import { setStaffActive } from '../lib/firestoreApi';
 import { fmtDate, fmtNum, lastKeys, monthLabel, planState, revenueByMonth } from './derive';
 import { exportPaymentsXlsx } from './OverviewPage';
+import { CommissionsReport } from './CommissionsReport';
 import type { PageProps } from './pageTypes';
 import { Badge, ConfirmModal, Empty, StatCard, cardCls, ghostBtn } from './ui';
 import { userMessage } from '../lib/userMessage';
@@ -232,6 +233,9 @@ export function ReportsPage({ data, isDark, canExport }: PageProps) {
         </div>
       </div>
 
+      <CommissionsReport isDark={isDark} canExport={Boolean(canExport)} />
+
+      <h2 className="text-lg font-black text-slate-900 dark:text-white">إيرادات الباقات</h2>
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <StatCard title="إجمالي إيرادات الباقات" value={`${fmtNum(total)} ج.م`} icon={<Download className="w-5 h-5" />} />
         <StatCard title="عدد العمليات" value={fmtNum(payments.length)} icon={<Users className="w-5 h-5" />} iconCls="bg-sky-50 text-sky-600 dark:bg-sky-900/30 dark:text-sky-300" />
