@@ -108,6 +108,28 @@ const DEFAULT_SETTINGS: MarketplaceSettingsDoc = {
   offlineCommissionLimit: 300,
 };
 
+const LISTING_LABEL: Record<string, string> = {
+  DRAFT: 'مسودة',
+  PENDING_REVIEW: 'بانتظار المراجعة',
+  PUBLISHED: 'منشور',
+  HIDDEN: 'مخفي',
+  REJECTED: 'مرفوض',
+};
+
+const SERVICE_MODE_LABEL: Record<string, string> = { ONLINE: 'أونلاين', OFFLINE: 'سنتر', HYBRID: 'أونلاين وسنتر' };
+
+const COMMISSION_LABEL: Record<string, string> = { UNPAID: 'غير محصّلة', COLLECTED: 'تم التحصيل', WAIVED: 'معفاة' };
+
+const ENROLLMENT_LABEL: Record<string, string> = {
+  PENDING: 'قيد الانتظار',
+  APPROVED: 'مقبول',
+  REJECTED: 'مرفوض',
+  CANCELLED: 'ملغي',
+  PAID: 'مدفوع',
+};
+
+const currencyLabel = (c?: string) => (!c || c === 'EGP' ? 'ج.م' : c === 'SAR' ? 'ر.س' : c === 'USD' ? 'دولار' : c);
+
 const LISTING_BADGE: Record<string, string> = {
   DRAFT: 'bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200',
   PENDING_REVIEW: 'bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300',
@@ -338,13 +360,13 @@ export function MarketplacePage({ notify }: PageProps) {
         <div className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-4">
           <div className="text-xs text-slate-500">عمولات محصلة</div>
           <div className="text-2xl font-black text-emerald-600 mt-1">
-            {stats.collectedCommission} {settings.currency}
+            {stats.collectedCommission} {currencyLabel(settings.currency)}
           </div>
         </div>
         <div className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-4">
           <div className="text-xs text-slate-500">عمولات معلقة (طلبات مقبولة)</div>
           <div className="text-2xl font-black text-rose-600 mt-1">
-            {stats.pendingCommission} {settings.currency}
+            {stats.pendingCommission} {currencyLabel(settings.currency)}
           </div>
         </div>
       </div>
@@ -396,12 +418,12 @@ export function MarketplacePage({ notify }: PageProps) {
                     <span className="font-black text-sm text-slate-900 dark:text-white">{t.displayName}</span>
                     {t.verified ? <BadgeCheck className="w-4 h-4 text-[#1D4ED8]" /> : null}
                     <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${LISTING_BADGE[t.listingStatus] || ''}`}>
-                      {t.listingStatus}
+                      {LISTING_LABEL[t.listingStatus] || t.listingStatus}
                     </span>
                   </div>
                   <div className="text-slate-500 dark:text-slate-400">
-                    {(t.subjects || []).join(' • ')} | {(t.serviceModes || []).join(' + ')} | {t.governorate || '—'}
-                    {t.phone ? <span dir="ltr" className="mr-2 font-mono text-slate-700 dark:text-slate-200">{t.phone}</span> : null}
+                    {(t.subjects || []).join(' • ')} | {(t.serviceModes || []).map((m) => SERVICE_MODE_LABEL[String(m).toUpperCase()] || m).join(' + ')} | {t.governorate || '—'}
+                    {t.phone ? <span dir="ltr" className="mx-2 font-mono text-slate-700 dark:text-slate-200">{t.phone}</span> : null}
                   </div>
                   {t.rejectionReason || t.reviewNote ? (
                     <div className="text-amber-700 dark:text-amber-300">
@@ -502,14 +524,14 @@ export function MarketplacePage({ notify }: PageProps) {
                   <td className="p-3">
                     {r.teacherName} — {r.offeringTitle}
                   </td>
-                  <td className="p-3">{r.status}</td>
+                  <td className="p-3">{ENROLLMENT_LABEL[r.status] || r.status}</td>
                   <td className="p-3">
-                    {r.teacherPrice} {r.currency}
+                    {r.teacherPrice} {currencyLabel(r.currency)}
                   </td>
                   <td className="p-3 font-bold text-[#1D4ED8]">
-                    {r.platformFee} {r.currency}
+                    {r.platformFee} {currencyLabel(r.currency)}
                   </td>
-                  <td className="p-3">{r.commissionStatus}</td>
+                  <td className="p-3">{COMMISSION_LABEL[r.commissionStatus] || r.commissionStatus}</td>
                   <td className="p-3">
                     <div className="flex gap-1.5">
                       <button
@@ -551,7 +573,7 @@ export function MarketplacePage({ notify }: PageProps) {
         >
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
-              <label className="font-bold block mb-1">عمولة المنصة لكل طالب</label>
+              <label className="font-bold block mb-1">عمولة المنصة لكل طالب (ج.م لكل طالب)</label>
               <input
                 type="number"
                 min={0}
@@ -737,7 +759,7 @@ export function MarketplacePage({ notify }: PageProps) {
           >
             <h3 className="text-base font-black text-slate-900 dark:text-white">
               {payoutModal.action === 'PAID'
-                ? `تأكيد تحويل ${payoutModal.row.amount} ${payoutModal.row.currency}`
+                ? `تأكيد تحويل ${payoutModal.row.amount} ${currencyLabel(payoutModal.row.currency)}`
                 : 'رفض طلب سحب الأرباح'}
             </h3>
             <div className="text-slate-500">

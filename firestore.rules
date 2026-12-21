@@ -647,7 +647,8 @@ service cloud.firestore {
                                incoming().permissions is map &&
                                incoming().createdBy == request.auth.uid &&
                                incoming().keys().hasAll(['uid', 'displayName', 'email', 'roleTitle', 'active', 'permissions', 'createdBy', 'createdAt', 'updatedAt']) &&
-                               incoming().keys().hasOnly(['uid', 'displayName', 'email', 'roleTitle', 'active', 'permissions', 'createdBy', 'createdAt', 'updatedAt']) &&
+                               incoming().keys().hasOnly(['uid', 'displayName', 'email', 'roleTitle', 'active', 'permissions', 'createdBy', 'createdAt', 'updatedAt', 'phone']) &&
+                               (!('phone' in incoming()) || (incoming().phone is string && incoming().phone.size() <= 20)) &&
                                isValidTimestamp(incoming().createdAt) &&
                                isValidTimestamp(incoming().updatedAt);
     }

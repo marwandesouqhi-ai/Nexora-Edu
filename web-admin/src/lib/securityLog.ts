@@ -116,7 +116,15 @@ export function logFirestoreFailure(err: unknown, ctx: AuditContext): void {
       : 'PERMISSION_DENIED'
     : 'OPERATION_FAILED';
 
-  const severity: SecurityLogSeverity = isDenied ? (isSensitive ? 'CRITICAL' : 'HIGH') : 'MEDIUM';
+  // A denied *read* is usually a stale/over-broad query, not an attack: keep it low so real alerts stand out.
+  const isRead = ctx.action.includes('قراءة') || ctx.action.includes('جلب') || ctx.action.includes('تحميل');
+  const severity: SecurityLogSeverity = isDenied
+    ? isRead
+      ? 'LOW'
+      : isSensitive
+        ? 'CRITICAL'
+        : 'HIGH'
+    : 'MEDIUM';
   const detailsParts = [
     ctx.extraDetails ? ctx.extraDetails : null,
     `المورد: ${ctx.targetResource}`,

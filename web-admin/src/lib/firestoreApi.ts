@@ -2029,11 +2029,13 @@ export async function createAdminTeamMember(params: {
   email: string;
   tempPassword: string;
   roleTitle: string;
+  phone?: string;
   permissions: AdminPermissions;
 }): Promise<{ uid: string; email: string; displayName: string }> {
   const displayName = params.displayName.trim().slice(0, 80);
   const email = params.email.trim().toLowerCase().slice(0, 120);
   const roleTitle = params.roleTitle.trim().slice(0, 60) || 'عضو فريق';
+  const phone = (params.phone ?? '').trim().slice(0, 20);
   if (!displayName) throw new Error('يرجى إدخال الاسم الكامل.');
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('يرجى إدخال بريد إلكتروني صحيح.');
   if (params.tempPassword.length < 6) throw new Error('كلمة المرور المؤقتة يجب أن تكون 6 أحرف على الأقل.');
@@ -2071,6 +2073,7 @@ export async function createAdminTeamMember(params: {
       displayName,
       email,
       roleTitle,
+      ...(phone ? { phone } : {}),
       active: true,
       permissions: params.permissions,
       createdBy: params.ownerUid,

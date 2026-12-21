@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Copy, KeyRound, RefreshCw, Shield, Sparkles, Trash2, UserCog, UserPlus } from 'lucide-react';
+import { Copy, KeyRound, MessageCircle, RefreshCw, Shield, Sparkles, Trash2, UserCog, UserPlus } from 'lucide-react';
 import {
   createAdminTeamMember,
   deleteAdminTeamMember,
@@ -105,6 +105,20 @@ const PRESETS: { label: string; roleTitle: string; apply: () => AdminPermissions
   },
 ];
 
+function toWaNumber(raw: string): string {
+  let d = raw.replace(/[٠-٩]/g, (c) => String(c.charCodeAt(0) - 0x0660)).replace(/\D/g, '');
+  if (d.startsWith('00')) d = d.slice(2);
+  else if (d.startsWith('0')) d = `20${d.slice(1)}`;
+  else if (/^1[0125]\d{8}$/.test(d)) d = `20${d}`;
+  return d;
+}
+
+type CreatedCard = { displayName: string; email: string; tempPassword: string; phone: string };
+
+function credentialsText(card: CreatedCard): string {
+  return `مرحباً ${card.displayName}، تم إنشاء حسابك في لوحة إدارة NexoraEDU:\nالرابط: https://nexora-edu-admin.web.app\nالبريد: ${card.email}\nكلمة المرور المؤقتة: ${card.tempPassword}\n(سيُطلب منك تغيير كلمة المرور عند أول دخول)`;
+}
+
 function generateTempPassword(len = 10): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789!@#';
   const bytes = new Uint8Array(len);
@@ -121,14 +135,13 @@ export function TeamPage({ ownerUid, notify }: PageProps) {
 
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
   const [roleTitle, setRoleTitle] = useState('مسؤول دعم فني');
   const [tempPassword, setTempPassword] = useState(() => generateTempPassword());
   const [permissions, setPermissions] = useState<AdminPermissions>(() => PRESETS[0].apply());
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
-  const [createdCard, setCreatedCard] = useState<{ displayName: string; email: string; tempPassword: string } | null>(
-    null
-  );
+  const [createdCard, setCreatedCard] = useState<CreatedCard | null>(null);
   const [editing, setEditing] = useState<AdminTeamMember | null>(null);
   const [editRoleTitle, setEditRoleTitle] = useState('');
   const [editPerms, setEditPerms] = useState<AdminPermissions>(EMPTY_PERMS);
@@ -153,11 +166,13 @@ export function TeamPage({ ownerUid, notify }: PageProps) {
         email,
         tempPassword,
         roleTitle,
+        phone,
         permissions,
       });
-      setCreatedCard({ displayName: res.displayName, email: res.email, tempPassword });
+      setCreatedCard({ displayName: res.displayName, email: res.email, tempPassword, phone });
       setDisplayName('');
       setEmail('');
+      setPhone('');
       setTempPassword(generateTempPassword());
       notify(`تم إنشاء حساب ${res.displayName} بنجاح`);
       await refetch();
@@ -224,8 +239,17 @@ export function TeamPage({ ownerUid, notify }: PageProps) {
     }
   };
 
-  const copyCredentials = async (card: { displayName: string; email: string; tempPassword: string }) => {
-    const txt = `مرحباً ${card.displayName}، تم إنشاء حسابك في لوحة إدارة NexoraEDU:\nالرابط: https://nexora-edu-admin.web.app\nالبريد: ${card.email}\nكلمة المرور المؤقتة: ${card.tempPassword}\n(سيُطلب منك تغيير كلمة المرور عند أول دخول)`;
+  const sendWhatsApp = (card: CreatedCard) => {
+    const num = toWaNumber(card.phone);
+    if (num.length < 10) {
+      notify('رقم التليفون غير صالح', 'err');
+      return;
+    }
+    window.open(`https://wa.me/${num}?text=${encodeURIComponent(credentialsText(card))}`, '_blank', 'noopener');
+  };
+
+  const copyCredentials = async (card: CreatedCard) => {
+    const txt = credentialsText(card);
     await navigator.clipboard.writeText(txt).catch(() => undefined);
     notify('تم نسخ بيانات الدخول بنجاح');
   };
@@ -260,10 +284,18 @@ export function TeamPage({ ownerUid, notify }: PageProps) {
             <div className="font-black text-sm text-[#047857] dark:text-[#34D399]">
               تم إنشاء حساب: {createdCard.displayName}
             </div>
-            <button type="button" onClick={() => void copyCredentials(createdCard)} className={primaryBtn}>
-              <Copy className="w-3.5 h-3.5" />
-              <span>نسخ بيانات الدخول</span>
-            </button>
+            <div className="flex flex-wrap gap-2">
+              {createdCard.phone ? (
+                <button type="button" onClick={() => sendWhatsApp(createdCard)} className={primaryBtn}>
+                  <MessageCircle className="w-3.5 h-3.5" />
+                  <span>إرسال البيانات عبر واتساب</span>
+                </button>
+              ) : null}
+              <button type="button" onClick={() => void copyCredentials(createdCard)} className={createdCard.phone ? ghostBtn : primaryBtn}>
+                <Copy className="w-3.5 h-3.5" />
+                <span>نسخ بيانات الدخول</span>
+              </button>
+            </div>
           </div>
           <div className="text-xs text-slate-700 dark:text-slate-200 space-y-1">
             <div>البريد: <span dir="ltr" className="font-mono font-bold">{createdCard.email}</span></div>
@@ -281,10 +313,12 @@ export function TeamPage({ ownerUid, notify }: PageProps) {
           <span>إضافة عضو جديد لفريق الإدارة</span>
         </h2>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           <Field label="الاسم الكامل">
             <input
               type="text"
+              autoComplete="off"
+              name="team-member-name"
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
               placeholder="مثال: أحمد محمود"
@@ -295,15 +329,30 @@ export function TeamPage({ ownerUid, notify }: PageProps) {
             <input
               type="email"
               dir="ltr"
+              autoComplete="off"
+              name="team-member-email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="staff@nexora-edu.com"
               className={`${inputCls} text-right`}
             />
           </Field>
+          <Field label="رقم التليفون (واتساب)">
+            <input
+              type="tel"
+              dir="ltr"
+              autoComplete="off"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              placeholder="01012345678"
+              className={`${inputCls} text-right`}
+            />
+          </Field>
           <Field label="المسمى الوظيفي">
             <input
               type="text"
+              autoComplete="off"
+              name="team-member-role"
               value={roleTitle}
               onChange={(e) => setRoleTitle(e.target.value)}
               placeholder="مسؤول دعم فني / محاسب"
@@ -315,6 +364,8 @@ export function TeamPage({ ownerUid, notify }: PageProps) {
               <input
                 type="text"
                 dir="ltr"
+                autoComplete="new-password"
+                name="team-member-temp-password"
                 value={tempPassword}
                 onChange={(e) => setTempPassword(e.target.value)}
                 className={`${inputCls} font-mono text-xs`}
@@ -399,6 +450,7 @@ export function TeamPage({ ownerUid, notify }: PageProps) {
               <tr className="text-slate-500 dark:text-slate-400 text-right border-b border-slate-200 dark:border-[#243447]">
                 <th className="py-2.5 ps-2 font-bold">العضو والمسمى</th>
                 <th className="py-2.5 px-2 font-bold">البريد</th>
+                <th className="py-2.5 px-2 font-bold">التليفون</th>
                 <th className="py-2.5 px-2 font-bold">الصلاحيات المفعّلة</th>
                 <th className="py-2.5 px-2 font-bold">الحالة</th>
                 <th className="py-2.5 px-2 font-bold">تاريخ الإضافة</th>
@@ -416,6 +468,9 @@ export function TeamPage({ ownerUid, notify }: PageProps) {
                     </td>
                     <td className="py-3 px-2 font-mono text-[11px] text-slate-600 dark:text-slate-300" dir="ltr">
                       {m.email}
+                    </td>
+                    <td className="py-3 px-2 font-mono text-[11px] text-slate-600 dark:text-slate-300" dir="ltr">
+                      {m.phone || '—'}
                     </td>
                     <td className="py-3 px-2 max-w-md">
                       <div className="flex flex-wrap gap-1">

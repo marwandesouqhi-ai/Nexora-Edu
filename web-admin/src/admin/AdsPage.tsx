@@ -329,6 +329,11 @@ function AdEditorModal({
               <option value="teacher_starter">المدرسين (Starter فقط)</option>
               <option value="both">الاثنان معاً</option>
             </select>
+            {placement !== 'teacher_starter' && /للمدرسين|المدرس/.test(`${headline} ${subheadline}`) ? (
+              <p className="mt-1 text-[11px] font-bold text-amber-600 dark:text-amber-400">
+                تنبيه: نص الإعلان موجّه للمدرسين لكنه سيظهر أيضاً للطلاب. اختر «المدرسين» لو الجمهور المقصود هو المدرس فقط.
+              </p>
+            ) : null}
           </Field>
         </div>
 

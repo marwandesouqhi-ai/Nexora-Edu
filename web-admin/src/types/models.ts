@@ -33,6 +33,7 @@ export interface AdminTeamMember {
   displayName: string;
   email: string;
   roleTitle: string;
+  phone?: string;
   active: boolean;
   permissions: AdminPermissions;
   createdBy: string;
