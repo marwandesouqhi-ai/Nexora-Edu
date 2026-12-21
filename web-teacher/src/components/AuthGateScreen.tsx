@@ -3,7 +3,7 @@ import { ShieldAlert, ShieldCheck, Smartphone, UserPlus } from 'lucide-react';
 import type { TeacherSignupInput } from '../hooks/useAuthPortal';
 import { PRODUCT_NAME } from '../lib/brand';
 import { captureReferralFromUrl, claimReferralCode } from '../lib/referralsApi';
-import { AmbientBg } from './ThemeSwitch';
+import { AmbientBg, ThemeSwitch } from './ThemeSwitch';
 
 interface AuthGateScreenProps {
   loading: boolean;
@@ -23,8 +23,8 @@ export function AuthGateScreen({
   loading,
   blockedReason,
   authError,
-  isDark: _isDark,
-  onToggleDark: _onToggleDark,
+  isDark,
+  onToggleDark,
   onSignIn,
   onRegisterTeacher,
   subtitle = 'بوابة المعلم ومساعد المعلم',
@@ -139,6 +139,9 @@ export function AuthGateScreen({
   return (
     <div className="min-h-dvh w-full flex flex-col items-center py-8 px-4 bg-[var(--bg-base)] text-[var(--text-main)] relative overflow-hidden">
       <AmbientBg />
+      <div className="fixed top-4 end-4 z-20">
+        <ThemeSwitch isDark={isDark} onToggle={onToggleDark} compact />
+      </div>
 
       <main className="relative z-10 my-auto w-full max-w-md glass-card rounded-[28px] p-7 sm:p-8 text-center">
         <img
@@ -184,7 +187,7 @@ export function AuthGateScreen({
 
         {activeBanner?.kind === 'blocked' ? (
           activeBanner.text.includes('حسابك غير مكتمل') ? (
-            <div className="mt-5 p-4 rounded-2xl bg-amber-50 dark:bg-[#3B2B0C] border border-amber-200 dark:border-amber-800/50 text-right space-y-3">
+            <div role="alert" className="mt-5 p-4 rounded-2xl bg-amber-50 dark:bg-[#3B2B0C] border border-amber-200 dark:border-amber-800/50 text-start space-y-3">
               <div className="flex items-start gap-3">
                 <UserPlus className="w-6 h-6 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
                 <div>
@@ -212,7 +215,7 @@ export function AuthGateScreen({
               </div>
             </div>
           ) : (
-            <div className="mt-5 p-4 rounded-2xl bg-red-50 dark:bg-[#3D161E] border border-red-200 dark:border-red-900/50 text-right">
+            <div role="alert" className="mt-5 p-4 rounded-2xl bg-red-50 dark:bg-[#3D161E] border border-red-200 dark:border-red-900/50 text-start">
               <div className="flex items-start gap-3">
                 <ShieldAlert className="w-6 h-6 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
                 <div>
@@ -231,16 +234,16 @@ export function AuthGateScreen({
             </div>
           )
         ) : activeBanner?.kind === 'err' ? (
-          <div className="mt-4 p-3 rounded-xl bg-amber-50 dark:bg-[#3B2B0C] text-amber-800 dark:text-amber-200 text-xs font-bold">
+          <div role="alert" className="mt-4 p-3 rounded-xl bg-amber-50 dark:bg-[#3B2B0C] text-amber-800 dark:text-amber-200 text-xs font-bold">
             {activeBanner.text}
           </div>
         ) : activeBanner?.kind === 'ok' ? (
-          <div className="mt-4 p-3 rounded-xl bg-emerald-50 dark:bg-[var(--accent-soft)] text-emerald-700 dark:text-emerald-300 text-xs font-bold">
+          <div role="status" className="mt-4 p-3 rounded-xl bg-emerald-50 dark:bg-[var(--accent-soft)] text-emerald-700 dark:text-emerald-300 text-xs font-bold">
             {activeBanner.text}
           </div>
         ) : null}
 
-        <form noValidate onSubmit={handleSubmit} className="mt-5 space-y-3 text-right">
+        <form noValidate onSubmit={handleSubmit} className="mt-5 space-y-3 text-start">
           {mode === 'signup' && referralCode ? (
             <div className="mb-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/50 px-3 py-2 text-xs font-bold text-amber-800 dark:text-amber-300 text-center">
               🎉 تم دعوتك بواسطة زميلك — ستحصلان معاً على إعفاء من العمولة لأول 10 طلاب!

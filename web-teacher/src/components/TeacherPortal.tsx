@@ -127,7 +127,7 @@ import { MyPlanSection } from './MyPlan';
 import { FeatureLockBadge, PlanUsageCard, TierLockPill, UpgradeModal, type UpgradeReason } from './PlanUsage';
 import { InstallAndNotifyBanner } from './InstallAndNotifyBanner';
 import { NotificationsInbox } from './NotificationsInbox';
-import { AmbientBg, ThemeSwitch } from './ThemeSwitch';
+import { AmbientBg } from './ThemeSwitch';
 import { AdBannerSlot } from './ads/AdBannerSlot';
 import { FEATURE_REGISTRY, isFeatureEnabled, type FeatureKey } from '../lib/featureFlags';
 import { isAtLimit, usePlanUsage } from '../hooks/usePlanUsage';
@@ -3095,6 +3095,7 @@ function AssistantsSection({
     phone?: string;
     permissions: string[];
   } | null>(null);
+  const [busyStaffUid, setBusyStaffUid] = useState<string | null>(null);
 
   const blocked = isAtLimit(usedAssistants, maxAssistants);
 
@@ -3232,16 +3233,17 @@ function AssistantsSection({
             </div>
           ) : null}
           {formError ? (
-            <div className="p-3 rounded-xl bg-red-50 dark:bg-[#3D161E] border border-red-200 dark:border-red-900/50 text-red-700 dark:text-red-200 text-xs">
+            <div role="alert" className="p-3 rounded-xl bg-red-50 dark:bg-[#3D161E] border border-red-200 dark:border-red-900/50 text-red-700 dark:text-red-200 text-xs">
               {formError}
             </div>
           ) : null}
 
           <div>
-            <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+            <label htmlFor="assistant-username" className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
               اسم المستخدم (Username)
             </label>
             <input
+              id="assistant-username"
               type="text"
               value={username}
               onChange={(e) => {
@@ -3254,10 +3256,11 @@ function AssistantsSection({
           </div>
 
           <div>
-            <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+            <label htmlFor="assistant-email" className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
               البريد الإلكتروني للمساعد
             </label>
             <input
+              id="assistant-email"
               type="email"
               dir="ltr"
               value={email}
@@ -3272,7 +3275,7 @@ function AssistantsSection({
 
           <div>
             <div className="flex items-center justify-between mb-1">
-              <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
+              <label htmlFor="assistant-password" className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
                 كلمة المرور المؤقتة (يُجبر المساعد على تغييرها)
               </label>
               <button
@@ -3285,6 +3288,7 @@ function AssistantsSection({
             </div>
             <div className="relative">
               <input
+                id="assistant-password"
                 type={showPw ? 'text' : 'password'}
                 dir="ltr"
                 value={tempPassword}
@@ -3293,7 +3297,7 @@ function AssistantsSection({
                   setFormError(null);
                 }}
                 placeholder={'‏6 أحرف على الأقل'}
-                className="w-full pe-10 ps-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-base sm:text-xs text-left outline-none focus:border-[var(--accent-border)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50"
+                className="w-full pe-12 ps-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-base sm:text-xs text-left outline-none focus:border-[var(--accent-border)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50"
               />
               <button
                 type="button"
@@ -3308,16 +3312,17 @@ function AssistantsSection({
           </div>
 
           <div>
-            <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+            <label htmlFor="assistant-phone" className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
               رقم واتساب المساعد (لإرسال بيانات الحساب)
             </label>
             <input
+              id="assistant-phone"
               type="tel"
               dir="ltr"
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
               placeholder="01XXXXXXXXX"
-              className="w-full px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-base sm:text-xs text-right outline-none focus:border-[var(--accent-border)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50"
+              className="w-full px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-base sm:text-xs text-end outline-none focus:border-[var(--accent-border)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50"
             />
           </div>
 
@@ -3442,8 +3447,13 @@ function AssistantsSection({
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => openWhatsApp(st.assistantPhone, existingAssistantShareText(st))}
-                  className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#22C55E]/15 text-[#15803D] dark:text-[#4ADE80] hover:bg-[#22C55E]/25 inline-flex items-center gap-1 cursor-pointer"
+                  onClick={() => {
+                    if (!st.assistantPhone?.trim()) {
+                      onToast('لا يوجد رقم واتساب مسجّل لهذا المساعد — سيتم فتح واتساب لاختيار المحادثة');
+                    }
+                    openWhatsApp(st.assistantPhone, existingAssistantShareText(st));
+                  }}
+                  className="min-h-11 px-3 py-1.5 rounded-full text-[11px] font-bold bg-[#22C55E]/15 text-[#15803D] dark:text-[#4ADE80] hover:bg-[#22C55E]/25 inline-flex items-center gap-1 cursor-pointer"
                   title="إرسال بيانات الدخول عبر واتساب"
                 >
                   <MessageCircle className="w-3.5 h-3.5" />
@@ -3451,12 +3461,21 @@ function AssistantsSection({
                 </button>
                 <button
                   type="button"
+                  aria-pressed={st.active}
+                  disabled={busyStaffUid === st.assistantUid}
                   onClick={async () => {
-                    await updateStaffPermissions(st.assistantUid, { active: !st.active });
-                    onChanged();
-                    onToast(st.active ? 'تم إيقاف حساب المساعد' : 'تم تفعيل حساب المساعد');
+                    setBusyStaffUid(st.assistantUid);
+                    try {
+                      await updateStaffPermissions(st.assistantUid, { active: !st.active });
+                      onChanged();
+                      onToast(st.active ? 'تم إيقاف حساب المساعد' : 'تم تفعيل حساب المساعد');
+                    } catch (err) {
+                      onToast(userMessage(err, 'تعذر تحديث حالة حساب المساعد'));
+                    } finally {
+                      setBusyStaffUid(null);
+                    }
                   }}
-                  className={`px-3 py-1 rounded-full text-xs font-bold cursor-pointer ${
+                  className={`min-h-11 px-3.5 py-1.5 rounded-full text-xs font-bold cursor-pointer disabled:opacity-50 ${
                     st.active
                       ? 'bg-emerald-100 text-emerald-700 dark:bg-[var(--accent-soft)] dark:text-emerald-300'
                       : 'bg-red-100 text-red-700 dark:bg-[#3D161E] dark:text-red-300'
@@ -3494,12 +3513,21 @@ function AssistantsSection({
                     <button
                       key={field}
                       type="button"
+                      aria-pressed={isOn}
+                      disabled={busyStaffUid === st.assistantUid}
                       onClick={async () => {
-                        await updateStaffPermissions(st.assistantUid, { [field]: !isOn });
-                        onChanged();
-                        onToast('تم تحديث صلاحيات المساعد');
+                        setBusyStaffUid(st.assistantUid);
+                        try {
+                          await updateStaffPermissions(st.assistantUid, { [field]: !isOn });
+                          onChanged();
+                          onToast('تم تحديث صلاحيات المساعد');
+                        } catch (err) {
+                          onToast(userMessage(err, 'تعذر تحديث صلاحيات المساعد'));
+                        } finally {
+                          setBusyStaffUid(null);
+                        }
                       }}
-                      className={`px-3 py-1.5 rounded-xl font-bold transition cursor-pointer ${
+                      className={`min-h-11 px-3 py-1.5 rounded-xl font-bold transition cursor-pointer disabled:opacity-50 ${
                         isOn
                           ? 'accent-btn'
                           : 'bg-[var(--glass-bg-soft)] text-slate-500 dark:text-slate-400'

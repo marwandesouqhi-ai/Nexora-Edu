@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { ShieldAlert, ShieldCheck } from 'lucide-react';
 import { AdminBrandMark, AdminControlBadge } from '../admin/AdminBrandLogo';
-import { AmbientBg } from './ThemeSwitch';
+import { AmbientBg, ThemeSwitch } from './ThemeSwitch';
 
 interface AuthGateScreenProps {
   loading: boolean;
@@ -21,8 +21,8 @@ export function AuthGateScreen({
   loading,
   blockedReason,
   authError,
-  isDark: _isDark,
-  onToggleDark: _onToggleDark,
+  isDark,
+  onToggleDark,
   onSignIn,
   onResetPassword,
   subtitle = 'لوحة إدارة المنصة',
@@ -91,6 +91,9 @@ export function AuthGateScreen({
   return (
     <div dir="rtl" className="min-h-dvh w-full flex flex-col items-center py-8 px-4 bg-[var(--bg-base)] text-[var(--text-main)] relative overflow-hidden">
       <AmbientBg />
+      <div className="fixed top-4 end-4 z-20">
+        <ThemeSwitch isDark={isDark} onToggle={onToggleDark} compact />
+      </div>
 
       <main className="relative z-10 my-auto w-full max-w-md glass-card rounded-[28px] p-7 sm:p-8 text-center">
         <AdminBrandMark size={72} className="mx-auto mb-5" />
@@ -99,7 +102,7 @@ export function AuthGateScreen({
         <p className="text-sm text-[var(--text-muted)] mt-1.5">{subtitle}</p>
 
         {activeBanner?.kind === 'blocked' ? (
-          <div className="mt-6 p-4 rounded-2xl bg-red-50 dark:bg-[#3D161E] border border-red-200 dark:border-red-900/50 text-right">
+          <div role="alert" className="mt-6 p-4 rounded-2xl bg-red-50 dark:bg-[#3D161E] border border-red-200 dark:border-red-900/50 text-start">
             <div className="flex items-start gap-3">
               <ShieldAlert className="w-6 h-6 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
               <div>
@@ -113,18 +116,18 @@ export function AuthGateScreen({
             </div>
           </div>
         ) : activeBanner?.kind === 'err' ? (
-          <div className="mt-5 p-3 rounded-xl bg-amber-50 dark:bg-[#3B2B0C] text-amber-800 dark:text-amber-200 text-xs">
+          <div role="alert" className="mt-5 p-3 rounded-xl bg-amber-50 dark:bg-[#3B2B0C] text-amber-800 dark:text-amber-200 text-xs">
             {activeBanner.text}
           </div>
         ) : null}
 
         {notice ? (
-          <div className="mt-5 p-3 rounded-xl bg-emerald-50 dark:bg-[var(--accent-soft)] text-emerald-800 dark:text-emerald-200 text-xs font-semibold">
+          <div role="status" className="mt-5 p-3 rounded-xl bg-emerald-50 dark:bg-[var(--accent-soft)] text-emerald-800 dark:text-emerald-200 text-xs font-semibold">
             {notice}
           </div>
         ) : null}
 
-        <form noValidate onSubmit={handleSubmit} className="mt-6 space-y-3 text-right">
+        <form noValidate onSubmit={handleSubmit} className="mt-6 space-y-3 text-start">
           <div className="space-y-1">
             <label htmlFor="auth-email" className="block text-xs font-bold text-slate-700 dark:text-slate-300">
               البريد الإلكتروني
@@ -143,7 +146,7 @@ export function AuthGateScreen({
               className={inputClass}
             />
             {fieldError?.field === 'email' ? (
-              <p className="text-xs font-bold text-red-600 dark:text-red-400">{fieldError.message}</p>
+              <p role="alert" className="text-xs font-bold text-red-600 dark:text-red-400">{fieldError.message}</p>
             ) : null}
           </div>
 
@@ -165,7 +168,7 @@ export function AuthGateScreen({
               className={inputClass}
             />
             {fieldError?.field === 'password' ? (
-              <p className="text-xs font-bold text-red-600 dark:text-red-400">{fieldError.message}</p>
+              <p role="alert" className="text-xs font-bold text-red-600 dark:text-red-400">{fieldError.message}</p>
             ) : null}
           </div>
 

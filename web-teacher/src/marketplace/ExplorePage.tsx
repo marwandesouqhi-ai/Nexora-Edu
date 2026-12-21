@@ -217,8 +217,9 @@ export function ExplorePage() {
           <button
             type="button"
             onClick={toggleDark}
-            className="p-2 rounded-xl border border-slate-200 dark:border-[#1F2937] text-slate-600 dark:text-slate-300"
+            className="min-w-11 min-h-11 flex items-center justify-center rounded-xl border border-slate-200 dark:border-[#1F2937] text-slate-600 dark:text-slate-300 cursor-pointer"
             title="تبديل المظهر"
+            aria-label="تبديل المظهر"
           >
             {isDark ? <Sun className="w-4 h-4 text-amber-300" /> : <Moon className="w-4 h-4" />}
           </button>
@@ -243,14 +244,15 @@ export function ExplorePage() {
         </section>
 
         <section className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-4 space-y-3">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
             <div className="relative lg:col-span-2">
-              <Search className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 right-3" />
+              <Search className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3 pointer-events-none" />
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
+                aria-label="ابحث باسم المدرس أو المادة أو السنتر أو المنطقة"
                 placeholder="ابحث باسم المدرس، المادة، السنتر أو المنطقة..."
-                className="w-full rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] pr-9 pl-3 py-2.5 text-sm outline-none focus:border-[#1D4ED8]"
+                className="w-full rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] ps-9 pe-3 py-2.5 text-sm outline-none focus:border-[#1D4ED8]"
               />
             </div>
             <div>
@@ -285,12 +287,12 @@ export function ExplorePage() {
                 ))}
               </select>
             </div>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-2 gap-2 lg:col-span-2">
               <select
                 value={modeFilter}
                 onChange={(e) => setModeFilter(e.target.value as 'ALL' | 'ONLINE' | 'OFFLINE')}
                 aria-label="نظام الدراسة"
-                className="rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] px-2 py-2.5 text-xs font-bold outline-none focus:border-[#1D4ED8]"
+                className="w-full rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] px-2.5 py-2.5 text-xs font-bold whitespace-nowrap truncate outline-none focus:border-[#1D4ED8]"
               >
                 <option value="ALL">الكل (أونلاين/حضوري)</option>
                 <option value="ONLINE">أونلاين فقط</option>

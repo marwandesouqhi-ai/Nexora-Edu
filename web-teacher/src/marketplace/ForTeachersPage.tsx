@@ -114,7 +114,7 @@ export function ForTeachersPage() {
             </div>
           </a>
 
-          <nav className="hidden md:flex items-center gap-5 mr-6 text-xs font-bold text-slate-600 dark:text-slate-300">
+          <nav className="hidden md:flex items-center gap-5 me-6 text-xs font-bold text-slate-600 dark:text-slate-300">
             <a href="#features" className="hover:text-[#1D4ED8] transition">المميزات</a>
             <a href="#compare" className="hover:text-[#1D4ED8] transition">قبل وبعد</a>
             <a href="#guide" className="hover:text-[#1D4ED8] transition">دليل البث السريع</a>
@@ -143,7 +143,8 @@ export function ForTeachersPage() {
             type="button"
             onClick={toggleDark}
             aria-label="تبديل المظهر"
-            className="p-2 rounded-xl border border-slate-200 dark:border-[#1F2937] text-slate-600 dark:text-slate-300"
+            title="تبديل المظهر"
+            className="min-w-11 min-h-11 flex items-center justify-center rounded-xl border border-slate-200 dark:border-[#1F2937] text-slate-600 dark:text-slate-300 cursor-pointer"
           >
             {isDark ? <Sun className="w-4 h-4 text-amber-300" /> : <Moon className="w-4 h-4" />}
           </button>
@@ -153,7 +154,7 @@ export function ForTeachersPage() {
       <main className="max-w-6xl mx-auto px-4 py-12 sm:py-16 space-y-20">
         {/* Hero Section */}
         <section className="relative grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
-          <div className="lg:col-span-7 space-y-6 text-center lg:text-right">
+          <div className="lg:col-span-7 space-y-6 text-center lg:text-start">
             <div className="inline-flex items-center gap-2 rounded-full bg-amber-100 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 px-4 py-1.5 text-xs font-black">
               <Sparkles className="w-3.5 h-3.5" />
               <span>في 10 ثواني — هتكسب إيه مع NexoraEDU؟</span>
@@ -570,8 +571,9 @@ export function ForTeachersPage() {
                 >
                   <button
                     type="button"
+                    aria-expanded={isOpen}
                     onClick={() => setOpenFaq(isOpen ? null : idx)}
-                    className="w-full px-5 py-4 flex items-center justify-between gap-3 text-right font-bold text-sm cursor-pointer"
+                    className="w-full px-5 py-4 flex items-center justify-between gap-3 text-start font-bold text-sm cursor-pointer"
                   >
                     <span>{item.q}</span>
                     <ChevronDown className={`w-4 h-4 shrink-0 text-[#1D4ED8] transition-transform ${isOpen ? 'rotate-180' : ''}`} />
@@ -589,7 +591,7 @@ export function ForTeachersPage() {
 
         {/* Bottom CTA Strip */}
         <section className="rounded-3xl bg-gradient-to-l from-[#0F172A] to-[#1E3A8A] text-white p-8 sm:p-10 flex flex-col md:flex-row items-center justify-between gap-6">
-          <div className="space-y-2 text-center md:text-right">
+          <div className="space-y-2 text-center md:text-start">
             <div className="inline-flex items-center gap-2 text-amber-300 text-xs font-bold">
               <Lock className="w-4 h-4" />
               <span>بيانات طلابك مشفّرة بالكامل (AES-256-GCM) ومراجعة سريعة لتفعيل حسابك</span>

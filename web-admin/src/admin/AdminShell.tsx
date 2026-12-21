@@ -208,6 +208,15 @@ export function AdminShell({
   const toastTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
+    if (!menuOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [menuOpen]);
+
+  useEffect(() => {
     if (!canAccessPage(page, isSuperAdmin, perms) && visibleNav[0]) {
       setPage(visibleNav[0].id);
     }
@@ -312,7 +321,7 @@ export function AdminShell({
                   title={!expanded ? label : undefined}
                   aria-label={label}
                   aria-current={active ? 'page' : undefined}
-                  className={`w-full min-h-10 flex items-center gap-3 rounded-full text-xs font-bold text-right transition cursor-pointer ${
+                  className={`w-full min-h-10 flex items-center gap-3 rounded-full text-xs font-bold text-start transition cursor-pointer ${
                     expanded ? 'px-3.5 py-2.5' : 'justify-center px-0 py-2.5'
                   } ${
                     active
@@ -392,7 +401,7 @@ export function AdminShell({
             <button
               type="button"
               aria-label="فتح القائمة"
-              className="lg:hidden glass-pill-btn w-10 h-10 flex items-center justify-center rounded-full shrink-0 cursor-pointer"
+              className="lg:hidden glass-pill-btn w-11 h-11 flex items-center justify-center rounded-full shrink-0 cursor-pointer"
               onClick={() => setMenuOpen((o) => !o)}
             >
               <Menu className="w-4 h-4" />
@@ -422,7 +431,7 @@ export function AdminShell({
                 title="تحديث البيانات"
                 aria-label="تحديث البيانات"
                 onClick={done}
-                className="glass-pill-btn w-10 h-10 flex items-center justify-center rounded-full cursor-pointer transition"
+                className="glass-pill-btn w-11 h-11 flex items-center justify-center rounded-full cursor-pointer transition"
               >
                 <RefreshCw className={`w-4 h-4 ${data.fetching ? 'animate-spin text-[var(--accent)]' : ''}`} />
               </button>
@@ -438,7 +447,7 @@ export function AdminShell({
                 title="تسجيل الخروج"
                 aria-label="تسجيل الخروج"
                 onClick={onLogout}
-                className="glass-pill-btn w-10 h-10 flex items-center justify-center rounded-full text-[var(--text-muted)] hover:text-rose-500 cursor-pointer transition"
+                className="glass-pill-btn w-11 h-11 flex items-center justify-center rounded-full text-[var(--text-muted)] hover:text-rose-500 cursor-pointer transition"
               >
                 <LogOut className="w-4 h-4" />
               </button>

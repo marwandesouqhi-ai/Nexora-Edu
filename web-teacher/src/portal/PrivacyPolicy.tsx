@@ -178,7 +178,13 @@ export function PrivacyPolicy() {
           <button onClick={switchLang} className="px-3 py-1.5 rounded-lg border border-[var(--glass-border)] text-xs font-bold flex items-center gap-1.5">
             <Languages className="w-4 h-4" /> {lang === 'ar' ? 'English' : 'العربية'}
           </button>
-          <button onClick={toggleDark} className="p-2 rounded-lg text-slate-500" aria-label="theme">
+          <button
+            type="button"
+            onClick={toggleDark}
+            className="min-w-11 min-h-11 flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-300 cursor-pointer"
+            aria-label="تبديل المظهر"
+            title="تبديل المظهر"
+          >
             {isDark ? <Sun className="w-4 h-4 text-amber-300" /> : <Moon className="w-4 h-4" />}
           </button>
         </div>

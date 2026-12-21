@@ -176,18 +176,18 @@ export function StudentPortal() {
             <div className="text-[10px] text-slate-500 dark:text-slate-400">بوابة الطالب وولي الأمر</div>
           </div>
           {card && !adding ? (
-            <button onClick={() => setAdding(true)} className="p-2 rounded-lg text-slate-500" title="إعادة التحقق">
+            <button type="button" onClick={() => setAdding(true)} className="min-w-11 min-h-11 flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-300 cursor-pointer" title="إعادة التحقق" aria-label="إعادة التحقق">
               <RefreshCw className="w-4 h-4" />
             </button>
           ) : null}
-          <button onClick={() => setGuideOpen(true)} className="p-2 rounded-lg text-[var(--accent)]" title="تثبيت التطبيق والإشعارات">
+          <button type="button" onClick={() => setGuideOpen(true)} className="min-w-11 min-h-11 flex items-center justify-center rounded-lg text-[var(--accent)] cursor-pointer" title="تثبيت التطبيق والإشعارات" aria-label="تثبيت التطبيق والإشعارات">
             <HelpCircle className="w-4 h-4" />
           </button>
-          <button onClick={toggleDark} className="p-2 rounded-lg text-slate-500" title="تبديل المظهر">
+          <button type="button" onClick={toggleDark} className="min-w-11 min-h-11 flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-300 cursor-pointer" title="تبديل المظهر" aria-label="تبديل المظهر">
             {isDark ? <Sun className="w-4 h-4 text-amber-300" /> : <Moon className="w-4 h-4" />}
           </button>
           {card ? (
-            <button onClick={logout} className="p-2 rounded-lg text-red-500" title="خروج">
+            <button type="button" onClick={logout} className="min-w-11 min-h-11 flex items-center justify-center rounded-lg text-red-500 cursor-pointer" title="خروج" aria-label="خروج">
               <LogOut className="w-4 h-4" />
             </button>
           ) : null}
@@ -206,7 +206,7 @@ export function StudentPortal() {
           </div>
         ) : null}
         {parentError ? (
-          <div className="rounded-2xl border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/30 p-4 text-sm text-red-700 dark:text-red-300 font-bold text-center">
+          <div role="alert" className="rounded-2xl border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/30 p-4 text-sm text-red-700 dark:text-red-300 font-bold text-center">
             {parentError}
           </div>
         ) : null}
@@ -233,7 +233,7 @@ export function StudentPortal() {
               سجّل بحساب <b>Google</b> مرة واحدة فقط لربط ملفك وحصصك ودرجاتك واشتراكك عند مدرسك تلقائياً.
             </p>
             {inviteError ? (
-              <p className="text-xs font-bold text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/30 rounded-xl p-2.5">{inviteError}</p>
+              <p role="alert" className="text-xs font-bold text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/30 rounded-xl p-2.5">{inviteError}</p>
             ) : null}
             <div className="flex items-center justify-center gap-2 flex-wrap pt-1">
               <button
@@ -272,8 +272,9 @@ export function StudentPortal() {
           <>
             {card && !adding ? (
               <button
+                type="button"
                 onClick={() => setAdding(true)}
-                className="px-3 py-1.5 rounded-full text-xs font-bold border border-dashed border-[var(--glass-border)] text-slate-500 flex items-center gap-1"
+                className="min-h-11 px-4 py-2 rounded-full text-xs font-bold border border-dashed border-[var(--glass-border)] text-slate-500 dark:text-slate-300 flex items-center gap-1 cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" /> طالب آخر
               </button>
@@ -410,7 +411,7 @@ function LoginForm({
         />
       </label>
       {error ? (
-        <div className="p-3 rounded-xl bg-red-50 dark:bg-[#3D161E] text-red-700 dark:text-red-200 text-xs leading-relaxed">{error}</div>
+        <div role="alert" className="p-3 rounded-xl bg-red-50 dark:bg-[#3D161E] text-red-700 dark:text-red-200 text-xs leading-relaxed">{error}</div>
       ) : null}
       <div className="flex gap-2">
         <button

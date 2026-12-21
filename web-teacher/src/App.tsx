@@ -5,6 +5,7 @@ import { AppErrorBoundary } from './components/AppErrorBoundary';
 import { AppShellSkeleton } from './components/AppShellSkeleton';
 import { AuthGateScreen } from './components/AuthGateScreen';
 import { useDarkMode } from './hooks/useDarkMode';
+import { ThemeSwitch } from './components/ThemeSwitch';
 import { PRODUCT_NAME } from './lib/brand';
 import { logSecurityEvent } from './lib/securityLog';
 
@@ -45,6 +46,8 @@ const queryClient = new QueryClient({
 const SUSPICIOUS_PATH_PARTS = ['/admin', '/superadmin', '/owner', '/wp-admin', '/api/', '/.env', '/debug', '/config'];
 
 function NotFoundScreen({ path }: { path: string }) {
+  const [isDark, toggleDark] = useDarkMode();
+
   useEffect(() => {
     const lower = path.toLowerCase();
     if (SUSPICIOUS_PATH_PARTS.some((part) => lower.includes(part))) {
@@ -60,7 +63,10 @@ function NotFoundScreen({ path }: { path: string }) {
   }, [path]);
 
   return (
-    <div dir="rtl" className="min-h-screen flex items-center justify-center p-6 bg-[var(--bg-base)]">
+    <div dir="rtl" className="min-h-screen flex items-center justify-center p-6 bg-[var(--bg-base)] text-[var(--text-main)] relative">
+      <div className="fixed top-4 end-4 z-20">
+        <ThemeSwitch isDark={isDark} onToggle={toggleDark} compact />
+      </div>
       <div className="max-w-md w-full p-8 rounded-3xl glass-card text-center space-y-4 shadow-xl">
         <img src="/icon-192.png" alt={PRODUCT_NAME} className="w-16 h-16 mx-auto rounded-2xl" />
         <div className="text-4xl font-black text-[var(--accent)]">404</div>
