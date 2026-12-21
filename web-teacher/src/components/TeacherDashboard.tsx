@@ -350,6 +350,46 @@ export function TeacherDashboard({
         </div>
       ) : null}
 
+      {/* Getting-started checklist for brand-new teachers */}
+      {(() => {
+        if (studentsQ.isError || (canAttendance && !weekQ.isSuccess)) return null;
+        const hasGroups = students.some((st) => st.groupName);
+        const weekHasAttendance = week.some((d) => d && Object.keys(d.entries ?? {}).length > 0);
+        const steps = [
+          { done: hasGroups, label: 'أضف مجموعة', to: 'students' as DashboardTarget },
+          { done: students.length > 0, label: 'أضف طلابك', to: 'students' as DashboardTarget },
+          { done: weekHasAttendance, label: 'سجّل أول حضور', to: 'attendance' as DashboardTarget },
+        ];
+        const doneCount = steps.filter((x) => x.done).length;
+        if (doneCount === steps.length || students.length > 15) return null;
+        return (
+          <section className={`${glassCard} space-y-3`} aria-label="خطوات البداية">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-bold text-sm text-[var(--text-main)]">ابدأ في 3 خطوات</h2>
+              <span className={`text-[11px] ${muted}`}>{num(doneCount)} من {num(steps.length)}</span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {steps.map((st, i) => (
+                <button
+                  key={st.label}
+                  type="button"
+                  onClick={() => onNavigate(st.to)}
+                  disabled={st.done}
+                  className={`min-h-11 px-4 py-2 rounded-full text-xs font-bold flex items-center gap-2 transition ${
+                    st.done
+                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 cursor-default'
+                      : 'glass-pill-btn cursor-pointer'
+                  }`}
+                >
+                  <span className="tabular-nums">{st.done ? '✓' : num(i + 1)}</span>
+                  <span>{st.label}</span>
+                </button>
+              ))}
+            </div>
+          </section>
+        );
+      })()}
+
       {/* Top Row: 12-column Bento Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         {/* Live Today Attendance Card (6 cols) */}

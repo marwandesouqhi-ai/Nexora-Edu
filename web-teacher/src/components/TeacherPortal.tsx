@@ -99,7 +99,9 @@ import type {
   TeacherExpense,
   UserProfile,
 } from '../types/models';
+const StudentDetailPanel = lazy(() => import('./StudentDetailPanel').then((m) => ({ default: m.StudentDetailPanel })));
 const TeacherDashboard = lazy(() => import('./TeacherDashboard').then((m) => ({ default: m.TeacherDashboard })));
+const TeacherWalletSection = lazy(() => import('./TeacherWalletSection').then((m) => ({ default: m.TeacherWalletSection })));
 const QrScannerModal = lazy(() => import('./QrScannerModal').then((m) => ({ default: m.QrScannerModal })));
 const CollectionPie = lazy(() => import('./CollectionPie'));
 import { ConfirmDialog, PaymentModal, StudentFormModal } from './TeacherModals';
@@ -151,6 +153,7 @@ type PortalTab =
   | 'lessons'
   | 'academics'
   | 'finance'
+  | 'wallet'
   | 'myplan'
   | 'support'
   | 'settings';
@@ -188,6 +191,8 @@ const PATH_TO_TAB: Record<string, PortalTab> = {
   '/exams': 'academics',
   '/finance': 'finance',
   '/expenses': 'finance',
+  '/wallet': 'wallet',
+  '/money': 'subscriptions',
   '/myplan': 'myplan',
   '/support': 'support',
   '/settings': 'settings',
@@ -204,6 +209,7 @@ const TAB_TO_PATH: Record<PortalTab, string> = {
   lessons: '/online-classes',
   academics: '/exams',
   finance: '/expenses',
+  wallet: '/wallet',
   myplan: '/myplan',
   support: '/support',
   settings: '/settings',
@@ -688,10 +694,15 @@ export function TeacherPortal({
       if (debouncedSearch) {
         const fold = (v: string) => normalizeArabicName(v).toLowerCase();
         const q = fold(debouncedSearch);
+        const digits = q.replace(/[٠-٩]/g, (c) => String(c.charCodeAt(0) - 0x0660)).replace(/\D/g, '');
+        const phoneHit =
+          digits.length >= 3 &&
+          [s.phone, s.guardianPhone].some((ph) => (ph ?? '').replace(/\D/g, '').includes(digits));
         return (
           fold(s.fullName).includes(q) ||
           s.joinCode.toLowerCase().includes(q) ||
-          fold(s.groupName).includes(q)
+          fold(s.groupName).includes(q) ||
+          phoneHit
         );
       }
       return true;
@@ -943,7 +954,7 @@ export function TeacherPortal({
     { id: 'dashboard', label: 'لوحة التحكم', icon: <LayoutDashboard className="w-4 h-4" />, visible: true },
     { id: 'students', label: 'الطلاب والمجموعات', icon: <Users className="w-4 h-4" />, visible: true },
     { id: 'attendance', label: 'كشف الحضور السريع', icon: <UserCheck className="w-4 h-4" />, visible: true },
-    { id: 'subscriptions', label: 'الاشتراكات والمدفوعات', icon: <CreditCard className="w-4 h-4" />, visible: canManageSubscriptions },
+    { id: 'subscriptions', label: 'الفلوس', icon: <CreditCard className="w-4 h-4" />, visible: canManageSubscriptions },
     {
       id: 'assistants',
       label: 'إدارة المساعدين',
@@ -966,7 +977,7 @@ export function TeacherPortal({
       id: 'finance',
       label: 'المصروفات والأرباح',
       icon: <Wallet className="w-4 h-4" />,
-      visible: canViewFinance,
+      visible: false,
       lockedTier: !planUsage.isLoading && !hasFeature('financialReports') ? 'Pro' : undefined,
       lockMeta: {
         key: 'financialReports',
@@ -975,11 +986,147 @@ export function TeacherPortal({
         tier: 'Pro',
       },
     },
+    { id: 'wallet', label: 'المحفظة والسحب', icon: <Wallet className="w-4 h-4" />, visible: false },
     { id: 'myplan', label: 'اشتراكي والترقية', icon: <Rocket className="w-4 h-4" />, visible: false },
     { id: 'support', label: 'الدعم الفني', icon: <LifeBuoy className="w-4 h-4" />, visible: !isOwnerInspecting },
     { id: 'settings', label: 'الإعدادات', icon: <Settings className="w-4 h-4" />, visible: true },
   ];
 
+
+  const [detailStudent, setDetailStudent] = useState<Student | null>(null);
+
+  /** Slim row: WhatsApp (guardian) + QR + edit + "⋯" opening the full student page. */
+  const studentRowActions = (stu: Student, variant: 'mobile' | 'desktop') => {
+    const sz = variant === 'mobile' ? 'min-h-10 px-3 py-2 rounded-xl' : 'px-2.5 py-1.5 rounded-lg';
+    return (
+      <>
+        <button
+          type="button"
+          onClick={() => sendWelcome(stu, true)}
+          className={`${sz} bg-[#22C55E] text-white font-bold flex items-center gap-1.5`}
+        >
+          <span>واتساب ولي الأمر</span>
+          {!hasFeature('whatsappAlerts') ? <TierLockPill tier="Pro" /> : null}
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            if (requireFeature('qrAttendance', 'بطاقات حضور QR للطلاب', 'توليد وتحميل بطاقات QR عالية الدقة للطلاب متاح في باقة Pro وما فوق.', 'Pro')) {
+              downloadStudentQrCardPng(stu, branding);
+            }
+          }}
+          className={`${sz} bg-[var(--glass-bg-soft)] font-bold flex items-center gap-1.5`}
+          title="تحميل بطاقة QR PNG"
+        >
+          {hasFeature('qrAttendance') ? <Download className="w-3.5 h-3.5" /> : <TierLockPill tier="Pro" />}
+          <span>QR</span>
+        </button>
+        {canManageStudents ? (
+          <button
+            type="button"
+            onClick={() => setStudentFormTarget(stu)}
+            className={`${sz} border border-[var(--glass-border)] font-bold`}
+          >
+            تعديل
+          </button>
+        ) : null}
+        <button
+          type="button"
+          onClick={() => setDetailStudent(stu)}
+          aria-label={`المزيد عن ${stu.fullName}`}
+          title="بيانات الطالب الكاملة والروابط"
+          className={`${sz} border border-[var(--glass-border)] font-bold flex items-center gap-1.5 ms-auto`}
+        >
+          <span>⋯</span>
+          <span>التفاصيل</span>
+        </button>
+      </>
+    );
+  };
+
+  /** Everything that used to crowd the row, grouped inside the student page. */
+  const studentPanelActions = (stu: Student) => {
+    const btn = 'min-h-10 px-3 py-2 rounded-xl font-bold flex items-center gap-1.5';
+    return (
+      <>
+        {canManageStudents ? (
+          <>
+            <button type="button" onClick={() => void sendStudentInviteViaWhatsApp(stu)} className={`${btn} bg-blue-600/15 text-blue-700 dark:text-blue-300`} title="رابط دعوة لمرة واحدة لربط حساب Google للطالب">
+              <Link2 className="w-3.5 h-3.5" />
+              <span>دعوة الطالب</span>
+            </button>
+            <button type="button" onClick={() => void sendParentMagicLinkViaWhatsApp(stu)} className={`${btn} bg-amber-500/15 text-amber-700 dark:text-amber-300`} title="رابط متابعة لولي الأمر بدون تسجيل دخول">
+              <Link2 className="w-3.5 h-3.5" />
+              <span>رابط ولي الأمر</span>
+            </button>
+            <button type="button" onClick={() => void copyPortalLinkFor(stu)} className={`${btn} bg-[var(--accent)]/15 text-[var(--accent)]`}>
+              <Link2 className="w-3.5 h-3.5" />
+              <span>رابط البوابة</span>
+            </button>
+          </>
+        ) : null}
+        <button type="button" onClick={() => sendWelcome(stu, false)} className={`${btn} bg-[#16A34A] text-white`}>
+          <span>واتساب الطالب</span>
+          {!hasFeature('whatsappAlerts') ? <TierLockPill tier="Pro" /> : null}
+        </button>
+        {canManageStudents ? (
+          <button
+            type="button"
+            onClick={() => {
+              setDetailStudent(null);
+              setDeleteStudentTarget(stu);
+            }}
+            className={`${btn} text-red-600 dark:text-red-400 border border-red-500/30 ms-auto`}
+          >
+            <Trash2 className="w-4 h-4" />
+            <span>حذف الطالب</span>
+          </button>
+        ) : null}
+      </>
+    );
+  };
+
+  const isMoneyTab = tab === 'subscriptions' || tab === 'finance' || tab === 'wallet';
+  const isNavActive = (id: PortalTab) => (id === 'subscriptions' ? isMoneyTab : tab === id);
+
+  const moneyTabsBar = isMoneyTab ? (
+    <div className="flex flex-wrap gap-2" role="tablist" aria-label="أقسام الفلوس">
+      {(
+        [
+          { id: 'subscriptions' as const, label: 'التحصيل من الطلاب', show: canManageSubscriptions },
+          { id: 'finance' as const, label: 'المصروفات والربح', show: canViewFinance },
+          { id: 'wallet' as const, label: 'المحفظة والسحب', show: !isAssistant && !isOwnerInspecting },
+        ]
+      )
+        .filter((t) => t.show)
+        .map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            role="tab"
+            aria-selected={tab === t.id}
+            onClick={() => {
+              if (
+                t.id === 'finance' &&
+                !requireFeature(
+                  'financialReports',
+                  'المصروفات وصافي الأرباح والتقارير المالية',
+                  'متابعة المصروفات التشغيلية وحساب صافي الربح الشهري متاحة في باقة Pro وما فوق.',
+                  'Pro'
+                )
+              )
+                return;
+              setTab(t.id);
+            }}
+            className={`px-4 py-2 rounded-xl text-xs font-bold cursor-pointer transition ${
+              tab === t.id ? 'accent-btn' : 'glass-card text-[var(--text-muted)] hover:text-[var(--text-main)]'
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+    </div>
+  ) : null;
 
   const selectNavItem = (item: (typeof navItems)[number]) => {
     if (item.lockedLimitKind === 'assistants') {
@@ -1005,7 +1152,7 @@ export function TeacherPortal({
     const hasActiveInMore = moreItems.some((n) => n.id === tab);
 
     const renderNavButton = (item: (typeof navItems)[number]) => {
-      const active = tab === item.id;
+      const active = isNavActive(item.id);
       return (
         <button
           key={item.id}
@@ -1525,6 +1672,16 @@ export function TeacherPortal({
                         {g}
                       </button>
                     ))}
+                    {canManageStudents ? (
+                      <button
+                        type="button"
+                        onClick={() => void openAddStudent()}
+                        title="أضف أول طالب في مجموعة جديدة واكتب اسمها"
+                        className="px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap cursor-pointer border border-dashed border-[var(--accent-border)] text-[var(--accent)]"
+                      >
+                        + مجموعة جديدة
+                      </button>
+                    ) : null}
                   </div>
                 </div>
                 {canManageStudents ? (
@@ -1624,98 +1781,10 @@ export function TeacherPortal({
                       <span className="px-2.5 py-1 rounded-lg bg-[var(--glass-bg-soft)] text-slate-700 dark:text-slate-300 font-bold">
                         {stu.groupName} · {stu.gradeLevel}
                       </span>
-                      <span dir="ltr" className="px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-[var(--accent-soft)] text-[var(--accent)] font-mono font-bold">
-                        {stu.joinCode}
-                      </span>
-                      {stu.guardianCode ? (
-                        <span dir="ltr" className="px-2.5 py-1 rounded-lg bg-[var(--glass-bg-soft)] text-slate-600 dark:text-slate-300 font-mono">
-                          {stu.guardianCode}
-                        </span>
-                      ) : null}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-[var(--glass-border)] text-xs">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (requireFeature('qrAttendance', 'بطاقات حضور QR للطلاب', 'توليد وتحميل بطاقات QR عالية الدقة للطلاب متاح في باقة Pro وما فوق.', 'Pro')) {
-                            downloadStudentQrCardPng(stu, branding);
-                          }
-                        }}
-                        className="min-h-10 px-3 py-2 rounded-xl bg-[var(--glass-bg-soft)] font-bold flex items-center gap-1.5"
-                      >
-                        {hasFeature('qrAttendance') ? (
-                          <Download className="w-3.5 h-3.5" />
-                        ) : (
-                          <TierLockPill tier="Pro" />
-                        )}
-                        <span>QR</span>
-                      </button>
-                      {canManageStudents && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => void sendStudentInviteViaWhatsApp(stu)}
-                            className="min-h-10 px-3 py-2 rounded-xl bg-blue-600/15 text-blue-700 dark:text-blue-300 font-bold flex items-center gap-1.5"
-                            title="رابط دعوة لمرة واحدة لربط حساب Google للطالب"
-                          >
-                            <Link2 className="w-3.5 h-3.5" />
-                            <span>دعوة الطالب</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => void sendParentMagicLinkViaWhatsApp(stu)}
-                            className="min-h-10 px-3 py-2 rounded-xl bg-amber-500/15 text-amber-700 dark:text-amber-300 font-bold flex items-center gap-1.5"
-                            title="رابط متابعة لولي الأمر بدون تسجيل دخول"
-                          >
-                            <Link2 className="w-3.5 h-3.5" />
-                            <span>رابط ولي الأمر</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => void copyPortalLinkFor(stu)}
-                            className="min-h-10 px-3 py-2 rounded-xl bg-[var(--accent)]/15 text-[var(--accent)] font-bold flex items-center gap-1.5"
-                          >
-                            <Link2 className="w-3.5 h-3.5" />
-                            <span>رابط البوابة</span>
-                          </button>
-                        </>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => sendWelcome(stu, true)}
-                        className="min-h-10 px-3 py-2 rounded-xl bg-[#22C55E] text-white font-bold flex items-center gap-1.5"
-                      >
-                        <span>واتساب ولي الأمر</span>
-                        {!hasFeature('whatsappAlerts') ? <TierLockPill tier="Pro" /> : null}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => sendWelcome(stu, false)}
-                        className="min-h-10 px-3 py-2 rounded-xl bg-[#16A34A] text-white font-bold flex items-center gap-1.5"
-                      >
-                        <span>واتساب الطالب</span>
-                        {!hasFeature('whatsappAlerts') ? <TierLockPill tier="Pro" /> : null}
-                      </button>
-                      {canManageStudents ? (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => setStudentFormTarget(stu)}
-                            className="min-h-10 px-3 py-2 rounded-xl border border-[var(--glass-border)] font-bold"
-                          >
-                            تعديل
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setDeleteStudentTarget(stu)}
-                            aria-label={`حذف الطالب ${stu.fullName}`}
-                            className="min-w-10 min-h-10 flex items-center justify-center rounded-xl text-red-500 hover:bg-red-50 dark:hover:bg-[#3D161E] ms-auto"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </>
-                      ) : null}
+                      {studentRowActions(stu, 'mobile')}
                     </div>
                   </div>
                 ))}
@@ -1728,7 +1797,6 @@ export function TeacherPortal({
                     <tr className="border-b border-[var(--glass-border)] text-slate-500 dark:text-slate-400">
                       <th className="py-3 px-4">الطالب</th>
                       <th className="py-3 px-4">المجموعة</th>
-                      <th className="py-3 px-4">أكواد التفعيل</th>
                       <th className="py-3 px-4">الاشتراك</th>
                       <th className="py-3 px-4">إجراءات ومشاركة</th>
                     </tr>
@@ -1746,97 +1814,10 @@ export function TeacherPortal({
                           <div>{stu.groupName}</div>
                           <div className="text-[11px] text-slate-500 dark:text-slate-400">{stu.gradeLevel}</div>
                         </td>
-                        <td className="py-3 px-4">
-                          <div className="text-[var(--accent)] font-bold flex items-center gap-1.5 whitespace-nowrap">
-                            <span>طالب:</span>
-                            <span dir="ltr" className="font-mono">{stu.joinCode}</span>
-                          </div>
-                          {stu.guardianCode ? (
-                            <div className="text-slate-500 dark:text-slate-400 flex items-center gap-1.5 whitespace-nowrap mt-0.5">
-                              <span>ولي أمر:</span>
-                              <span dir="ltr" className="font-mono">{stu.guardianCode}</span>
-                            </div>
-                          ) : null}
-                        </td>
                         <td className="py-3 px-4 font-bold">{formatCurrency(stu.monthlyFee)}</td>
                         <td className="py-3 px-4">
                           <div className="flex items-center gap-1.5 flex-wrap">
-                            <button
-                              onClick={() => {
-                                if (requireFeature('qrAttendance', 'بطاقات حضور QR للطلاب', 'توليد وتحميل بطاقات QR عالية الدقة للطلاب متاح في باقة Pro وما فوق.', 'Pro')) {
-                                  downloadStudentQrCardPng(stu, branding);
-                                }
-                              }}
-                              className="px-2.5 py-1.5 rounded-lg bg-[var(--glass-bg-soft)] font-bold flex items-center gap-1"
-                              title="تحميل بطاقة QR PNG"
-                            >
-                              {hasFeature('qrAttendance') ? (
-                                <Download className="w-3.5 h-3.5" />
-                              ) : (
-                                <TierLockPill tier="Pro" />
-                              )}
-                              <span>QR</span>
-                            </button>
-                            {canManageStudents && (
-                              <>
-                                <button
-                                  onClick={() => void sendStudentInviteViaWhatsApp(stu)}
-                                  className="px-2.5 py-1.5 rounded-lg bg-blue-600/15 text-blue-700 dark:text-blue-300 font-bold flex items-center gap-1"
-                                  title="إرسال رابط دعوة لمرة واحدة للطالب لربط حساب Google"
-                                >
-                                  <Link2 className="w-3.5 h-3.5" />
-                                  <span>دعوة الطالب</span>
-                                </button>
-                                <button
-                                  onClick={() => void sendParentMagicLinkViaWhatsApp(stu)}
-                                  className="px-2.5 py-1.5 rounded-lg bg-amber-500/15 text-amber-700 dark:text-amber-300 font-bold flex items-center gap-1"
-                                  title="إرسال رابط متابعة مباشرة لولي الأمر بدون تسجيل دخول"
-                                >
-                                  <Link2 className="w-3.5 h-3.5" />
-                                  <span>رابط ولي الأمر</span>
-                                </button>
-                                <button
-                                  onClick={() => void copyPortalLinkFor(stu)}
-                                  className="px-2.5 py-1.5 rounded-lg bg-[var(--accent)]/15 text-[var(--accent)] font-bold flex items-center gap-1"
-                                  title="رابط بوابة الطالب / ولي الأمر"
-                                >
-                                  <Link2 className="w-3.5 h-3.5" />
-                                  <span>رابط البوابة</span>
-                                </button>
-                              </>
-                            )}
-                            <button
-                              onClick={() => sendWelcome(stu, true)}
-                              className="px-2.5 py-1.5 rounded-lg bg-[#22C55E] text-white font-bold flex items-center gap-1"
-                            >
-                              <span>واتساب ولي الأمر</span>
-                              {!hasFeature('whatsappAlerts') ? <TierLockPill tier="Pro" /> : null}
-                            </button>
-                            <button
-                              onClick={() => sendWelcome(stu, false)}
-                              className="px-2.5 py-1.5 rounded-lg bg-[#16A34A] text-white font-bold flex items-center gap-1"
-                            >
-                              <span>واتساب الطالب</span>
-                              {!hasFeature('whatsappAlerts') ? <TierLockPill tier="Pro" /> : null}
-                            </button>
-                            {canManageStudents ? (
-                              <>
-                                <button
-                                  onClick={() => setStudentFormTarget(stu)}
-                                  className="px-2.5 py-1.5 rounded-lg border border-[var(--glass-border)] font-bold"
-                                >
-                                  تعديل
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setDeleteStudentTarget(stu)}
-                                  aria-label={`حذف الطالب ${stu.fullName}`}
-                                  className="min-w-10 min-h-10 flex items-center justify-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-[#3D161E] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50 cursor-pointer"
-                                >
-                                  <Trash2 className="w-4 h-4" />
-                                </button>
-                              </>
-                            ) : null}
+                            {studentRowActions(stu, 'desktop')}
                           </div>
                         </td>
                       </tr>
@@ -2125,6 +2106,7 @@ export function TeacherPortal({
           {/* TAB: SUBSCRIPTIONS */}
           {tab === 'subscriptions' && canManageSubscriptions ? (
             <div className="space-y-5">
+              {moneyTabsBar}
               {loadingAllStudents ? (
                 <div className="rounded-xl bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800/50 px-3 py-2 text-xs font-bold text-[#1D4ED8] dark:text-[#60A5FA]">
                   جاري تحميل جميع الطلاب لتسجيل المدفوعات...
@@ -2482,7 +2464,9 @@ export function TeacherPortal({
 
           {/* TAB: FINANCE (Teacher/Owner ONLY) */}
           {tab === 'finance' && canViewFinance ? (
-            hasFeature('financialReports') ? (
+            <div className="space-y-5">
+            {moneyTabsBar}
+            {hasFeature('financialReports') ? (
               <FinanceSection
                 teacherId={workspaceTeacherId}
                 monthKey={monthKey}
@@ -2514,7 +2498,17 @@ export function TeacherPortal({
                   ترقية الباقة الآن
                 </button>
               </div>
-            )
+            )}
+            </div>
+          ) : null}
+
+          {tab === 'wallet' && !isAssistant && !isOwnerInspecting ? (
+            <div className="space-y-5">
+              {moneyTabsBar}
+              <Suspense fallback={<div className="py-12 text-center text-xs text-slate-400">جارٍ التحميل...</div>}>
+                <TeacherWalletSection teacherId={workspaceTeacherId} />
+              </Suspense>
+            </div>
           ) : null}
 
           {tab === 'settings' ? (
@@ -2718,7 +2712,7 @@ export function TeacherPortal({
             dashboard: 'الرئيسية',
             students: 'الطلاب',
             attendance: 'الحضور',
-            subscriptions: 'الاشتراكات',
+            subscriptions: 'الفلوس',
             assistants: 'المساعدين',
             announcements: 'الرسائل',
             academics: 'الامتحانات',
@@ -2813,7 +2807,7 @@ export function TeacherPortal({
 
               <nav className="no-print lg:hidden fixed bottom-3 inset-x-3 z-30 rounded-full glass-strong px-2 py-1.5 flex items-center justify-around gap-1">
                 {primary.slice(0, 2).map((item) => {
-                  const active = tab === item.id;
+                  const active = isNavActive(item.id);
                   return (
                     <button
                       key={item.id}
@@ -2844,7 +2838,7 @@ export function TeacherPortal({
                   </button>
                 ) : null}
                 {primary.slice(2, 3).map((item) => {
-                  const active = tab === item.id;
+                  const active = isNavActive(item.id);
                   return (
                     <button
                       key={item.id}
@@ -2891,6 +2885,16 @@ export function TeacherPortal({
       ) : null}
 
       {showImport ? <StudentImportModal onImport={importStudents} onClose={() => setShowImport(false)} /> : null}
+
+      {detailStudent ? (
+        <Suspense fallback={null}>
+          <StudentDetailPanel
+            student={detailStudent}
+            actions={studentPanelActions(detailStudent)}
+            onClose={() => setDetailStudent(null)}
+          />
+        </Suspense>
+      ) : null}
 
       {studentFormTarget !== undefined ? (
         <StudentFormModal
