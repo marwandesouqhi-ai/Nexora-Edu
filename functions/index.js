@@ -201,6 +201,17 @@ exports.publishExamResults = onCall({ region: REGION, timeoutSeconds: 60, cors: 
 });
 
 const GFORMS = require('./googleForms');
+/** Teacher / active assistant lists their recent Google Forms (short-lived Drive metadata token, never stored). */
+exports.listGoogleForms = onCall({ region: REGION, timeoutSeconds: 30, cors: PORTAL_ORIGINS }, async (request) => {
+  if (!request.auth?.uid) throw new HttpsError('unauthenticated', 'سجّل الدخول أولاً.');
+  try {
+    return await GFORMS.listGoogleForms(db, request.auth.uid, request.data);
+  } catch (e) {
+    if (e instanceof GFORMS.GoogleFormError) throw new HttpsError(e.code, e.message);
+    console.error('listGoogleForms failed:', e?.message || 'unknown');
+    throw new HttpsError('internal', 'تعذر جلب قائمة النماذج من Google.');
+  }
+});
 /** Teacher / active assistant imports questions from a Google Form (short-lived OAuth token, never stored). */
 exports.importGoogleFormQuestions = onCall({ region: REGION, timeoutSeconds: 30, cors: PORTAL_ORIGINS }, async (request) => {
   if (!request.auth?.uid) throw new HttpsError('unauthenticated', 'سجّل الدخول أولاً.');

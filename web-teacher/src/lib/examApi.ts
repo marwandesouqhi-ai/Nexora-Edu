@@ -174,6 +174,18 @@ export interface ImportedGoogleFormResult {
   skipped: number;
 }
 
+export interface GoogleFormSummary {
+  id: string;
+  name: string;
+  modifiedTime: string | null;
+}
+
+/** Teacher / assistant: list their recent Google Forms using a short-lived Drive metadata read token. */
+export async function listGoogleFormsApi(accessToken: string) {
+  const r = await call<{ accessToken: string }, { forms: GoogleFormSummary[] }>('listGoogleForms')({ accessToken });
+  return r.data;
+}
+
 /** Teacher / assistant: pull questions from a Google Form using a short-lived `forms.body.readonly` OAuth token. */
 export async function importGoogleFormQuestionsApi(formUrlOrId: string, accessToken: string) {
   const r = await call<{ formUrlOrId: string; accessToken: string }, ImportedGoogleFormResult>('importGoogleFormQuestions')({

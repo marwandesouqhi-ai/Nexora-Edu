@@ -154,3 +154,42 @@ test('importGoogleFormQuestions checks teacher auth and maps Google API errors',
     (err) => err.code === 'permission-denied'
   );
 });
+
+test('listGoogleForms enforces auth, returns recent forms, and maps 403 errors', async () => {
+  const fakeDb = (accountMode) => ({
+    collection: (col) => ({
+      doc: () => ({
+        get: async () => (col === 'users' && accountMode ? { exists: true, data: () => ({ accountMode }) } : { exists: false }),
+      }),
+      where: () => ({ limit: () => ({ get: async () => ({ empty: true }) }) }),
+    }),
+  });
+
+  await assert.rejects(
+    () => GF.listGoogleForms(fakeDb('STUDENT'), 's1', { accessToken: 'tok_'.repeat(10) }, async () => ({ ok: true })),
+    (err) => err.code === 'permission-denied'
+  );
+
+  const ok = await GF.listGoogleForms(
+    fakeDb('TEACHER'),
+    't1',
+    { accessToken: 'tok_'.repeat(10) },
+    async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        files: [
+          { id: 'form_123456789012345', name: 'امتحان الفيزياء', modifiedTime: '2026-12-20T10:00:00Z' },
+        ],
+      }),
+    })
+  );
+  assert.equal(ok.forms.length, 1);
+  assert.equal(ok.forms[0].id, 'form_123456789012345');
+  assert.equal(ok.forms[0].name, 'امتحان الفيزياء');
+
+  await assert.rejects(
+    () => GF.listGoogleForms(fakeDb('TEACHER'), 't1', { accessToken: 'tok_'.repeat(10) }, async () => ({ ok: false, status: 403 })),
+    (err) => err.code === 'permission-denied'
+  );
+});

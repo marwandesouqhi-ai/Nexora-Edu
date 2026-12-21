@@ -233,9 +233,63 @@ async function importGoogleFormQuestions(db, uid, data = {}, fetchImpl = globalT
   return { formId, ...parsed };
 }
 
+/**
+ * Lists the teacher's recent Google Forms using Drive API metadata-only read scope.
+ * Requires `https://www.googleapis.com/auth/drive.metadata.readonly`.
+ * Access tokens are NEVER logged or stored.
+ */
+async function listGoogleForms(db, uid, data = {}, fetchImpl = globalThis.fetch) {
+  await assertAuthorizedStaff(db, uid);
+  const accessToken = String(data.accessToken ?? '').trim();
+  if (!accessToken || accessToken.length < 20) {
+    throw new GoogleFormError('unauthenticated', 'انتهت جلسة ربط Google. أعد ربط حسابك للمتابعة.');
+  }
+
+  const q = "mimeType='application/vnd.google-apps.form' and trashed=false";
+  const url = `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(q)}&orderBy=modifiedTime%20desc&pageSize=30&fields=files(id,name,modifiedTime)`;
+  let res;
+  try {
+    res = await fetchImpl(url, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        Accept: 'application/json',
+      },
+    });
+  } catch {
+    throw new GoogleFormError('unavailable', 'تعذر الاتصال بخدمة Google Drive حالياً.');
+  }
+
+  if (res.status === 401) {
+    throw new GoogleFormError('unauthenticated', 'انتهت صلاحية إذن Google. اضغط «عرض نماذجي بحساب Google» مرة أخرى.');
+  }
+  if (res.status === 403) {
+    throw new GoogleFormError(
+      'permission-denied',
+      'تعذر قراءة قائمة النماذج. تأكد من تفعيل Google Drive API في Google Cloud Console ومنح إذن القراءة.'
+    );
+  }
+  if (!res.ok) {
+    throw new GoogleFormError('internal', 'تعذر جلب قائمة النماذج من Google.');
+  }
+
+  const json = await res.json();
+  const files = Array.isArray(json?.files) ? json.files : [];
+  return {
+    forms: files
+      .filter((f) => f && typeof f.id === 'string' && f.id.length > 0)
+      .map((f) => ({
+        id: f.id,
+        name: String(f.name || 'نموذج بدون عنوان').slice(0, 120),
+        modifiedTime: typeof f.modifiedTime === 'string' ? f.modifiedTime : null,
+      })),
+  };
+}
+
 module.exports = {
   GoogleFormError,
   extractGoogleFormId,
   parseGoogleFormPayload,
   importGoogleFormQuestions,
+  listGoogleForms,
 };
