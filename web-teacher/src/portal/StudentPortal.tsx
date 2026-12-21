@@ -176,19 +176,23 @@ export function StudentPortal() {
             <div className="text-[10px] text-slate-500 dark:text-slate-400">بوابة الطالب وولي الأمر</div>
           </div>
           {card && !adding ? (
-            <button type="button" onClick={() => setAdding(true)} className="min-w-11 min-h-11 flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-300 cursor-pointer" title="إعادة التحقق" aria-label="إعادة التحقق">
+            <button type="button" onClick={() => setAdding(true)} className="min-w-11 min-h-11 px-1.5 flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-300 cursor-pointer" title="إعادة التحقق" aria-label="إعادة التحقق">
               <RefreshCw className="w-4 h-4" />
+              <span className="hidden sm:inline text-[11px] font-bold ms-1">تحديث</span>
             </button>
           ) : null}
-          <button type="button" onClick={() => setGuideOpen(true)} className="min-w-11 min-h-11 flex items-center justify-center rounded-lg text-[var(--accent)] cursor-pointer" title="تثبيت التطبيق والإشعارات" aria-label="تثبيت التطبيق والإشعارات">
+          <button type="button" onClick={() => setGuideOpen(true)} className="min-w-11 min-h-11 px-1.5 flex items-center justify-center rounded-lg text-[var(--accent)] cursor-pointer" title="تثبيت التطبيق والإشعارات" aria-label="تثبيت التطبيق والإشعارات">
             <HelpCircle className="w-4 h-4" />
+            <span className="hidden sm:inline text-[11px] font-bold ms-1">مساعدة</span>
           </button>
-          <button type="button" onClick={toggleDark} className="min-w-11 min-h-11 flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-300 cursor-pointer" title="تبديل المظهر" aria-label="تبديل المظهر">
+          <button type="button" onClick={toggleDark} className="min-w-11 min-h-11 px-1.5 flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-300 cursor-pointer" title="تبديل المظهر" aria-label="تبديل المظهر">
             {isDark ? <Sun className="w-4 h-4 text-amber-300" /> : <Moon className="w-4 h-4" />}
+            <span className="hidden sm:inline text-[11px] font-bold ms-1">{isDark ? 'فاتح' : 'داكن'}</span>
           </button>
           {card ? (
-            <button type="button" onClick={logout} className="min-w-11 min-h-11 flex items-center justify-center rounded-lg text-red-500 cursor-pointer" title="خروج" aria-label="خروج">
+            <button type="button" onClick={logout} className="min-w-11 min-h-11 px-1.5 flex items-center justify-center rounded-lg text-red-500 cursor-pointer" title="خروج" aria-label="خروج">
               <LogOut className="w-4 h-4" />
+              <span className="hidden sm:inline text-[11px] font-bold ms-1">خروج</span>
             </button>
           ) : null}
         </div>

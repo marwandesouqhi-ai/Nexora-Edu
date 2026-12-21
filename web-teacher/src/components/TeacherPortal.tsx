@@ -99,6 +99,8 @@ import type {
   TeacherExpense,
   UserProfile,
 } from '../types/models';
+const AccountSettingsCard = lazy(() => import('./AccountSettingsCard').then((m) => ({ default: m.AccountSettingsCard })));
+const BulkGradingModal = lazy(() => import('./BulkGradingModal').then((m) => ({ default: m.BulkGradingModal })));
 const StudentDetailPanel = lazy(() => import('./StudentDetailPanel').then((m) => ({ default: m.StudentDetailPanel })));
 const TeacherDashboard = lazy(() => import('./TeacherDashboard').then((m) => ({ default: m.TeacherDashboard })));
 const TeacherWalletSection = lazy(() => import('./TeacherWalletSection').then((m) => ({ default: m.TeacherWalletSection })));
@@ -964,7 +966,7 @@ export function TeacherPortal({
       lockedLimitKind: assistantsLocked ? 'assistants' : undefined,
     },
     { id: 'announcements', label: 'رسائل المجموعات', icon: <Megaphone className="w-4 h-4" />, visible: canSendGroupMessages },
-    { id: 'marketplace', label: 'دليل المنصة والطلبات', icon: <LayoutGrid className="w-4 h-4" />, visible: canManageRequests },
+    { id: 'marketplace', label: 'صفحتي العامة والطلبات', icon: <LayoutGrid className="w-4 h-4" />, visible: canManageRequests },
     { id: 'lessons', label: 'الحصص الأونلاين', icon: <Monitor className="w-4 h-4" />, visible: canManageLessons },
     {
       id: 'academics',
@@ -1085,6 +1087,30 @@ export function TeacherPortal({
       </>
     );
   };
+
+  const showQuestionBankTab = hasFeature('aiQuestionBank');
+  const academicsTabsBar =
+    tab === 'academics' && showQuestionBankTab ? (
+      <div className="flex flex-wrap gap-2" role="tablist" aria-label="أقسام الامتحانات">
+        {[
+          { open: false, label: 'الامتحانات والجدول' },
+          { open: true, label: 'بنك الأسئلة والامتحان الذكي' },
+        ].map((t) => (
+          <button
+            key={t.label}
+            type="button"
+            role="tab"
+            aria-selected={qbOpen === t.open}
+            onClick={() => setQbOpen(t.open)}
+            className={`px-4 py-2 rounded-xl text-xs font-bold cursor-pointer transition ${
+              qbOpen === t.open ? 'accent-btn' : 'glass-card text-[var(--text-muted)] hover:text-[var(--text-main)]'
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+    ) : null;
 
   const isMoneyTab = tab === 'subscriptions' || tab === 'finance' || tab === 'wallet';
   const isNavActive = (id: PortalTab) => (id === 'subscriptions' ? isMoneyTab : tab === id);
@@ -2423,7 +2449,9 @@ export function TeacherPortal({
           ) : null}
 
           {/* TAB: ACADEMICS */}
-          {tab === 'academics' ? (
+          {tab === 'academics' && !(showQuestionBankTab && qbOpen) ? (
+            <div className="space-y-5">
+            {academicsTabsBar}
             <AcademicsSection
               teacherId={workspaceTeacherId}
               teacherName={workspaceTeacherName}
@@ -2460,6 +2488,7 @@ export function TeacherPortal({
               }
               onRefresh={() => qc.invalidateQueries({ queryKey: ['ws-exams'] })}
             />
+            </div>
           ) : null}
 
           {/* TAB: FINANCE (Teacher/Owner ONLY) */}
@@ -2519,9 +2548,20 @@ export function TeacherPortal({
                 </span>
                 <div>
                   <h2 className="text-xl font-black text-[var(--text-main)]">الإعدادات</h2>
-                  <p className="text-xs text-[var(--text-muted)]">المظهر، هوية المركز، وتثبيت التطبيق والإشعارات</p>
+                  <p className="text-xs text-[var(--text-muted)]">بياناتي، المظهر، هوية المركز، وتثبيت التطبيق والإشعارات</p>
                 </div>
               </div>
+
+              {!isOwnerInspecting ? (
+                <Suspense fallback={null}>
+                  <AccountSettingsCard
+                    profile={profile}
+                    email={userEmail}
+                    showPlatformFee={!isAssistant}
+                    notify={showToast}
+                  />
+                </Suspense>
+              ) : null}
 
               {/* Theme Mode (Dark / Light / System) */}
               <div className="p-5 rounded-[26px] glass-card flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -2641,19 +2681,10 @@ export function TeacherPortal({
           ) : null}
 
           {/* Question bank + smart exams (aiQuestionBank add-on) live inside "الامتحانات والأداء" */}
-          {tab === 'academics' && hasFeature('aiQuestionBank') ? (
-            <div className="mt-6 space-y-4">
-              <button
-                type="button"
-                aria-expanded={qbOpen}
-                onClick={() => setQbOpen((v) => !v)}
-                className="w-full min-h-12 px-4 py-3 rounded-2xl glass-card flex items-center justify-between gap-3 cursor-pointer"
-              >
-                <span className="font-black text-base">بنك الأسئلة والامتحانات الذكي</span>
-                <span className="text-xs font-bold text-[var(--accent)]">{qbOpen ? 'إخفاء' : 'فتح'}</span>
-              </button>
-              {qbOpen ? (
-              <Suspense fallback={null}>
+          {tab === 'academics' && showQuestionBankTab && qbOpen ? (
+            <div className="space-y-5">
+              {academicsTabsBar}
+              <Suspense fallback={<div className="py-12 text-center text-xs text-slate-400">جارٍ التحميل...</div>}>
                 <QuestionBankSection
                   teacherId={workspaceTeacherId}
                   teacherName={workspaceTeacherName}
@@ -2665,7 +2696,6 @@ export function TeacherPortal({
                   onToast={showToast}
                 />
               </Suspense>
-              ) : null}
             </div>
           ) : null}
 
@@ -3829,6 +3859,7 @@ function AcademicsSection({
   const [score, setScore] = useState('');
   const [maxScore, setMaxScore] = useState('100');
   const [examError, setExamError] = useState('');
+  const [bulkOpen, setBulkOpen] = useState(false);
 
   // Class Schedule state
   const [showAddSched, setShowAddSched] = useState(false);
@@ -3981,7 +4012,27 @@ function AcademicsSection({
             <span>الامتحانات والدرجات ({exams.length})</span>
           </h3>
           {!examsEnabled ? <FeatureLockBadge tier="Plus" /> : null}
+          {examsEnabled && canEdit && groupNames.length > 0 ? (
+            <button
+              type="button"
+              onClick={() => setBulkOpen(true)}
+              className="px-3 py-1.5 rounded-xl border border-[var(--accent-border)] text-[var(--accent)] text-xs font-bold cursor-pointer"
+            >
+              رصد جماعي لمجموعة
+            </button>
+          ) : null}
         </div>
+        {bulkOpen ? (
+          <Suspense fallback={null}>
+            <BulkGradingModal
+              teacherId={teacherId}
+              students={students}
+              groups={groupNames}
+              onClose={() => setBulkOpen(false)}
+              onDone={() => onRefresh()}
+            />
+          </Suspense>
+        ) : null}
         {!examsEnabled ? (
           <div className="p-4 rounded-xl bg-[var(--glass-bg-soft)] text-center space-y-2.5">
             <p className="text-xs text-slate-500 dark:text-slate-400">

@@ -143,7 +143,7 @@ export function MarketplaceTeacherSection({
         setOfflineMonthlyFee(String(prof.offlineMonthlyFee ?? prof.minMonthlyFee ?? 0));
       }
     } catch {
-      setToast({ ok: false, text: 'تعذر تحميل بيانات دليل المنصة' });
+      setToast({ ok: false, text: 'تعذر تحميل بيانات صفحتك العامة' });
     } finally {
       setLoading(false);
     }
@@ -395,7 +395,7 @@ export function MarketplaceTeacherSection({
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-black text-slate-900 dark:text-white">دليل المنصة وطلبات الاشتراك</h2>
+          <h2 className="text-xl font-black text-slate-900 dark:text-white">صفحتي العامة وطلبات الاشتراك</h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             استقبل طلاباً جدداً (أونلاين وأوفلاين) وحوّلهم تلقائياً لمساحتك عند القبول
           </p>
@@ -536,7 +536,7 @@ export function MarketplaceTeacherSection({
                   : 'bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937]'
               }`}
             >
-              المجموعات المعروضة ({offerings.length})
+              المجموعات المعروضة للطلاب ({offerings.length})
             </button>
             <button
               type="button"
@@ -694,7 +694,7 @@ export function MarketplaceTeacherSection({
               className="inline-flex items-center gap-1.5 rounded-xl bg-[#1D4ED8] text-white px-3.5 py-2 text-xs font-bold"
             >
               <Plus className="w-4 h-4" />
-              <span>إضافة مجموعة / باقة</span>
+              <span>إضافة مجموعة للعرض</span>
             </button>
           </div>
 

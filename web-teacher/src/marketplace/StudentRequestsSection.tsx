@@ -56,6 +56,9 @@ export function StudentRequestsSection() {
           <p className="text-xs text-slate-500 dark:text-slate-400">
             تصفح المدرسين المعتمدين (أونلاين وأوفلاين) أو تابع حالة طلباتك
           </p>
+          <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-1">
+            للدخول إلى بطاقتك استخدم كودك ورقم موبايلك بالأعلى. حساب Google هنا لمتابعة طلبات الاشتراك فقط.
+          </p>
         </div>
         <div className="flex items-center gap-2">
           <a
@@ -69,10 +72,11 @@ export function StudentRequestsSection() {
             <button
               type="button"
               onClick={() => void signOut(auth)}
-              className="p-2 rounded-xl border border-slate-200 dark:border-[#1F2937] text-slate-500 hover:text-red-500"
-              title="تسجيل خروج من حساب الطالب"
+              className="px-3 py-2 rounded-xl border border-slate-200 dark:border-[#1F2937] text-slate-500 hover:text-red-500 inline-flex items-center"
+              title="تسجيل خروج من حساب Google"
             >
               <LogOut className="w-4 h-4" />
+              <span className="text-xs font-bold ms-1.5">خروج من حساب Google</span>
             </button>
           ) : (
             <button
@@ -81,7 +85,7 @@ export function StudentRequestsSection() {
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 dark:border-[#1F2937] text-xs font-bold px-3 py-2"
             >
               <UserRound className="w-4 h-4" />
-              <span>دخول بحساب طالب</span>
+              <span>دخول بحساب Google لمتابعة طلباتي</span>
             </button>
           )}
         </div>
