@@ -155,6 +155,34 @@ export async function publishExamResults(examId: string) {
   return r.data;
 }
 
+export interface ImportedGoogleFormQuestion {
+  type: ExamQuestionType;
+  prompt: string;
+  options: string[] | null;
+  correctAnswer: string;
+  acceptedAnswers: string[] | null;
+  explanation: string | null;
+  points: number;
+  errors: string[];
+}
+
+export interface ImportedGoogleFormResult {
+  formId: string;
+  title: string;
+  description: string;
+  questions: ImportedGoogleFormQuestion[];
+  skipped: number;
+}
+
+/** Teacher / assistant: pull questions from a Google Form using a short-lived `forms.body.readonly` OAuth token. */
+export async function importGoogleFormQuestionsApi(formUrlOrId: string, accessToken: string) {
+  const r = await call<{ formUrlOrId: string; accessToken: string }, ImportedGoogleFormResult>('importGoogleFormQuestions')({
+    formUrlOrId,
+    accessToken,
+  });
+  return r.data;
+}
+
 export function examErrorMessage(e: unknown): string {
   const m = (e as { message?: string } | null)?.message;
   // callable errors arrive as "internal"/"permission-denied" with the Arabic server message when we threw it

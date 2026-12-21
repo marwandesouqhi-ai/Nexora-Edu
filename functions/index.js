@@ -200,6 +200,19 @@ exports.publishExamResults = onCall({ region: REGION, timeoutSeconds: 60, cors: 
   }
 });
 
+const GFORMS = require('./googleForms');
+/** Teacher / active assistant imports questions from a Google Form (short-lived OAuth token, never stored). */
+exports.importGoogleFormQuestions = onCall({ region: REGION, timeoutSeconds: 30, cors: PORTAL_ORIGINS }, async (request) => {
+  if (!request.auth?.uid) throw new HttpsError('unauthenticated', 'سجّل الدخول أولاً.');
+  try {
+    return await GFORMS.importGoogleFormQuestions(db, request.auth.uid, request.data);
+  } catch (e) {
+    if (e instanceof GFORMS.GoogleFormError) throw new HttpsError(e.code, e.message);
+    console.error('importGoogleFormQuestions failed:', e?.message || 'unknown');
+    throw new HttpsError('internal', 'تعذر استيراد الأسئلة من Google Forms.');
+  }
+});
+
 function checkUsageRateLimit(uid) {
   const now = Date.now();
   const windowMs = 60_000;

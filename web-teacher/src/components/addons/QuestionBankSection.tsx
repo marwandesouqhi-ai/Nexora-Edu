@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { FileSpreadsheet, FileText, ImagePlus, Plus, Printer, Shuffle, Trash2, Pencil, X } from 'lucide-react';
+import { FileInput, FileSpreadsheet, FileText, ImagePlus, Plus, Printer, Shuffle, Trash2, Pencil, X } from 'lucide-react';
 import type { GeneratedExam, QuestionDifficulty, QuestionItem, QuestionType } from '../../types/models';
 import {
   deleteGeneratedExam,
@@ -17,6 +17,7 @@ import { userMessage } from '../../lib/userMessage';
 import { printExam } from './examPrint';
 import { ExamPublishModal } from './ExamPublishModal';
 import { ExcelExamImportModal } from './ExcelExamImportModal';
+import { GoogleFormImportModal } from './GoogleFormImportModal';
 import { BubbleSheetExamModal } from './BubbleSheetExamModal';
 import { AddonModal, addonGhostBtn, addonInput, addonPrimaryBtn } from './AddonModal';
 
@@ -141,6 +142,7 @@ function BankView({
   onToast: (m: string) => void;
 }) {
   const [importOpen, setImportOpen] = useState(false);
+  const [gformsOpen, setGformsOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [topic, setTopic] = useState('الكل');
@@ -203,6 +205,10 @@ function BankView({
             <FileSpreadsheet className="w-4 h-4" />
             <span>استيراد من Excel (.xlsx)</span>
           </button>
+          <button type="button" className={addonGhostBtn} onClick={() => setGformsOpen(true)}>
+            <FileInput className="w-4 h-4" />
+            <span>استيراد من Google Forms</span>
+          </button>
           <button type="button" className={addonGhostBtn} onClick={() => setSheetOpen(true)}>
             <FileText className="w-4 h-4" />
             <span>امتحان PDF / صور + Bubble Sheet</span>
@@ -217,6 +223,20 @@ function BankView({
           onClose={() => setImportOpen(false)}
           onDone={(madeExam) => {
             setImportOpen(false);
+            onChanged();
+            if (madeExam) onExamsChanged();
+          }}
+          onToast={onToast}
+        />
+      ) : null}
+      {gformsOpen ? (
+        <GoogleFormImportModal
+          teacherId={teacherId}
+          subject={subject}
+          groups={groups}
+          onClose={() => setGformsOpen(false)}
+          onDone={(madeExam) => {
+            setGformsOpen(false);
             onChanged();
             if (madeExam) onExamsChanged();
           }}
