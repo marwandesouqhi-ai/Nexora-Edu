@@ -10,11 +10,14 @@ const fieldCls =
 export function StudentFormModal({
   initialStudent,
   existingGroups = [],
+  startNewGroup = false,
   onSave,
   onClose,
 }: {
   initialStudent: Student | null;
   existingGroups?: string[];
+  /** Opened from "new group": the group name starts empty and is typed in. */
+  startNewGroup?: boolean;
   onSave: (data: {
     fullName: string;
     gradeLevel: string;
@@ -30,8 +33,8 @@ export function StudentFormModal({
   const initialIsCustom = Boolean(initialStudent?.groupName && !cleanGroups.includes(initialStudent.groupName));
   const [fullName, setFullName] = useState(initialStudent?.fullName || '');
   const [gradeLevel, setGradeLevel] = useState(initialStudent?.gradeLevel || '');
-  const [groupName, setGroupName] = useState(initialStudent?.groupName || (cleanGroups[0] || ''));
-  const [customGroupMode, setCustomGroupMode] = useState(cleanGroups.length === 0 || initialIsCustom);
+  const [groupName, setGroupName] = useState(initialStudent?.groupName || (startNewGroup ? '' : cleanGroups[0] || ''));
+  const [customGroupMode, setCustomGroupMode] = useState(startNewGroup || cleanGroups.length === 0 || initialIsCustom);
   const [phone, setPhone] = useState(initialStudent?.phone || '');
   const [guardianPhone, setGuardianPhone] = useState(initialStudent?.guardianPhone || '');
   const [monthlyFee, setMonthlyFee] = useState(String(initialStudent?.monthlyFee ?? 300));
@@ -128,7 +131,7 @@ export function StudentFormModal({
         <div className="flex items-center justify-between px-6 py-4 border-b border-[var(--glass-border)]">
           <div>
             <h3 className="font-black text-base">
-              {initialStudent ? 'تعديل بيانات الطالب' : 'إضافة طالب جديد'}
+              {initialStudent ? 'تعديل بيانات الطالب' : startNewGroup ? 'مجموعة جديدة — أضف أول طالب' : 'إضافة طالب جديد'}
             </h3>
             <p className="text-[11px] text-[var(--accent)]">
               {initialStudent

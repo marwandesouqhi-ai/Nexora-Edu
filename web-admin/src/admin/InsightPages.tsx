@@ -13,6 +13,9 @@ export function StudentsPage({ data }: PageProps) {
     .filter((w) => w.ownerUid)
     .map((w) => ({ w, n: data.studentCounts[w.ownerUid as string] ?? 0 }))
     .sort((a, b) => b.n - a.n);
+  // Students in the total whose teacher has no workspace in the table: shown, so the column adds up.
+  const countsReady = Object.keys(data.studentCounts).length > 0;
+  const unassigned = countsReady && data.overview ? Math.max(0, total - rows.reduce((sum, r) => sum + r.n, 0)) : 0;
 
   return (
     <div className="space-y-5">
@@ -57,6 +60,13 @@ export function StudentsPage({ data }: PageProps) {
                   </tr>
                 );
               })}
+              {unassigned > 0 ? (
+                <tr className="border-t border-slate-100 dark:border-[#243447]">
+                  <td className="py-3 font-bold text-amber-700 dark:text-amber-300">طلاب غير تابعين لأي مساحة</td>
+                  <td>{fmtNum(unassigned)}</td>
+                  <td />
+                </tr>
+              ) : null}
             </tbody>
           </table>
         )}

@@ -54,6 +54,9 @@ import {
   fetchMonthSubscriptionsPage,
   fetchSchedules,
   fetchAllStudents,
+  countActiveStudents,
+  fetchStudentGroupNames,
+  fetchStudentsByGroup,
   fetchStudentsPage,
   fetchStudentByUid,
   fetchStudyMaterials,
@@ -324,6 +327,7 @@ export function TeacherPortal({
   // Modals
   const [showQrModal, setShowQrModal] = useState(false);
   const [studentFormTarget, setStudentFormTarget] = useState<Student | null | undefined>(undefined);
+  const [startNewGroup, setStartNewGroup] = useState(false);
   const [readyStudent, setReadyStudent] = useState<Student | null>(null);
   const [readySent, setReadySent] = useState({ guardian: false, student: false });
   const [deleteStudentTarget, setDeleteStudentTarget] = useState<Student | null>(null);
@@ -548,6 +552,13 @@ export function TeacherPortal({
   };
 
   const openAddStudent = () => {
+    setStartNewGroup(false);
+    setStudentFormTarget(null);
+  };
+
+  /** A group exists through its students, so creating one means adding its first student. */
+  const openNewGroup = () => {
+    setStartNewGroup(true);
     setStudentFormTarget(null);
   };
 
@@ -621,18 +632,40 @@ export function TeacherPortal({
     staleTime: 5 * 60 * 1000,
   });
 
+  // The Students tab never downloads the roster: a count for the header, about one read per group for the
+  // group chips, and only the chosen group's students when filtering.
+  const keyReady = !canManageStudents || keyFetched;
+  const { data: studentTotal } = useQuery({
+    queryKey: ['ws-count', workspaceTeacherId],
+    queryFn: () => countActiveStudents(workspaceTeacherId),
+    enabled: tab === 'students',
+    staleTime: 5 * 60 * 1000,
+  });
+  const { data: groupNames } = useQuery({
+    queryKey: ['ws-groups', workspaceTeacherId],
+    // needs the (teacherId, groupName) index; until it is deployed the chips come from the loaded students
+    queryFn: () => fetchStudentGroupNames(workspaceTeacherId).catch(() => []),
+    enabled: tab === 'students',
+    staleTime: 10 * 60 * 1000,
+  });
+  const filteringGroup = tab === 'students' && selectedGroup !== 'الكل';
+  const { data: groupRoster } = useQuery({
+    queryKey: ['ws-group', workspaceTeacherId, selectedGroup, Boolean(cryptoKey)],
+    queryFn: () => fetchStudentsByGroup(workspaceTeacherId, selectedGroup, cryptoKey),
+    enabled: filteringGroup && keyReady,
+    staleTime: 5 * 60 * 1000,
+  });
+
   const allLoadedStudents = useMemo(() => {
-    const base = needsAllStudents && fullRosterData ? fullRosterData : (firstPageData?.students || []);
+    const whole = needsAllStudents ? fullRosterData : filteringGroup ? groupRoster : null;
     const map = new Map<string, Student>();
-    base.forEach((s) => map.set(s.id, s));
-    if (!needsAllStudents || !fullRosterData) {
-      extraStudents.forEach((s) => map.set(s.id, s));
-    }
+    (whole ?? firstPageData?.students ?? []).forEach((s) => map.set(s.id, s));
+    if (!whole) extraStudents.forEach((s) => map.set(s.id, s));
     if (debouncedSearch.length >= 2) {
       searchedStudents.forEach((s) => map.set(s.id, s));
     }
     return Array.from(map.values());
-  }, [needsAllStudents, fullRosterData, firstPageData, extraStudents, searchedStudents, debouncedSearch]);
+  }, [needsAllStudents, fullRosterData, filteringGroup, groupRoster, firstPageData, extraStudents, searchedStudents, debouncedSearch]);
 
   const studentsForExport = async (): Promise<Student[]> => {
     if (debouncedSearch) return filteredStudents;
@@ -647,8 +680,9 @@ export function TeacherPortal({
   const groups = useMemo(() => {
     const set = new Set<string>();
     allLoadedStudents.forEach((s) => s.groupName && set.add(s.groupName));
+    groupNames?.forEach((g) => set.add(g));
     return Array.from(set).sort();
-  }, [allLoadedStudents]);
+  }, [allLoadedStudents, groupNames]);
 
   const filteredStudents = useMemo(() => {
     return allLoadedStudents.filter((s) => {
@@ -1530,7 +1564,12 @@ export function TeacherPortal({
                 <div className="flex items-center gap-2">
                   <h2 className="text-lg font-black text-[var(--text-main)]">الطلاب والمجموعات</h2>
                   <span className="px-2.5 py-0.5 rounded-full bg-[var(--accent-soft)] text-[var(--accent)] text-xs font-bold tabular-nums">
-                    {filteredStudents.length.toLocaleString('en-US')} طالب
+                    {(debouncedSearch
+                      ? filteredStudents.length
+                      : filteringGroup
+                        ? groupRoster && filteredStudents.length
+                        : studentTotal
+                    )?.toLocaleString('en-US') ?? '…'} طالب
                   </span>
                 </div>
                 <div className="relative w-full sm:w-64">
@@ -1586,7 +1625,7 @@ export function TeacherPortal({
                     {canManageStudents ? (
                       <button
                         type="button"
-                        onClick={() => void openAddStudent()}
+                        onClick={openNewGroup}
                         title="أضف أول طالب في مجموعة جديدة واكتب اسمها"
                         className="px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap cursor-pointer border border-dashed border-[var(--accent-border)] text-[var(--accent)]"
                       >
@@ -1739,7 +1778,7 @@ export function TeacherPortal({
               </>
               )}
 
-              {hasMoreStudents ? (
+              {hasMoreStudents && !filteringGroup ? (
                 <button
                   onClick={handleLoadMoreStudents}
                   className="w-full py-2.5 rounded-xl glass-card text-xs font-bold text-[var(--accent)]"
@@ -2734,6 +2773,7 @@ export function TeacherPortal({
       {studentFormTarget !== undefined ? (
         <StudentFormModal
           initialStudent={studentFormTarget}
+          startNewGroup={startNewGroup}
           existingGroups={groups}
           onSave={async (data) => {
             const nextGroups = new Set(groups);
@@ -2756,6 +2796,9 @@ export function TeacherPortal({
               return;
             }
             await Promise.all([
+              qc.invalidateQueries({ queryKey: ['ws-count'] }),
+              qc.invalidateQueries({ queryKey: ['ws-groups'] }),
+              qc.invalidateQueries({ queryKey: ['ws-group'] }),
               qc.invalidateQueries({ queryKey: ['ws-students-p1'] }),
               qc.invalidateQueries({ queryKey: ['ws-students-all'] }),
               qc.invalidateQueries({ queryKey: ['ws-summary'] }),
@@ -2856,6 +2899,9 @@ export function TeacherPortal({
             try {
               await deleteStudentRecord(deleteStudentTarget);
               await Promise.all([
+                qc.invalidateQueries({ queryKey: ['ws-count'] }),
+                qc.invalidateQueries({ queryKey: ['ws-groups'] }),
+                qc.invalidateQueries({ queryKey: ['ws-group'] }),
                 qc.invalidateQueries({ queryKey: ['ws-students-p1'] }),
               qc.invalidateQueries({ queryKey: ['ws-students-all'] }),
                 qc.invalidateQueries({ queryKey: ['ws-summary'] }),

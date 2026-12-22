@@ -46,7 +46,7 @@ export function VerifyEmailPanel({
 
   const onCheckRef = useRef(onCheck);
   onCheckRef.current = onCheck;
-  const checkingRef = useRef(false);
+  const checkingRef = useRef<Promise<boolean> | null>(null);
   const aliveRef = useRef(true);
 
   useEffect(() => {
@@ -63,14 +63,25 @@ export function VerifyEmailPanel({
   }, [cooldown]);
 
   const runCheck = useCallback(async (manual: boolean) => {
-    if (checkingRef.current) return;
-    checkingRef.current = true;
     if (manual) {
       setBusy('check');
       setNotice(null);
     }
     try {
-      const done = await onCheckRef.current(manual);
+      // A quiet check may be running (coming back to the tab starts one just before the click lands).
+      // The button must not be swallowed by it: wait for it, then answer the click.
+      while (checkingRef.current) {
+        if (!manual) return;
+        if (await checkingRef.current.catch(() => false)) return;
+      }
+      const pending = onCheckRef.current(manual);
+      checkingRef.current = pending;
+      let done: boolean;
+      try {
+        done = await pending;
+      } finally {
+        checkingRef.current = null;
+      }
       if (!done && manual && aliveRef.current) {
         setNotice({
           kind: 'err',
@@ -82,7 +93,6 @@ export function VerifyEmailPanel({
         setNotice({ kind: 'err', text: 'تعذر التحقق الآن. تأكد من الاتصال وحاول مرة أخرى.' });
       }
     } finally {
-      checkingRef.current = false;
       if (manual && aliveRef.current) setBusy(null);
     }
   }, []);

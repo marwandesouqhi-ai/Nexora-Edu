@@ -98,6 +98,8 @@ export interface TeacherWorkspace {
   branding?: WorkspaceBranding | null;
   studentsCount?: number;
   assistantsCount?: number;
+  /** Set on seeded demo/pilot workspaces. */
+  isDemo?: boolean;
   createdAt?: unknown;
   updatedAt?: unknown;
 }

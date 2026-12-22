@@ -13,7 +13,7 @@ import { collection, getDocs, limit, orderBy, query, Timestamp, where } from 'fi
 import { Coins, Download, LifeBuoy, UserCheck, Users } from 'lucide-react';
 import { db } from '../lib/firebase';
 import { tsToDate } from '../lib/firestoreApi';
-import { fmtNum, lastKeys, monthKeyOf, monthLabel } from './derive';
+import { fmtNum, isDemoWorkspace, lastKeys, monthKeyOf, monthLabel } from './derive';
 import type { PageProps } from './pageTypes';
 import { exportTeachersXlsx } from './TeachersPage';
 import { Badge, Empty, StatCard, cardCls, ghostBtn } from './ui';
@@ -46,7 +46,9 @@ export function OverviewPage({ data, isDark, go, inspect, canExport }: PageProps
   });
   const keys = lastKeys(6);
   const thisKey = keys[keys.length - 1];
-  const suspendedCount = workspaces.filter((w) => w.status === 'SUSPENDED').length;
+  const realWorkspaces = workspaces.filter((w) => !isDemoWorkspace(w));
+  const demoCount = workspaces.length - realWorkspaces.length;
+  const suspendedCount = realWorkspaces.filter((w) => w.status === 'SUSPENDED').length;
   const openTickets = tickets.filter((t) => t.status !== 'RESOLVED').length;
 
   const chart = keys.map((k) => ({
@@ -113,10 +115,13 @@ export function OverviewPage({ data, isDark, go, inspect, canExport }: PageProps
         />
         <StatCard
           title="المدرسين والسناتر"
-          value={`${fmtNum(workspaces.length - suspendedCount)} مساحة`}
+          value={`${fmtNum(realWorkspaces.length - suspendedCount)} مساحة`}
           icon={<UserCheck className="w-5 h-5" />}
           iconCls="bg-[var(--accent-soft)] text-[var(--accent)]"
-          footer={suspendedCount > 0 ? `${fmtNum(suspendedCount)} مساحة موقوفة` : 'كل المساحات نشطة'}
+          footer={[
+            suspendedCount > 0 ? `${fmtNum(suspendedCount)} مساحة موقوفة` : 'كل المساحات الحقيقية نشطة',
+            demoCount > 0 ? `${fmtNum(demoCount)} تجريبية خارج العدد` : '',
+          ].filter(Boolean).join(' · ')}
         />
         <StatCard
           title="تذاكر الدعم المفتوحة"

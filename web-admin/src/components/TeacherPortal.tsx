@@ -50,6 +50,8 @@ import {
   fetchMonthSubscriptions,
   fetchSchedules,
   fetchAllStudents,
+  fetchStudentGroupNames,
+  fetchStudentsByGroup,
   fetchStudentsPage,
   fetchStudentByUid,
   fetchStudyMaterials,
@@ -294,16 +296,43 @@ export function TeacherPortal({
     staleTime: 60 * 1000,
   });
 
+  // Full roster for Attendance & Subscriptions so teachers never stop at the first 25 students.
+  // Cached for 5 minutes and only loaded when opening Attendance or Subscriptions.
+  const needsAllStudents = tab === 'attendance' || tab === 'subscriptions';
+  const { data: fullRosterData = null } = useQuery({
+    queryKey: ['ws-students-all', workspaceTeacherId, Boolean(cryptoKey)],
+    queryFn: () => fetchAllStudents(workspaceTeacherId, cryptoKey),
+    enabled: needsAllStudents && (!canManageStudents || keyFetched),
+    staleTime: 5 * 60 * 1000,
+  });
+
+  // The Students tab never downloads the roster: about one read per group for the group chips, and only the chosen group's students when filtering.
+  const keyReady = !canManageStudents || keyFetched;
+  const { data: groupNames } = useQuery({
+    queryKey: ['ws-groups', workspaceTeacherId],
+    // needs the (teacherId, groupName) index; until it is deployed the chips come from the loaded students
+    queryFn: () => fetchStudentGroupNames(workspaceTeacherId).catch(() => []),
+    enabled: tab === 'students',
+    staleTime: 10 * 60 * 1000,
+  });
+  const filteringGroup = tab === 'students' && selectedGroup !== 'الكل';
+  const { data: groupRoster } = useQuery({
+    queryKey: ['ws-group', workspaceTeacherId, selectedGroup, Boolean(cryptoKey)],
+    queryFn: () => fetchStudentsByGroup(workspaceTeacherId, selectedGroup, cryptoKey),
+    enabled: filteringGroup && keyReady,
+    staleTime: 5 * 60 * 1000,
+  });
+
   const allLoadedStudents = useMemo(() => {
-    const base = firstPageData?.students || [];
+    const whole = needsAllStudents ? fullRosterData : filteringGroup ? groupRoster : null;
     const map = new Map<string, Student>();
-    base.forEach((s) => map.set(s.id, s));
-    extraStudents.forEach((s) => map.set(s.id, s));
+    (whole ?? firstPageData?.students ?? []).forEach((s) => map.set(s.id, s));
+    if (!whole) extraStudents.forEach((s) => map.set(s.id, s));
     if (debouncedSearch.length >= 2) {
       searchedStudents.forEach((s) => map.set(s.id, s));
     }
     return Array.from(map.values());
-  }, [firstPageData, extraStudents, searchedStudents, debouncedSearch]);
+  }, [needsAllStudents, fullRosterData, filteringGroup, groupRoster, firstPageData, extraStudents, searchedStudents, debouncedSearch]);
 
   const studentsForExport = async (): Promise<Student[]> => {
     if (debouncedSearch) return filteredStudents;
@@ -318,8 +347,9 @@ export function TeacherPortal({
   const groups = useMemo(() => {
     const set = new Set<string>();
     allLoadedStudents.forEach((s) => s.groupName && set.add(s.groupName));
+    groupNames?.forEach((g) => set.add(g));
     return Array.from(set).sort();
-  }, [allLoadedStudents]);
+  }, [allLoadedStudents, groupNames]);
 
   const filteredStudents = useMemo(() => {
     return allLoadedStudents.filter((s) => {
@@ -894,7 +924,7 @@ export function TeacherPortal({
               </div>
               )}
 
-              {hasMoreStudents ? (
+              {hasMoreStudents && !filteringGroup ? (
                 <button
                   onClick={handleLoadMoreStudents}
                   className="w-full py-2.5 rounded-xl glass-card text-xs font-bold text-[var(--accent)]"
@@ -1441,6 +1471,8 @@ export function TeacherPortal({
               ...data,
             });
             await Promise.all([
+              qc.invalidateQueries({ queryKey: ['ws-groups'] }),
+              qc.invalidateQueries({ queryKey: ['ws-group'] }),
               qc.invalidateQueries({ queryKey: ['ws-students-p1'] }),
               qc.invalidateQueries({ queryKey: ['ws-summary'] }),
               qc.invalidateQueries({ queryKey: ['ws-agg'] }),
@@ -1494,6 +1526,8 @@ export function TeacherPortal({
             try {
               await deleteStudentRecord(deleteStudentTarget);
               await Promise.all([
+                qc.invalidateQueries({ queryKey: ['ws-groups'] }),
+                qc.invalidateQueries({ queryKey: ['ws-group'] }),
                 qc.invalidateQueries({ queryKey: ['ws-students-p1'] }),
                 qc.invalidateQueries({ queryKey: ['ws-summary'] }),
                 qc.invalidateQueries({ queryKey: ['ws-agg'] }),

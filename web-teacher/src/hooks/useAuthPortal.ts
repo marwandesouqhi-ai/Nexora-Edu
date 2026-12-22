@@ -3,13 +3,11 @@ import {
   createUserWithEmailAndPassword,
   onAuthStateChanged,
   signInWithEmailAndPassword,
-  deleteUser,
   signOut,
   updateProfile,
   type User,
 } from 'firebase/auth';
 import {
-  deleteDoc,
   doc,
   getDoc,
   onSnapshot,
@@ -71,7 +69,7 @@ export interface AuthPortalState {
   registerTeacher: (input: TeacherSignupInput) => Promise<void>;
   /** Re-checks the address; once confirmed the account is completed. Resolves true when the gate can close. */
   checkVerification: (manual?: boolean) => Promise<boolean>;
-  /** Drops the unconfirmed sign-up so the teacher can start again with another address. */
+  /** Signs out of an unconfirmed sign-up, keeping the account so it can be resumed. */
   cancelVerification: () => Promise<void>;
   resetPassword: (email: string) => Promise<string>;
   logout: () => Promise<void>;
@@ -579,9 +577,11 @@ export function useAuthPortal(): AuthPortalState {
     }
   };
 
-  /** "Change email": drops the unconfirmed sign-up (it holds nothing yet) so the teacher can start again. */
+  /**
+   * "Back": leaves the check-your-inbox screen. The unconfirmed account is kept, so signing in later with the same
+   * password returns here (deleting it made that sign-in fail as "wrong email or password").
+   */
   const cancelVerification = async (): Promise<void> => {
-    const fbUser = auth.currentUser;
     cancellingRef.current = true;
     registeringRef.current = true;
     try {
@@ -589,12 +589,7 @@ export function useAuthPortal(): AuthPortalState {
       setAuthError(null);
       setBlockedReason(null);
       finishFailedRef.current = false;
-      if (fbUser) {
-        await deleteDoc(doc(db, 'pending_teacher_signups', fbUser.uid)).catch(() => undefined);
-        // Frees the address for a fresh sign-up. If this fails the account is kept and the same address can resume later.
-        await deleteUser(fbUser).catch(() => undefined);
-      }
-      if (auth.currentUser) await signOut(auth).catch(() => undefined);
+      await signOut(auth).catch(() => undefined);
     } finally {
       cancellingRef.current = false;
       registeringRef.current = false;

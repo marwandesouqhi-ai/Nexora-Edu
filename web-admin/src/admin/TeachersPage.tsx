@@ -3,7 +3,7 @@ import { Check, Copy, Download, Eye, Link2 } from 'lucide-react';
 import { toggleWorkspaceStatus, tsToDate, type TeacherContactInfo } from '../lib/firestoreApi';
 import { exportXlsx } from '../lib/utils';
 import type { TeacherWorkspace } from '../types/models';
-import { fmtDate, fmtNum, monthKeyOf } from './derive';
+import { fmtDate, fmtNum, isDemoWorkspace, monthKeyOf } from './derive';
 
 import type { PageProps } from './pageTypes';
 import { Badge, ConfirmModal, Empty, cardCls, ghostBtn, primaryBtn } from './ui';
@@ -101,11 +101,18 @@ export function TeachersPage({ data, notify, search, inspect, canExport, canInsp
     }
   };
 
+  const demoCount = data.workspaces.filter(isDemoWorkspace).length;
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-xl font-black text-slate-900 dark:text-white">
-          إدارة المدرسين والسناتر ({fmtNum(data.workspaces.length)})
+          إدارة المدرسين والسناتر ({fmtNum(data.workspaces.length - demoCount)})
+          {demoCount > 0 ? (
+            <span className="ms-2 text-xs font-bold text-slate-500 dark:text-slate-400">
+              + {fmtNum(demoCount)} تجريبية
+            </span>
+          ) : null}
         </h1>
         <div className="flex flex-wrap items-center gap-2">
           <button
@@ -152,7 +159,10 @@ export function TeachersPage({ data, notify, search, inspect, canExport, canInsp
                 return (
                   <tr key={w.id} className="border-t border-slate-100 dark:border-[#243447]">
                     <td className="py-3">
-                      <div className="font-bold text-slate-900 dark:text-white">{w.teacherName}</div>
+                      <div className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                        {w.teacherName}
+                        {isDemoWorkspace(w) ? <Badge tone="muted">تجريبي</Badge> : null}
+                      </div>
                       <div className="text-[11px] text-slate-500 dark:text-slate-400">
                         {w.subject}
                         {stage ? ` · ${stage}` : ''}

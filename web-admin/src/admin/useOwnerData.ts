@@ -124,9 +124,10 @@ export function useOwnerData(access?: AdminAccessContext, activePage: AdminPage 
   });
 
   const ownerUids = (workspaces.data ?? []).map((w) => w.ownerUid).filter((u): u is string => Boolean(u));
+  const liveCounts = activePage === 'students';
   const counts = useQuery({
-    queryKey: ['owner', 'studentCounts', ownerUids.join(',')],
-    queryFn: () => fetchStudentCountsByTeacher(ownerUids, workspaces.data ?? []),
+    queryKey: ['owner', 'studentCounts', liveCounts, ownerUids.join(',')],
+    queryFn: () => fetchStudentCountsByTeacher(ownerUids, workspaces.data ?? [], liveCounts),
     enabled: needCounts && ownerUids.length > 0,
     staleTime: STALE,
   });

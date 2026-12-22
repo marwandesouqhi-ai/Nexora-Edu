@@ -1,6 +1,11 @@
 
 export type PlanTone = 'ok' | 'warn' | 'bad' | 'muted';
 
+/** Seeded demo/pilot workspaces: flagged by the seed scripts, or named with the «تجريبي» tag. */
+export function isDemoWorkspace(w: { isDemo?: boolean; teacherName?: string }): boolean {
+  return w.isDemo === true || Boolean(w.teacherName?.includes('تجريبي'));
+}
+
 export function monthKeyOf(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 }

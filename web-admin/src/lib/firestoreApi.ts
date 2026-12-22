@@ -116,7 +116,7 @@ export async function fetchWorkspaceSummary(teacherId: string): Promise<Workspac
 }
 
 /** Students of a workspace, excluding soft-deleted ones (older docs have no isDeleted field). */
-async function countActiveStudents(teacherId: string): Promise<number> {
+export async function countActiveStudents(teacherId: string): Promise<number> {
   const mine = where('teacherId', '==', teacherId);
   const [all, deleted] = await Promise.all([
     getCountFromServer(query(collection(db, 'students'), mine)),
@@ -216,6 +216,59 @@ export async function fetchAllStudents(teacherId: string, cryptoKey: CryptoKey |
     if (!page.hasMore) return all;
     last = page.lastVisible;
   }
+}
+
+/**
+ * The names of a workspace's groups, at about one read per group: each query returns the first student of the
+ * next group, so the roster itself is never downloaded.
+ */
+export async function fetchStudentGroupNames(teacherId: string): Promise<string[]> {
+  const names: string[] = [];
+  const mine = where('teacherId', '==', teacherId);
+  let after = '';
+  while (names.length < 100) {
+    const snap = await getDocs(
+      query(collection(db, 'students'), mine, orderBy('groupName'), startAfter(after), limit(1))
+    );
+    if (snap.empty) break;
+    const data = snap.docs[0].data();
+    after = String(data.groupName || '');
+    if (!after) break;
+    let live = data.isDeleted !== true;
+    if (!live) {
+      const rest = await getDocs(query(collection(db, 'students'), mine, where('groupName', '==', after), limit(20)));
+      live = rest.docs.some((d) => d.data().isDeleted !== true);
+    }
+    if (live) names.push(after);
+  }
+  return names;
+}
+
+/** The students of one group only, so filtering by a group does not download the whole roster. */
+export async function fetchStudentsByGroup(
+  teacherId: string,
+  groupName: string,
+  cryptoKey: CryptoKey | null
+): Promise<Student[]> {
+  const snap = await getDocs(
+    query(collection(db, 'students'), where('teacherId', '==', teacherId), where('groupName', '==', groupName))
+  );
+  const students = await Promise.all(
+    snap.docs.map(async (d) => {
+      const data = d.data() as Omit<Student, 'id'>;
+      if (data.isDeleted === true) return null;
+      return {
+        ...data,
+        id: d.id,
+        phone: await decryptIfEncrypted(data.phone, cryptoKey),
+        guardianPhone: await decryptIfEncrypted(data.guardianPhone, cryptoKey),
+        notes: await decryptIfEncrypted(data.notes, cryptoKey),
+      } as Student;
+    })
+  );
+  return students
+    .filter((s): s is Student => s !== null)
+    .sort((a, b) => a.fullName.localeCompare(b.fullName, 'ar'));
 }
 
 export async function searchStudentsPrefix(
@@ -1222,18 +1275,25 @@ export async function fetchAllWorkspaceSummaries(): Promise<Record<string, Works
 
 export async function fetchStudentCountsByTeacher(
   ownerUids: string[],
-  workspaces: TeacherWorkspace[] = []
+  workspaces: TeacherWorkspace[] = [],
+  live = false
 ): Promise<Record<string, number>> {
-  const known = new Map<string, number>();
+  // The counter stored on the workspace costs no extra reads but can drift. `live` counts the students themselves
+  // (the same source as the platform total) and is used only where the column has to add up to that total.
+  const stored = new Map<string, number>();
   workspaces.forEach((w) => {
-    if (w.ownerUid && typeof w.studentsCount === 'number') {
-      known.set(w.ownerUid, w.studentsCount);
-    }
+    if (w.ownerUid && typeof w.studentsCount === 'number') stored.set(w.ownerUid, w.studentsCount);
   });
   const entries = await Promise.all(
     ownerUids.map(async (uid) => {
-      if (known.has(uid)) return [uid, known.get(uid)!] as const;
-      return [uid, await countActiveStudents(uid)] as const;
+      const known = stored.get(uid);
+      if (!live && known !== undefined) return [uid, known] as const;
+      try {
+        return [uid, await countActiveStudents(uid)] as const;
+      } catch (e) {
+        if (known === undefined) throw e;
+        return [uid, known] as const;
+      }
     })
   );
   return Object.fromEntries(entries);
