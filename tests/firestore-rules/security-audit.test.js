@@ -117,20 +117,20 @@ test('Test 1 — IDOR: T2 cannot get, list, update, or delete T1 student; T1 suc
 });
 
 // ---------------------------------------------------------------------------
-// Test 2 — Privilege Escalation (Starter tier vs Plus/Pro & customFeatureOverrides)
+// Test 2 — Feature gating without plans (customFeatureOverrides is the only switch)
 // ---------------------------------------------------------------------------
-test('Test 2 — Privilege Escalation: starter blocked on exam_results & teacher_expenses; plus-monthly & customFeatureOverrides allowed', async () => {
+test('Test 2 — Feature gating: no plan blocks a feature; only customFeatureOverrides switches one off', async () => {
   const t = past();
   await env.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore(DB);
-    // Starter teacher T1 (examsModule: false, financialReports: false)
+    // Free teacher T1. Plans are cancelled, so a leftover planFeatures map (all false) must not block anything.
     await db.collection('users').doc('T1').set({
-      userId: 'T1', displayName: 'أحمد', accountMode: 'TEACHER', workspaceCode: 'WS-STARTER', createdAt: t, updatedAt: t,
+      userId: 'T1', displayName: 'أحمد', accountMode: 'TEACHER', workspaceCode: 'WS-FREE', createdAt: t, updatedAt: t,
     });
-    await db.collection('teacher_workspaces').doc('WS-STARTER').set({
+    await db.collection('teacher_workspaces').doc('WS-FREE').set({
       createdByUid: 'T1', ownerUid: 'T1', teacherName: 'أحمد', subject: 'رياضيات',
-      workspaceCode: 'WS-STARTER', status: 'ACTIVE', planId: 'starter', planName: 'Starter',
-      planMaxStudents: 50, planMaxAssistants: 0, subscriptionStatus: 'active_free',
+      workspaceCode: 'WS-FREE', status: 'ACTIVE', planId: 'free', planName: 'مجاني',
+      planMaxStudents: null, planMaxAssistants: null, subscriptionStatus: 'active',
       planFeatures: { examsModule: false, financialReports: false },
       studentsCount: 1, assistantsCount: 0, createdAt: t, updatedAt: t,
     });
@@ -148,31 +148,31 @@ test('Test 2 — Privilege Escalation: starter blocked on exam_results & teacher
       studentsCount: 1, assistantsCount: 0, createdAt: t, updatedAt: t,
     });
     await db.collection('students').doc('STU_PRO').set(makeStudentDoc('T_PRO'));
-    // the free trial only writes what its daily usage lists
-    await db.collection('daily_usage').doc('T1').set({ teacherId: 'T1', day: '2020-01-01', exams: ['EX_T1_FAIL', 'EX_T1_OVR'] });
   });
 
   const t1 = as('T1');
   const tPro = as('T_PRO');
+  const setOverrides = (overrides) => env.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore(DB).collection('teacher_workspaces').doc('WS-FREE').update({ customFeatureOverrides: overrides });
+  });
 
-  // Starter teacher fails creating exam_results and teacher_expenses
-  await assertFails(t1.collection('exam_results').doc('EX_T1_FAIL').set(makeExamResultDoc('T1', 'STU_T1')));
-  await assertFails(t1.collection('teacher_expenses').doc('EXP_T1_FAIL').set(makeExpenseDoc('T1')));
+  // The free teacher writes exam_results and teacher_expenses despite the leftover planFeatures flags
+  await assertSucceeds(t1.collection('exam_results').doc('EX_T1_OK').set(makeExamResultDoc('T1', 'STU_T1')));
+  await assertSucceeds(t1.collection('teacher_expenses').doc('EXP_T1_OK').set(makeExpenseDoc('T1')));
 
-  // Plus-monthly teacher succeeds on both
+  // A teacher still on an old paid workspace keeps working as before
   await assertSucceeds(tPro.collection('exam_results').doc('EX_PRO_OK').set(makeExamResultDoc('T_PRO', 'STU_PRO')));
   await assertSucceeds(tPro.collection('teacher_expenses').doc('EXP_PRO_OK').set(makeExpenseDoc('T_PRO')));
 
-  // Grant customFeatureOverrides: { examsModule: true } to starter teacher
-  await env.withSecurityRulesDisabled(async (ctx) => {
-    await ctx.firestore(DB).collection('teacher_workspaces').doc('WS-STARTER').update({
-      customFeatureOverrides: { examsModule: true },
-    });
-  });
+  // The platform switches the exams module off for this teacher only
+  await setOverrides({ examsModule: false });
+  await assertFails(t1.collection('exam_results').doc('EX_T1_OFF').set(makeExamResultDoc('T1', 'STU_T1')));
+  await assertSucceeds(t1.collection('teacher_expenses').doc('EXP_T1_OK2').set(makeExpenseDoc('T1')));
+  await assertSucceeds(tPro.collection('exam_results').doc('EX_PRO_OK2').set(makeExamResultDoc('T_PRO', 'STU_PRO')));
 
-  // Starter teacher with override now succeeds on exam_results, still fails on teacher_expenses
-  await assertSucceeds(t1.collection('exam_results').doc('EX_T1_OVR').set(makeExamResultDoc('T1', 'STU_T1')));
-  await assertFails(t1.collection('teacher_expenses').doc('EXP_T1_STILL_FAIL').set(makeExpenseDoc('T1')));
+  // ...and back on
+  await setOverrides({ examsModule: true });
+  await assertSucceeds(t1.collection('exam_results').doc('EX_T1_ON').set(makeExamResultDoc('T1', 'STU_T1')));
 });
 
 // ---------------------------------------------------------------------------
@@ -678,7 +678,7 @@ test('Test 9 — Admin Team RBAC: sub-admin gets only granted collections; suspe
 // ---------------------------------------------------------------------------
 // Test 10 — Update Plan Guards, reviewedBy, and workspace_summaries Telemetry
 // ---------------------------------------------------------------------------
-test('Test 10 — Backend Guards & Telemetry: Starter denied update on exams/expenses; reviewedBy enforced; telemetry list/write scoped', async () => {
+test('Test 10 — Backend Guards & Telemetry: switched-off features denied update on exams/expenses; reviewedBy enforced; telemetry list/write scoped', async () => {
   const t = past(10_000);
   await env.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore(DB);
@@ -697,9 +697,11 @@ test('Test 10 — Backend Guards & Telemetry: Starter denied update on exams/exp
     });
     await db.collection('teacher_workspaces').doc('WS-START10').set({
       createdByUid: 'T_START', ownerUid: 'T_START', teacherName: 'مجاني', subject: 'فيزياء',
-      workspaceCode: 'WS-START10', status: 'ACTIVE', planId: 'starter', planName: 'Starter',
-      planMaxStudents: 50, planMaxAssistants: 0, subscriptionStatus: 'active_free',
-      planFeatures: { whatsappAlerts: false, qrAttendance: false, nfcAttendance: false, examsModule: false, financialReports: false, multiTeacher: false },
+      workspaceCode: 'WS-START10', status: 'ACTIVE', planId: 'free', planName: 'مجاني',
+      planMaxStudents: null, planMaxAssistants: null, subscriptionStatus: 'active',
+      planFeatures: { whatsappAlerts: true, qrAttendance: true, nfcAttendance: true, examsModule: true, financialReports: true, multiTeacher: true },
+      // no plans: a feature is off only when the platform switches it off for this workspace
+      customFeatureOverrides: { examsModule: false, financialReports: false },
       createdAt: t, updatedAt: t,
     });
     await db.collection('users').doc('T_PLUS').set({
@@ -741,7 +743,7 @@ test('Test 10 — Backend Guards & Telemetry: Starter denied update on exams/exp
   const qrAst = as('AST_QR10');
   const nowPast = past(1000);
 
-  // Starter teacher denied updating exam_results or teacher_expenses; Plus teacher allowed
+  // Teacher whose exams/finance features were switched off is denied updating exam_results or teacher_expenses; Plus teacher allowed
   await assertFails(tStart.collection('exam_results').doc('EX_S10').update({ score: 19, updatedAt: nowPast }));
   await assertFails(tStart.collection('teacher_expenses').doc('EXP_S10').update({ amount: 500, updatedAt: nowPast }));
   await assertSucceeds(tPlus.collection('exam_results').doc('EX_P10').update({ score: 19, updatedAt: nowPast }));

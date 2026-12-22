@@ -15,6 +15,7 @@ import {
 } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { db, functions } from './firebase';
+import { withVerifiedEmailRetry } from './emailVerificationApi';
 import {
   DEFAULT_MARKETPLACE_SETTINGS,
   type EnrollmentRequest,
@@ -271,7 +272,7 @@ export async function submitEnrollmentRequestApi(input: {
     paymentStatus: string;
     checkoutUrl: string | null;
   }>(functions, 'submitEnrollmentRequest');
-  const res = await fn(input);
+  const res = await withVerifiedEmailRetry(() => fn(input));
   return res.data;
 }
 
@@ -331,7 +332,8 @@ export async function saveStudentProfile(
     await setDoc(ref, {
       userId: uid,
       accountMode: 'STUDENT',
-      webPortalAllowed: true,
+      // Student accounts never open the teacher portal; firestore.rules require false here (isValidUserProfile).
+      webPortalAllowed: false,
       ...base,
       createdAt: serverTimestamp(),
     });

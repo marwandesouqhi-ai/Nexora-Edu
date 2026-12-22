@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { ShieldAlert, ShieldCheck, Smartphone, UserPlus } from 'lucide-react';
 import type { TeacherSignupInput } from '../hooks/useAuthPortal';
 import { PRODUCT_NAME } from '../lib/brand';
-import { captureReferralFromUrl, claimReferralCode } from '../lib/referralsApi';
+import { captureReferralFromUrl } from '../lib/referralsApi';
 import { AmbientBg, ThemeSwitch } from './ThemeSwitch';
 
 interface AuthGateScreenProps {
@@ -104,6 +104,7 @@ export function AuthGateScreen({
         return;
       }
       if (!onRegisterTeacher) return;
+      // The invite code travels with the sign-up and is claimed once the email address is confirmed.
       await onRegisterTeacher({
         fullName,
         subject,
@@ -111,10 +112,8 @@ export function AuthGateScreen({
         phone,
         email: trimmedEmail,
         password,
+        referralCode,
       });
-      if (referralCode) {
-        claimReferralCode(referralCode).catch(() => { /* non-blocking best effort */ });
-      }
       return;
     }
 
@@ -389,7 +388,7 @@ export function AuthGateScreen({
             ) : mode === 'signup' ? (
               <>
                 <UserPlus className="w-5 h-5" />
-                <span>إنشاء حساب معلم مجاني (Starter)</span>
+                <span>إنشاء حساب معلم مجاني</span>
               </>
             ) : (
               <>

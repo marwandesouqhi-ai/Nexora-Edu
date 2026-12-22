@@ -36,6 +36,7 @@ import {
   type PublicTeacher,
 } from '../types/marketplace';
 import { StudentAuthModal, type StudentProfileDraft } from './StudentAuthModal';
+import { isEmailNotVerifiedError } from '../lib/emailVerificationApi';
 import { TeacherReviewsSection } from './TeacherReviewsSection';
 
 interface TeacherPublicPageProps {
@@ -147,7 +148,8 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
     setPaymentMethod(initialMode === 'ONLINE' ? 'INSTAPAY' : 'CASH_AT_CENTER');
     setPaymentRef('');
     setStudentNote('');
-    if (!user || !profile?.phone || !profile?.displayName) {
+    // The dialog also handles an unconfirmed email address (it opens on the "check your inbox" step).
+    if (!user || !user.emailVerified || !profile?.phone || !profile?.displayName) {
       setSelectedOffering(off);
       setAuthOpen(true);
       return;
@@ -177,6 +179,7 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
         text: `تم إرسال طلب الاشتراك بنجاح! الإجمالي: ${res.totalAmount} ${res.currency}. يمكنك متابعة الحالة من بوابة الطالب.`,
       });
     } catch (err: unknown) {
+      if (isEmailNotVerifiedError(err)) setAuthOpen(true);
       const msg = err instanceof Error ? err.message : 'تعذر إرسال الطلب';
       setSubmitMsg({ ok: false, text: msg });
     } finally {

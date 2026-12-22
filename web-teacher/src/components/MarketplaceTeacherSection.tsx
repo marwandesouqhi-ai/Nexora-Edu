@@ -694,7 +694,7 @@ export function MarketplaceTeacherSection({
         <div className="space-y-4">
           <div className="flex justify-between items-center">
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              رسوم المنصة الحالية: <strong>{settings.platformFeePerStudent} {currencyLabel}</strong> لكل طالب (
+              رسوم المنصة الحالية: <strong>{settings.feeType === 'PERCENT' ? `${settings.platformFeePercent ?? 0}%` : `${settings.platformFeePerStudent} ${currencyLabel}`}</strong> {settings.feeType === 'PERCENT' ? 'من سعر كل اشتراك' : 'لكل طالب'} (
               {settings.feeMode === 'ADD_TO_PRICE' ? 'تُضاف فوق سعرك' : 'تُخصم من سعرك'}).
             </p>
             <button

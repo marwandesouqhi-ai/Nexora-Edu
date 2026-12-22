@@ -288,10 +288,7 @@ service cloud.firestore {
                featureKey in ws.customFeatureOverrides &&
                ws.customFeatureOverrides[featureKey] is bool)
                ? ws.customFeatureOverrides[featureKey]
-               : ('planFeatures' in ws &&
-                  ws.planFeatures is map &&
-                  featureKey in ws.planFeatures &&
-                  ws.planFeatures[featureKey] == true));
+               : true); // no plans: every active workspace has every feature unless overridden
     }
 
     function isValidDailyLimits(l) {
@@ -672,6 +669,8 @@ service cloud.firestore {
                        incoming().keys().hasOnly(['userId', 'displayName', 'email', 'accountMode', 'webPortalAllowed', 'subject', 'educationalStage', 'phone', 'gradeLevel', 'guardianPhone', 'governorate', 'city', 'workspaceCode', 'assignedTeacherId', 'assignedTeacherName', 'assistantCode', 'mustChangePassword', 'username', 'createdAt', 'updatedAt']) &&
                        (incoming().get('workspaceCode', null) == null || isPlatformOwner() ||
                         getAfter(/databases/$(database)/documents/teacher_workspaces/$(incoming().workspaceCode)).data.get('ownerUid', null) == request.auth.uid) &&
+                       // Teachers sign up with email + password: the address must be confirmed first.
+                       (incoming().accountMode != 'TEACHER' || request.auth.token.email_verified == true) &&
                        isValidUserProfile(incoming());
 
       allow update: if isSignedIn() &&
@@ -702,6 +701,31 @@ service cloud.firestore {
                                     get(/databases/$(database)/documents/users/$(uid)).data.accountMode in ['PLATFORM_OWNER', 'ADMIN_STAFF', 'TEACHER', 'ASSISTANT'] &&
                                     get(/databases/$(database)/documents/users/$(uid)).data.webPortalAllowed == true;
       allow list, delete: if false;
+    }
+
+    // --- 1C. TEACHER SIGN-UP WAITING FOR EMAIL VERIFICATION ---
+    // The sign-up form is parked here until the signer confirms their address. Only then can /users and
+    // /teacher_workspaces be written (both rules require email_verified). Private to the signer.
+    match /pending_teacher_signups/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && request.auth.uid == uid;
+      allow list: if false;
+
+      allow create, update: if isSignedIn() &&
+                               isValidId(uid) &&
+                               request.auth.uid == uid &&
+                               incoming().userId == uid &&
+                               incoming().keys().hasAll(['userId', 'displayName', 'subject', 'createdAt', 'updatedAt']) &&
+                               incoming().keys().hasOnly(['userId', 'displayName', 'email', 'subject', 'educationalStage', 'phone', 'referralCode', 'createdAt', 'updatedAt']) &&
+                               incoming().displayName is string && incoming().displayName.size() >= 1 && incoming().displayName.size() <= 80 &&
+                               incoming().subject is string && incoming().subject.size() >= 1 && incoming().subject.size() <= 80 &&
+                               (!('email' in incoming()) || (incoming().email is string && incoming().email.size() <= 160)) &&
+                               (!('educationalStage' in incoming()) || (incoming().educationalStage is string && incoming().educationalStage.size() <= 80)) &&
+                               (!('phone' in incoming()) || (incoming().phone is string && incoming().phone.size() <= 30)) &&
+                               (!('referralCode' in incoming()) || (incoming().referralCode is string && incoming().referralCode.matches('^REF-[A-Z0-9]{4,12}$'))) &&
+                               isValidTimestamp(incoming().createdAt) &&
+                               isValidTimestamp(incoming().updatedAt);
+
+      allow delete: if isSignedIn() && isValidId(uid) && request.auth.uid == uid;
     }
 
     // --- 2. PLATFORM OWNER -> TEACHER WORKSPACES ---
@@ -830,17 +854,22 @@ service cloud.firestore {
                        (!('assistantsCount' in incoming()) || incoming().assistantsCount == 0) &&
                        isValidTeacherWorkspace(incoming())) ||
                       (isSignedIn() &&
+                       // A teacher can only open a workspace after confirming the sign-up email address.
+                       request.auth.token.email_verified == true &&
                        isValidId(workspaceCode) &&
                        incoming().createdByUid == request.auth.uid &&
                        incoming().ownerUid == request.auth.uid &&
                        incoming().workspaceCode == workspaceCode &&
                        incoming().status == 'ACTIVE' &&
-                       incoming().planId == 'starter' &&
-                       matchesStarterPlan(incoming()) &&
-                       incoming().subscriptionStatus == 'active_free' &&
+                       // No plans: every new teacher gets a free, unlimited, non-expiring workspace.
+                       // The platform earns a commission per enrolled student instead (platform_settings/marketplace).
+                       incoming().planId == 'free' &&
+                       incoming().planMaxStudents == null &&
+                       incoming().planMaxAssistants == null &&
+                       incoming().subscriptionStatus == 'active' &&
                        isTrialFeatures(incoming().planFeatures) &&
-                       incoming().keys().hasAll(['createdByUid', 'ownerUid', 'teacherName', 'subject', 'workspaceCode', 'status', 'planId', 'planName', 'planMaxStudents', 'planMaxAssistants', 'planFeatures', 'planExpiresAt', 'subscriptionStatus', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['createdByUid', 'ownerUid', 'teacherName', 'subject', 'educationalStage', 'teacherPhone', 'workspaceCode', 'status', 'planId', 'planName', 'planMaxStudents', 'planMaxAssistants', 'planFeatures', 'planExpiresAt', 'subscriptionStatus', 'studentsCount', 'assistantsCount', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasAll(['createdByUid', 'ownerUid', 'teacherName', 'subject', 'workspaceCode', 'status', 'planId', 'planName', 'planMaxStudents', 'planMaxAssistants', 'planFeatures', 'subscriptionStatus', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['createdByUid', 'ownerUid', 'teacherName', 'subject', 'educationalStage', 'teacherPhone', 'workspaceCode', 'status', 'planId', 'planName', 'planMaxStudents', 'planMaxAssistants', 'planFeatures', 'subscriptionStatus', 'studentsCount', 'assistantsCount', 'createdAt', 'updatedAt']) &&
                        (!('studentsCount' in incoming()) || incoming().studentsCount == 0) &&
                        (!('assistantsCount' in incoming()) || incoming().assistantsCount == 0) &&
                        isValidTeacherWorkspace(incoming()));
@@ -1944,10 +1973,12 @@ service cloud.firestore {
                                 (!('gatewayUrl' in incoming()) || (incoming().gatewayUrl is string && incoming().gatewayUrl.size() <= 300 && (incoming().gatewayUrl == '' || incoming().gatewayUrl.matches('^https://.+')))) &&
                                 (!('instructions' in incoming()) || (incoming().instructions is string && incoming().instructions.size() <= 1000))) ||
                                (isOwnerOrPerm('canManageBilling') && docId == 'marketplace' &&
-                                incoming().keys().hasOnly(['platformFeePerStudent', 'currency', 'feeMode', 'defaultPaymentMode', 'manualPaymentInstructions', 'instapay', 'vodafoneCash', 'gatewayEnabled', 'gatewayProvider', 'updatedAt']) &&
+                                incoming().keys().hasOnly(['platformFeePerStudent', 'feeType', 'platformFeePercent', 'currency', 'feeMode', 'defaultPaymentMode', 'manualPaymentInstructions', 'instapay', 'vodafoneCash', 'gatewayEnabled', 'gatewayProvider', 'updatedAt']) &&
                                 incoming().platformFeePerStudent is number &&
                                 incoming().platformFeePerStudent >= 0 &&
                                 incoming().platformFeePerStudent <= 5000 &&
+                                (!('feeType' in incoming()) || incoming().feeType in ['FIXED', 'PERCENT']) &&
+                                (!('platformFeePercent' in incoming()) || (incoming().platformFeePercent is number && incoming().platformFeePercent >= 0 && incoming().platformFeePercent <= 100)) &&
                                 incoming().currency is string &&
                                 incoming().currency in ['EGP', 'SAR', 'USD'] &&
                                 incoming().feeMode in ['ADD_TO_PRICE', 'DEDUCT_FROM_TEACHER'] &&

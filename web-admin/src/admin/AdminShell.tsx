@@ -97,7 +97,6 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
 const MONEY_TABS: { id: AdminPage; label: string }[] = [
   { id: 'transactions', label: 'المعاملات' },
   { id: 'payouts', label: 'التسويات' },
-  { id: 'payments', label: 'الفواتير' },
   { id: 'reports', label: 'التقارير' },
 ];
 const SUPPORT_TABS: { id: AdminPage; label: string }[] = [

@@ -75,7 +75,7 @@ test('workspaceHasFeature mirrors firestore.rules', () => {
   assert.equal(X.workspaceHasFeature({ ...ws, customFeatureOverrides: { aiQuestionBank: false } }, 'aiQuestionBank'), false);
   assert.equal(X.workspaceHasFeature({ status: 'ACTIVE', customFeatureOverrides: { aiQuestionBank: true } }, 'aiQuestionBank'), true);
   assert.equal(X.workspaceHasFeature({ ...ws, status: 'SUSPENDED' }, 'aiQuestionBank'), false);
-  assert.equal(X.workspaceHasFeature({ ...ws, subscriptionExpiresAt: ts(1) }, 'aiQuestionBank', 5), false);
+  assert.equal(X.workspaceHasFeature({ status: 'ACTIVE' }, 'aiQuestionBank'), true); // no plans: all features on
 });
 
 function fakeDb({ cards = {}, students = {} }) {

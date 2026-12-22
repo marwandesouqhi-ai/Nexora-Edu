@@ -14,7 +14,7 @@ import type { TeacherWorkspace } from '../types/models';
 const KEY = 'ws-plan-usage';
 
 const FALLBACK: PlanUsage = {
-  planId: 'starter',
+  planId: 'free',
   planName: 'Starter (مجانية)',
   maxStudents: STARTER_LIMITS.maxStudents,
   maxAssistants: STARTER_LIMITS.maxAssistants,

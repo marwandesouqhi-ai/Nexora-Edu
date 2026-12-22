@@ -14,7 +14,7 @@ const P = require('./portal');
 const GRACE_MS = 30_000;
 const MAX_VIOLATION_LOG = 50;
 const DEFAULT_DURATION_MIN = 60;
-const FEATURE = 'aiQuestionBank';
+const FEATURES = ['examsModule', 'aiQuestionBank'];
 /** Counted towards maxViolations; the rest are logged as warnings only. */
 const COUNTED = ['tab_hidden', 'window_blur', 'fullscreen_exit'];
 const VIOLATION_TYPES = [...COUNTED, 'copy_cut_paste', 'context_menu', 'blocked_shortcut', 'print_screen'];
@@ -93,16 +93,12 @@ function examAvailable(exam, card, nowMs) {
   return windowState(exam, nowMs) === 'open';
 }
 
-function workspaceHasFeature(ws, key, nowMs = Date.now()) {
+function workspaceHasFeature(ws, key) {
+  // No plans any more: every active workspace has every feature unless an admin override turns one off.
   if (!ws || ws.status !== 'ACTIVE') return false;
-  if (ws.subscriptionStatus && !['active', 'active_free'].includes(ws.subscriptionStatus)) return false;
-  const pe = millis(ws.planExpiresAt);
-  const se = millis(ws.subscriptionExpiresAt);
-  if (pe != null && pe <= nowMs) return false;
-  if (se != null && se <= nowMs) return false;
   const o = ws.customFeatureOverrides;
   if (o && typeof o === 'object' && typeof o[key] === 'boolean') return o[key];
-  return Boolean(ws.planFeatures && ws.planFeatures[key] === true);
+  return true;
 }
 
 const isSheet = (exam) => exam && exam.mode === 'sheet';
@@ -345,7 +341,8 @@ async function verifyStudent(db, data, callerUid = null) {
 
 async function teacherFeatureOn(db, teacherId) {
   const q = await db.collection('teacher_workspaces').where('ownerUid', '==', teacherId).limit(1).get();
-  return !q.empty && workspaceHasFeature(q.docs[0].data(), FEATURE);
+  // Online exams are available to any workspace that has the exams module OR the AI question bank.
+  return !q.empty && FEATURES.some((f) => workspaceHasFeature(q.docs[0].data(), f));
 }
 
 async function loadExam(db, examId, card, nowMs) {
@@ -400,7 +397,7 @@ function resultView(a, exam, now = Date.now()) {
 
 async function listStudentExams(db, data, now = Date.now(), callerUid = null) {
   const { card, student } = await verifyStudent(db, data, callerUid);
-  if (!(await teacherFeatureOn(db, card.teacherId))) return { serverNow: now, exams: [] };
+  if (!(await teacherFeatureOn(db, card.teacherId))) return { serverNow: now, exams: [], featureDisabled: true };
   // single-field filter only (no composite index); `published` and the group are filtered in memory
   const snap = await db.collection('generated_exams').where('teacherId', '==', card.teacherId).limit(200).get();
   const exams = snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((e) => e.published === true && (!e.group || e.group === card.groupName));

@@ -1,15 +1,18 @@
-﻿import { useState } from 'react';
+﻿import { useEffect, useState } from 'react';
 import {
   createUserWithEmailAndPassword,
   GoogleAuthProvider,
   signInWithEmailAndPassword,
   signInWithPopup,
+  signOut,
   type User,
 } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
 import { Eye, EyeOff, Loader2, X } from 'lucide-react';
 import { auth, db } from '../lib/firebase';
 import { saveStudentProfile } from '../lib/marketplaceApi';
+import { refreshVerifiedState, requestVerificationEmail } from '../lib/emailVerificationApi';
+import { VerifyEmailPanel } from '../components/VerifyEmailPanel';
 import { EGYPT_GOVERNORATES, GRADE_LEVELS } from '../types/marketplace';
 
 interface StudentAuthModalProps {
@@ -30,7 +33,7 @@ export interface StudentProfileDraft {
 }
 
 export function StudentAuthModal({ open, onClose, onAuthenticated, title = 'سجّل دخولك كطالب' }: StudentAuthModalProps) {
-  const [step, setStep] = useState<'auth' | 'profile'>('auth');
+  const [step, setStep] = useState<'auth' | 'verify' | 'profile'>('auth');
   const [mode, setMode] = useState<'signin' | 'signup'>('signin');
   const [showEmailForm, setShowEmailForm] = useState(false);
   const [showPw, setShowPw] = useState(false);
@@ -39,6 +42,9 @@ export function StudentAuthModal({ open, onClose, onAuthenticated, title = 'سج
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [pendingUser, setPendingUser] = useState<User | null>(null);
+  // "Check your inbox" step: whether the first message has just been sent, or why it could not be.
+  const [verifyJustSent, setVerifyJustSent] = useState(false);
+  const [verifyError, setVerifyError] = useState<string | null>(null);
   const [draft, setDraft] = useState<StudentProfileDraft>({
     displayName: '',
     email: '',
@@ -49,9 +55,38 @@ export function StudentAuthModal({ open, onClose, onAuthenticated, title = 'سج
     city: '',
   });
 
+  // Someone who is already signed in with an unconfirmed address (for example after the enrollment was refused)
+  // lands straight on the "check your inbox" step.
+  useEffect(() => {
+    if (!open) return;
+    const current = auth.currentUser;
+    if (current && !current.emailVerified) {
+      setPendingUser(current);
+      setVerifyJustSent(false);
+      setVerifyError(null);
+      setStep('verify');
+    }
+  }, [open]);
+
   if (!open) return null;
 
-  async function afterAuth(u: User) {
+  async function afterAuth(u: User, justCreated = false) {
+    // Email + password accounts must confirm the address first (Google accounts arrive confirmed).
+    if (!u.emailVerified) {
+      setPendingUser(u);
+      let justSent = false;
+      let sendError: string | null = null;
+      if (justCreated) {
+        // Send the first message before the step opens, so it can say so.
+        const sent = await requestVerificationEmail('student');
+        justSent = sent.ok;
+        sendError = sent.ok ? null : sent.message;
+      }
+      setVerifyJustSent(justSent);
+      setVerifyError(sendError);
+      setStep('verify');
+      return;
+    }
     const snap = await getDoc(doc(db, 'users', u.uid));
     if (snap.exists()) {
       const d = snap.data();
@@ -111,7 +146,7 @@ export function StudentAuthModal({ open, onClose, onAuthenticated, title = 'سج
         mode === 'signup'
           ? await createUserWithEmailAndPassword(auth, email.trim(), password)
           : await signInWithEmailAndPassword(auth, email.trim(), password);
-      await afterAuth(res.user);
+      await afterAuth(res.user, mode === 'signup');
     } catch (err: unknown) {
       const code = (err as { code?: string })?.code || '';
       if (code === 'auth/email-already-in-use') setError('هذا البريد الإلكتروني مسجل بالفعل — جرّب تسجيل الدخول');
@@ -121,6 +156,26 @@ export function StudentAuthModal({ open, onClose, onAuthenticated, title = 'سج
     } finally {
       setBusy(false);
     }
+  }
+
+  /** Called by the "check your inbox" step. Resolves true once the address is confirmed and the dialog moved on. */
+  async function checkVerified(): Promise<boolean> {
+    const u = pendingUser ?? auth.currentUser;
+    if (!u) return false;
+    const confirmed = await refreshVerifiedState(u);
+    if (!confirmed) return false;
+    await afterAuth(u);
+    return true;
+  }
+
+  async function backFromVerify() {
+    await signOut(auth).catch(() => undefined);
+    setPendingUser(null);
+    setVerifyJustSent(false);
+    setVerifyError(null);
+    setError('');
+    setMode('signin');
+    setStep('auth');
   }
 
   async function handleSaveProfile(e: React.FormEvent) {
@@ -283,6 +338,16 @@ export function StudentAuthModal({ open, onClose, onAuthenticated, title = 'سج
               </>
             )}
           </div>
+        ) : step === 'verify' ? (
+          <VerifyEmailPanel
+            email={pendingUser?.email || email}
+            audience="student"
+            justSent={verifyJustSent}
+            initialError={verifyError}
+            onCheck={() => checkVerified()}
+            onBack={backFromVerify}
+            backLabel="رجوع / استخدام بريد آخر"
+          />
         ) : (
           <form onSubmit={handleSaveProfile} className="space-y-3">
             <div>

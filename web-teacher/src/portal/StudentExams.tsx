@@ -43,6 +43,7 @@ export function StudentExams({ card, phone: sessionPhone }: { card: PortalCard; 
   const [authUid, setAuthUid] = useState<string | null>(() => auth.currentUser?.uid ?? null);
   const [identity, setIdentity] = useState<ExamIdentity | null>(null);
   const [items, setItems] = useState<StudentExamItem[]>([]);
+  const [featureOff, setFeatureOff] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [intro, setIntro] = useState<StudentExamItem | null>(null);
@@ -53,6 +54,7 @@ export function StudentExams({ card, phone: sessionPhone }: { card: PortalCard; 
   const load = async (id: ExamIdentity) => {
     const r = await listStudentExams(id);
     setItems(r.exams);
+    setFeatureOff(r.featureDisabled === true);
     setIdentity(id);
     setStage('list');
   };
@@ -165,7 +167,7 @@ export function StudentExams({ card, phone: sessionPhone }: { card: PortalCard; 
           className="w-full min-h-11 rounded-xl bg-[var(--accent)]/10 text-[var(--accent)] font-bold text-sm cursor-pointer disabled:opacity-60 flex items-center justify-center gap-2"
         >
           {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
-          عرض الامتحانات المتاحة
+          {busy ? 'جارٍ تحميل الامتحانات…' : 'عرض الامتحانات المتاحة'}
         </button>
       ) : null}
 
@@ -185,7 +187,11 @@ export function StudentExams({ card, phone: sessionPhone }: { card: PortalCard; 
 
       {stage === 'list' ? (
         items.length === 0 ? (
-          <p className="text-xs text-slate-500 dark:text-slate-400">لا توجد امتحانات منشورة حالياً.</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            {featureOff
+              ? 'الامتحانات الأونلاين غير مفعّلة لدى المدرس حالياً. تواصل مع المدرس لتفعيلها.'
+              : 'لا توجد امتحانات منشورة حالياً.'}
+          </p>
         ) : (
           <div className="space-y-2">
             {items.map((e) => {

@@ -13,6 +13,7 @@ import {
 } from 'firebase/firestore';
 import { db, functions, PORTAL } from './firebase';
 import { httpsCallable } from 'firebase/functions';
+import { withVerifiedEmailRetry } from './emailVerificationApi';
 import type { Student } from '../types/models';
 import { studentOrigin } from './hosts';
 
@@ -135,7 +136,7 @@ export interface RedeemInviteResult {
 
 export async function redeemStudentInviteLink(token: string): Promise<RedeemInviteResult> {
   const fn = httpsCallable<{ token: string }, RedeemInviteResult>(functions, 'redeemStudentInviteLink');
-  return (await fn({ token })).data;
+  return (await withVerifiedEmailRetry(() => fn({ token }))).data;
 }
 
 export async function createParentMagicLink(studentId: string): Promise<{ token: string; expiresAt: string }> {

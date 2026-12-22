@@ -10,14 +10,13 @@ import {
   type User,
 } from 'firebase/auth';
 import {
+  deleteDoc,
   doc,
   getDoc,
   onSnapshot,
   serverTimestamp,
   setDoc,
   writeBatch,
-  getDocFromServer,
-  Timestamp,
 } from 'firebase/firestore';
 import { auth, db, PORTAL } from '../lib/firebase';
 import { STARTER_FEATURES } from '../lib/firestoreApi';
@@ -26,6 +25,8 @@ import { logFirestoreFailure, logSecurityEvent } from '../lib/securityLog';
 import { generateCode } from '../lib/utils';
 import type { StaffAccess, UserProfile } from '../types/models';
 import { teacherOrigin } from '../lib/hosts';
+import { refreshVerifiedState, requestVerificationEmail } from '../lib/emailVerificationApi';
+import { claimReferralCode } from '../lib/referralsApi';
 
 export interface TeacherSignupInput {
   fullName: string;
@@ -34,7 +35,28 @@ export interface TeacherSignupInput {
   phone: string;
   email: string;
   password: string;
+  /** Invite code captured from the sign-up link; claimed once the account is complete. */
+  referralCode?: string | null;
 }
+
+/** What the sign-up form saves (in /pending_teacher_signups/{uid}) while the teacher confirms the email address. */
+interface ParkedTeacherSignup {
+  displayName: string;
+  email?: string;
+  subject: string;
+  educationalStage?: string;
+  phone?: string;
+  referralCode?: string;
+}
+
+/** The "check your inbox" screen shown until the teacher's email address is confirmed. */
+export interface VerifyGateState {
+  email: string;
+  /** True when the message was sent a moment ago (a new sign-up), false when the teacher came back later. */
+  justSent: boolean;
+}
+
+type ResumeOutcome = 'none' | 'gate' | 'finished';
 
 export interface AuthPortalState {
   initializing: boolean;
@@ -44,8 +66,13 @@ export interface AuthPortalState {
   staffAccess: StaffAccess | null;
   blockedReason: string | null;
   authError: string | null;
+  verifyGate: VerifyGateState | null;
   signInWithEmail: (email: string, password: string) => Promise<void>;
   registerTeacher: (input: TeacherSignupInput) => Promise<void>;
+  /** Re-checks the address; once confirmed the account is completed. Resolves true when the gate can close. */
+  checkVerification: (manual?: boolean) => Promise<boolean>;
+  /** Drops the unconfirmed sign-up so the teacher can start again with another address. */
+  cancelVerification: () => Promise<void>;
   resetPassword: (email: string) => Promise<string>;
   logout: () => Promise<void>;
 }
@@ -53,6 +80,92 @@ export interface AuthPortalState {
 const OWNER_ON_TEACHER_PORTAL =
   'حساب مالك المنصة لا يدخل من بوابة المعلمين.';
 const NOT_OWNER_ON_ADMIN_PORTAL = 'هذه اللوحة مخصصة لمالك المنصة فقط.';
+const INCOMPLETE_ACCOUNT_MESSAGE =
+  'حسابك غير مكتمل. اختر تبويب "إنشاء حساب جديد" وأدخل نفس البريد وكلمة المرور لاستكمال إنشاء مساحة العمل.';
+
+function describeSetupError(err: unknown): string {
+  const code = (err as { code?: string })?.code;
+  if (code === 'permission-denied') {
+    return 'تعذر إنشاء مساحة العمل (رفض الصلاحية). تأكد من تفعيل بريدك الإلكتروني ثم أعد المحاولة، أو تواصل مع الدعم.';
+  }
+  if (code === 'unavailable' || code === 'auth/network-request-failed') {
+    return 'تعذر الاتصال بالخادم. تأكد من الإنترنت وحاول مرة أخرى.';
+  }
+  return `تعذر استكمال إنشاء الحساب. حاول مرة أخرى.${code ? ` (${code})` : ''}`;
+}
+
+/**
+ * Writes /users + /teacher_workspaces for a teacher whose email address is confirmed, drops the parked form,
+ * then sends the welcome email and claims the invite code. The Firestore rules refuse this batch for an unconfirmed address.
+ */
+async function finishTeacherSetup(fbUser: User, parked: ParkedTeacherSignup): Promise<void> {
+  const uid = fbUser.uid;
+  const displayName = parked.displayName.trim();
+  const subject = parked.subject.trim();
+  const educationalStage = (parked.educationalStage ?? '').trim();
+  const phone = (parked.phone ?? '').trim();
+  const normalizedEmail = (fbUser.email || parked.email || '').trim().toLowerCase();
+  await updateProfile(fbUser, { displayName }).catch(() => undefined);
+
+  // No plans: a free, unlimited workspace with every feature that never expires.
+  // The platform earns a commission per enrolled student instead.
+  const workspaceCode = generateCode('TCH');
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'users', uid), {
+    userId: uid,
+    displayName,
+    email: normalizedEmail,
+    accountMode: 'TEACHER',
+    webPortalAllowed: true,
+    subject,
+    educationalStage,
+    phone,
+    workspaceCode,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  batch.set(doc(db, 'teacher_workspaces', workspaceCode), {
+    createdByUid: uid,
+    ownerUid: uid,
+    teacherName: displayName,
+    subject,
+    educationalStage,
+    teacherPhone: phone,
+    workspaceCode,
+    status: 'ACTIVE',
+    planId: 'free',
+    planName: 'مجاني',
+    planMaxStudents: null,
+    planMaxAssistants: null,
+    planFeatures: STARTER_FEATURES,
+    subscriptionStatus: 'active',
+    studentsCount: 0,
+    assistantsCount: 0,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  batch.delete(doc(db, 'pending_teacher_signups', uid));
+  await batch.commit();
+
+  void sendTeacherWelcomeEmail(normalizedEmail, {
+    teacherName: displayName,
+    planName: 'مجاني',
+    maxStudents: 'غير محدود',
+    portalUrl: teacherOrigin(),
+  }).catch(() => undefined);
+
+  try {
+    localStorage.setItem('nexora_new_teacher_welcome', '1');
+  } catch {
+    /* ignore */
+  }
+
+  if (parked.referralCode) {
+    claimReferralCode(parked.referralCode).catch(() => {
+      /* best effort: an invite code must never block a new account */
+    });
+  }
+}
 
 export function useAuthPortal(): AuthPortalState {
   const [initializing, setInitializing] = useState(true);
@@ -62,8 +175,51 @@ export function useAuthPortal(): AuthPortalState {
   const [staffAccess, setStaffAccess] = useState<StaffAccess | null>(null);
   const [blockedReason, setBlockedReason] = useState<string | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [verifyGate, setVerifyGate] = useState<VerifyGateState | null>(null);
   // While self-signup is writing /users + /teacher_workspaces the profile doc legitimately does not exist yet.
   const registeringRef = useRef(false);
+  // After a failed attempt to finish the account the background re-checks stop, so a persistent failure cannot loop.
+  const finishFailedRef = useRef(false);
+  // Set while "change email" removes the unconfirmed sign-up, so a background check cannot mistake that for a broken account.
+  const cancellingRef = useRef(false);
+
+  /**
+   * A teacher who signed up but has not finished (email not confirmed yet, or setup interrupted) picks up here:
+   * 'gate' = waiting for the address to be confirmed, 'finished' = the workspace was created, 'none' = nothing parked.
+   */
+  const resumeParkedSignup = async (fbUser: User, justSent = false): Promise<ResumeOutcome> => {
+    let parked: ParkedTeacherSignup | null = null;
+    try {
+      const snap = await getDoc(doc(db, 'pending_teacher_signups', fbUser.uid));
+      parked = snap.exists() ? (snap.data() as ParkedTeacherSignup) : null;
+    } catch {
+      return 'none';
+    }
+    if (!parked) return 'none';
+
+    const email = parked.email || fbUser.email || '';
+    const verified = await refreshVerifiedState(fbUser).catch(() => false);
+    if (cancellingRef.current) return 'none';
+    if (!verified) {
+      setVerifyGate((prev) => prev ?? { email, justSent });
+      setLoading(false);
+      return 'gate';
+    }
+
+    setVerifyGate(null);
+    setLoading(true);
+    try {
+      await finishTeacherSetup(fbUser, parked);
+      finishFailedRef.current = false;
+      return 'finished';
+    } catch (err) {
+      finishFailedRef.current = true;
+      setAuthError(describeSetupError(err));
+      setVerifyGate({ email, justSent: false });
+      setLoading(false);
+      return 'gate';
+    }
+  };
 
   useEffect(() => {
     let unsubUserDoc: (() => void) | null = null;
@@ -92,13 +248,25 @@ export function useAuthPortal(): AuthPortalState {
         doc(db, 'users', firebaseUser.uid),
         async (snap) => {
           if (!snap.exists()) {
-            if (registeringRef.current) return;
+            if (registeringRef.current || cancellingRef.current) return;
+
+            if (PORTAL !== 'admin') {
+              // A teacher who signed up but has not confirmed the email (or whose setup was interrupted) continues here.
+              registeringRef.current = true;
+              let outcome: ResumeOutcome = 'none';
+              try {
+                outcome = await resumeParkedSignup(firebaseUser);
+              } finally {
+                registeringRef.current = false;
+              }
+              if (outcome !== 'none') {
+                setInitializing(false);
+                return;
+              }
+            }
+
             setProfile(null);
-            setBlockedReason(
-              PORTAL === 'admin'
-                ? NOT_OWNER_ON_ADMIN_PORTAL
-                : 'حسابك غير مكتمل. اختر تبويب "إنشاء حساب جديد" وأدخل نفس البريد وكلمة المرور لاستكمال إنشاء مساحة العمل.'
-            );
+            setBlockedReason(PORTAL === 'admin' ? NOT_OWNER_ON_ADMIN_PORTAL : INCOMPLETE_ACCOUNT_MESSAGE);
             await signOut(auth);
             setLoading(false);
             setInitializing(false);
@@ -156,6 +324,7 @@ export function useAuthPortal(): AuthPortalState {
           }
 
           setBlockedReason(null);
+          setVerifyGate(null);
           setProfile(data);
 
           // Record web portal session verification in /web_portal_sessions/{uid}
@@ -267,7 +436,10 @@ export function useAuthPortal(): AuthPortalState {
     }
   };
 
-  /** Public Teacher Self-Signup: creates Auth user, /users/{uid}, and Free Starter /teacher_workspaces/{code}. */
+  /**
+   * Public Teacher Self-Signup: creates the Auth user and emails a verification link. The profile (/users/{uid}) and the
+   * free workspace (/teacher_workspaces/{code}) are created once the address is confirmed (see finishTeacherSetup).
+   */
   const registerTeacher = async (input: TeacherSignupInput) => {
     setAuthError(null);
     setBlockedReason(null);
@@ -288,80 +460,39 @@ export function useAuthPortal(): AuthPortalState {
           return; // already a complete account: the auth listener signs the user in
         }
       }
-      const uid = cred.user.uid;
+      const fbUser = cred.user;
       const displayName = input.fullName.trim();
-      await updateProfile(cred.user, { displayName }).catch(() => undefined);
-
-      // Trial limits and length come from the admin-managed Starter plan; firestore.rules verify them.
-      let plan;
-      try {
-        plan = (await getDocFromServer(doc(db, 'platform_plans', 'starter'))).data();
-      } catch {
-        plan = undefined;
-      }
-      if (!plan) {
-        throw new Error('تعذر تحميل باقة التجربة المجانية. حاول مرة أخرى أو تواصل مع الدعم.');
-      }
-      const starterName = (plan.name as string) || 'Starter (مجانية)';
-      const maxStudents = plan.maxStudents as number | null;
-      const maxAssistants = plan.maxAssistants as number | null;
-      // firestore.rules require every self-signup feature to be off, so never read them from the plan doc.
-      const features = STARTER_FEATURES;
-      // Date the trial from the server-issued token, not from the device clock.
-      const { issuedAtTime } = await cred.user.getIdTokenResult(true);
-      const planExpiresAt = Timestamp.fromMillis(Date.parse(issuedAtTime) + plan.durationDays * 86_400_000);
-
-      const workspaceCode = generateCode('TCH');
-      const batch = writeBatch(db);
       const normalizedEmail = input.email.trim().toLowerCase();
-      batch.set(doc(db, 'users', uid), {
-        userId: uid,
+      await updateProfile(fbUser, { displayName }).catch(() => undefined);
+
+      // The form is parked until the address is confirmed: the Firestore rules only let a teacher with a confirmed
+      // email create the profile and the workspace, so nobody can open a workspace on an address they do not own.
+      const parked: ParkedTeacherSignup = {
         displayName,
         email: normalizedEmail,
-        accountMode: 'TEACHER',
-        webPortalAllowed: true,
         subject: input.subject.trim(),
         educationalStage: input.educationalStage.trim(),
         phone: input.phone.trim(),
-        workspaceCode,
+        ...(input.referralCode ? { referralCode: input.referralCode } : {}),
+      };
+      await setDoc(doc(db, 'pending_teacher_signups', fbUser.uid), {
+        userId: fbUser.uid,
+        ...parked,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-      batch.set(doc(db, 'teacher_workspaces', workspaceCode), {
-        createdByUid: uid,
-        ownerUid: uid,
-        teacherName: displayName,
-        subject: input.subject.trim(),
-        educationalStage: input.educationalStage.trim(),
-        teacherPhone: input.phone.trim(),
-        workspaceCode,
-        status: 'ACTIVE',
-        planId: 'starter',
-        planName: starterName,
-        planMaxStudents: maxStudents,
-        planMaxAssistants: maxAssistants,
-        planExpiresAt,
-        planFeatures: features,
-        subscriptionStatus: 'active_free',
-        studentsCount: 0,
-        assistantsCount: 0,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      await batch.commit();
 
-      void sendTeacherWelcomeEmail(normalizedEmail, {
-        teacherName: displayName,
-        planName: starterName,
-        maxStudents: maxStudents === null ? 'غير محدود' : String(maxStudents),
-        portalUrl: teacherOrigin(),
-      }).catch(() => undefined);
-
-      try {
-        localStorage.setItem('nexora_new_teacher_welcome', '1');
-      } catch {
-        /* ignore */
+      // An account that was confirmed on an earlier attempt goes straight through.
+      const alreadyConfirmed = await refreshVerifiedState(fbUser).catch(() => false);
+      if (alreadyConfirmed) {
+        await finishTeacherSetup(fbUser, parked);
+        return;
       }
+
+      const sent = await requestVerificationEmail('teacher');
+      if (!sent.ok) setAuthError(sent.message);
+      setVerifyGate({ email: normalizedEmail, justSent: sent.ok });
+      setLoading(false);
     } catch (err) {
       const code = (err as { code?: string })?.code;
       if (code === 'permission-denied') {
@@ -398,13 +529,78 @@ export function useAuthPortal(): AuthPortalState {
         setAuthError('كلمة المرور ضعيفة، يجب أن تكون 6 أحرف على الأقل.');
       } else if (code === 'auth/invalid-email') {
         setAuthError('يرجى إدخال بريد إلكتروني صحيح.');
+      } else if (code === 'auth/network-request-failed' || code === 'unavailable') {
+        setAuthError('تعذر الاتصال بالخادم. تأكد من الإنترنت وحاول مرة أخرى.');
+      } else if (code === 'auth/too-many-requests') {
+        setAuthError('محاولات كثيرة. انتظر قليلاً ثم حاول مرة أخرى.');
+      } else if (code === 'permission-denied') {
+        setAuthError('تعذر إنشاء مساحة العمل (رفض الصلاحية). تواصل مع الدعم.');
+      } else if (!code && err instanceof Error && /[\u0600-\u06FF]/.test(err.message)) {
+        // Deliberate, user-facing Arabic errors thrown above (e.g. the Starter plan is unavailable).
+        setAuthError(err.message);
       } else {
-        setAuthError('تعذر إنشاء الحساب. تحقق من البيانات وحاول مرة أخرى.');
+        setAuthError(`تعذر إنشاء الحساب. تحقق من البيانات وحاول مرة أخرى.${code ? ` (${code})` : ''}`);
       }
       if (auth.currentUser) await signOut(auth).catch(() => undefined);
       setLoading(false);
     } finally {
       registeringRef.current = false;
+    }
+  };
+
+  /**
+   * Called by the "check your inbox" screen: on the button (manual) and quietly in the background.
+   * Resolves true once the account is complete (or already was), false while the address is still unconfirmed.
+   */
+  const checkVerification = async (manual = true): Promise<boolean> => {
+    const fbUser = auth.currentUser;
+    if (!fbUser || registeringRef.current || cancellingRef.current) return false;
+    if (!manual && finishFailedRef.current) return false;
+    if (manual) {
+      finishFailedRef.current = false;
+      setAuthError(null);
+    }
+
+    registeringRef.current = true;
+    try {
+      const outcome = await resumeParkedSignup(fbUser);
+      if (cancellingRef.current) return false;
+      if (outcome !== 'none') return outcome === 'finished';
+
+      // The parked form is gone: either the account was completed from another tab (the listener shows it) or it must be redone.
+      const done = await getDoc(doc(db, 'users', fbUser.uid)).catch(() => null);
+      if (done?.exists()) return true;
+      if (cancellingRef.current) return false;
+      setVerifyGate(null);
+      setBlockedReason(INCOMPLETE_ACCOUNT_MESSAGE);
+      await signOut(auth).catch(() => undefined);
+      setLoading(false);
+      return true;
+    } finally {
+      registeringRef.current = false;
+    }
+  };
+
+  /** "Change email": drops the unconfirmed sign-up (it holds nothing yet) so the teacher can start again. */
+  const cancelVerification = async (): Promise<void> => {
+    const fbUser = auth.currentUser;
+    cancellingRef.current = true;
+    registeringRef.current = true;
+    try {
+      setVerifyGate(null);
+      setAuthError(null);
+      setBlockedReason(null);
+      finishFailedRef.current = false;
+      if (fbUser) {
+        await deleteDoc(doc(db, 'pending_teacher_signups', fbUser.uid)).catch(() => undefined);
+        // Frees the address for a fresh sign-up. If this fails the account is kept and the same address can resume later.
+        await deleteUser(fbUser).catch(() => undefined);
+      }
+      if (auth.currentUser) await signOut(auth).catch(() => undefined);
+    } finally {
+      cancellingRef.current = false;
+      registeringRef.current = false;
+      setLoading(false);
     }
   };
 
@@ -434,8 +630,11 @@ export function useAuthPortal(): AuthPortalState {
     staffAccess,
     blockedReason,
     authError,
+    verifyGate,
     signInWithEmail,
     registerTeacher,
+    checkVerification,
+    cancelVerification,
     resetPassword,
     logout,
   };

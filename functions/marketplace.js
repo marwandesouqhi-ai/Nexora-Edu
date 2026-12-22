@@ -5,6 +5,8 @@ const { createPaymentIntent } = require('./payments/provider');
 
 const DEFAULT_MARKETPLACE_SETTINGS = {
   platformFeePerStudent: 15,
+  feeType: 'FIXED', // 'FIXED' (EGP per student) | 'PERCENT' (of the teacher price)
+  platformFeePercent: 10,
   currency: 'EGP',
   feeMode: 'DEDUCT_FROM_TEACHER', // 'ADD_TO_PRICE' | 'DEDUCT_FROM_TEACHER'
   defaultPaymentMode: 'MANUAL', // 'MANUAL' | 'GATEWAY'
@@ -85,7 +87,10 @@ function encryptWorkspaceField(keyMaterialB64, plaintext) {
 function calculateFee(rawTeacherPrice, rawSettings = {}) {
   const s = { ...DEFAULT_MARKETPLACE_SETTINGS, ...(rawSettings || {}) };
   const teacherPrice = Math.max(0, Number(rawTeacherPrice) || 0);
-  const platformFee = Math.max(0, Number(s.platformFeePerStudent) || 0);
+  const pct = Math.min(100, Math.max(0, Number(s.platformFeePercent) || 0));
+  const platformFee = s.feeType === 'PERCENT'
+    ? Math.round(teacherPrice * pct) / 100
+    : Math.max(0, Number(s.platformFeePerStudent) || 0);
   const feeMode = s.feeMode === 'DEDUCT_FROM_TEACHER' ? 'DEDUCT_FROM_TEACHER' : 'ADD_TO_PRICE';
   const totalAmount = feeMode === 'ADD_TO_PRICE' ? teacherPrice + platformFee : teacherPrice;
   const teacherNetAmount = feeMode === 'DEDUCT_FROM_TEACHER' ? Math.max(0, teacherPrice - platformFee) : teacherPrice;

@@ -33,31 +33,13 @@ test('parseAllowedChatIds handles single, comma/space lists, negative group IDs,
   assert.equal(A.parseAllowedChatIds('').size, 0);
 });
 
-test('alert senders format plan requests, support tickets, new teachers, and filter security severity', async () => {
+test('alert senders format support tickets, new teachers, and filter security severity', async () => {
   const sent = [];
   const opts = {
     botToken: '999:ADMIN',
     allowedChatIds: A.parseAllowedChatIds('111111'),
     fetchImpl: makeMockFetch(sent),
   };
-
-  await A.notifyPlanRequest(
-    {
-      teacherName: 'أ. طارق',
-      workspaceCode: 'TCH-001',
-      planName: 'Pro',
-      amount: 250,
-      currency: 'ج.م',
-      method: 'INSTAPAY',
-      reference: 'IP-8899',
-      proofImage: 'data:image/png;base64,AAA',
-    },
-    opts
-  );
-  assert.ok(sent.at(-1).body.text.includes('أ. طارق'));
-  assert.ok(sent.at(-1).body.text.includes('IP-8899'));
-  assert.ok(sent.at(-1).body.text.includes('مرفق صورة إيصال'));
-  assert.equal(sent.at(-1).body.reply_markup.inline_keyboard[0][0].url, A.ADMIN_PANEL_URL);
 
   await A.notifySupportTicket(
     {
@@ -112,23 +94,11 @@ test('alert senders format plan requests, support tickets, new teachers, and fil
   assert.ok(sent.at(-1).body.text.includes('PRIVILEGE_ESCALATION_ATTEMPT'));
 });
 
-test('createAdminBotHandler enforces allowlist strictly and serves stats/requests/tickets/security for admin', async () => {
+test('createAdminBotHandler enforces allowlist strictly and serves stats/tickets/security for admin', async () => {
   await db.collection('teacher_workspaces').doc('WS_ADM_1').set({
     teacherName: 'أ. خالد',
     subject: 'رياضيات',
     planId: 'pro-monthly',
-  });
-  await db.collection('plan_requests').doc('REQ_ADM_1').set({
-    teacherId: 'T_ADM_1',
-    teacherName: 'أ. خالد',
-    planId: 'pro-monthly',
-    planName: 'Pro (شهري)',
-    amount: 250,
-    currency: 'ج.م',
-    method: 'VODAFONE_CASH',
-    reference: 'VF-7788',
-    status: 'PENDING',
-    createdAt: 1700000001000,
   });
   await db.collection('support_tickets').doc('TCK_ADM_1').set({
     reporterName: 'أ. ندى',
@@ -163,11 +133,10 @@ test('createAdminBotHandler enforces allowlist strictly and serves stats/request
   });
 
   // Unauthorized user blocked across all commands and callbacks with zero data leak
-  for (const text of ['/stats', '/requests', '/tickets', '/security']) {
+  for (const text of ['/stats', '/tickets', '/security']) {
     await handler.handleUpdate({ message: { chat: { id: 999999 }, from: { id: 999999 }, text } });
     const reply = sent.at(-1).body.text;
     assert.ok(reply.includes('مخصص لإدارة'));
-    assert.equal(reply.includes('VF-7788'), false);
     assert.equal(reply.includes('مشكلة في طباعة الكارت'), false);
     assert.equal(reply.includes('UNAUTHORIZED_ADMIN_ACCESS'), false);
   }
@@ -181,11 +150,8 @@ test('createAdminBotHandler enforces allowlist strictly and serves stats/request
   await handler.handleUpdate({ message: { chat: { id: 111111 }, from: { id: 111111 }, text: '/stats' } });
   const statsMsg = sent.at(-1).body.text;
   assert.ok(statsMsg.includes('إجمالي المدرسين'));
-  assert.ok(statsMsg.includes('طلبات ترقية قيد المراجعة'));
+  assert.equal(statsMsg.includes('ترقية'), false);
   assert.ok(statsMsg.includes('تنبيهات أمنية عالية غير محلولة:</b> 1'));
-
-  await handler.handleUpdate({ message: { chat: { id: 111111 }, from: { id: 111111 }, text: '/requests' } });
-  assert.ok(sent.at(-1).body.text.includes('VF-7788'));
 
   await handler.handleUpdate({ message: { chat: { id: 111111 }, from: { id: 111111 }, text: '/tickets' } });
   assert.ok(sent.at(-1).body.text.includes('مشكلة في طباعة الكارت'));

@@ -4,6 +4,7 @@ import { useAuthPortal } from './hooks/useAuthPortal';
 import { AppErrorBoundary } from './components/AppErrorBoundary';
 import { AppShellSkeleton } from './components/AppShellSkeleton';
 import { AuthGateScreen } from './components/AuthGateScreen';
+import { VerifyEmailGate } from './components/VerifyEmailGate';
 import { useDarkMode } from './hooks/useDarkMode';
 import { ThemeSwitch } from './components/ThemeSwitch';
 import { PRODUCT_NAME } from './lib/brand';
@@ -33,6 +34,9 @@ const ForTeachersPage = lazy(() =>
 );
 const ResetPasswordScreen = lazy(() =>
   import('./components/ResetPasswordScreen').then((m) => ({ default: m.ResetPasswordScreen }))
+);
+const VerifyEmailScreen = lazy(() =>
+  import('./components/VerifyEmailScreen').then((m) => ({ default: m.VerifyEmailScreen }))
 );
 const ForcePasswordChangeScreen = lazy(() =>
   import('./components/ForcePasswordChangeScreen').then((m) => ({
@@ -163,8 +167,11 @@ function PortalRoot() {
     staffAccess,
     blockedReason,
     authError,
+    verifyGate,
     signInWithEmail,
     registerTeacher,
+    checkVerification,
+    cancelVerification,
     logout,
   } = useAuthPortal();
 
@@ -181,6 +188,21 @@ function PortalRoot() {
 
   if (initializing) {
     return <SessionLoadingScreen />;
+  }
+
+  // A teacher who signed up must confirm the email address before the workspace is created.
+  if (verifyGate) {
+    return (
+      <VerifyEmailGate
+        email={verifyGate.email}
+        justSent={verifyGate.justSent}
+        error={authError}
+        isDark={isDark}
+        onToggleDark={toggleDark}
+        onCheck={checkVerification}
+        onBack={cancelVerification}
+      />
+    );
   }
 
   if (loading || !user || !profile) {
@@ -352,6 +374,10 @@ export function App() {
     ) : path === '/payments-history' ? (
       <Suspense fallback={<RouteFallback />}>
         <PaymentsHistoryPage />
+      </Suspense>
+    ) : path === '/verify-email' ? (
+      <Suspense fallback={<RouteFallback />}>
+        <VerifyEmailScreen />
       </Suspense>
     ) : path === '/reset' || path === '/reset/confirm' ? (
       <Suspense fallback={<RouteFallback />}>

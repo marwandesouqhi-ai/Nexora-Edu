@@ -19,7 +19,6 @@ const ADMIN_MENU_KEYBOARD = {
   inline_keyboard: [
     [
       { text: '📊 ملخص المنصة', callback_data: 'admin_stats' },
-      { text: '💳 طلبات الترقية', callback_data: 'admin_requests' },
     ],
     [
       { text: '🎫 تذاكر الدعم', callback_data: 'admin_tickets' },
@@ -75,26 +74,6 @@ async function broadcastToAdmins({ botToken, allowedChatIds, htmlText, replyMark
   return { skipped: false, sent, failed };
 }
 
-async function notifyPlanRequest(data, opts) {
-  if (!data || typeof data !== 'object') return { skipped: true, sent: 0, failed: 0 };
-  const methodLabel = METHOD_AR[data.method] || data.method || 'غير محدد';
-  const proofLabel = data.proofImage ? 'مرفق صورة إيصال ✅' : 'بدون صورة';
-  const lines = [
-    '💳 <b>طلب ترقية جديد — NexoraEDU</b>',
-    '',
-    `👨‍🏫 <b>المعلم:</b> ${escapeHtml(data.teacherName || 'غير محدد')}`,
-    data.workspaceCode ? `🏷️ <b>كود مساحة العمل:</b> <code>${escapeHtml(data.workspaceCode)}</code>` : '',
-    data.teacherEmail ? `📧 <b>البريد:</b> ${escapeHtml(data.teacherEmail)}` : '',
-    `📦 <b>الباقة المطلوبة:</b> ${escapeHtml(data.planName || data.planId || 'غير محددة')}`,
-    `💰 <b>المبلغ:</b> ${escapeHtml(data.amount ?? 0)} ${escapeHtml(data.currency || 'ج.م')}`,
-    `🏦 <b>الوسيلة:</b> ${escapeHtml(methodLabel)}`,
-    data.reference ? `🔖 <b>المرجع:</b> <code>${escapeHtml(data.reference)}</code>` : '',
-    `🖼️ <b>الإيصال:</b> ${proofLabel}`,
-  ].filter(Boolean);
-
-  return broadcastToAdmins({ ...opts, htmlText: lines.join('\n') });
-}
-
 async function notifySupportTicket(data, opts) {
   if (!data || typeof data !== 'object') return { skipped: true, sent: 0, failed: 0 };
   const lines = [
@@ -144,7 +123,6 @@ async function notifyNewTeacher(data, opts) {
     data.subject ? `📚 <b>المادة:</b> ${escapeHtml(data.subject)}` : '',
     data.educationalStage ? `🎓 <b>المرحلة:</b> ${escapeHtml(data.educationalStage)}` : '',
     data.teacherPhone ? `📱 <b>الهاتف:</b> ${escapeHtml(data.teacherPhone)}` : '',
-    `📦 <b>الباقة:</b> ${escapeHtml(data.planName || data.planId || 'Starter')}`,
     data.workspaceCode ? `🏷️ <b>كود المساحة:</b> <code>${escapeHtml(data.workspaceCode)}</code>` : '',
   ].filter(Boolean);
 
@@ -157,9 +135,8 @@ function createAdminBotHandler({ db, botToken, allowedChatIds, fetchImpl = fetch
     allowedChatIds instanceof Set ? allowedChatIds : parseAllowedChatIds(String(allowedChatIds || ''));
 
   async function renderStats() {
-    const [teachersAgg, reqAgg, ticketsAgg, secSnap] = await Promise.all([
+    const [teachersAgg, ticketsAgg, secSnap] = await Promise.all([
       db.collection('teacher_workspaces').count().get(),
-      db.collection('plan_requests').where('status', '==', 'PENDING').count().get(),
       db.collection('support_tickets').where('status', '==', 'OPEN').count().get(),
       db.collection('security_logs').where('resolved', '==', false).limit(100).get(),
     ]);
@@ -173,32 +150,9 @@ function createAdminBotHandler({ db, botToken, allowedChatIds, fetchImpl = fetch
       '📊 <b>ملخص منصة NexoraEDU المباشر</b>',
       '',
       `👨‍🏫 <b>إجمالي المدرسين:</b> ${teachersAgg.data().count}`,
-      `💳 <b>طلبات ترقية قيد المراجعة:</b> ${reqAgg.data().count}`,
       `🎫 <b>تذاكر دعم مفتوحة:</b> ${ticketsAgg.data().count}`,
       `🛡️ <b>تنبيهات أمنية عالية غير محلولة:</b> ${highSecCount}`,
     ].join('\n');
-  }
-
-  async function renderPendingRequests() {
-    const snap = await db.collection('plan_requests').where('status', '==', 'PENDING').limit(10).get();
-    const docs = snap.docs
-      .map((d) => ({ id: d.id, ...d.data() }))
-      .sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt))
-      .slice(0, 5);
-
-    if (!docs.length) {
-      return '💳 <b>لا توجد طلبات ترقية معلّقة حالياً.</b>';
-    }
-    const items = docs.map((r, i) => {
-      const m = METHOD_AR[r.method] || r.method || '-';
-      return (
-        `<b>${i + 1}) ${escapeHtml(r.teacherName || 'غير محدد')}</b>\n` +
-        `• الباقة: ${escapeHtml(r.planName || r.planId || '-')}\n` +
-        `• المبلغ: ${escapeHtml(r.amount ?? 0)} ${escapeHtml(r.currency || 'ج.م')} (${escapeHtml(m)})\n` +
-        `• المرجع: <code>${escapeHtml(r.reference || '-')}</code>`
-      );
-    });
-    return `💳 <b>أحدث طلبات الترقية المعلّقة (${docs.length})</b>\n\n${items.join('\n\n')}`;
   }
 
   async function renderOpenTickets() {
@@ -247,10 +201,6 @@ function createAdminBotHandler({ db, botToken, allowedChatIds, fetchImpl = fetch
       await tg.sendMessage(chatId, await renderStats(), ADMIN_MENU_KEYBOARD);
       return;
     }
-    if (key === '/requests' || key === 'admin_requests') {
-      await tg.sendMessage(chatId, await renderPendingRequests(), ADMIN_MENU_KEYBOARD);
-      return;
-    }
     if (key === '/tickets' || key === 'admin_tickets') {
       await tg.sendMessage(chatId, await renderOpenTickets(), ADMIN_MENU_KEYBOARD);
       return;
@@ -264,7 +214,6 @@ function createAdminBotHandler({ db, botToken, allowedChatIds, fetchImpl = fetch
       '🛡️ <b>مرحباً بك في بوت إدارة NexoraEDU</b>\n\n' +
         'الأوامر المتاحة:\n' +
         '• /stats — ملخص المنصة المباشر\n' +
-        '• /requests — أحدث طلبات الترقية المعلّقة\n' +
         '• /tickets — تذاكر الدعم المفتوحة\n' +
         '• /security — التنبيهات الأمنية الحرجة والعالية',
       ADMIN_MENU_KEYBOARD
@@ -307,7 +256,6 @@ module.exports = {
   METHOD_AR,
   parseAllowedChatIds,
   broadcastToAdmins,
-  notifyPlanRequest,
   notifySupportTicket,
   notifySecurityLog,
   notifyNewTeacher,

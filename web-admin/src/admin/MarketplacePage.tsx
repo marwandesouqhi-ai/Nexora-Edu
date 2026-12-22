@@ -84,6 +84,8 @@ interface PayoutRow {
 
 interface MarketplaceSettingsDoc {
   platformFeePerStudent: number;
+  feeType: 'FIXED' | 'PERCENT';
+  platformFeePercent: number;
   currency: 'EGP' | 'SAR' | 'USD';
   feeMode: 'ADD_TO_PRICE' | 'DEDUCT_FROM_TEACHER';
   defaultPaymentMode: 'MANUAL' | 'GATEWAY';
@@ -97,6 +99,8 @@ interface MarketplaceSettingsDoc {
 
 const DEFAULT_SETTINGS: MarketplaceSettingsDoc = {
   platformFeePerStudent: 15,
+  feeType: 'FIXED',
+  platformFeePercent: 10,
   currency: 'EGP',
   feeMode: 'DEDUCT_FROM_TEACHER',
   defaultPaymentMode: 'MANUAL',
@@ -307,6 +311,8 @@ export function MarketplacePage({ notify }: PageProps) {
         doc(db, 'platform_settings', 'marketplace'),
         {
           platformFeePerStudent: Math.max(0, Number(settings.platformFeePerStudent) || 0),
+          feeType: settings.feeType,
+          platformFeePercent: Math.min(100, Math.max(0, Number(settings.platformFeePercent) || 0)),
           currency: settings.currency,
           feeMode: settings.feeMode,
           defaultPaymentMode: settings.defaultPaymentMode,
@@ -611,15 +617,41 @@ export function MarketplacePage({ notify }: PageProps) {
         >
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
-              <label className="font-bold block mb-1">عمولة المنصة لكل طالب (ج.م لكل طالب)</label>
-              <input
-                type="number"
-                min={0}
-                max={5000}
-                value={settings.platformFeePerStudent}
-                onChange={(e) => setSettings({ ...settings, platformFeePerStudent: Number(e.target.value) })}
+              <label className="font-bold block mb-1">نوع عمولة المنصة</label>
+              <select
+                value={settings.feeType}
+                onChange={(e) => setSettings({ ...settings, feeType: e.target.value as 'FIXED' | 'PERCENT' })}
                 className="w-full rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] px-3 py-2 outline-none"
-              />
+              >
+                <option value="PERCENT">نسبة مئوية من سعر اشتراك الطالب</option>
+                <option value="FIXED">مبلغ ثابت لكل طالب</option>
+              </select>
+              {settings.feeType === 'PERCENT' ? (
+                <div className="mt-2">
+                  <label className="font-bold block mb-1">النسبة (%)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    step="0.5"
+                    value={settings.platformFeePercent}
+                    onChange={(e) => setSettings({ ...settings, platformFeePercent: Number(e.target.value) })}
+                    className="w-full rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] px-3 py-2 outline-none"
+                  />
+                </div>
+              ) : (
+                <div className="mt-2">
+                  <label className="font-bold block mb-1">المبلغ لكل طالب ({settings.currency})</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={5000}
+                    value={settings.platformFeePerStudent}
+                    onChange={(e) => setSettings({ ...settings, platformFeePerStudent: Number(e.target.value) })}
+                    className="w-full rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] px-3 py-2 outline-none"
+                  />
+                </div>
+              )}
             </div>
             <div>
               <label className="font-bold block mb-1">العملة</label>

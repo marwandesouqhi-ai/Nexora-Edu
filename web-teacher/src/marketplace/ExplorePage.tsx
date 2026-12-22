@@ -233,13 +233,13 @@ export function ExplorePage() {
           <p className="text-sm text-blue-100 mt-2 max-w-2xl">
             تصفح المدرسين المعتمدين على منصة NexoraEDU سواء لحصص الأونلاين أو المجموعات الحضورية بالسنتر، وقارن المواعيد والأسعار وأرسل طلب الاشتراك مباشرة.
           </p>
-          {settings.platformFeePerStudent > 0 && settings.feeMode === 'ADD_TO_PRICE' ? (
+          {(settings.feeType === 'PERCENT' ? (settings.platformFeePercent ?? 0) > 0 : settings.platformFeePerStudent > 0) && settings.feeMode === 'ADD_TO_PRICE' ? (
             <div className="mt-4 inline-flex items-center gap-2 rounded-full bg-white/10 px-3.5 py-1.5 text-xs text-blue-50">
               <span>رسوم خدمة المنصة:</span>
               <span className="font-black">
-                {settings.platformFeePerStudent} {settings.currency}
+                {settings.feeType === 'PERCENT' ? `${settings.platformFeePercent}%` : `${settings.platformFeePerStudent} ${settings.currency}`}
               </span>
-              <span>لكل طالب (تُضاف تلقائياً بوضوح قبل تأكيد الطلب)</span>
+              <span>{settings.feeType === 'PERCENT' ? 'من سعر الاشتراك' : 'لكل طالب'} (تُضاف تلقائياً بوضوح قبل تأكيد الطلب)</span>
             </div>
           ) : null}
         </section>

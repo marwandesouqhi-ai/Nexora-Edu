@@ -9,6 +9,8 @@ export type CommissionStatus = 'UNPAID' | 'COLLECTED' | 'WAIVED';
 
 export interface MarketplaceSettings {
   platformFeePerStudent: number;
+  feeType?: 'FIXED' | 'PERCENT';
+  platformFeePercent?: number;
   currency: string;
   feeMode: FeeMode;
   defaultPaymentMode: 'MANUAL' | 'GATEWAY';
@@ -22,6 +24,8 @@ export interface MarketplaceSettings {
 
 export const DEFAULT_MARKETPLACE_SETTINGS: MarketplaceSettings = {
   platformFeePerStudent: 15,
+  feeType: 'FIXED',
+  platformFeePercent: 10,
   currency: 'EGP',
   feeMode: 'DEDUCT_FROM_TEACHER',
   defaultPaymentMode: 'MANUAL',
@@ -237,7 +241,11 @@ export const PAYOUT_STATUS_LABEL: Record<PayoutStatus, { text: string; cls: stri
 
 export function computeDisplayPrice(teacherPrice: number, settings: MarketplaceSettings) {
   const base = Math.max(0, Number(teacherPrice) || 0);
-  const fee = Math.max(0, Number(settings.platformFeePerStudent) || 0);
+  const pct = Math.min(100, Math.max(0, Number(settings.platformFeePercent) || 0));
+  const fee =
+    settings.feeType === 'PERCENT'
+      ? Math.round(base * pct) / 100
+      : Math.max(0, Number(settings.platformFeePerStudent) || 0);
   if (settings.feeMode === 'DEDUCT_FROM_TEACHER') {
     return { totalAmount: base, platformFee: fee, teacherNet: Math.max(0, base - fee) };
   }

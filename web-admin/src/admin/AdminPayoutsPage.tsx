@@ -116,7 +116,7 @@ export function AdminPayoutsPage({ notify, data }: PageProps) {
           <span>تسويات المدرسين وطلبات السحب</span>
         </h1>
         <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-          إجمالي مبيعات كل مدرس، عمولة المنصة ({platformFee ?? '…'} ج.م / طالب)، وصافي المبلغ المستحق للتحويل
+          إجمالي مبيعات كل مدرس، عمولة المنصة (حسب الإعداد في صفحة الدليل والعمولات)، وصافي المبلغ المستحق للتحويل
         </p>
       </div>
 

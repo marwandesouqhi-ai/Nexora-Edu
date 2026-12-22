@@ -55,7 +55,7 @@ export function isTeacherPath(path: string, teacherRoutes: ReadonlySet<string>):
 
 /**
  * Cross-host redirect target for the current location, or null when the page belongs to this host.
- * Shared pages (/privacy, /reset, /reset/confirm) are served by both hosts.
+ * Shared pages (/privacy, /reset, /reset/confirm, /verify-email) are served by both hosts.
  */
 export function crossHostRedirect(path: string, teacherRoutes: ReadonlySet<string>): string | null {
   if (typeof window === 'undefined') return null;
@@ -65,7 +65,11 @@ export function crossHostRedirect(path: string, teacherRoutes: ReadonlySet<strin
   const host = window.location.hostname.toLowerCase();
   if (LEGACY_STUDENT_HOSTS.has(host) || LEGACY_TEACHER_HOSTS.has(host)) {
     const teacherSide =
-      LEGACY_TEACHER_HOSTS.has(host) || isTeacherPath(path, teacherRoutes) || path === '/reset' || path === '/reset/confirm';
+      LEGACY_TEACHER_HOSTS.has(host) ||
+      isTeacherPath(path, teacherRoutes) ||
+      path === '/reset' ||
+      path === '/reset/confirm' ||
+      path === '/verify-email';
     return `${teacherSide ? TEACHER_ORIGIN : STUDENT_ORIGIN}${tail}`;
   }
   if (kind === 'student' && isTeacherPath(path, teacherRoutes)) return `${TEACHER_ORIGIN}${tail}`;

@@ -1,6 +1,7 @@
 'use strict';
 const { initializeApp } = require('firebase-admin/app');
 const { getFirestore, FieldValue, Timestamp } = require('firebase-admin/firestore');
+const { getAuth } = require('firebase-admin/auth');
 const { onDocumentWritten, onDocumentCreated, onDocumentUpdated } = require('firebase-functions/v2/firestore');
 const { setGlobalOptions } = require('firebase-functions/v2');
 const { onCall, onRequest, HttpsError } = require('firebase-functions/v2/https');
@@ -14,6 +15,7 @@ const T = require('./telegramApi');
 const A = require('./adminTelegramBot');
 const { allowAlert } = require('./alertThrottle');
 const AUTO = require('./automations');
+const EV = require('./emailVerification');
 
 const DATABASE_ID = 'ai-studio-android-0f4a4d9e-9e81-4fe3-aa3f-f5b62e722633';
 const REGION = 'europe-west2'; // same location as the Firestore database
@@ -306,18 +308,6 @@ const getAdminConfig = () => ({
   allowedChatIds: A.parseAllowedChatIds(process.env.ADMIN_TELEGRAM_CHAT_ID || ''),
 });
 
-exports.adminAlertOnPlanRequest = onDocumentCreated(adminAlertOpts('plan_requests/{requestId}'), async (event) => {
-  try {
-    const d = event.data?.data?.();
-    if (!d) return;
-    if (!(await alertEnabled('planAlerts'))) return;
-    if (!(await allowAlert(db, 'plan', d.teacherId))) return;
-    await A.notifyPlanRequest(d, getAdminConfig());
-  } catch (err) {
-    console.error('adminAlertOnPlanRequest error:', err?.message || 'unknown');
-  }
-});
-
 exports.adminAlertOnSupportTicket = onDocumentCreated(adminAlertOpts('support_tickets/{ticketId}'), async (event) => {
   try {
     const d = event.data?.data?.();
@@ -542,6 +532,39 @@ exports.inboxMailDelivery = onDocumentWritten(opts('mail/{mailId}'), async (even
     .catch(() => {});
 });
 
+// ---- Email verification for first-time sign-ups (teachers and students who register with email + password) ----
+/** Students must confirm their address before they can enroll or claim an invite (Google accounts arrive verified). */
+function requireVerifiedEmail(request) {
+  if (EV.isEmailVerified(request.auth?.token)) return;
+  throw new HttpsError(
+    'failed-precondition',
+    'فعّل بريدك الإلكتروني أولاً: افتح الرسالة التي وصلتك واضغط على رابط التفعيل.',
+    { reason: 'email-not-verified' }
+  );
+}
+
+/** Sends (or re-sends) the verification email for the signed-in account. */
+exports.sendVerificationEmail = onCall(
+  { region: REGION, timeoutSeconds: 30, cors: PORTAL_ORIGINS, enforceAppCheck: false },
+  async (request) => {
+    const uid = request.auth?.uid;
+    if (!uid) throw new HttpsError('unauthenticated', 'سجّل الدخول أولاً');
+    try {
+      return await EV.sendVerificationEmail(db, getAuth(), { FieldValue }, {
+        uid,
+        audience: request.data?.audience === 'student' ? 'student' : 'teacher',
+        origin: typeof request.data?.origin === 'string' ? request.data.origin : '',
+        emulator: process.env.FUNCTIONS_EMULATOR === 'true',
+      });
+    } catch (e) {
+      const known = new Set(['unauthenticated', 'not-found', 'failed-precondition', 'resource-exhausted', 'internal']);
+      if (e?.code && known.has(e.code)) throw new HttpsError(e.code, e.message, e.details);
+      console.error('sendVerificationEmail error:', e?.message || 'unknown');
+      throw new HttpsError('internal', 'تعذر إرسال رسالة التفعيل حالياً.');
+    }
+  }
+);
+
 // ---- Marketplace (Web-First teacher directory, enrollment requests, flexible fee & payment gateway hook) ----
 const MKT = require('./marketplace');
 const PAY = require('./payments/provider');
@@ -577,6 +600,7 @@ exports.submitEnrollmentRequest = onCall(
   async (request) => {
     const uid = request.auth?.uid;
     if (!uid) throw new HttpsError('unauthenticated', 'سجّل الدخول أولاً');
+    requireVerifiedEmail(request);
     try {
       return await MKT.submitEnrollmentRequest(db, { FieldValue }, uid, request.data || {});
     } catch (e) {
@@ -1077,6 +1101,7 @@ exports.createStudentInviteLink = onCall(
 exports.redeemStudentInviteLink = onCall(
   { region: REGION, timeoutSeconds: 30, cors: PORTAL_ORIGINS },
   async (request) => {
+    if (request.auth?.uid) requireVerifiedEmail(request);
     try {
       return await MAGIC.redeemStudentInviteLink(db, { Timestamp }, request.auth?.uid, request.data || {});
     } catch (e) {

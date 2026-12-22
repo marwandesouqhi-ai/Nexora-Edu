@@ -1621,9 +1621,7 @@ export function TeacherPortal({
                   مرحباً بك في NexoraEDU، {withTitle(workspaceTeacherName)}!
                 </div>
                 <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
-                  تم تفعيل مساحتك المجانية (Starter) بنجاح — يمكنك الآن إضافة طلابك وإدارة الحضور والاشتراكات
-                  {planUsage.usage && Number.isFinite(planUsage.usage.maxStudents) ? ` حتى ${planUsage.usage.maxStudents} طالب` : ''}
-                  {planUsage.usage?.expiresAt ? ` مجاناً حتى ${planUsage.usage.expiresAt.toLocaleDateString('ar-EG')}` : ' مجاناً'}.
+                  تم تفعيل مساحتك بنجاح — مجانية بالكامل وبدون حد للطلاب ولا مدة انتهاء. يمكنك الآن إضافة طلابك وإدارة الحضور والاشتراكات.
                 </p>
               </div>
               <button

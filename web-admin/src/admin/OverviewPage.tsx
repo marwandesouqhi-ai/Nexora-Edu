@@ -309,7 +309,7 @@ export function OverviewPage({ data, isDark, go, openPayment, openInvoice, inspe
             <button
               type="button"
               className="text-xs font-bold text-[var(--accent)] hover:underline cursor-pointer"
-              onClick={() => go('payments')}
+              onClick={() => go('transactions')}
             >
               عرض الكل
             </button>

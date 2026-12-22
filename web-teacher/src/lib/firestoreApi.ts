@@ -1631,12 +1631,12 @@ export async function createTeacherWorkspace(params: {
     teacherPhone: params.teacherPhone?.trim() || null,
     workspaceCode,
     status: 'ACTIVE',
-    planId: 'starter',
-    planName: 'Starter (مجانية)',
-    planMaxStudents: STARTER_LIMITS.maxStudents,
-    planMaxAssistants: STARTER_LIMITS.maxAssistants,
+    planId: 'free',
+    planName: 'مجاني',
+    planMaxStudents: null,
+    planMaxAssistants: null,
     planFeatures: STARTER_FEATURES,
-    subscriptionStatus: 'active_free',
+    subscriptionStatus: 'active',
     studentsCount: 0,
     assistantsCount: 0,
     createdAt: serverTimestamp(),
@@ -2063,45 +2063,20 @@ export function planUsageFromWorkspace(
   ws: Partial<TeacherWorkspace> | null,
   counts: { students: number; assistants: number | null }
 ): PlanUsage {
-  const expiresAt = tsToDate(ws?.subscriptionExpiresAt ?? ws?.planExpiresAt);
-  const isExpired =
-    Boolean(expiresAt && expiresAt.getTime() <= Date.now()) ||
-    ws?.subscriptionStatus === 'expired' ||
-    ws?.status === 'SUSPENDED';
-
-  // An expired free trial keeps its own limits; firestore.rules make it read-only.
-  const trialEnd = tsToDate(ws?.planExpiresAt);
-  const trialExpired = ws?.planId === 'starter' && !!trialEnd && trialEnd.getTime() <= Date.now();
-
-  if (isExpired && !trialExpired) {
-    return {
-      planId: 'starter',
-      planName: ws?.planName ? `${ws.planName} (منتهية — Starter)` : 'Starter (مجانية)',
-      maxStudents: STARTER_LIMITS.maxStudents,
-      maxAssistants: STARTER_LIMITS.maxAssistants,
-      features: BASIC_FEATURES,
-      customFeatureOverrides: {},
-      branding: null,
-      workspaceCode: ws?.workspaceCode ?? null,
-      subscriptionStatus: ws?.status === 'SUSPENDED' ? 'suspended' : 'expired',
-      expiresAt,
-      students: counts.students,
-      assistants: counts.assistants,
-    };
-  }
-
+  // No plans any more: every teacher is free, unlimited and never expires. The platform earns a
+  // commission per enrolled student instead. Only an admin suspension turns the workspace off.
+  const suspended = ws?.status === 'SUSPENDED';
   return {
-    planId: ws?.planId || 'starter',
-    planName: ws?.planName || 'Starter (مجانية)',
-    maxStudents: resolveLimit(ws?.planMaxStudents, STARTER_LIMITS.maxStudents),
-    maxAssistants: resolveLimit(ws?.planMaxAssistants, STARTER_LIMITS.maxAssistants),
-    features: resolvePlanFeatures(ws),
+    planId: 'free',
+    planName: 'مجاني',
+    maxStudents: Infinity,
+    maxAssistants: Infinity,
+    features: suspended ? BASIC_FEATURES : STARTER_FEATURES,
     customFeatureOverrides: ws?.customFeatureOverrides ?? {},
-    branding: ws?.branding ?? null,
+    branding: suspended ? null : ws?.branding ?? null,
     workspaceCode: ws?.workspaceCode ?? null,
-    subscriptionStatus: ws?.subscriptionStatus || (ws?.planId && ws.planId !== 'starter' ? 'active' : 'active_free'),
-    expiresAt,
-    trialExpired: trialExpired && ws?.status !== 'SUSPENDED',
+    subscriptionStatus: suspended ? 'suspended' : 'active',
+    expiresAt: null,
     students: counts.students,
     assistants: counts.assistants,
   };

@@ -1,4 +1,5 @@
-// Self-signup follows the admin-managed Starter plan, and an expired trial is read-only.
+// Self-signup opens a free, unlimited workspace (no plans) once the sign-up email is confirmed.
+// The legacy Starter trial (daily limits, read-only once expired) still applies to workspaces that have not been moved to 'free' yet.
 const { test, before, after, beforeEach } = require('node:test');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -21,7 +22,10 @@ const as = (u) => env.authenticatedContext(u).firestore(DB);
 const seed = (fn) => env.withSecurityRulesDisabled(async (c) => fn(c.firestore(DB)));
 const starter = (o) => ({ name: 'Starter', tier: 'TRIAL', price: 0, durationDays: 15, maxStudents: 100, maxAssistants: 0, active: true, ...o });
 const ws = (o) => ({ createdByUid: 'T1', ownerUid: 'T1', teacherName: 'a', subject: 'x', workspaceCode: 'TCH-ABCDE', status: 'ACTIVE', planId: 'starter', planName: 'S', planMaxStudents: 100, planMaxAssistants: 0, planFeatures: allOn, planExpiresAt: inDays(15), subscriptionStatus: 'active_free', createdAt: t, updatedAt: t, ...o });
-const signup = (o) => setDoc(doc(as('T1'), 'teacher_workspaces', 'TCH-ABCDE'), ws(o));
+const asVerified = (u) => env.authenticatedContext(u, { email_verified: true }).firestore(DB);
+// What a new teacher's workspace looks like now: no plans, free for everyone.
+const free = (o) => ({ createdByUid: 'T1', ownerUid: 'T1', teacherName: 'a', subject: 'x', workspaceCode: 'TCH-ABCDE', status: 'ACTIVE', planId: 'free', planName: 'مجاني', planMaxStudents: null, planMaxAssistants: null, planFeatures: allOn, subscriptionStatus: 'active', createdAt: t, updatedAt: t, ...o });
+const signup = (o, d = asVerified('T1')) => setDoc(doc(d, 'teacher_workspaces', 'TCH-ABCDE'), free(o));
 
 before(async () => {
   env = await initializeTestEnvironment({ projectId: 'gen-lang-client-0125290990', firestore: { rules: fs.readFileSync(path.resolve(__dirname, '../../firestore.rules'), 'utf8') } });
@@ -32,39 +36,40 @@ beforeEach(async () => {
   await seed((f) => f.doc('platform_plans/starter').set(starter()));
 });
 
-test('signup with the Starter plan limits and trial length works', async () => {
+test('signup opens a free workspace with no student cap, no assistant cap and no expiry', async () => {
   await assertSucceeds(signup({}));
 });
 
-test('signup cannot raise limits, extend the trial or drop the expiry', async () => {
+test('signup needs a confirmed email address', async () => {
+  await assertFails(signup({}, as('T1'))); // the token carries no email_verified claim
+  await assertFails(signup({}, env.authenticatedContext('T1', { email_verified: false }).firestore(DB)));
+  await assertSucceeds(signup({}));
+});
+
+test('signup cannot pick another plan, set a cap, add an expiry or change the status', async () => {
+  await assertFails(signup({ planId: 'starter' }));
+  await assertFails(signup({ planId: 'pro-monthly' }));
   await assertFails(signup({ planMaxStudents: 50 }));
-  await assertFails(signup({ planMaxStudents: null }));
   await assertFails(signup({ planMaxAssistants: 1 }));
-  await assertFails(signup({ planExpiresAt: inDays(16) }));
-  await assertFails(signup({ planExpiresAt: null }));
-  const { planExpiresAt, ...noExpiry } = ws();
-  await assertFails(setDoc(doc(as('T1'), 'teacher_workspaces', 'TCH-ABCDE'), noExpiry));
+  await assertFails(signup({ planExpiresAt: inDays(15) }));
+  await assertFails(signup({ subscriptionStatus: 'active_free' }));
+  const { planId, ...noPlan } = free();
+  await assertFails(setDoc(doc(asVerified('T1'), 'teacher_workspaces', 'TCH-ABCDE'), noPlan));
+  await assertSucceeds(signup({})); // the honest shape passes, so the denials above are about the claims
 });
 
-test('signup follows an admin change to the Starter plan', async () => {
-  await seed((f) => f.doc('platform_plans/starter').set(starter({ maxStudents: 40, durationDays: 7 })));
-  await assertFails(signup({}));
-  await assertSucceeds(signup({ planMaxStudents: 40, planExpiresAt: inDays(7) }));
-});
-
-test('the trial is signed up with every feature, not a partial or missing set', async () => {
+test('signup is created with every feature on, not a partial, missing or extended set', async () => {
   await assertFails(signup({ planFeatures: off }));
   await assertFails(signup({ planFeatures: { examsModule: true } }));
   await assertFails(signup({ planFeatures: { ...allOn, extra: true } }));
-  const { planFeatures, ...none } = ws();
-  await assertFails(setDoc(doc(as('T1'), 'teacher_workspaces', 'TCH-ABCDE'), none));
+  const { planFeatures, ...none } = free();
+  await assertFails(setDoc(doc(asVerified('T1'), 'teacher_workspaces', 'TCH-ABCDE'), none));
+  await assertSucceeds(signup({}));
 });
 
-test('signup is denied when the Starter plan is missing or inactive', async () => {
-  await seed((f) => f.doc('platform_plans/starter').set(starter({ active: false })));
-  await assertFails(signup({}));
+test('signup no longer depends on the old Starter plan document', async () => {
   await seed((f) => f.doc('platform_plans/starter').delete());
-  await assertFails(signup({}));
+  await assertSucceeds(signup({}));
 });
 
 const student = (id, o) => ({ teacherId: 'T1', teacherName: 'a', fullName: id, gradeLevel: 'g', groupName: 'g', monthlyFee: 100, currency: 'EGP', joinCode: 'STU-AAAAA', status: 'ACTIVE', createdAt: t, updatedAt: t, ...o });
@@ -212,6 +217,18 @@ test('paid plans have no daily limits', async () => {
   await workspaceWith({ planId: 'pro-monthly' });
   await assertSucceeds(addStudent('S2', 2, { counted: false }));
   await assertSucceeds(attend('S1', { counted: false, sheet: true }));
+});
+
+test('a free workspace has no daily limits, no student cap and never expires', async () => {
+  await limits({ students: 0, attendance: 0 }); // the old Starter catalogue is irrelevant to it
+  await seed(async (f) => {
+    await f.doc('users/T1').set({ userId: 'T1', displayName: 'a', accountMode: 'TEACHER', workspaceCode: 'TCH-ABCDE', createdAt: t, updatedAt: t });
+    await f.doc('teacher_workspaces/TCH-ABCDE').set(free({ studentsCount: 500 }));
+    await f.doc('students/S1').set(student('S1'));
+  });
+  await assertSucceeds(addStudent('S2', 501, { counted: false }));
+  await assertSucceeds(attend('S1', { counted: false, sheet: true }));
+  await assertSucceeds(updateDoc(doc(as('T1'), 'students', 'S1'), { fullName: 'n', updatedAt: now() }));
 });
 
 test('an assistant works within the same daily limits', async () => {

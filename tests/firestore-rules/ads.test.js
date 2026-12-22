@@ -1,4 +1,4 @@
-// platform_ads + customFeatureOverrides rules. Run from repo root against the emulator.
+// platform_ads + customFeatureOverrides rules. Run against the emulator (npm test in this folder, or from the repo root).
 const { test, before, after } = require('node:test');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -14,7 +14,7 @@ const ad = (o = {}) => ({ title: 't', sponsorName: 's', bannerMode: 'template', 
 const { increment } = require('firebase/firestore');
 
 before(async () => {
-  env = await initializeTestEnvironment({ projectId: 'gen-lang-client-0125290990', firestore: { rules: fs.readFileSync(path.resolve(process.cwd(), 'firestore.rules'), 'utf8'), host: hp[0], port: Number(hp[1]) } });
+  env = await initializeTestEnvironment({ projectId: 'gen-lang-client-0125290990', firestore: { rules: fs.readFileSync(path.resolve(__dirname, '../../firestore.rules'), 'utf8'), host: hp[0], port: Number(hp[1]) } });
   await env.withSecurityRulesDisabled(async (s) => { await s.firestore(DB).collection('platform_owners').doc('OWN').set({ seeded: true }); });
   await env.withSecurityRulesDisabled(async (c) => {
     const d = c.firestore(DB);

@@ -111,7 +111,7 @@ export interface ViolationReply {
 }
 
 export async function listStudentExams(id: ExamIdentity) {
-  const r = await call<ExamIdentity, { serverNow: number; exams: StudentExamItem[] }>('listStudentExams')(id);
+  const r = await call<ExamIdentity, { serverNow: number; exams: StudentExamItem[]; featureDisabled?: boolean }>('listStudentExams')(id);
   return r.data;
 }
 

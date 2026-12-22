@@ -25,6 +25,7 @@ import {
   type RedeemInviteResult,
 } from '../lib/portalApi';
 import { auth } from '../lib/firebase';
+import { isEmailNotVerifiedError } from '../lib/emailVerificationApi';
 import { logSecurityEvent } from '../lib/securityLog';
 import { useDarkMode } from '../hooks/useDarkMode';
 import { InstallAndNotifyBanner } from '../components/InstallAndNotifyBanner';
@@ -33,7 +34,6 @@ import { HelpCircle } from 'lucide-react';
 import { StudentExams } from './StudentExams';
 import { StudentRequestsSection } from '../marketplace/StudentRequestsSection';
 import { StudentLessons } from './StudentLessons';
-import { CrossDiscoverySection } from '../marketplace/CrossDiscoverySection';
 
 const StudentAuthModal = lazy(() =>
   import('../marketplace/StudentAuthModal').then((m) => ({ default: m.StudentAuthModal }))
@@ -135,6 +135,8 @@ export function StudentPortal() {
         // Ignore history restriction
       }
     } catch (e) {
+      // An unconfirmed email address: reopen the dialog on its "check your inbox" step.
+      if (isEmailNotVerifiedError(e)) setInviteOpen(true);
       const msg = (e as { message?: string })?.message || 'تعذر تفعيل رابط الدعوة — اطلب رابطاً جديداً من مدرسك.';
       setInviteError(msg);
     } finally {
@@ -346,11 +348,6 @@ export function StudentPortal() {
                 {activeId && activePhone && activeId.startsWith('STU-') ? (
                   <StudentLessons code={activeId} phone={activePhone} />
                 ) : null}
-                <CrossDiscoverySection
-                  excludeTeacherId={card.teacherId}
-                  gradeLevel={card.gradeLevel}
-                  currentSubject={card.subject}
-                />
               </>
             ) : null}
           </>

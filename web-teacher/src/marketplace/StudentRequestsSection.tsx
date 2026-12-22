@@ -1,7 +1,8 @@
 ﻿import { useEffect, useState } from 'react';
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import { Compass, Loader2, LogOut, UserRound, XCircle } from 'lucide-react';
-import { auth } from '../lib/firebase';
+import { doc, getDoc } from 'firebase/firestore';
+import { auth, db } from '../lib/firebase';
 import { cancelEnrollmentRequestApi, fetchMyEnrollmentRequests } from '../lib/marketplaceApi';
 import { DELIVERY_MODE_LABEL, ENROLLMENT_STATUS_LABEL, type EnrollmentRequest } from '../types/marketplace';
 import { StudentAuthModal } from './StudentAuthModal';
@@ -14,6 +15,7 @@ export function StudentRequestsSection() {
   const [authOpen, setAuthOpen] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [msg, setMsg] = useState('');
+  const [staffUser, setStaffUser] = useState<User | null>(null);
 
   async function load(uid: string) {
     setLoading(true);
@@ -28,11 +30,34 @@ export function StudentRequestsSection() {
   }
 
   useEffect(() => {
-    return onAuthStateChanged(auth, (u) => {
-      setUser(u);
-      if (u) void load(u.uid);
-      else setRequests([]);
+    let cancelled = false;
+    const unsub = onAuthStateChanged(auth, (u) => {
+      setUser(null);
+      setStaffUser(null);
+      setRequests([]);
+      if (!u) return;
+      // A signed-in teacher / assistant is not a student: keep their session out of the student portal.
+      void getDoc(doc(db, 'users', u.uid))
+        .then((snap) => {
+          if (cancelled) return;
+          const mode = snap.exists() ? String(snap.data()?.accountMode || '') : '';
+          if (mode === 'TEACHER' || mode === 'ASSISTANT' || mode === 'PLATFORM_OWNER' || mode === 'ADMIN_STAFF') {
+            setStaffUser(u);
+            return;
+          }
+          setUser(u);
+          void load(u.uid);
+        })
+        .catch(() => {
+          if (cancelled) return;
+          setUser(u);
+          void load(u.uid);
+        });
     });
+    return () => {
+      cancelled = true;
+      unsub();
+    };
   }, []);
 
   async function handleCancel(id: string) {
@@ -92,6 +117,12 @@ export function StudentRequestsSection() {
       </div>
 
       {msg ? <div className="text-xs text-red-600 dark:text-red-300">{msg}</div> : null}
+
+      {staffUser ? (
+        <div className="rounded-xl bg-amber-50 dark:bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200">
+          أنت مسجّل الدخول كمدرس ({staffUser.email}). لمتابعة طلبات الاشتراك كطالب، سجّل الخروج أولاً ثم ادخل بحساب الطالب.
+        </div>
+      ) : null}
 
       {user ? (
         loading ? (
