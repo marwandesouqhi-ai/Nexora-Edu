@@ -13,6 +13,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
+import com.google.firebase.firestore.WriteBatch
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -421,11 +422,11 @@ class FaslyRepository(
     ): Result<WorkspaceAggregates> {
         return try {
             requireUserId()
-            val studentsCountSnap = db.collection("students")
-                .whereEqualTo("teacherId", teacherId)
-                .count()
-                .get(AggregateSource.SERVER)
-                .await()
+            // Older students have no isDeleted field, so count all and subtract the deleted ones.
+            val teacherStudents = db.collection("students").whereEqualTo("teacherId", teacherId)
+            val studentsCountSnap = teacherStudents.count().get(AggregateSource.SERVER).await()
+            val deletedCountSnap = teacherStudents.whereEqualTo("isDeleted", true)
+                .count().get(AggregateSource.SERVER).await()
 
             val paidAmountSumField = AggregateField.sum("paidAmount")
             val subsAggSnap = db.collection("subscriptions")
@@ -435,7 +436,7 @@ class FaslyRepository(
                 .get(AggregateSource.SERVER)
                 .await()
 
-            val totalStudents = studentsCountSnap.count
+            val totalStudents = (studentsCountSnap.count - deletedCountSnap.count).coerceAtLeast(0L)
             val collectedSum = (subsAggSnap.getDouble(paidAmountSumField) ?: 0.0).coerceAtLeast(0.0)
             val paidDocsCount = subsAggSnap.count
 
@@ -477,7 +478,7 @@ class FaslyRepository(
             val students = snap.toObjects(
                 Student::class.java,
                 DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-            ).map { decryptStudentForTeacher(it, secretKey) }
+            ).filterNot { it.isDeleted }.map { decryptStudentForTeacher(it, secretKey) }
             Result.success(
                 PagedResult(
                     items = students,
@@ -519,7 +520,7 @@ class FaslyRepository(
             val list = snap.toObjects(
                 Student::class.java,
                 DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-            ).map { decryptStudentForTeacher(it, secretKey) }
+            ).filterNot { it.isDeleted }.map { decryptStudentForTeacher(it, secretKey) }
             Result.success(list)
         } catch (e: CancellationException) {
             throw e
@@ -667,6 +668,7 @@ class FaslyRepository(
                 .await()
             Result.success(
                 snap.toObjects(Student::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    .filterNot { it.isDeleted }
             )
         } catch (e: CancellationException) {
             throw e
@@ -736,6 +738,7 @@ class FaslyRepository(
                 .await()
             Result.success(
                 snap.toObjects(Student::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    .filterNot { it.isDeleted }
             )
         } catch (e: CancellationException) {
             throw e
@@ -793,6 +796,30 @@ class FaslyRepository(
 
     // --- STUDENT MANAGEMENT (TEACHER) WITH AES-256-GCM + ATOMIC SUMMARY COUNTERS ---
 
+    // The rules require the workspace's studentsCount to move in the same batch as the student.
+    private val workspaceCodes = mutableMapOf<String, String>()
+
+    private suspend fun fetchOwnedWorkspace(teacherId: String): DocumentSnapshot? =
+        db.collection("teacher_workspaces")
+            .whereEqualTo("ownerUid", teacherId)
+            .limit(1)
+            .get()
+            .await()
+            .documents
+            .firstOrNull()
+            ?.also { workspaceCodes[teacherId] = it.id }
+
+    private fun WriteBatch.moveStudentsCount(workspaceCode: String, studentId: String, delta: Long) {
+        update(
+            db.collection("teacher_workspaces").document(workspaceCode),
+            mapOf(
+                "studentsCount" to FieldValue.increment(delta),
+                "lastCounterEventId" to studentId,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        )
+    }
+
     suspend fun addStudent(
         teacherId: String? = null,
         teacherName: String,
@@ -832,6 +859,7 @@ class FaslyRepository(
             val guardianCodeRef = db.collection("guardian_codes").document(guardianCode)
             val summaryRef = db.collection("workspace_summaries").document(targetTeacherId)
             path = studentRef.path
+            val workspaceCode = workspaceCodes[targetTeacherId] ?: fetchOwnedWorkspace(targetTeacherId)?.id
 
             val studentPayload = mapOf(
                 "teacherId" to targetTeacherId,
@@ -878,6 +906,7 @@ class FaslyRepository(
             batch.set(studentCodeRef, codePayload)
             batch.set(guardianCodeRef, codePayload)
             batch.set(summaryRef, summaryPayload, SetOptions.merge())
+            workspaceCode?.let { batch.moveStudentsCount(it, studentRef.id, 1L) }
             batch.commit().await()
 
             Result.success(
@@ -993,8 +1022,21 @@ class FaslyRepository(
             val uid = requireUserId()
             check(student.teacherId == uid) { "غير مصرح بحذف هذا الطالب" }
             val summaryRef = db.collection("workspace_summaries").document(student.teacherId)
+            // Read fresh: the rules reject a counter that would drop below zero.
+            val workspace = fetchOwnedWorkspace(student.teacherId)
             val batch = db.batch()
-            batch.delete(db.collection("students").document(student.id))
+            batch.update(
+                db.collection("students").document(student.id),
+                mapOf(
+                    "isDeleted" to true,
+                    "deletedAt" to FieldValue.serverTimestamp(),
+                    "status" to StudentStatus.INACTIVE.name,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            if (workspace != null && (workspace.getLong("studentsCount") ?: 0L) > 0L) {
+                batch.moveStudentsCount(workspace.id, student.id, -1L)
+            }
             if (student.joinCode.isNotBlank()) {
                 batch.delete(db.collection("student_codes").document(student.joinCode))
             }

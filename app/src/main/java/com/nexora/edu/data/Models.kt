@@ -4,6 +4,7 @@ import androidx.annotation.Keep
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.IgnoreExtraProperties
+import com.google.firebase.firestore.PropertyName
 import com.google.firebase.firestore.ServerTimestamp
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -254,6 +255,8 @@ data class Student(
     val encrypted: Boolean = false,
     val studentUid: String? = null,
     val guardianUid: String? = null,
+    // Soft delete, shared with the web apps. The annotations keep the "is" prefix in the field name.
+    @field:PropertyName("isDeleted") @get:PropertyName("isDeleted") val isDeleted: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
