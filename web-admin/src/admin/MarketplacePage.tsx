@@ -68,20 +68,6 @@ interface EnrollmentRow {
   commissionStatus: 'UNPAID' | 'COLLECTED' | 'WAIVED';
 }
 
-interface PayoutRow {
-  id: string;
-  teacherId: string;
-  teacherName: string;
-  amount: number;
-  currency: string;
-  method: string;
-  destination: string;
-  note?: string;
-  status: 'PENDING' | 'PAID' | 'REJECTED';
-  transferRef?: string;
-  adminNote?: string;
-}
-
 interface MarketplaceSettingsDoc {
   platformFeePerStudent: number;
   feeType: 'FIXED' | 'PERCENT';
@@ -151,28 +137,22 @@ export function MarketplacePage({ notify }: PageProps) {
 
   const [teachers, setTeachers] = useState<TeacherListingRow[]>([]);
   const [enrollments, setEnrollments] = useState<EnrollmentRow[]>([]);
-  const [payouts, setPayouts] = useState<PayoutRow[]>([]);
   const [settings, setSettings] = useState<MarketplaceSettingsDoc>(DEFAULT_SETTINGS);
   const [rejectTarget, setRejectTarget] = useState<TeacherListingRow | null>(null);
   const [rejectNote, setRejectNote] = useState('يرجى استكمال النبذة وأسعار المجموعات');
-  const [payoutModal, setPayoutModal] = useState<{ row: PayoutRow; action: 'PAID' | 'REJECTED' } | null>(null);
-  const [payoutRef, setPayoutRef] = useState('');
-  const [payoutNote, setPayoutNote] = useState('');
 
   async function loadAll() {
     setLoading(true);
     try {
-      const [tSnap, eSnap, pSnap, sSnap] = await Promise.all([
+      const [tSnap, eSnap, sSnap] = await Promise.all([
         getDocs(query(collection(db, 'public_teachers'), limit(100))),
         getDocs(query(collection(db, 'enrollment_requests'), orderBy('createdAt', 'desc'), limit(50))).catch(() =>
           getDocs(query(collection(db, 'enrollment_requests'), limit(50)))
         ),
-        getDocs(query(collection(db, 'payout_requests'), limit(50))).catch(() => null),
         getDoc(doc(db, 'platform_settings', 'marketplace')),
       ]);
       setTeachers(tSnap.docs.map((d) => ({ teacherId: d.id, ...(d.data() as Omit<TeacherListingRow, 'teacherId'>) })));
       setEnrollments(eSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<EnrollmentRow, 'id'>) })));
-      setPayouts(pSnap ? pSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PayoutRow, 'id'>) })) : []);
       if (sSnap.exists()) setSettings({ ...DEFAULT_SETTINGS, ...(sSnap.data() as Partial<MarketplaceSettingsDoc>) });
     } catch {
       notify('تعذر تحميل بيانات دليل المنصة', 'err');
@@ -180,69 +160,6 @@ export function MarketplacePage({ notify }: PageProps) {
       setLoading(false);
     }
   }
-
-  async function handleProcessPayout() {
-    if (!payoutModal) return;
-    setBusy(true);
-    try {
-      const fn = httpsCallable<
-        { payoutId: string; status: 'PAID' | 'REJECTED'; transferRef?: string; adminNote?: string },
-        { ok: boolean }
-      >(functions, 'processTeacherPayout');
-      await fn({
-        payoutId: payoutModal.row.id,
-        status: payoutModal.action,
-        transferRef: payoutRef,
-        adminNote: payoutNote,
-      });
-      setPayoutModal(null);
-      notify(payoutModal.action === 'PAID' ? 'تم تأكيد التحويل للمدرس' : 'تم رفض طلب السحب', 'ok');
-      await loadAll();
-    } catch {
-      notify('تعذر معالجة طلب السحب', 'err');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const settlementRows = useMemo(() => {
-    const map = new Map<
-      string,
-      {
-        teacherId: string;
-        teacherName: string;
-        approvedCount: number;
-        grossSales: number;
-        onlinePayable: number;
-        paidOut: number;
-        pendingPayout: number;
-        offlineCommissionDue: number;
-      }
-    >();
-    const ensure = (id: string, name: string) => {
-      let row = map.get(id);
-      if (!row) {
-        row = { teacherId: id, teacherName: name || id, approvedCount: 0, grossSales: 0, onlinePayable: 0, paidOut: 0, pendingPayout: 0, offlineCommissionDue: 0 };
-        map.set(id, row);
-      }
-      return row;
-    };
-    for (const r of enrollments) {
-      if (r.status !== 'APPROVED') continue;
-      const row = ensure(r.teacherId, r.teacherName);
-      row.approvedCount += 1;
-      row.grossSales += Number(r.teacherPrice || 0);
-      const isOnline = ['INSTAPAY', 'WALLET_TRANSFER', 'ONLINE_GATEWAY'].includes(String(r.paymentMethod || '').toUpperCase());
-      if (isOnline && r.paymentStatus === 'PAID') row.onlinePayable += Number(r.teacherNetAmount ?? r.teacherPrice ?? 0);
-      else if (!isOnline && r.commissionStatus === 'UNPAID') row.offlineCommissionDue += Number(r.platformFee || 0);
-    }
-    for (const p of payouts) {
-      const row = ensure(p.teacherId, p.teacherName);
-      if (p.status === 'PAID') row.paidOut += Number(p.amount || 0);
-      else if (p.status === 'PENDING') row.pendingPayout += Number(p.amount || 0);
-    }
-    return Array.from(map.values());
-  }, [enrollments, payouts]);
 
   useEffect(() => {
     void loadAll();
@@ -817,65 +734,6 @@ export function MarketplacePage({ notify }: PageProps) {
         </div>
       ) : null}
 
-      {payoutModal ? (
-        <div
-          dir="rtl"
-          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4"
-          onClick={() => setPayoutModal(null)}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] shadow-2xl p-5 space-y-3 text-xs"
-          >
-            <h3 className="text-base font-black text-slate-900 dark:text-white">
-              {payoutModal.action === 'PAID'
-                ? `تأكيد تحويل ${payoutModal.row.amount} ${currencyLabel(payoutModal.row.currency)}`
-                : 'رفض طلب سحب الأرباح'}
-            </h3>
-            <div className="text-slate-500">
-              {payoutModal.row.teacherName} • {payoutModal.row.method} • <span dir="ltr">{payoutModal.row.destination}</span>
-            </div>
-            {payoutModal.action === 'PAID' ? (
-              <div>
-                <label className="font-bold block mb-1">رقم مرجع التحويل (اختياري)</label>
-                <input
-                  value={payoutRef}
-                  onChange={(e) => setPayoutRef(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] text-slate-900 dark:text-slate-100 px-3 py-2 outline-none focus:border-[#1D4ED8]"
-                />
-              </div>
-            ) : null}
-            <div>
-              <label className="font-bold block mb-1">ملاحظة للمدرس</label>
-              <textarea
-                rows={2}
-                value={payoutNote}
-                onChange={(e) => setPayoutNote(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] text-slate-900 dark:text-slate-100 px-3 py-2 outline-none focus:border-[#1D4ED8]"
-              />
-            </div>
-            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-[#1F2937]">
-              <button
-                type="button"
-                onClick={() => setPayoutModal(null)}
-                className="rounded-xl border border-slate-300 dark:border-[#1F2937] px-4 py-2 font-bold"
-              >
-                إلغاء
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void handleProcessPayout()}
-                className={`rounded-xl px-4 py-2 text-white font-bold disabled:opacity-60 ${
-                  payoutModal.action === 'PAID' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-red-600 hover:bg-red-700'
-                }`}
-              >
-                {busy ? 'جارٍ الحفظ...' : payoutModal.action === 'PAID' ? 'تأكيد التحويل' : 'تأكيد الرفض'}
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : null}
     </div>
   );
 }

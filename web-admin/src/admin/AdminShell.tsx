@@ -7,12 +7,10 @@ import {
   Activity,
   GraduationCap,
   Home,
-  Inbox,
   LifeBuoy,
   LogOut,
   Megaphone,
   Menu,
-  Package,
   Pin,
   PinOff,
   Receipt,
@@ -29,18 +27,14 @@ import {
 import type {
   AdminPermissions,
   AdminTeamMember,
-  PlatformPayment,
-  PlatformPlan,
   SupportTicket,
   TeacherWorkspace,
   UserProfile,
 } from '../types/models';
-import { InvoiceModal, PaymentModal, PlanModal, ReplyModal } from './modals';
+import { ReplyModal } from './modals';
 import { OverviewPage } from './OverviewPage';
 import { TeachersPage } from './TeachersPage';
-import { PaymentsPage, PlansPage } from './BillingPages';
 import { StatusPage } from './StatusPage';
-import { RequestsPage } from './RequestsPage';
 const MarketplacePage = lazy(() => import('./MarketplacePage').then((m) => ({ default: m.MarketplacePage })));
 const TransactionsLedgerPage = lazy(() => import('./TransactionsLedgerPage').then((m) => ({ default: m.TransactionsLedgerPage })));
 const AdminPayoutsPage = lazy(() => import('./AdminPayoutsPage').then((m) => ({ default: m.AdminPayoutsPage })));
@@ -128,11 +122,8 @@ function canAccessPage(
       return Boolean(permissions.canManageSupport || permissions.canManageTeachers);
     case 'marketplace':
       return Boolean(permissions.canManageTeachers || permissions.canManageBilling);
-    case 'plans':
-    case 'payments':
     case 'transactions':
     case 'payouts':
-    case 'requests':
       return permissions.canManageBilling;
     case 'students':
       return permissions.canViewStudents;
@@ -159,12 +150,7 @@ function canAccessPage(
   }
 }
 
-type ModalState =
-  | { kind: 'payment'; workspaceCode?: string }
-  | { kind: 'plan'; plan?: PlatformPlan }
-  | { kind: 'invoice'; payment: PlatformPayment }
-  | { kind: 'reply'; ticket: SupportTicket }
-  | null;
+type ModalState = { kind: 'reply'; ticket: SupportTicket } | null;
 
 export function AdminShell({
   profile,
@@ -280,9 +266,6 @@ export function AdminShell({
     search,
     go,
     notify,
-    openPayment: (workspaceCode) => setModal({ kind: 'payment', workspaceCode }),
-    openInvoice: (payment) => setModal({ kind: 'invoice', payment }),
-    openPlan: (plan) => setModal({ kind: 'plan', plan }),
     openReply: (ticket) => setModal({ kind: 'reply', ticket }),
     inspect: (ws) => {
       if (canInspect) onInspectWorkspace(ws);
@@ -465,7 +448,7 @@ export function AdminShell({
                 value={search}
                 onChange={(e) => {
                   setSearch(e.target.value);
-                  if (page !== 'teachers' && page !== 'payments' && canAccessPage('teachers', isSuperAdmin, perms)) {
+                  if (page !== 'teachers' && canAccessPage('teachers', isSuperAdmin, perms)) {
                     setPage('teachers');
                   }
                 }}
@@ -544,8 +527,6 @@ export function AdminShell({
                 <Suspense fallback={<AdminSkeleton />}>
                   <AdminPayoutsPage {...props} />
                 </Suspense>
-              ) : page === 'payments' ? (
-                <PaymentsPage {...props} />
               ) : (
                 <ReportsPage {...props} />
               )}
@@ -580,10 +561,6 @@ export function AdminShell({
                 </Suspense>
               )}
             </div>
-          ) : page === 'plans' ? (
-            <PlansPage {...props} />
-          ) : page === 'requests' ? (
-            <RequestsPage {...props} />
           ) : page === 'status' ? (
             <StatusPage {...props} />
           ) : page === 'students' ? (
@@ -639,18 +616,6 @@ export function AdminShell({
         </main>
       </div>
 
-      {modal?.kind === 'payment' ? (
-        <PaymentModal
-          ownerUid={profile.userId}
-          workspaces={data.workspaces}
-          plans={data.plans}
-          preselected={modal.workspaceCode}
-          onClose={close}
-          onDone={done}
-        />
-      ) : null}
-      {modal?.kind === 'plan' ? <PlanModal plan={modal.plan} onClose={close} onDone={done} /> : null}
-      {modal?.kind === 'invoice' ? <InvoiceModal payment={modal.payment} onClose={close} /> : null}
       {modal?.kind === 'reply' ? <ReplyModal ticket={modal.ticket} onClose={close} onDone={done} /> : null}
 
       {toast ? (

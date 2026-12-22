@@ -26,7 +26,6 @@ const STATUS_UI: Record<BroadcastStatus, { label: string; tone: 'ok' | 'warn' | 
 export function BroadcastsPage({ data, ownerUid, notify }: PageProps) {
   const [audienceType, setAudienceType] = useState<AudienceKind>('all');
   const [teacherUid, setTeacherUid] = useState('');
-  const [planId, setPlanId] = useState('');
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [url, setUrl] = useState('');
@@ -62,16 +61,8 @@ export function BroadcastsPage({ data, ownerUid, notify }: PageProps) {
           label: ws ? `مدرس: ${ws.teacherName}` : 'مدرس محدد',
         };
       }
-      case 'plan': {
-        if (!planId) return null;
-        const pl = data.plans.find((p) => p.id === planId);
-        return {
-          audience: { type: 'plan', planId },
-          label: pl ? `باقة: ${pl.name}` : `باقة: ${planId}`,
-        };
-      }
     }
-  }, [audienceType, teacherUid, planId, activeTeachers, data.plans]);
+  }, [audienceType, teacherUid, activeTeachers]);
 
   const validateForm = (): string | null => {
     if (!title.trim()) return 'يرجى إدخال عنوان الإشعار.';

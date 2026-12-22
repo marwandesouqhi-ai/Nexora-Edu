@@ -1,10 +1,9 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { Fragment, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { collection, doc, onSnapshot, setDoc } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import {
   Bug,
   Box,
-  CalendarClock,
   Clock,
   Database,
   FlaskConical,
@@ -12,7 +11,6 @@ import {
   GitBranch,
   GraduationCap,
   Hand,
-  Inbox,
   LifeBuoy,
   List,
   Newspaper,
@@ -29,7 +27,7 @@ import { userMessage } from '../lib/userMessage';
 import type { PageProps } from './pageTypes';
 import { Badge, cardCls, ghostBtn, inputCls, primaryBtn } from './ui';
 
-type AutoId = 'security' | 'backup' | 'monitoring' | 'digest' | 'planExpiry' | 'examAutoFinalize' | 'planAlerts' | 'supportAlerts' | 'marketplaceAlerts';
+type AutoId = 'security' | 'backup' | 'monitoring' | 'digest' | 'examAutoFinalize' | 'supportAlerts' | 'marketplaceAlerts';
 type Kind = 'trigger' | 'auto' | 'external' | 'sink';
 type Icon = typeof Shield;
 
@@ -90,19 +88,6 @@ const AUTOS: Record<AutoId, AutoDef> = {
       { key: 'expiringWithinDays', label: 'تنبيه الباقات اللي تنتهي خلال (أيام)', min: 1, max: 90 },
     ],
   },
-  planExpiry: {
-    label: 'انتهاء الباقات',
-    sub: 'تذكير وتخفيض تلقائي',
-    about: 'يفحص الباقات المدفوعة اللي قربت تنتهي أو دخلت فترة السماح، ويبعت لك تقرير على تليجرام. ولو فعّلت التخفيض التلقائي، أي باقة تتجاوز فترة السماح بترجع تلقائي لـ FREE.',
-    icon: CalendarClock,
-    defaults: { enabled: false, intervalHours: 24, config: { remindWithinDays: 7, graceDays: 3, autoDowngrade: false } },
-    fields: [
-      { key: 'remindWithinDays', label: 'التنبيه قبل الانتهاء (أيام)', min: 1, max: 60 },
-      { key: 'graceDays', label: 'فترة السماح بعد الانتهاء (أيام)', min: 0, max: 30 },
-      { key: 'autoDowngrade', label: 'تخفيض تلقائي لباقة FREE بعد فترة السماح', min: 0, max: 1, kind: 'bool' },
-    ],
-    note: 'التخفيض التلقائي مقفول افتراضيًا عشان تتأكد من القائمة على تليجرام الأول.',
-  },
   examAutoFinalize: {
     label: 'إغلاق ونشر الامتحانات',
     sub: 'فحص كل ساعة',
@@ -113,15 +98,6 @@ const AUTOS: Record<AutoId, AutoDef> = {
       { key: 'lookbackDays', label: 'نطاق فحص الامتحانات المنتهية (أيام)', min: 1, max: 60 },
       { key: 'autoPublishAfterClose', label: 'نشر نتائج امتحانات (بعد الإغلاق) تلقائيًا عند عدم وجود مقالي', min: 0, max: 1, kind: 'bool' },
     ],
-  },
-  planAlerts: {
-    event: true,
-    label: 'تنبيه طلب ترقية',
-    sub: 'فوري على تليجرام',
-    about: 'أول ما مدرس يبعت طلب ترقية باقة، بتوصلك رسالة فورية على تليجرام الإدارة. إيقافه بيوقف الرسائل دي بس، والطلبات نفسها بتفضل ظاهرة في لوحة الإدارة.',
-    icon: Inbox,
-    defaults: { enabled: true, intervalHours: 24, config: {} },
-    fields: [],
   },
   supportAlerts: {
     event: true,
@@ -165,7 +141,7 @@ interface Node { id: string; kind: Kind; x: number; y: number; label: string; su
 const NODES: Node[] = [
   { id: 'sched', kind: 'trigger', x: 110, y: 150, label: 'الجدولة', sub: 'كل ساعة', icon: Clock },
   { id: 'manual', kind: 'trigger', x: 110, y: 350, label: 'تشغيل يدوي', sub: 'من هنا', icon: Hand },
-  { id: 'evt', kind: 'trigger', x: 110, y: 500, label: 'حدث جديد', sub: 'طلب أو تذكرة', icon: Send },
+  { id: 'evt', kind: 'trigger', x: 110, y: 500, label: 'حدث جديد', sub: 'تذكرة أو طلب', icon: Send },
   { id: 'ghcron', kind: 'trigger', x: 110, y: 1060, label: 'جدولة GitHub', sub: 'أسبوعي / ليلي', icon: GitBranch },
   ...(Object.keys(AUTOS) as AutoId[]).map((id, i) => ({ id, kind: 'auto' as const, x: 450, y: 60 + i * 110, label: AUTOS[id].label, sub: AUTOS[id].sub, icon: AUTOS[id].icon })),
   { id: 'audit', kind: 'external', x: 330, y: 1060, label: EXTERNAL.audit.label, sub: EXTERNAL.audit.sub, icon: Bug },
@@ -176,12 +152,12 @@ const NODES: Node[] = [
   { id: 'github', kind: 'sink', x: 860, y: 1060, label: 'تقرير GitHub', sub: 'Actions', icon: GitBranch },
 ];
 const EDGES: [string, string][] = [
-  ['sched', 'security'], ['sched', 'backup'], ['sched', 'monitoring'], ['sched', 'digest'], ['sched', 'planExpiry'], ['sched', 'examAutoFinalize'],
-  ['manual', 'security'], ['manual', 'backup'], ['manual', 'monitoring'], ['manual', 'digest'], ['manual', 'planExpiry'], ['manual', 'examAutoFinalize'],
-  ['security', 'telegram'], ['monitoring', 'telegram'], ['digest', 'telegram'], ['planExpiry', 'telegram'], ['examAutoFinalize', 'telegram'],
-  ['planAlerts', 'telegram'], ['supportAlerts', 'telegram'], ['marketplaceAlerts', 'telegram'],
-  ['evt', 'planAlerts'], ['evt', 'supportAlerts'], ['evt', 'marketplaceAlerts'], ['backup', 'backups'],
-  ['security', 'log'], ['backup', 'log'], ['monitoring', 'log'], ['digest', 'log'], ['planExpiry', 'log'], ['examAutoFinalize', 'log'],
+  ['sched', 'security'], ['sched', 'backup'], ['sched', 'monitoring'], ['sched', 'digest'], ['sched', 'examAutoFinalize'],
+  ['manual', 'security'], ['manual', 'backup'], ['manual', 'monitoring'], ['manual', 'digest'], ['manual', 'examAutoFinalize'],
+  ['security', 'telegram'], ['monitoring', 'telegram'], ['digest', 'telegram'], ['examAutoFinalize', 'telegram'],
+  ['supportAlerts', 'telegram'], ['marketplaceAlerts', 'telegram'],
+  ['evt', 'supportAlerts'], ['evt', 'marketplaceAlerts'], ['backup', 'backups'],
+  ['security', 'log'], ['backup', 'log'], ['monitoring', 'log'], ['digest', 'log'], ['examAutoFinalize', 'log'],
   ['ghcron', 'audit'], ['ghcron', 'e2e'], ['audit', 'github'], ['e2e', 'github'],
 ];
 const W = 1000;
@@ -545,7 +521,7 @@ export function AutomationsPage({ notify, isDark }: PageProps) {
       <div className="space-y-2" dir="rtl">
         <h3 className="text-base font-extrabold">{sel?.label}</h3>
         <p className="text-xs opacity-70 leading-6">
-          {id === 'evt' ? 'طلب ترقية أو تذكرة دعم جديدة بتشغّل التنبيه فورًا بدون انتظار الجدولة.' : id === 'sched' ? 'دالة بتشتغل كل ساعة وتشغّل كل أوتوميشن مفعّل وجه ميعاده.' : id === 'manual' ? 'زر «تشغيل الآن» في كل أوتوميشن بيشغّله فورًا حتى لو متوقف.' : id === 'telegram' ? 'التنبيهات بتوصل لحسابات تليجرام الإدارة المربوطة.' : id === 'backups' ? 'نسخ قاعدة البيانات الاحتياطية في Firebase.' : id === 'log' ? 'آخر نتيجة لكل أوتوميشن بتتسجل في platform_automations، وبتظهر هنا.' : 'نتيجة آخر تشغيل على GitHub Actions.'}
+          {id === 'evt' ? 'تذكرة دعم جديدة أو طلب جديد بتشغّل التنبيه فورًا بدون انتظار الجدولة.' : id === 'sched' ? 'دالة بتشتغل كل ساعة وتشغّل كل أوتوميشن مفعّل وجه ميعاده.' : id === 'manual' ? 'زر «تشغيل الآن» في كل أوتوميشن بيشغّله فورًا حتى لو متوقف.' : id === 'telegram' ? 'التنبيهات بتوصل لحسابات تليجرام الإدارة المربوطة.' : id === 'backups' ? 'نسخ قاعدة البيانات الاحتياطية في Firebase.' : id === 'log' ? 'آخر نتيجة لكل أوتوميشن بتتسجل في platform_automations، وبتظهر هنا.' : 'نتيجة آخر تشغيل على GitHub Actions.'}
         </p>
       </div>
     );

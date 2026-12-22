@@ -3,17 +3,7 @@ import { db } from '../lib/firebase';
 
 export interface TeacherWelcomeEmailData {
   teacherName: string;
-  planName: string;
-  maxStudents: string;
   portalUrl: string;
-}
-
-export interface PlanUpgradedEmailData {
-  teacherName: string;
-  planName: string;
-  expiryDate: string;
-  maxStudents: string;
-  maxAssistants: string;
 }
 
 export interface AssistantInviteEmailData {
@@ -31,7 +21,6 @@ export interface PasswordResetEmailData {
 
 export interface EmailTemplateMap {
   teacher_welcome: TeacherWelcomeEmailData;
-  plan_upgraded: PlanUpgradedEmailData;
   assistant_invite: AssistantInviteEmailData;
   password_reset: PasswordResetEmailData;
 }
@@ -83,23 +72,9 @@ export function sendTeacherWelcomeEmail(
   return queueTemplatedEmail(to, 'teacher_welcome', data);
 }
 
-export function sendPlanUpgradedEmail(
-  to: string,
-  data: PlanUpgradedEmailData
-): Promise<string> {
-  return queueTemplatedEmail(to, 'plan_upgraded', data);
-}
-
 export function sendAssistantInviteEmail(
   to: string,
   data: AssistantInviteEmailData
 ): Promise<string> {
   return queueTemplatedEmail(to, 'assistant_invite', data);
-}
-
-export function sendPasswordResetEmail(
-  to: string,
-  data: PasswordResetEmailData
-): Promise<string> {
-  return queueTemplatedEmail(to, 'password_reset', data);
 }

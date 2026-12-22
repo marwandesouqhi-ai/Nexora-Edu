@@ -39,14 +39,12 @@ export function NotificationsInbox({
   uid,
   role,
   ownerUid,
-  planId,
   onNotifyToast,
   onOpenInstallGuide,
 }: {
   uid: string;
   role: 'TEACHER' | 'ASSISTANT';
   ownerUid: string;
-  planId: string;
   onNotifyToast?: (msg: string) => void;
   onOpenInstallGuide?: () => void;
 }) {
@@ -74,10 +72,9 @@ export function NotificationsInbox({
       'all',
       role === 'ASSISTANT' ? 'assistants' : 'teachers',
       `teacher:${ownerUid}`,
-      `plan:${planId || 'starter'}`,
     ];
     return Array.from(new Set(keys));
-  }, [role, ownerUid, planId]);
+  }, [role, ownerUid]);
 
   const { data: messages = [], isFetching } = useQuery<BroadcastMessage[]>({
     queryKey: ['ws-inbox', uid, audienceKeys],

@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import {
   createUserWithEmailAndPassword,
   onAuthStateChanged,
-  sendPasswordResetEmail,
   signInWithEmailAndPassword,
   deleteUser,
   signOut,
@@ -26,6 +25,7 @@ import { generateCode } from '../lib/utils';
 import type { StaffAccess, UserProfile } from '../types/models';
 import { teacherOrigin } from '../lib/hosts';
 import { refreshVerifiedState, requestVerificationEmail } from '../lib/emailVerificationApi';
+import { requestPasswordResetEmail } from '../lib/passwordResetApi';
 import { claimReferralCode } from '../lib/referralsApi';
 
 export interface TeacherSignupInput {
@@ -149,8 +149,6 @@ async function finishTeacherSetup(fbUser: User, parked: ParkedTeacherSignup): Pr
 
   void sendTeacherWelcomeEmail(normalizedEmail, {
     teacherName: displayName,
-    planName: 'مجاني',
-    maxStudents: 'غير محدود',
     portalUrl: teacherOrigin(),
   }).catch(() => undefined);
 
@@ -604,18 +602,11 @@ export function useAuthPortal(): AuthPortalState {
     }
   };
 
-  /** Sends a Firebase password-reset email (also lets an account without a password set one). */
+  /** Emails a branded password-reset link (also lets an account without a password set one). */
   const resetPassword = async (email: string): Promise<string> => {
-    try {
-      await sendPasswordResetEmail(auth, email.trim());
-      return 'تم إرسال رابط تعيين كلمة المرور إلى بريدك الإلكتروني.';
-    } catch (err) {
-      const code = (err as { code?: string })?.code;
-      if (code === 'auth/user-not-found') return 'تم إرسال رابط تعيين كلمة المرور إلى بريدك الإلكتروني.';
-      if (code === 'auth/invalid-email') return 'اكتب بريداً إلكترونياً صحيحاً أولاً.';
-      if (code === 'auth/too-many-requests') return 'محاولات كثيرة. حاول لاحقاً.';
-      return 'تم إرسال رابط تعيين كلمة المرور إلى بريدك الإلكتروني.';
-    }
+    const outcome = await requestPasswordResetEmail(email);
+    if (outcome.ok) return outcome.message;
+    return outcome.invalidEmail ? 'اكتب بريداً إلكترونياً صحيحاً أولاً.' : outcome.message;
   };
 
   const logout = async () => {

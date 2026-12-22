@@ -1,11 +1,10 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { doc, getDoc } from 'firebase/firestore';
-import { sendPasswordResetEmail } from 'firebase/auth';
 import { KeyRound, UserRound } from 'lucide-react';
-import { auth, db } from '../lib/firebase';
+import { db } from '../lib/firebase';
+import { requestPasswordResetEmail } from '../lib/passwordResetApi';
 import type { UserProfile } from '../types/models';
-import { userMessage } from '../lib/userMessage';
 
 const row = 'flex items-center justify-between gap-3 py-2 text-xs';
 
@@ -38,10 +37,8 @@ export function AccountSettingsCard({
     if (!email) return;
     setBusy(true);
     try {
-      await sendPasswordResetEmail(auth, email);
-      notify('أرسلنا رابط تغيير كلمة المرور إلى بريدك الإلكتروني');
-    } catch (e) {
-      notify(userMessage(e, 'تعذر إرسال رابط تغيير كلمة المرور'));
+      const outcome = await requestPasswordResetEmail(email, 'teacher');
+      notify(outcome.ok ? 'أرسلنا رابط تغيير كلمة المرور إلى بريدك الإلكتروني' : outcome.message);
     } finally {
       setBusy(false);
     }

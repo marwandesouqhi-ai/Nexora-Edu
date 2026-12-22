@@ -16,12 +16,6 @@ export function currentMonthKey(): string {
   return `${yyyy}-${mm}`;
 }
 
-/** Uniform Western Arabic digits (0-9) for SaaS/financial clarity across the entire app. */
-export function formatNumber(value: number, maxFractionDigits = 0): string {
-  const num = Number.isFinite(value) ? value : 0;
-  return num.toLocaleString('en-US', { maximumFractionDigits: maxFractionDigits });
-}
-
 export function formatCurrency(amount: number, currency = 'ج.م'): string {
   const num = Number.isFinite(amount) ? amount : 0;
   const label = currency === 'EGP' ? 'ج.م' : currency;

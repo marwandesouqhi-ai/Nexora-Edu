@@ -68,11 +68,9 @@ export function TeacherDashboard({
   isDark,
   canAttendance,
   canFinance,
-  canExams,
   canManageStudents,
   onAddStudent,
   onScanQr,
-  allowExport,
   onNavigate,
   addonChips,
 }: {
@@ -82,12 +80,10 @@ export function TeacherDashboard({
   isDark: boolean;
   canAttendance: boolean;
   canFinance: boolean;
-  canExams: boolean;
   showRevenueHistory: boolean;
   canManageStudents?: boolean;
   onAddStudent?: () => void;
   onScanQr?: () => void;
-  allowExport: () => boolean;
   onNavigate: (tab: DashboardTarget, group?: string) => void;
   addonChips?: ReactNode;
 }) {
@@ -117,7 +113,6 @@ export function TeacherDashboard({
   const examsQ = useQuery({
     queryKey: ['dash-exams', teacherId],
     queryFn: () => fetchExams(teacherId),
-    enabled: canExams,
     ...fresh,
   });
 
@@ -286,7 +281,6 @@ export function TeacherDashboard({
   }
 
   const exportSubs = () => {
-    if (!allowExport()) return;
     const state = (status?: string) => (status === 'PAID' ? 'تم السداد' : status === 'PARTIAL' ? 'سداد جزئي' : 'غير مسدد');
     void exportXlsx(
       `subscriptions_${monthKey}.xlsx`,
@@ -484,7 +478,7 @@ export function TeacherDashboard({
                 {exams.list.length ? `${exams.avg}%` : '—'}
               </div>
               <div className={`text-[11px] mt-1 ${muted}`}>
-                {exams.list.length ? `متوسط الدرجات • نسبة النجاح ${exams.pass}%` : canExams ? 'لا توجد نتائج بعد' : 'متاح في باقة أعلى'}
+                {exams.list.length ? `متوسط الدرجات • نسبة النجاح ${exams.pass}%` : 'لا توجد نتائج بعد'}
               </div>
             </div>
           </button>

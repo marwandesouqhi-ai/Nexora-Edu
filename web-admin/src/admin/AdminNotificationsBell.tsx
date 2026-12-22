@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Bell, CheckCheck, Inbox, LifeBuoy, ShieldAlert, X } from 'lucide-react';
+import { Bell, CheckCheck, LifeBuoy, ShieldAlert, X } from 'lucide-react';
 import { tsToDate } from '../lib/firestoreApi';
 import type { AdminPermissions } from '../types/models';
 import type { AdminPage } from './pageTypes';
@@ -7,7 +7,7 @@ import type { OwnerData } from './useOwnerData';
 
 interface AdminAlertItem {
   id: string;
-  kind: 'request' | 'ticket' | 'security';
+  kind: 'ticket' | 'security';
   title: string;
   detail: string;
   targetPage: AdminPage;
@@ -41,28 +41,13 @@ export function AdminNotificationsBell({
     }
   });
 
-  const canBilling = isSuperAdmin || Boolean(permissions?.canManageBilling);
+
   const canSupport = isSuperAdmin || Boolean(permissions?.canManageSupport);
   const canSecurity = isSuperAdmin || Boolean(permissions?.canViewSecurity);
 
   const items = useMemo<AdminAlertItem[]>(() => {
     const out: AdminAlertItem[] = [];
 
-    if (canBilling) {
-      for (const r of data.planRequests) {
-        if (r.status !== 'PENDING') continue;
-        out.push({
-          id: `req_${r.id}`,
-          kind: 'request',
-          title: `طلب ترقية: ${r.teacherName}`,
-          detail: `${r.planName} • ${r.amount} ${r.currency}`,
-          targetPage: 'requests',
-          createdAtMs: tsToDate(r.createdAt)?.getTime() ?? 0,
-          badgeText: 'ترقية',
-          badgeCls: 'bg-amber-500/20 text-amber-300',
-        });
-      }
-    }
 
     if (canSupport) {
       for (const t of data.tickets) {
@@ -97,7 +82,7 @@ export function AdminNotificationsBell({
     }
 
     return out.sort((a, b) => b.createdAtMs - a.createdAtMs).slice(0, 20);
-  }, [canBilling, canSupport, canSecurity, data.planRequests, data.tickets, data.securityLogs]);
+  }, [canSupport, canSecurity, data.tickets, data.securityLogs]);
 
   const unreadCount = useMemo(
     () => items.filter((item) => item.createdAtMs === 0 || item.createdAtMs > lastReadMs).length,
@@ -198,8 +183,7 @@ export function AdminNotificationsBell({
               </div>
             ) : (
               items.map((item) => {
-                const Icon =
-                  item.kind === 'request' ? Inbox : item.kind === 'ticket' ? LifeBuoy : ShieldAlert;
+                const Icon = item.kind === 'ticket' ? LifeBuoy : ShieldAlert;
                 return (
                   <button
                     key={item.id}

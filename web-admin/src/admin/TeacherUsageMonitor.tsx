@@ -8,30 +8,18 @@ interface TeacherTelemetryRow {
   workspace: TeacherWorkspace;
   teacherId: string;
   teacherName: string;
-  planId: string;
-  planName: string;
   students: number;
-  maxStudents: number | null;
   groups: number;
   exams: number;
   files: number;
   storageBytes: number;
-  storageQuotaMb: number;
   reads: number;
   writes: number;
   functions: number;
   totalBackendOps: number;
 }
 
-type SortKey = 'backend' | 'storage' | 'students' | 'plan';
-
-function storageQuotaMbForPlan(planId?: string | null): number {
-  const id = (planId || 'starter').toLowerCase();
-  if (id.includes('center')) return 5120;
-  if (id.includes('plus')) return 1024;
-  if (id.includes('pro')) return 250;
-  return 50;
-}
+type SortKey = 'backend' | 'storage' | 'students';
 
 function fmtStorage(bytes: number): string {
   if (bytes <= 0) return '0 KB';
@@ -50,7 +38,6 @@ export function TeacherUsageMonitor({
   onInspectTeacher: (searchValue: string) => void;
 }) {
   const [search, setSearch] = useState('');
-  const [planFilter, setPlanFilter] = useState('ALL');
   const [sortBy, setSortBy] = useState<SortKey>('backend');
 
   const rows: TeacherTelemetryRow[] = useMemo(() => {
@@ -65,7 +52,6 @@ export function TeacherUsageMonitor({
             : typeof s?.activeStudentsCount === 'number'
             ? s.activeStudentsCount
             : 0;
-        const maxStudents = w.planMaxStudents === undefined ? 50 : w.planMaxStudents;
         const groups = typeof s?.groupsCount === 'number' ? s.groupsCount : 0;
         const exams = typeof s?.examsCount === 'number' ? s.examsCount : 0;
         const files = (s?.filesCount ?? 0) + (s?.materialsCount ?? 0);
@@ -78,15 +64,11 @@ export function TeacherUsageMonitor({
           workspace: w,
           teacherId: tid,
           teacherName: w.teacherName,
-          planId: w.planId || 'starter',
-          planName: w.planName || 'Starter (مجانية)',
           students,
-          maxStudents,
           groups,
           exams,
           files,
           storageBytes,
-          storageQuotaMb: storageQuotaMbForPlan(w.planId),
           reads,
           writes,
           functions,
@@ -105,17 +87,11 @@ export function TeacherUsageMonitor({
     return [...rows].sort((a, b) => b.totalBackendOps - a.totalBackendOps || b.writes - a.writes)[0];
   }, [rows]);
 
-  const planOptions = useMemo(() => {
-    const map = new Map<string, string>();
-    rows.forEach((r) => map.set(r.planId, r.planName));
-    return Array.from(map.entries());
-  }, [rows]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return rows
       .filter((r) => {
-        if (planFilter !== 'ALL' && r.planId !== planFilter) return false;
         if (!q) return true;
         return (
           r.teacherName.toLowerCase().includes(q) ||
@@ -129,14 +105,12 @@ export function TeacherUsageMonitor({
             return b.storageBytes - a.storageBytes;
           case 'students':
             return b.students - a.students;
-          case 'plan':
-            return a.planName.localeCompare(b.planName, 'ar');
           case 'backend':
           default:
             return b.totalBackendOps - a.totalBackendOps;
         }
       });
-  }, [rows, search, planFilter, sortBy]);
+  }, [rows, search, sortBy]);
 
   return (
     <div className={`${cardCls} p-5 space-y-5`}>
@@ -160,15 +134,14 @@ export function TeacherUsageMonitor({
             <span className="text-xs font-black text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
               <HardDrive className="w-4 h-4" /> الأكثر استهلاكاً للداتا والتخزين
             </span>
-            {topStorage ? <Badge tone="ok">{topStorage.planName}</Badge> : null}
+            {topStorage ? <Badge tone="ok">{topStorage.workspace.workspaceCode}</Badge> : null}
           </div>
           {topStorage ? (
             <>
               <div className="text-base font-black text-slate-900 dark:text-white">{topStorage.teacherName}</div>
               <div className="flex flex-wrap gap-3 text-xs text-slate-600 dark:text-slate-300">
                 <span>
-                  المساحة: <b className="text-slate-900 dark:text-white" dir="ltr">{fmtStorage(topStorage.storageBytes)}</b>{' '}
-                  / {fmtNum(topStorage.storageQuotaMb)} MB
+                  المساحة: <b className="text-slate-900 dark:text-white" dir="ltr">{fmtStorage(topStorage.storageBytes)}</b>
                 </span>
                 <span>الطلاب: <b>{fmtNum(topStorage.students)}</b></span>
                 <span>الامتحانات: <b>{fmtNum(topStorage.exams)}</b></span>
@@ -185,7 +158,7 @@ export function TeacherUsageMonitor({
             <span className="text-xs font-black text-cyan-800 dark:text-cyan-300 flex items-center gap-1.5">
               <Server className="w-4 h-4" /> الأكثر استهلاكاً للباك إند (Operations)
             </span>
-            {topBackend ? <Badge tone="ok">{topBackend.planName}</Badge> : null}
+            {topBackend ? <Badge tone="ok">{topBackend.workspace.workspaceCode}</Badge> : null}
           </div>
           {topBackend ? (
             <>
@@ -215,19 +188,6 @@ export function TeacherUsageMonitor({
           />
         </div>
         <select
-          aria-label="تصفية حسب الباقة"
-          value={planFilter}
-          onChange={(e) => setPlanFilter(e.target.value)}
-          className="px-3 py-2.5 rounded-xl border border-slate-200 dark:border-[#243447] bg-white dark:bg-[#1B2836] text-base sm:text-xs font-bold text-slate-700 dark:text-slate-200"
-        >
-          <option value="ALL">كل الباقات</option>
-          {planOptions.map(([id, name]) => (
-            <option key={id} value={id}>
-              {name}
-            </option>
-          ))}
-        </select>
-        <select
           aria-label="ترتيب الاستهلاك"
           value={sortBy}
           onChange={(e) => setSortBy(e.target.value as SortKey)}
@@ -236,7 +196,6 @@ export function TeacherUsageMonitor({
           <option value="backend">الأكثر استهلاكاً للباك إند</option>
           <option value="storage">الأكثر استهلاكاً للداتا والتخزين</option>
           <option value="students">الأكثر عدداً للطلاب</option>
-          <option value="plan">حسب الباقة</option>
         </select>
       </div>
 
@@ -249,7 +208,7 @@ export function TeacherUsageMonitor({
             <thead>
               <tr className="text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-[#243447]">
                 <th className="py-2.5 px-2 font-bold">المدرس</th>
-                <th className="py-2.5 px-2 font-bold">الطلاب من الحد</th>
+                <th className="py-2.5 px-2 font-bold">الطلاب</th>
                 <th className="py-2.5 px-2 font-bold">الداتا (مجموعات / امتحانات / ملفات)</th>
                 <th className="py-2.5 px-2 font-bold">التخزين المستهلك</th>
                 <th className="py-2.5 px-2 font-bold">عمليات الباك إند (قراءة / كتابة / Functions)</th>
@@ -258,55 +217,25 @@ export function TeacherUsageMonitor({
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-[#243447]">
               {filtered.map((r) => {
-                const stuPct =
-                  r.maxStudents === null
-                    ? 10
-                    : r.maxStudents > 0
-                    ? Math.min(100, Math.round((r.students / r.maxStudents) * 100))
-                    : 0;
-                const storageMb = r.storageBytes / (1024 * 1024);
-                const storagePct = Math.min(100, Math.round((storageMb / r.storageQuotaMb) * 100));
                 return (
                   <tr key={r.teacherId} className="hover:bg-slate-50/70 dark:hover:bg-[#1B2836]/40">
                     <td className="py-3 px-2">
                       <div className="font-black text-slate-900 dark:text-white">{r.teacherName}</div>
                       <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                        {r.planName} · <span className="font-mono" dir="ltr">{r.workspace.workspaceCode}</span>
+                        <span className="font-mono" dir="ltr">{r.workspace.workspaceCode}</span>
                       </div>
                     </td>
-                    <td className="py-3 px-2 min-w-[130px]">
-                      <div className="flex items-center justify-between text-[11px] font-bold mb-1">
-                        <span className="inline-flex items-center gap-1">
-                          <Users className="w-3 h-3 text-[#10B981]" />
-                          {fmtNum(r.students)} / {r.maxStudents === null ? '∞' : fmtNum(r.maxStudents)}
-                        </span>
-                        {r.maxStudents !== null ? <span>{stuPct}%</span> : null}
-                      </div>
-                      <div className="h-1.5 rounded-full bg-slate-200 dark:bg-[#243447] overflow-hidden">
-                        <div
-                          className={`h-full rounded-full ${
-                            stuPct >= 95 ? 'bg-red-500' : stuPct >= 80 ? 'bg-amber-500' : 'bg-[#10B981]'
-                          }`}
-                          style={{ width: `${stuPct}%` }}
-                        />
-                      </div>
+                    <td className="py-3 px-2 min-w-[100px]">
+                      <span className="inline-flex items-center gap-1 text-[11px] font-bold">
+                        <Users className="w-3 h-3 text-[#10B981]" />
+                        {fmtNum(r.students)}
+                      </span>
                     </td>
                     <td className="py-3 px-2 text-[11px] text-slate-600 dark:text-slate-300">
                       {fmtNum(r.groups)} مجموعة · {fmtNum(r.exams)} امتحان · {fmtNum(r.files)} ملف
                     </td>
-                    <td className="py-3 px-2 min-w-[140px]">
-                      <div className="flex items-center justify-between text-[11px] font-bold mb-1">
-                        <span dir="ltr">{fmtStorage(r.storageBytes)}</span>
-                        <span className="text-slate-500">/ {fmtNum(r.storageQuotaMb)} MB</span>
-                      </div>
-                      <div className="h-1.5 rounded-full bg-slate-200 dark:bg-[#243447] overflow-hidden">
-                        <div
-                          className={`h-full rounded-full ${
-                            storagePct >= 90 ? 'bg-red-500' : storagePct >= 70 ? 'bg-amber-500' : 'bg-[#06B6D4]'
-                          }`}
-                          style={{ width: `${Math.max(storagePct, r.storageBytes > 0 ? 4 : 0)}%` }}
-                        />
-                      </div>
+                    <td className="py-3 px-2 min-w-[100px]">
+                      <span className="text-[11px] font-bold" dir="ltr">{fmtStorage(r.storageBytes)}</span>
                     </td>
                     <td className="py-3 px-2">
                       <div className="font-black text-slate-900 dark:text-white flex items-center gap-1">

@@ -1,7 +1,6 @@
 import {
   collection,
   doc,
-  getDoc,
   getDocs,
   limit,
   query,
@@ -41,26 +40,6 @@ export interface PortalExam {
   max: number;
   date: string;
 }
-export interface PortalCard {
-  teacherId: string;
-  studentId: string;
-  studentCode: string;
-  studentName: string;
-  teacherName?: string;
-  subject?: string;
-  groupName?: string;
-  gradeLevel?: string;
-  /** The student's account id; drives the attendance QR that works with every teacher. */
-  studentUid?: string | null;
-  monthlyFee?: number;
-  currency?: string;
-  schedule?: string[];
-  subs?: Record<string, PortalSub>;
-  attendance?: Record<string, PortalAttendance>;
-  exams?: Record<string, PortalExam>;
-  updatedAt?: { toDate?: () => Date } | null;
-}
-
 const AR_DIGITS = '٠١٢٣٤٥٦٧٨٩';
 const FA_DIGITS = '۰۱۲۳۴۵۶۷۸۹';
 
@@ -103,11 +82,6 @@ export function portalLink(code: string): string {
       ? window.location.origin.replace('nexora-edu-admin', 'nexora-edu-app')
       : window.location.origin;
   return `${origin}/portal?c=${encodeURIComponent(code)}`;
-}
-
-export async function fetchPortalCard(id: string): Promise<PortalCard | null> {
-  const snap = await getDoc(doc(db, 'portal_cards', id));
-  return snap.exists() ? (snap.data() as PortalCard) : null;
 }
 
 const DAY_AR: Record<string, string> = {

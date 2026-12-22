@@ -34,12 +34,12 @@ import {
   Timestamp,
   type DocumentSnapshot,
 } from 'firebase/firestore';
-import { auth, db, storage, firebaseConfig, FIRESTORE_DATABASE_ID, attachAppCheck } from './firebase';
+import { db, storage, firebaseConfig, FIRESTORE_DATABASE_ID, attachAppCheck } from './firebase';
 import { getDownloadURL, ref as storageRef, uploadBytes } from 'firebase/storage';
 import { compressImage } from './imageCompressor';
 import { sanitizeFileName, validateSafePdf } from './fileSecurity';
 import { addDailyUsage } from './dailyLimits';
-import { sendAssistantInviteEmail, sendPlanUpgradedEmail } from '../services/emailService';
+import { sendAssistantInviteEmail } from '../services/emailService';
 import { logFirestoreFailure, withAudit } from './securityLog';
 import { trackWorkspaceReads } from './telemetryTracker';
 import {
@@ -57,14 +57,8 @@ import type {
   ExamResult,
   GroupAnnouncement,
   PaymentMethod,
-  PaymentSettings,
   PlanFeatures,
-  PlanRequest,
-  PlanRequestMethod,
   PlatformAd,
-  PlatformPayment,
-  PlatformPlan,
-  PlanTier,
   StaffAccess,
   Student,
   StudyMaterial,
@@ -75,7 +69,6 @@ import type {
   WorkspaceBranding,
   WorkspaceSummary,
 } from '../types/models';
-import { userMessage } from '../lib/userMessage';
 import { teacherOrigin } from './hosts';
 
 export async function getOrCreateWorkspaceCryptoKey(teacherId: string): Promise<CryptoKey | null> {
@@ -964,10 +957,6 @@ export async function fetchAnnouncementsPage(
   };
 }
 
-export async function fetchAnnouncements(teacherId: string): Promise<GroupAnnouncement[]> {
-  return (await fetchAnnouncementsPage(teacherId, null, 25)).items;
-}
-
 export async function sendGroupAnnouncement(params: {
   teacherId: string;
   senderUid: string;
@@ -1550,13 +1539,6 @@ export async function fetchTeacherExpensesPage(
   };
 }
 
-export async function fetchTeacherExpenses(
-  teacherId: string,
-  monthKey: string
-): Promise<TeacherExpense[]> {
-  return (await fetchTeacherExpensesPage(teacherId, monthKey, null, 25)).items;
-}
-
 export async function createTeacherExpense(params: {
   teacherId: string;
   monthKey: string;
@@ -1612,59 +1594,6 @@ export async function deleteTeacherExpense(expenseId: string): Promise<void> {
 
 // --- PLATFORM OWNER ---
 
-export async function fetchAllWorkspaces(): Promise<TeacherWorkspace[]> {
-  const snap = await getDocs(query(collection(db, 'teacher_workspaces'), limit(500)));
-  return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<TeacherWorkspace, 'id'>) }));
-}
-
-export async function createTeacherWorkspace(params: {
-  createdByUid: string;
-  teacherName: string;
-  subject: string;
-  teacherPhone?: string;
-}): Promise<string> {
-  const workspaceCode = generateCode('TCH');
-  await setDoc(doc(db, 'teacher_workspaces', workspaceCode), {
-    createdByUid: params.createdByUid,
-    teacherName: params.teacherName.trim(),
-    subject: params.subject.trim(),
-    teacherPhone: params.teacherPhone?.trim() || null,
-    workspaceCode,
-    status: 'ACTIVE',
-    planId: 'free',
-    planName: 'مجاني',
-    planMaxStudents: null,
-    planMaxAssistants: null,
-    planFeatures: STARTER_FEATURES,
-    subscriptionStatus: 'active',
-    studentsCount: 0,
-    assistantsCount: 0,
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  });
-  return workspaceCode;
-}
-
-export async function updateWorkspaceCustomFeatures(
-  workspaceCode: string,
-  overrides: Record<string, boolean>
-): Promise<void> {
-  await updateDoc(doc(db, 'teacher_workspaces', workspaceCode), {
-    customFeatureOverrides: overrides,
-    updatedAt: serverTimestamp(),
-  });
-}
-
-export async function toggleWorkspaceStatus(
-  workspaceCode: string,
-  nextStatus: 'ACTIVE' | 'SUSPENDED'
-): Promise<void> {
-  await updateDoc(doc(db, 'teacher_workspaces', workspaceCode), {
-    status: nextStatus,
-    updatedAt: serverTimestamp(),
-  });
-}
-
 export async function fetchSupportTickets(reporterUid?: string): Promise<SupportTicket[]> {
   const q = reporterUid
     ? query(
@@ -1704,18 +1633,6 @@ export async function createSupportTicket(params: {
   });
 }
 
-export async function replySupportTicket(
-  ticketId: string,
-  status: SupportTicket['status'],
-  ownerReply: string
-): Promise<void> {
-  await updateDoc(doc(db, 'support_tickets', ticketId), {
-    status,
-    ownerReply: ownerReply.trim(),
-    updatedAt: serverTimestamp(),
-  });
-}
-
 // --- PLATFORM OWNER: ANALYTICS & BILLING (real data) ---
 
 export function tsToDate(v: unknown): Date | null {
@@ -1725,195 +1642,7 @@ export function tsToDate(v: unknown): Date | null {
   return null;
 }
 
-export async function fetchOwnerOverview() {
-  const monthKeys = lastMonthKeys(6);
-  const [studentsCount, deletedCount, teachersCount, assistantsCount, ...collected] = await Promise.all([
-    getCountFromServer(collection(db, 'students')),
-    getCountFromServer(query(collection(db, 'students'), where('isDeleted', '==', true))),
-    getCountFromServer(query(collection(db, 'users'), where('accountMode', '==', 'TEACHER'))),
-    getCountFromServer(query(collection(db, 'users'), where('accountMode', '==', 'ASSISTANT'))),
-    ...monthKeys.map((k) =>
-      getAggregateFromServer(
-        query(collection(db, 'subscriptions'), where('monthKey', '==', k)),
-        { total: sum('paidAmount') }
-      )
-    ),
-  ]);
-  return {
-    totalStudents: Math.max(0, studentsCount.data().count - deletedCount.data().count),
-    teacherAccounts: teachersCount.data().count,
-    assistantAccounts: assistantsCount.data().count,
-    studentCollectedByMonth: Object.fromEntries(
-      monthKeys.map((k, i) => [k, Number(collected[i].data().total || 0)])
-    ) as Record<string, number>,
-  };
-}
-
-export function lastMonthKeys(n: number): string[] {
-  const out: string[] = [];
-  const d = new Date();
-  d.setDate(1);
-  for (let i = n - 1; i >= 0; i--) {
-    const x = new Date(d.getFullYear(), d.getMonth() - i, 1);
-    out.push(`${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}`);
-  }
-  return out;
-}
-
-export async function fetchStudentCountsByTeacher(
-  ownerUids: string[]
-): Promise<Record<string, number>> {
-  const entries = await Promise.all(
-    ownerUids.map(async (uid) => {
-      return [uid, await countActiveStudents(uid)] as const;
-    })
-  );
-  return Object.fromEntries(entries);
-}
-
-export async function fetchAllStaff(): Promise<StaffAccess[]> {
-  const snap = await getDocs(query(collection(db, 'staff_access'), limit(500)));
-  return snap.docs.map((d) => ({ ...(d.data() as StaffAccess), assistantUid: d.id }));
-}
-
-export async function setStaffActive(assistantUid: string, active: boolean): Promise<void> {
-  await updateDoc(doc(db, 'staff_access', assistantUid), { active, updatedAt: serverTimestamp() });
-}
-
-export async function fetchPlans(): Promise<PlatformPlan[]> {
-  const snap = await getDocs(query(collection(db, 'platform_plans'), limit(100)));
-  return snap.docs
-    .map((d) => ({ id: d.id, ...(d.data() as Omit<PlatformPlan, 'id'>) }))
-    .sort((a, b) => a.price - b.price);
-}
-
-export async function savePlan(params: {
-  id?: string;
-  name: string;
-  tier: PlanTier;
-  price: number;
-  durationDays: number;
-  maxStudents?: number | null;
-  maxAssistants?: number | null;
-  features?: PlanFeatures | null;
-  dailyLimits?: PlatformPlan['dailyLimits'];
-  description?: string;
-  active: boolean;
-}): Promise<void> {
-  const ref = params.id ? doc(db, 'platform_plans', params.id) : doc(collection(db, 'platform_plans'));
-  const data = {
-    name: params.name.trim(),
-    tier: params.tier,
-    price: params.price,
-    currency: 'ج.م',
-    durationDays: Math.round(params.durationDays),
-    maxStudents: params.maxStudents ?? null,
-    maxAssistants: params.maxAssistants ?? null,
-    features: params.features ?? resolvePlanFeatures({ tier: params.tier, maxStudents: params.maxStudents, maxAssistants: params.maxAssistants }),
-    ...(params.dailyLimits ? { dailyLimits: params.dailyLimits } : {}),
-    description: params.description?.trim() || null,
-    active: params.active,
-    updatedAt: serverTimestamp(),
-  };
-  if (params.id) {
-    const cur = await getDoc(ref);
-    await setDoc(ref, { ...data, createdAt: cur.data()?.createdAt ?? serverTimestamp() });
-  } else {
-    await setDoc(ref, { ...data, createdAt: serverTimestamp() });
-  }
-}
-
-export async function deletePlan(planId: string): Promise<void> {
-  await deleteDoc(doc(db, 'platform_plans', planId));
-}
-
-export async function fetchPlatformPayments(): Promise<PlatformPayment[]> {
-  const snap = await getDocs(
-    query(collection(db, 'platform_payments'), orderBy('createdAt', 'desc'), limit(1000))
-  );
-  return snap.docs
-    .map((d) => ({ id: d.id, ...(d.data() as Omit<PlatformPayment, 'id'>) }))
-    .filter((p) => p.isDeleted !== true);
-}
-
-/** Records a platform payment and (re)activates the teacher's plan period in one batch. */
-export async function recordPlatformPayment(params: {
-  ownerUid: string;
-  workspace: TeacherWorkspace;
-  plan: PlatformPlan;
-  amount: number;
-  method: PaymentMethod;
-  notes?: string;
-  approveRequestId?: string;
-}): Promise<void> {
-  const { workspace, plan, approveRequestId } = params;
-  const now = new Date();
-  const currentEnd = tsToDate(workspace.planExpiresAt ?? workspace.subscriptionExpiresAt);
-  const start = currentEnd && currentEnd > now ? currentEnd : now;
-  const end = new Date(start.getTime() + plan.durationDays * 86_400_000);
-  const resolvedFeatures = plan.features ?? resolvePlanFeatures(plan);
-
-  const payRef = doc(collection(db, 'platform_payments'));
-  const invoiceNo = `INV-${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}-${payRef.id
-    .slice(0, 5)
-    .toUpperCase()}`;
-
-  const batch = writeBatch(db);
-  batch.set(payRef, {
-    invoiceNo,
-    workspaceCode: workspace.workspaceCode,
-    teacherName: workspace.teacherName,
-    planId: plan.id,
-    planName: plan.name,
-    amount: params.amount,
-    currency: plan.currency || 'ج.م',
-    method: params.method,
-    periodStart: Timestamp.fromDate(start),
-    periodEnd: Timestamp.fromDate(end),
-    notes: params.notes?.trim() || null,
-    recordedByUid: params.ownerUid,
-    createdAt: serverTimestamp(),
-  });
-  batch.update(doc(db, 'teacher_workspaces', workspace.workspaceCode), {
-    planId: plan.id,
-    planName: plan.name,
-    planStartedAt: Timestamp.fromDate(start),
-    planExpiresAt: Timestamp.fromDate(end),
-    subscriptionExpiresAt: Timestamp.fromDate(end),
-    subscriptionStatus: 'active',
-    planMaxStudents: plan.maxStudents ?? null,
-    planMaxAssistants: plan.maxAssistants ?? null,
-    planFeatures: resolvedFeatures,
-    updatedAt: serverTimestamp(),
-  });
-  if (approveRequestId) {
-    batch.update(doc(db, 'plan_requests', approveRequestId), {
-      status: 'APPROVED',
-      reviewedAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-  }
-  await batch.commit();
-}
-
-export async function deletePlatformPayment(paymentId: string): Promise<void> {
-  await updateDoc(doc(db, 'platform_payments', paymentId), {
-    isDeleted: true,
-    deletedAt: serverTimestamp(),
-  });
-}
-
-/** No paid features: the fallback for unknown, expired or suspended plans. */
-export const BASIC_FEATURES: PlanFeatures = {
-  whatsappAlerts: false,
-  qrAttendance: false,
-  nfcAttendance: false,
-  examsModule: false,
-  financialReports: false,
-  multiTeacher: false,
-};
-
-/** The free trial has every feature; firestore.rules limits its daily usage instead. */
+/** Every feature is on for every workspace; this is what a new workspace document is created with. */
 export const STARTER_FEATURES: PlanFeatures = {
   whatsappAlerts: true,
   qrAttendance: true,
@@ -1923,209 +1652,33 @@ export const STARTER_FEATURES: PlanFeatures = {
   multiTeacher: true,
 };
 
-export const PRO_FEATURES: PlanFeatures = {
-  whatsappAlerts: true,
-  qrAttendance: true,
-  nfcAttendance: false,
-  examsModule: false,
-  financialReports: true,
-  multiTeacher: false,
-};
+// --- WORKSPACE INFO ---
 
-export const PLUS_FEATURES: PlanFeatures = {
-  whatsappAlerts: true,
-  qrAttendance: true,
-  nfcAttendance: true,
-  examsModule: true,
-  financialReports: true,
-  multiTeacher: false,
-};
-
-export const CENTER_FEATURES: PlanFeatures = {
-  whatsappAlerts: true,
-  qrAttendance: true,
-  nfcAttendance: true,
-  examsModule: true,
-  financialReports: true,
-  multiTeacher: true,
-};
-
-export function resolvePlanFeatures(
-  source?: {
-    id?: string | null;
-    planId?: string | null;
-    tier?: PlanTier | null;
-    maxStudents?: number | null;
-    planMaxStudents?: number | null;
-    maxAssistants?: number | null;
-    planMaxAssistants?: number | null;
-    features?: PlanFeatures | null;
-    planFeatures?: PlanFeatures | null;
-  } | null
-): PlanFeatures {
-  const explicit = source?.planFeatures ?? source?.features;
-  if (explicit) {
-    return {
-      whatsappAlerts: Boolean(explicit.whatsappAlerts),
-      qrAttendance: Boolean(explicit.qrAttendance),
-      nfcAttendance: Boolean(explicit.nfcAttendance),
-      examsModule: Boolean(explicit.examsModule),
-      financialReports: Boolean(explicit.financialReports),
-      multiTeacher: Boolean(explicit.multiTeacher),
-    };
-  }
-  const id = (source?.planId ?? source?.id ?? '').toLowerCase();
-  if (id.includes('center') || source?.tier === 'CUSTOM') return CENTER_FEATURES;
-  if (id.includes('plus')) return PLUS_FEATURES;
-  if (id.includes('pro') || source?.tier === 'PREMIUM' || source?.tier === 'ANNUAL') return PRO_FEATURES;
-  const maxStu = source?.planMaxStudents ?? source?.maxStudents;
-  if (maxStu === null || (typeof maxStu === 'number' && maxStu >= 5000)) return CENTER_FEATURES;
-  if (typeof maxStu === 'number' && maxStu >= 1000) return PLUS_FEATURES;
-  if (typeof maxStu === 'number' && maxStu > 100) return PRO_FEATURES;
-  return BASIC_FEATURES;
-}
-
-/** NexoraEDU's official plan catalogue (EGP). Idempotent: fixed ids, safe to re-run. */
-export const DEFAULT_PLANS: {
-  id: string;
-  name: string;
-  tier: PlanTier;
-  price: number;
-  durationDays: number;
-  maxStudents: number;
-  maxAssistants: number;
-  features: PlanFeatures;
-  description: string;
-  dailyLimits?: PlatformPlan['dailyLimits'];
-}[] = [
-  { id: 'starter', name: 'Starter (مجانية)', tier: 'TRIAL', price: 0, durationDays: 15, maxStudents: 100, maxAssistants: 1, features: STARTER_FEATURES, dailyLimits: { students: 10, attendance: 60, payments: 30, examResults: 60 }, description: 'تجربة 15 يوم بكل المميزات · حتى 100 طالب · مساعد واحد · حدود استخدام يومية' },
-  { id: 'pro-monthly', name: 'Pro (الأساسية) — شهري', tier: 'PREMIUM', price: 275, durationDays: 30, maxStudents: 300, maxAssistants: 2, features: PRO_FEATURES, description: 'حتى 300 طالب · مساعدان · حضور QR وتنبيهات واتساب وتقارير مالية' },
-  { id: 'pro-yearly', name: 'Pro (الأساسية) — سنوي', tier: 'ANNUAL', price: 2750, durationDays: 365, maxStudents: 300, maxAssistants: 2, features: PRO_FEATURES, description: 'حتى 300 طالب · مساعدان · حضور QR وتنبيهات واتساب وتقارير مالية' },
-  { id: 'plus-monthly', name: 'Plus (المتقدمة) — شهري', tier: 'PREMIUM', price: 550, durationDays: 30, maxStudents: 1000, maxAssistants: 5, features: PLUS_FEATURES, description: 'حتى 1000 طالب · 5 مساعدين · QR وNFC وامتحانات ودرجات وتقارير مالية' },
-  { id: 'plus-yearly', name: 'Plus (المتقدمة) — سنوي', tier: 'ANNUAL', price: 5500, durationDays: 365, maxStudents: 1000, maxAssistants: 5, features: PLUS_FEATURES, description: 'حتى 1000 طالب · 5 مساعدين · QR وNFC وامتحانات ودرجات وتقارير مالية' },
-  { id: 'center-monthly', name: 'Center (السناتر) — شهري', tier: 'CUSTOM', price: 1500, durationDays: 30, maxStudents: 5000, maxAssistants: 15, features: CENTER_FEATURES, description: 'حتى 5000 طالب · 15 مساعد · إدارة عدة مدرسين ومواد وكافة الميزات' },
-  { id: 'center-yearly', name: 'Center (السناتر) — سنوي', tier: 'CUSTOM', price: 15000, durationDays: 365, maxStudents: 5000, maxAssistants: 15, features: CENTER_FEATURES, description: 'حتى 5000 طالب · 15 مساعد · إدارة عدة مدرسين ومواد وكافة الميزات' },
-];
-
-export async function seedDefaultPlans(): Promise<void> {
-  const batch = writeBatch(db);
-  for (const p of DEFAULT_PLANS) {
-    batch.set(doc(db, 'platform_plans', p.id), {
-      name: p.name,
-      tier: p.tier,
-      price: p.price,
-      currency: 'ج.م',
-      durationDays: p.durationDays,
-      maxStudents: p.maxStudents,
-      maxAssistants: p.maxAssistants,
-      features: p.features,
-      ...(p.dailyLimits ? { dailyLimits: p.dailyLimits } : {}),
-      description: p.description,
-      active: true,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-  }
-  await batch.commit();
-}
-
-// --- PLAN LIMITS ---
-
-/** Limits applied to any workspace that has no plan limits stored yet. */
-export const STARTER_LIMITS = { maxStudents: 100, maxAssistants: 0 } as const;
-
-/** undefined (field absent) -> fallback; null -> unlimited; number -> that number. */
-export function resolveLimit(value: number | null | undefined, fallback: number): number {
-  if (value === undefined) return fallback;
-  if (value === null) return Infinity;
-  return Number.isFinite(value) && value >= 0 ? value : fallback;
-}
-
+/** What the portal needs from the teacher's workspace document: centre identity and the suspended flag. */
 export interface PlanUsage {
-  planId: string;
-  planName: string;
-  maxStudents: number;
-  maxAssistants: number;
-  features: PlanFeatures;
-  customFeatureOverrides: Record<string, boolean>;
-  /** Centre identity (customBranding add-on); null when unset, expired or suspended. */
+  /** Centre identity (customBranding add-on); null when unset or suspended. */
   branding: WorkspaceBranding | null;
   workspaceCode: string | null;
+  /** 'active' or 'suspended' (an admin action). There are no plans, limits or expiry. */
   subscriptionStatus: string;
-  trialExpired?: boolean;
-  expiresAt: Date | null;
-  students: number;
-  /** Active assistants + pending invites. null when the viewer may not read them. */
-  assistants: number | null;
 }
 
-export function planUsageFromWorkspace(
-  ws: Partial<TeacherWorkspace> | null,
-  counts: { students: number; assistants: number | null }
-): PlanUsage {
-  // No plans any more: every teacher is free, unlimited and never expires. The platform earns a
-  // commission per enrolled student instead. Only an admin suspension turns the workspace off.
+export function planUsageFromWorkspace(ws: Partial<TeacherWorkspace> | null): PlanUsage {
   const suspended = ws?.status === 'SUSPENDED';
   return {
-    planId: 'free',
-    planName: 'مجاني',
-    maxStudents: Infinity,
-    maxAssistants: Infinity,
-    features: suspended ? BASIC_FEATURES : STARTER_FEATURES,
-    customFeatureOverrides: ws?.customFeatureOverrides ?? {},
     branding: suspended ? null : ws?.branding ?? null,
     workspaceCode: ws?.workspaceCode ?? null,
     subscriptionStatus: suspended ? 'suspended' : 'active',
-    expiresAt: null,
-    students: counts.students,
-    assistants: counts.assistants,
   };
 }
 
-export async function fetchPlanUsage(teacherId: string, viewerIsAssistant = false): Promise<PlanUsage> {
+export async function fetchPlanUsage(teacherId: string): Promise<PlanUsage> {
   const wsSnap = await getDocs(
     query(collection(db, 'teacher_workspaces'), where('ownerUid', '==', teacherId), limit(1))
   ).catch(() => null);
   trackWorkspaceReads(teacherId, 1);
-
   const ws = wsSnap && !wsSnap.empty ? (wsSnap.docs[0].data() as Partial<TeacherWorkspace>) : null;
-  const needLegacyStudents = typeof ws?.studentsCount !== 'number';
-  const needLegacyAssistants = !viewerIsAssistant && typeof ws?.assistantsCount !== 'number';
-
-  const [summarySnap, legacyStudentsCount, staffCount, invitesSnap] = await Promise.all([
-    needLegacyStudents ? getDoc(doc(db, 'workspace_summaries', teacherId)).catch(() => null) : Promise.resolve(null),
-    needLegacyStudents ? countActiveStudents(teacherId) : Promise.resolve(0),
-    needLegacyAssistants
-      ? getCountFromServer(
-          query(collection(db, 'staff_access'), where('teacherId', '==', teacherId), where('active', '==', true))
-        ).catch(() => null)
-      : Promise.resolve(null),
-    needLegacyAssistants
-      ? getDocs(query(collection(db, 'assistant_codes'), where('teacherId', '==', teacherId), limit(100))).catch(
-          () => null
-        )
-      : Promise.resolve(null),
-  ]);
-
-  const summaryActive = summarySnap?.exists() ? summarySnap.data()?.activeStudentsCount : undefined;
-  const activeStudents =
-    typeof ws?.studentsCount === 'number'
-      ? ws.studentsCount
-      : typeof summaryActive === 'number' && summaryActive >= 0
-      ? summaryActive
-      : legacyStudentsCount;
-
-  let assistants: number | null = null;
-  if (!viewerIsAssistant) {
-    if (typeof ws?.assistantsCount === 'number') {
-      assistants = ws.assistantsCount;
-    } else if (staffCount || invitesSnap) {
-      const pendingInvites = invitesSnap ? invitesSnap.docs.filter((d) => !d.data().claimedByUid).length : 0;
-      assistants = (staffCount?.data().count ?? 0) + pendingInvites;
-    }
-  }
-
-  return planUsageFromWorkspace(ws, { students: activeStudents, assistants });
+  return planUsageFromWorkspace(ws);
 }
 
 /** Owner-only (enforced by firestore.rules); the live workspace listener pushes it to every open session. */
@@ -2147,176 +1700,10 @@ export async function updateWorkspaceBranding(
   });
 }
 
-// --- PLAN UPGRADE REQUESTS ---
-
-/** Teacher-facing catalogue: only active, paid plans. */
-export async function fetchActivePlans(): Promise<PlatformPlan[]> {
-  const snap = await getDocs(query(collection(db, 'platform_plans'), where('active', '==', true), limit(50)));
-  return snap.docs
-    .map((d) => ({ id: d.id, ...(d.data() as Omit<PlatformPlan, 'id'>) }))
-    .filter((p) => p.price > 0)
-    .sort((a, b) => a.price - b.price);
-}
-
-export async function fetchPaymentSettings(): Promise<PaymentSettings> {
-  const snap = await getDoc(doc(db, 'platform_settings', 'payment'));
-  return snap.exists() ? (snap.data() as PaymentSettings) : {};
-}
-
-export async function savePaymentSettings(s: PaymentSettings): Promise<void> {
-  await setDoc(doc(db, 'platform_settings', 'payment'), {
-    instapay: (s.instapay ?? '').trim(),
-    vodafoneCash: (s.vodafoneCash ?? '').trim(),
-    gatewayUrl: (s.gatewayUrl ?? '').trim(),
-    instructions: (s.instructions ?? '').trim(),
-    updatedAt: serverTimestamp(),
-  });
-}
-
-export async function createPlanRequest(params: {
-  teacherId: string;
-  workspaceCode: string;
-  teacherName: string;
-  plan: PlatformPlan;
-  method: PlanRequestMethod;
-  reference: string;
-  proofImage?: string | null;
-}): Promise<void> {
-  const data: Record<string, unknown> = {
-    teacherId: params.teacherId,
-    workspaceCode: params.workspaceCode,
-    teacherName: params.teacherName.slice(0, 80),
-    planId: params.plan.id,
-    planName: params.plan.name.slice(0, 120),
-    amount: params.plan.price,
-    currency: params.plan.currency || 'ج.م',
-    method: params.method,
-    reference: params.reference.trim().slice(0, 120),
-    status: 'PENDING',
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  };
-  const callerEmail = auth.currentUser?.email?.trim().toLowerCase();
-  if (callerEmail) data.teacherEmail = callerEmail.slice(0, 160);
-  if (params.proofImage) data.proofImage = params.proofImage;
-
-  const batch = writeBatch(db);
-  batch.set(doc(collection(db, 'plan_requests')), data);
-  batch.set(
-    doc(db, 'workspace_summaries', params.teacherId),
-    {
-      teacherId: params.teacherId,
-      writesCount: increment(1),
-      ...(params.proofImage
-        ? { filesCount: increment(1), storageBytes: increment(Math.round(params.proofImage.length * 0.75)) }
-        : {}),
-      updatedAt: serverTimestamp(),
-    },
-    { merge: true }
-  );
-
-  await withAudit(
-    {
-      action: 'إرسال طلب ترقية باقة',
-      targetResource: 'plan_requests',
-      extraDetails: `الباقة: ${params.plan.name}`,
-    },
-    () => batch.commit()
-  );
-}
-
-export async function fetchPlanRequestsPage(
-  teacherId: string,
-  lastDoc: DocumentSnapshot | null = null,
-  pageSize = 20
-): Promise<{ items: PlanRequest[]; lastVisible: DocumentSnapshot | null; hasMore: boolean }> {
-  const makeQ = (withOrder: boolean) =>
-    query(
-      collection(db, 'plan_requests'),
-      where('teacherId', '==', teacherId),
-      ...(withOrder ? [orderBy('createdAt', 'desc')] : []),
-      ...(withOrder && lastDoc ? [startAfter(lastDoc)] : []),
-      limit(pageSize)
-    );
-  const snap = await getDocs(makeQ(true)).catch(() => getDocs(makeQ(false)));
-  trackWorkspaceReads(teacherId, Math.max(1, snap.size));
-  const items = snap.docs
-    .map((d) => ({ id: d.id, ...(d.data() as Omit<PlanRequest, 'id'>) }))
-    .sort((a, b) => (tsToDate(b.createdAt)?.getTime() ?? 0) - (tsToDate(a.createdAt)?.getTime() ?? 0));
-  return {
-    items,
-    lastVisible: snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null,
-    hasMore: snap.docs.length === pageSize,
-  };
-}
-
-export async function fetchPlanRequests(teacherId?: string): Promise<PlanRequest[]> {
-  if (teacherId) return (await fetchPlanRequestsPage(teacherId, null, 20)).items;
-  const snap = await getDocs(query(collection(db, 'plan_requests'), orderBy('createdAt', 'desc'), limit(25)));
-  return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PlanRequest, 'id'>) }));
-}
-
-/** Owner 1-click approval: records the payment, applies plan limits to the workspace, closes the request. */
-export async function approvePlanRequest(params: {
-  ownerUid: string;
-  request: PlanRequest;
-  workspace: TeacherWorkspace;
-  plan: PlatformPlan;
-}): Promise<void> {
-  const { request: r, workspace, plan, ownerUid } = params;
-  await recordPlatformPayment({
-    ownerUid,
-    workspace,
-    plan,
-    amount: r.amount,
-    method: r.method === 'VODAFONE_CASH' ? 'WALLET' : 'TRANSFER',
-    notes: `طلب ترقية #${r.id.slice(0, 6)} — مرجع: ${r.reference || '—'}`,
-    approveRequestId: r.id,
-  });
-
-  const userEmailSnap = r.teacherEmail
-    ? null
-    : await getDoc(doc(db, 'users', r.teacherId)).catch(() => null);
-  const teacherEmail = (r.teacherEmail || (userEmailSnap?.data()?.email as string | undefined) || '').trim();
-  if (teacherEmail) {
-    const now = new Date();
-    const currentEnd = tsToDate(workspace.planExpiresAt ?? workspace.subscriptionExpiresAt);
-    const start = currentEnd && currentEnd > now ? currentEnd : now;
-    const expiry = new Date(start.getTime() + plan.durationDays * 86_400_000);
-    void sendPlanUpgradedEmail(teacherEmail, {
-      teacherName: workspace.teacherName || r.teacherName,
-      planName: plan.name,
-      expiryDate: expiry.toLocaleDateString('ar-EG', {
-        year: 'numeric',
-        month: 'long',
-        day: 'numeric',
-      }),
-      maxStudents: plan.maxStudents === null ? 'غير محدود' : String(plan.maxStudents ?? STARTER_LIMITS.maxStudents),
-      maxAssistants: plan.maxAssistants === null ? 'غير محدود' : String(plan.maxAssistants ?? 0),
-    }).catch(() => undefined);
-  }
-}
-
-export async function rejectPlanRequest(requestId: string, note: string): Promise<void> {
-  await updateDoc(doc(db, 'plan_requests', requestId), {
-    status: 'REJECTED',
-    reviewNote: note.trim().slice(0, 500),
-    reviewedAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  });
-}
-
 // --- INTERNAL AD MANAGER (platform_ads) ---
 
 const ADS_CACHE_PREFIX = 'nexora_ads_cache_v1_';
 const ADS_CACHE_TTL_MS = 15 * 60 * 1000;
-
-export async function fetchAllPlatformAds(): Promise<PlatformAd[]> {
-  const snap = await getDocs(
-    query(collection(db, 'platform_ads'), orderBy('createdAt', 'desc'), limit(100))
-  ).catch(() => getDocs(query(collection(db, 'platform_ads'), limit(100))));
-  return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PlatformAd, 'id'>) }));
-}
 
 export async function fetchActivePlatformAds(
   placement: 'student_portal' | 'teacher_starter'
@@ -2355,65 +1742,6 @@ export async function fetchActivePlatformAds(
     /* ignore */
   }
   return active;
-}
-
-export async function savePlatformAd(params: {
-  id?: string;
-  title: string;
-  sponsorName: string;
-  bannerMode: PlatformAd['bannerMode'];
-  templateId?: string | null;
-  headline: string;
-  subheadline?: string | null;
-  ctaText: string;
-  accentTheme: PlatformAd['accentTheme'];
-  imageUrl?: string | null;
-  targetUrl: string;
-  placement: PlatformAd['placement'];
-  isActive: boolean;
-  startsAt?: Date | null;
-  endsAt?: Date | null;
-}): Promise<void> {
-  const ref = params.id ? doc(db, 'platform_ads', params.id) : doc(collection(db, 'platform_ads'));
-  const payload = {
-    title: params.title.trim().slice(0, 120),
-    sponsorName: params.sponsorName.trim().slice(0, 100),
-    bannerMode: params.bannerMode,
-    templateId: params.templateId || null,
-    headline: params.headline.trim().slice(0, 160),
-    subheadline: params.subheadline?.trim().slice(0, 160) || null,
-    ctaText: params.ctaText.trim().slice(0, 50),
-    accentTheme: params.accentTheme,
-    imageUrl: params.imageUrl?.trim() || null,
-    targetUrl: params.targetUrl.trim(),
-    placement: params.placement,
-    isActive: params.isActive,
-    startsAt: params.startsAt ? Timestamp.fromDate(params.startsAt) : null,
-    endsAt: params.endsAt ? Timestamp.fromDate(params.endsAt) : null,
-    updatedAt: serverTimestamp(),
-  };
-
-  if (params.id) {
-    await updateDoc(ref, payload);
-  } else {
-    await setDoc(ref, {
-      ...payload,
-      impressionsCount: 0,
-      clicksCount: 0,
-      createdAt: serverTimestamp(),
-    });
-  }
-}
-
-export async function togglePlatformAdActive(adId: string, isActive: boolean): Promise<void> {
-  await updateDoc(doc(db, 'platform_ads', adId), {
-    isActive,
-    updatedAt: serverTimestamp(),
-  });
-}
-
-export async function deletePlatformAd(adId: string): Promise<void> {
-  await deleteDoc(doc(db, 'platform_ads', adId));
 }
 
 export async function trackAdImpression(adId: string): Promise<void> {

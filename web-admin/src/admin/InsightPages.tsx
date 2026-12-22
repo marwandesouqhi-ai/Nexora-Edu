@@ -1,10 +1,7 @@
 import { useState } from 'react';
-import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { Download, GraduationCap, Users } from 'lucide-react';
-import { exportXlsx } from '../lib/utils';
+import { GraduationCap, Users } from 'lucide-react';
 import { setStaffActive } from '../lib/firestoreApi';
-import { fmtDate, fmtNum, lastKeys, monthLabel, planState, revenueByMonth } from './derive';
-import { exportPaymentsXlsx } from './OverviewPage';
+import { fmtNum } from './derive';
 import { CommissionsReport } from './CommissionsReport';
 import type { PageProps } from './pageTypes';
 import { Badge, ConfirmModal, Empty, StatCard, cardCls, ghostBtn } from './ui';
@@ -193,118 +190,11 @@ export function SupportPage({ data, notify, openReply }: PageProps) {
   );
 }
 
-export function ReportsPage({ data, isDark, canExport }: PageProps) {
-  const { payments, workspaces } = data;
-  const keys = lastKeys(12);
-  const byMonth = revenueByMonth(payments);
-  const chart = keys.map((k) => ({ month: monthLabel(k), revenue: byMonth[k] || 0 }));
-  const total = payments.reduce((s, p) => s + p.amount, 0);
-
-  const byPlan = new Map<string, { n: number; sum: number }>();
-  const byTeacher = new Map<string, number>();
-  payments.forEach((p) => {
-    const a = byPlan.get(p.planName) ?? { n: 0, sum: 0 };
-    byPlan.set(p.planName, { n: a.n + 1, sum: a.sum + p.amount });
-    byTeacher.set(p.teacherName, (byTeacher.get(p.teacherName) || 0) + p.amount);
-  });
-  const topTeachers = [...byTeacher.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5);
-
-  const expiring = workspaces
-    .map((w) => ({ w, s: planState(w) }))
-    .filter((x) => x.s.tone === 'warn' || (x.s.tone === 'bad' && x.s.daysLeft !== null))
-    .sort((a, b) => (a.s.daysLeft ?? 0) - (b.s.daysLeft ?? 0));
-
-  const exportSummary = () =>
-    exportXlsx(
-      'nexora-monthly-revenue.xlsx',
-      ['الشهر', 'إيرادات المنصة'],
-      keys.map((k) => [k, byMonth[k] || 0])
-    );
-
+export function ReportsPage({ isDark, canExport }: PageProps) {
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-black text-slate-900 dark:text-white">التقارير المالية</h1>
-        <div className="flex flex-wrap gap-2">
-          {canExport ? (<>
-          <button className={ghostBtn} onClick={exportSummary}><Download className="w-4 h-4 inline me-1.5" />ملخص شهري</button>
-          <button className={ghostBtn} onClick={() => exportPaymentsXlsx(payments)}><Download className="w-4 h-4 inline me-1.5" />كل العمليات</button>
-          </>) : null}
-        </div>
-      </div>
-
+      <h1 className="text-xl font-black text-slate-900 dark:text-white">التقارير المالية</h1>
       <CommissionsReport isDark={isDark} canExport={Boolean(canExport)} />
-
-      <h2 className="text-lg font-black text-slate-900 dark:text-white">إيرادات الباقات</h2>
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <StatCard title="إجمالي إيرادات الباقات" value={`${fmtNum(total)} ج.م`} icon={<Download className="w-5 h-5" />} />
-        <StatCard title="عدد العمليات" value={fmtNum(payments.length)} icon={<Users className="w-5 h-5" />} iconCls="bg-sky-50 text-sky-600 dark:bg-sky-900/30 dark:text-sky-300" />
-        <StatCard title="متوسط العملية" value={`${fmtNum(payments.length ? total / payments.length : 0)} ج.م`} icon={<GraduationCap className="w-5 h-5" />} iconCls="bg-indigo-50 text-indigo-600 dark:bg-indigo-900/30 dark:text-indigo-300" />
-      </div>
-
-      <div className={`${cardCls} p-5`}>
-        <h2 className="font-black text-sm mb-3 text-slate-900 dark:text-white">إيرادات الباقات خلال آخر 12 شهراً</h2>
-        <div className="h-64" dir="ltr">
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={chart}>
-              <CartesianGrid strokeDasharray="3 3" stroke={isDark ? '#243447' : '#E2E8F0'} />
-              <XAxis dataKey="month" tick={{ fontSize: 11, fill: isDark ? '#94A3B8' : '#64748B' }} />
-              <YAxis tick={{ fontSize: 11, fill: isDark ? '#94A3B8' : '#64748B' }} />
-              <Tooltip
-                contentStyle={{
-                  backgroundColor: isDark ? '#131D27' : '#FFFFFF',
-                  borderColor: isDark ? '#243447' : '#E2E8F0',
-                  borderRadius: '12px',
-                  color: isDark ? '#F8FAFC' : '#0F172A',
-                  fontSize: '12px',
-                }}
-                labelStyle={{ color: isDark ? '#F8FAFC' : '#0F172A', fontWeight: 700 }}
-                itemStyle={{ color: isDark ? '#E2E8F0' : '#334155' }}
-              />
-              <Bar dataKey="revenue" name="إيرادات المنصة" fill="#10B981" radius={[6, 6, 0, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className={`${cardCls} p-5`}>
-          <h2 className="font-black text-sm mb-3 text-slate-900 dark:text-white">الإيرادات حسب الباقة</h2>
-          {byPlan.size === 0 ? <Empty>لا بيانات.</Empty> : (
-            <div className="space-y-2 text-xs">
-              {[...byPlan.entries()].sort((a, b) => b[1].sum - a[1].sum).map(([name, v]) => (
-                <div key={name} className="flex justify-between"><span>{name} ({fmtNum(v.n)} عملية)</span><b>{fmtNum(v.sum)} ج.م</b></div>
-              ))}
-            </div>
-          )}
-        </div>
-        <div className={`${cardCls} p-5`}>
-          <h2 className="font-black text-sm mb-3 text-slate-900 dark:text-white">أعلى المدرسين دفعاً</h2>
-          {topTeachers.length === 0 ? <Empty>لا بيانات.</Empty> : (
-            <div className="space-y-2 text-xs">
-              {topTeachers.map(([name, sum]) => (
-                <div key={name} className="flex justify-between"><span>{name}</span><b>{fmtNum(sum)} ج.م</b></div>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-
-      <div className={`${cardCls} p-5`}>
-        <h2 className="font-black text-sm mb-3 text-slate-900 dark:text-white">اشتراكات تحتاج تجديد (تنتهي خلال 14 يوماً أو منتهية)</h2>
-        {expiring.length === 0 ? <Empty>لا توجد اشتراكات تحتاج تجديد.</Empty> : (
-          <div className="divide-y divide-slate-100 dark:divide-[#243447] text-xs">
-            {expiring.map(({ w, s }) => (
-              <div key={w.id} className="py-2.5 flex items-center justify-between">
-                <span className="font-bold text-slate-900 dark:text-white">{w.teacherName} · {w.planName}</span>
-                <span className="flex items-center gap-2">
-                  {fmtDate(s.expiresAt)} <Badge tone={s.tone}>{s.label}</Badge>
-                </span>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
     </div>
   );
 }

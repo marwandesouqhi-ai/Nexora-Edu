@@ -1,16 +1,12 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import {
-  confirmPasswordReset,
-  sendPasswordResetEmail,
-  verifyPasswordResetCode,
-} from 'firebase/auth';
+import { confirmPasswordReset, verifyPasswordResetCode } from 'firebase/auth';
 import { ArrowRight, CheckCircle2, KeyRound, Moon, Sun } from 'lucide-react';
 import { auth } from '../lib/firebase';
+import { requestPasswordResetEmail } from '../lib/passwordResetApi';
 import { PRODUCT_NAME } from '../lib/brand';
 import { useDarkMode } from '../hooks/useDarkMode';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const RESET_SENT_MSG = 'تم إرسال رابط تعيين كلمة المرور إلى بريدك الإلكتروني';
 
 export function ResetPasswordScreen({ mode }: { mode: 'request' | 'confirm' }) {
   const [isDark, toggleDark] = useDarkMode();
@@ -80,32 +76,14 @@ export function ResetPasswordScreen({ mode }: { mode: 'request' | 'confirm' }) {
 
     setBusy(true);
     try {
-      const actionCodeSettings = {
-        url: `${window.location.origin}/reset/confirm`,
-        handleCodeInApp: true,
-      };
-      try {
-        await sendPasswordResetEmail(auth, trimmed, actionCodeSettings);
-      } catch (innerErr) {
-        const innerCode = (innerErr as { code?: string })?.code;
-        if (innerCode === 'auth/unauthorized-continue-uri' || innerCode === 'auth/invalid-continue-uri') {
-          await sendPasswordResetEmail(auth, trimmed);
-        } else {
-          throw innerErr;
-        }
-      }
-      setStatusMessage({ type: 'ok', text: RESET_SENT_MSG });
-    } catch (err) {
-      const code = (err as { code?: string })?.code;
-      if (code === 'auth/user-not-found') {
-        // Non-enumerating response
-        setStatusMessage({ type: 'ok', text: RESET_SENT_MSG });
-      } else if (code === 'auth/invalid-email') {
+      // The server sends our own branded email (same reply whether or not the address has an account).
+      const outcome = await requestPasswordResetEmail(trimmed);
+      if (outcome.ok) {
+        setStatusMessage({ type: 'ok', text: outcome.message });
+      } else if (outcome.invalidEmail) {
         setEmailError('يرجى إدخال بريد إلكتروني صحيح.');
-      } else if (code === 'auth/too-many-requests') {
-        setStatusMessage({ type: 'err', text: 'محاولات كثيرة. حاول مرة أخرى لاحقاً.' });
       } else {
-        setStatusMessage({ type: 'err', text: 'تعذر إرسال الرابط. تأكد من البريد وحاول مرة أخرى.' });
+        setStatusMessage({ type: 'err', text: outcome.message });
       }
     } finally {
       setBusy(false);

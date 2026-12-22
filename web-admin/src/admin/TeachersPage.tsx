@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import { Check, Copy, Download, Eye, Link2, SlidersHorizontal } from 'lucide-react';
+import { Check, Copy, Download, Eye, Link2 } from 'lucide-react';
 import { toggleWorkspaceStatus, tsToDate, type TeacherContactInfo } from '../lib/firestoreApi';
 import { exportXlsx } from '../lib/utils';
 import type { TeacherWorkspace } from '../types/models';
-import { fmtDate, fmtNum, monthKeyOf, planState } from './derive';
-import { TeacherFeaturesModal } from './modals';
+import { fmtDate, fmtNum, monthKeyOf } from './derive';
+
 import type { PageProps } from './pageTypes';
 import { Badge, ConfirmModal, Empty, cardCls, ghostBtn, primaryBtn } from './ui';
 import { userMessage } from '../lib/userMessage';
@@ -46,9 +46,8 @@ export function exportTeachersXlsx(
   );
 }
 
-export function TeachersPage({ data, notify, search, openPayment, inspect, canExport, canInspect }: PageProps) {
+export function TeachersPage({ data, notify, search, inspect, canExport, canInspect }: PageProps) {
   const [busy, setBusy] = useState<string | null>(null);
-  const [featuresTarget, setFeaturesTarget] = useState<TeacherWorkspace | null>(null);
   const [toggleTarget, setToggleTarget] = useState<TeacherWorkspace | null>(null);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const q = search.trim().toLowerCase();
@@ -146,7 +145,6 @@ export function TeachersPage({ data, notify, search, openPayment, inspect, canEx
             </thead>
             <tbody>
               {rows.map((w) => {
-                const s = planState(w);
                 const contact = w.ownerUid ? data.teacherContacts[w.ownerUid] : undefined;
                 const phone = w.teacherPhone || contact?.phone || '';
                 const email = contact?.email || '';
@@ -205,15 +203,7 @@ export function TeachersPage({ data, notify, search, openPayment, inspect, canEx
           </table>
         )}
       </div>
-      {featuresTarget ? (
-        <TeacherFeaturesModal
-          workspace={featuresTarget}
-          onClose={() => setFeaturesTarget(null)}
-          onDone={() => {
-            void data.refresh();
-          }}
-        />
-      ) : null}
+
       {toggleTarget ? (
         <ConfirmModal
           title={toggleTarget.status === 'ACTIVE' ? 'تأكيد إيقاف المساحة' : 'تأكيد تفعيل المساحة'}

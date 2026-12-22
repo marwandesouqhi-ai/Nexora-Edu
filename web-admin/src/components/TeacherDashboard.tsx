@@ -97,17 +97,14 @@ const Empty = ({ children }: { children: ReactNode }) => (
 );
 
 export function TeacherDashboard({
-  teacherId, todaySession, isDark, canAttendance, canFinance, canExams, showRevenueHistory, allowExport, onNavigate,
+  teacherId, todaySession, isDark, canAttendance, canFinance, showRevenueHistory, onNavigate,
 }: {
   teacherId: string;
   todaySession: AttendanceSessionDoc;
   isDark: boolean;
   canAttendance: boolean;
   canFinance: boolean;
-  canExams: boolean;
   showRevenueHistory: boolean;
-  /** Plan gate of the subscriptions export; shows the upgrade prompt when it refuses. */
-  allowExport: () => boolean;
   onNavigate: (tab: DashboardTarget, group?: string) => void;
 }) {
   // always the real today and month, whatever the other tabs have picked
@@ -137,7 +134,7 @@ export function TeacherDashboard({
     enabled: canFinance && showRevenueHistory,
     ...fresh,
   });
-  const examsQ = useQuery({ queryKey: ['dash-exams', teacherId], queryFn: () => fetchExams(teacherId), enabled: canExams, ...fresh, refetchOnMount: 'always' });
+  const examsQ = useQuery({ queryKey: ['dash-exams', teacherId], queryFn: () => fetchExams(teacherId), ...fresh, refetchOnMount: 'always' });
 
   const students = useMemo(
     () => (studentsQ.data ?? []).filter((s) => !s.isDeleted && s.status !== 'INACTIVE'),
@@ -274,7 +271,6 @@ export function TeacherDashboard({
   if (!students.length && !studentsQ.isError) alerts.push({ tone: 'amber', icon: <Users className="w-4 h-4 shrink-0" />, text: 'أضف طلابك لتظهر الإحصائيات', to: 'students' });
 
   const exportSubs = () => {
-    if (!allowExport()) return;
     const state = (status?: string) => (status === 'PAID' ? 'تم السداد' : status === 'PARTIAL' ? 'سداد جزئي' : 'غير مسدد');
     void exportXlsx(
       `subscriptions_${monthKey}.xlsx`,
@@ -329,7 +325,7 @@ export function TeacherDashboard({
         ) : null}
         <Kpi title="مؤشر أداء الامتحانات" icon={<BarChart3 className="w-5 h-5" />} onClick={() => onNavigate('academics')}
           value={exams.list.length ? `${exams.avg}%` : '—'}
-          sub={exams.list.length ? `نسبة النجاح: ${exams.pass}%` : canExams ? 'لا توجد نتائج بعد' : 'متاح في باقة أعلى'}
+          sub={exams.list.length ? `نسبة النجاح: ${exams.pass}%` : 'لا توجد نتائج بعد'}
           side={<Spark values={exams.list.slice().reverse().map((x) => (x.total / x.n) * 100)} />}
           footer="من أحدث 25 نتيجة" />
       </div>
@@ -440,7 +436,7 @@ export function TeacherDashboard({
                 <button type="button" className="min-h-9 text-[var(--accent)] font-bold cursor-pointer" onClick={() => onNavigate('academics')}>تفاصيل النتائج</button>
               </div>
             </div>
-          )) : <Empty>{canExams ? 'لم تُسجَّل نتائج امتحانات بعد.' : 'موديول الامتحانات غير مفعّل في باقتك.'}</Empty>}
+          )) : <Empty>لم تُسجَّل نتائج امتحانات بعد.</Empty>}
         </section>
 
         <section className={`${card} space-y-2`}>

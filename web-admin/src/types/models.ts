@@ -102,45 +102,6 @@ export interface TeacherWorkspace {
   updatedAt?: unknown;
 }
 
-export type PlanTier = 'TRIAL' | 'PREMIUM' | 'ANNUAL' | 'CUSTOM';
-
-export interface PlatformPlan {
-  id: string;
-  name: string;
-  tier: PlanTier;
-  price: number;
-  originalPrice?: number | null;
-  offerLabel?: string | null;
-  currency: string;
-  durationDays: number;
-  maxStudents?: number | null;
-  maxAssistants?: number | null;
-  features?: PlanFeatures | null;
-  /** Per-day usage caps, enforced for the free trial (starter) only. */
-  dailyLimits?: { students: number; attendance: number; payments: number; examResults: number } | null;
-  description?: string | null;
-  active: boolean;
-  createdAt?: unknown;
-}
-
-export interface PlatformPayment {
-  id: string;
-  invoiceNo: string;
-  workspaceCode: string;
-  teacherName: string;
-  planId: string;
-  planName: string;
-  amount: number;
-  currency: string;
-  method: PaymentMethod;
-  periodStart?: unknown;
-  periodEnd?: unknown;
-  notes?: string | null;
-  isDeleted?: boolean;
-  deletedAt?: unknown;
-  createdAt?: unknown;
-}
-
 export interface StaffAccess {
   assistantUid: string;
   teacherId: string;
@@ -352,35 +313,6 @@ export interface SupportTicket {
   createdAt?: unknown;
 }
 
-export type PlanRequestMethod = 'INSTAPAY' | 'VODAFONE_CASH' | 'GATEWAY' | 'OTHER';
-
-export interface PlanRequest {
-  id: string;
-  teacherId: string;
-  teacherEmail?: string | null;
-  workspaceCode: string;
-  teacherName: string;
-  planId: string;
-  planName: string;
-  amount: number;
-  currency: string;
-  method: PlanRequestMethod;
-  reference: string;
-  proofImage?: string | null;
-  status: 'PENDING' | 'APPROVED' | 'REJECTED';
-  reviewNote?: string | null;
-  reviewedBy?: string | null;
-  reviewedAt?: unknown;
-  createdAt?: unknown;
-}
-
-export interface PaymentSettings {
-  instapay?: string;
-  vodafoneCash?: string;
-  gatewayUrl?: string;
-  instructions?: string;
-}
-
 export type AdBannerMode = 'image' | 'template';
 export type AdAccentTheme = 'emerald' | 'cyan' | 'amber' | 'gradient';
 export type AdPlacement = 'student_portal' | 'teacher_starter' | 'both';
@@ -448,8 +380,7 @@ export type BroadcastAudience =
   | { type: 'all' }
   | { type: 'teachers' }
   | { type: 'assistants' }
-  | { type: 'teacher'; teacherUid: string }
-  | { type: 'plan'; planId: string };
+  | { type: 'teacher'; teacherUid: string };
 
 export type BroadcastStatus = 'PENDING' | 'SENDING' | 'SENT' | 'NO_RECIPIENTS' | 'FAILED';
 

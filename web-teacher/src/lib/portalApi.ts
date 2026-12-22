@@ -11,7 +11,7 @@ import {
   where,
   orderBy,
 } from 'firebase/firestore';
-import { db, functions, PORTAL } from './firebase';
+import { db, functions } from './firebase';
 import { httpsCallable } from 'firebase/functions';
 import { withVerifiedEmailRetry } from './emailVerificationApi';
 import type { Student } from '../types/models';

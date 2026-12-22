@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
   onAuthStateChanged,
-  sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signOut,
   type User,
@@ -9,6 +8,7 @@ import {
 import { doc, getDoc, onSnapshot, serverTimestamp, setDoc } from 'firebase/firestore';
 import { auth, db, PORTAL } from '../lib/firebase';
 import { logFirestoreFailure, logSecurityEvent } from '../lib/securityLog';
+import { requestPasswordResetEmail } from '../lib/passwordResetApi';
 import type { AdminTeamMember, StaffAccess, UserProfile } from '../types/models';
 
 export interface AuthPortalState {
@@ -332,18 +332,11 @@ export function useAuthPortal(): AuthPortalState {
     }
   };
 
-  /** Sends a Firebase password-reset email (also lets an account without a password set one). */
+  /** Emails a branded password-reset link (also lets an account without a password set one). */
   const resetPassword = async (email: string): Promise<string> => {
-    try {
-      await sendPasswordResetEmail(auth, email.trim());
-      return 'تم إرسال رابط تعيين كلمة المرور إلى بريدك الإلكتروني.';
-    } catch (err) {
-      const code = (err as { code?: string })?.code;
-      if (code === 'auth/user-not-found') return 'تم إرسال رابط تعيين كلمة المرور إلى بريدك الإلكتروني.';
-      if (code === 'auth/invalid-email') return 'اكتب بريداً إلكترونياً صحيحاً أولاً.';
-      if (code === 'auth/too-many-requests') return 'محاولات كثيرة. حاول لاحقاً.';
-      return 'تم إرسال رابط تعيين كلمة المرور إلى بريدك الإلكتروني.';
-    }
+    const outcome = await requestPasswordResetEmail(email);
+    if (outcome.ok) return outcome.message;
+    return outcome.invalidEmail ? 'اكتب بريداً إلكترونياً صحيحاً أولاً.' : outcome.message;
   };
 
   const logout = async () => {

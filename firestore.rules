@@ -203,18 +203,6 @@ service cloud.firestore {
       return !isTrialExpired(tId) || isPlatformOwner();
     }
 
-    // Self-signup limits and trial length come from the admin-managed Starter plan.
-    // The 5 minutes absorb clock drift between Auth (which dates the expiry) and Firestore.
-    function matchesStarterPlan(ws) {
-      let p = get(/databases/$(database)/documents/platform_plans/starter).data;
-      return p.active == true &&
-             ws.planMaxStudents == p.maxStudents &&
-             ws.planMaxAssistants == p.maxAssistants &&
-             ws.planExpiresAt is timestamp &&
-             ws.planExpiresAt > request.time &&
-             ws.planExpiresAt <= request.time + duration.value(p.durationDays, 'd') + duration.value(5, 'm');
-    }
-
     // --- FREE TRIAL DAILY LIMITS ---
     // Days are Cairo days. Egypt is UTC+2, and UTC+3 from the last Friday of April
     // to the last Thursday of October.

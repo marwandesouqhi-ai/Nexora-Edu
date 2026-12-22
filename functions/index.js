@@ -16,6 +16,7 @@ const A = require('./adminTelegramBot');
 const { allowAlert } = require('./alertThrottle');
 const AUTO = require('./automations');
 const EV = require('./emailVerification');
+const PR = require('./passwordReset');
 
 const DATABASE_ID = 'ai-studio-android-0f4a4d9e-9e81-4fe3-aa3f-f5b62e722633';
 const REGION = 'europe-west2'; // same location as the Firestore database
@@ -561,6 +562,37 @@ exports.sendVerificationEmail = onCall(
       if (e?.code && known.has(e.code)) throw new HttpsError(e.code, e.message, e.details);
       console.error('sendVerificationEmail error:', e?.message || 'unknown');
       throw new HttpsError('internal', 'تعذر إرسال رسالة التفعيل حالياً.');
+    }
+  }
+);
+
+/**
+ * Branded password-reset email for people who forgot their password (so the caller is not signed in).
+ * Replaces the client-side sendPasswordResetEmail, whose default message is generic and links to *.firebaseapp.com.
+ * The reply is the same whether or not the address has an account.
+ */
+exports.requestPasswordReset = onCall(
+  {
+    region: REGION,
+    timeoutSeconds: 30,
+    cors: Array.from(new Set([...PORTAL_ORIGINS, ...ALLOWED_ADMIN_ORIGINS])),
+    enforceAppCheck: false,
+  },
+  async (request) => {
+    const ip = String(request.rawRequest?.ip || 'unknown').slice(0, 64);
+    portalLookupRateLimit([[`pwreset-ip:${ip}`, 10]]);
+    try {
+      return await PR.requestPasswordReset(db, getAuth(), { FieldValue }, {
+        email: request.data?.email,
+        audience: ['student', 'admin'].includes(request.data?.audience) ? request.data.audience : 'teacher',
+        origin: typeof request.data?.origin === 'string' ? request.data.origin : '',
+        emulator: process.env.FUNCTIONS_EMULATOR === 'true',
+      });
+    } catch (e) {
+      const known = new Set(['invalid-argument', 'resource-exhausted', 'internal']);
+      if (e?.code && known.has(e.code)) throw new HttpsError(e.code, e.message, e.details);
+      console.error('requestPasswordReset error:', e?.message || 'unknown');
+      throw new HttpsError('internal', 'تعذر إرسال رسالة الاستعادة حالياً.');
     }
   }
 );

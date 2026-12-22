@@ -134,11 +134,7 @@ export function StatusPage({ data, go }: PageProps) {
 
   const worst: Level = checks.some((c) => c.level === 'bad') ? 'bad' : checks.some((c) => c.level === 'warn') ? 'warn' : 'ok';
   const openTickets = data.tickets.filter((t) => t.status !== 'RESOLVED').length;
-  const pendingReq = data.planRequests.filter((r) => r.status === 'PENDING').length;
-  const expired = data.workspaces.filter((w) => {
-    const d = w.planExpiresAt as { toDate?: () => Date } | undefined;
-    return d?.toDate && d.toDate() < new Date();
-  }).length;
+  const suspended = data.workspaces.filter((w) => w.status === 'SUSPENDED').length;
   const gc = `https://console.cloud.google.com`;
 
   return (
@@ -183,11 +179,10 @@ export function StatusPage({ data, go }: PageProps) {
         ))}
       </div>
 
-      <div className={`${cardCls} p-5 grid grid-cols-2 md:grid-cols-4 gap-4 text-center`}>
+      <div className={`${cardCls} p-5 grid grid-cols-2 md:grid-cols-3 gap-4 text-center`}>
         {[
           ['تذاكر دعم مفتوحة', openTickets],
-          ['طلبات ترقية معلّقة', pendingReq],
-          ['باقات منتهية', expired],
+          ['مساحات موقوفة', suspended],
           ['مدرسون/سناتر', data.workspaces.length],
         ].map(([l, v]) => (
           <div key={String(l)}>

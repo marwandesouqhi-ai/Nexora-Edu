@@ -33,7 +33,7 @@ import {
   Users,
   Wallet,
 } from 'lucide-react';
-import { LayoutGrid, Rocket, X as CloseIcon } from 'lucide-react';
+import { LayoutGrid, X as CloseIcon } from 'lucide-react';
 import { db } from '../lib/firebase';
 import { setInspectionReadOnly } from '../lib/guardedFirestore';
 import {
@@ -78,7 +78,6 @@ import {
 import type {
   AttendanceSessionDoc,
   AttendanceStatus,
-  PlanFeatures,
   StaffAccess,
   Student,
   Subscription,
@@ -91,13 +90,12 @@ const CollectionPie = lazy(() => import('./CollectionPie'));
 import { ConfirmDialog, PaymentModal, StudentFormModal } from './TeacherModals';
 import { portalLink, publishPortalCard } from '../lib/portalApi';
 import { absenceMessage, examMessage, welcomeMessage, paymentReceiptMessage, paymentReminderMessage } from '../lib/whatsappTemplates';
-import { MyPlanSection } from './MyPlan';
+
 import { AmbientBg } from './ThemeSwitch';
-import { FeatureLockBadge, PlanUsageCard, UpgradeModal, type UpgradeReason } from './PlanUsage';
+
 import { InstallAndNotifyBanner } from './InstallAndNotifyBanner';
-import { AdBannerSlot } from './ads/AdBannerSlot';
-import { FEATURE_REGISTRY, isFeatureEnabled, type FeatureKey } from '../lib/featureFlags';
-import { isAtLimit, usePlanUsage } from '../hooks/usePlanUsage';
+import { FEATURE_REGISTRY } from '../lib/featureFlags';
+
 import { userMessage } from '../lib/userMessage';
 
 type PortalTab =
@@ -109,7 +107,6 @@ type PortalTab =
   | 'announcements'
   | 'academics'
   | 'finance'
-  | 'myplan'
   | 'support';
 
 interface TeacherPortalProps {
@@ -164,7 +161,7 @@ export function TeacherPortal({
     sub: Subscription | null;
   } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
-  const [upgradeReason, setUpgradeReason] = useState<UpgradeReason | null>(null);
+
   const [installGuideOpen, setInstallGuideOpen] = useState(false);
   const [showWelcome, setShowWelcome] = useState<boolean>(() => {
     try {
@@ -187,46 +184,8 @@ export function TeacherPortal({
   const canManageAssistants = !isAssistant;
   const canViewFinance = !isAssistant;
 
-  // Subscription plan limits + usage + feature flags
-  const planUsage = usePlanUsage(workspaceTeacherId, isAssistant);
-  const activeFeatures: PlanFeatures = planUsage.usage?.features ?? {
-    whatsappAlerts: false,
-    qrAttendance: false,
-    nfcAttendance: false,
-    examsModule: false,
-    financialReports: false,
-    multiTeacher: false,
-  };
-
-  const hasFeature = (key: FeatureKey): boolean =>
-    isOwnerInspecting ||
-    isFeatureEnabled(
-      {
-        planFeatures: activeFeatures,
-        customFeatureOverrides: planUsage.usage?.customFeatureOverrides,
-      },
-      key
-    );
-
-  const requireFeature = (
-    key: keyof PlanFeatures,
-    title: string,
-    description: string,
-    requiredTier: string
-  ): boolean => {
-    if (hasFeature(key)) return true;
-    setUpgradeReason({
-      kind: 'feature',
-      featureKey: key,
-      title,
-      description,
-      requiredTier,
-    });
-    return false;
-  };
 
   const sendWelcome = (stu: Student, forGuardian: boolean) => {
-    if (!requireFeature('whatsappAlerts', 'رسائل وتنبيهات واتساب السريعة', 'إرسال الأكواد والتنبيهات وإيصالات الدفع بضغطة زر عبر واتساب متاح في باقة Pro وما فوق.', 'Pro')) return;
     const phone = forGuardian ? stu.guardianPhone || stu.phone : stu.phone;
     openWhatsApp(
       phone,
@@ -270,15 +229,8 @@ export function TeacherPortal({
     }
   };
 
-  const openAddStudent = async () => {
+  const openAddStudent = () => {
     if (isOwnerInspecting) return;
-    if (!isOwnerInspecting) {
-      const u = await planUsage.fresh();
-      if (isAtLimit(u.students, u.maxStudents)) {
-        setUpgradeReason({ kind: 'students', max: u.maxStudents });
-        return;
-      }
-    }
     setStudentFormTarget(null);
   };
 
@@ -483,19 +435,12 @@ export function TeacherPortal({
   });
 
   // KPI metrics
-  const totalStudentsCount = Math.max(
-    allLoadedStudents.length,
-    aggregates?.totalStudentsCount || 0,
-    summary?.activeStudentsCount || 0
-  );
   const presentTodayCount = Object.values(attendanceSession.entries).filter(
     (e) => e.status === 'PRESENT' || e.status === 'LATE'
   ).length;
   const absentTodayCount = Object.values(attendanceSession.entries).filter(
     (e) => e.status === 'ABSENT'
   ).length;
-  const attendancePct =
-    totalStudentsCount > 0 ? Math.min(100, Math.round((presentTodayCount * 100) / totalStudentsCount)) : 0;
 
   const totalExpected = Math.max(
     allLoadedStudents.reduce((acc, s) => acc + s.monthlyFee, 0),
@@ -562,7 +507,7 @@ export function TeacherPortal({
       : `تم تسجيل حضور ${stu.fullName} بنجاح`;
   };
 
-  const navItems: { id: PortalTab; label: string; icon: React.ReactNode; visible: boolean; lockedTier?: string; lockMeta?: { key: keyof PlanFeatures; title: string; desc: string; tier: string } }[] = [
+  const navItems: { id: PortalTab; label: string; icon: React.ReactNode; visible: boolean }[] = [
     { id: 'dashboard', label: 'لوحة التحكم', icon: <LayoutDashboard className="w-4 h-4" />, visible: true },
     { id: 'students', label: 'الطلاب والمجموعات', icon: <Users className="w-4 h-4" />, visible: true },
     { id: 'attendance', label: 'كشف الحضور السريع', icon: <UserCheck className="w-4 h-4" />, visible: true },
@@ -575,15 +520,7 @@ export function TeacherPortal({
       label: 'المصروفات والأرباح',
       icon: <Wallet className="w-4 h-4" />,
       visible: canViewFinance,
-      lockedTier: hasFeature('financialReports') ? undefined : 'Pro',
-      lockMeta: {
-        key: 'financialReports',
-        title: 'المصروفات وصافي الأرباح والتقارير المالية',
-        desc: 'متابعة المصروفات التشغيلية وحساب صافي الربح الشهري متاحة في باقة Pro وما فوق.',
-        tier: 'Pro',
-      },
     },
-    { id: 'myplan', label: 'اشتراكي والترقية', icon: <Rocket className="w-4 h-4" />, visible: !isAssistant && !isOwnerInspecting },
     { id: 'support', label: 'الدعم الفني', icon: <LifeBuoy className="w-4 h-4" />, visible: !isOwnerInspecting },
   ];
 
@@ -613,12 +550,7 @@ export function TeacherPortal({
                 return (
                   <button
                     key={item.id}
-                    onClick={() => {
-                      if (item.lockMeta && !requireFeature(item.lockMeta.key, item.lockMeta.title, item.lockMeta.desc, item.lockMeta.tier)) {
-                        return;
-                      }
-                      setTab(item.id);
-                    }}
+                    onClick={() => setTab(item.id)}
                     className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-sm font-bold transition cursor-pointer ${
                       active
                         ? 'bg-[var(--accent-soft)] text-[var(--accent)] dark:bg-[var(--accent)]/15 dark:text-[var(--accent)]'
@@ -629,7 +561,7 @@ export function TeacherPortal({
                       {item.icon}
                       <span>{item.label}</span>
                     </span>
-                    {item.lockedTier ? <Lock className="w-3.5 h-3.5 text-amber-500 shrink-0" /> : null}
+
                   </button>
                 );
               })}
@@ -637,7 +569,6 @@ export function TeacherPortal({
         </div>
 
         <div className="space-y-2 pt-4 border-t border-[var(--glass-border)]">
-          <PlanUsageCard usage={planUsage.usage} showAssistants={canManageAssistants} />
           <button
             type="button"
             onClick={() => setInstallGuideOpen(true)}
@@ -702,13 +633,11 @@ export function TeacherPortal({
             {canScanQr && !isOwnerInspecting ? (
               <button
                 onClick={() => {
-                  if (requireFeature('qrAttendance', 'تسجيل الحضور والانصراف بالـ QR', 'مسح كود QR بالكاميرا لتسجيل حضور وانصراف الطلاب تلقائياً متاح في باقة Pro وما فوق.', 'Pro')) {
-                    setShowQrModal(true);
-                  }
+                  setShowQrModal(true);
                 }}
                 className="min-h-10 px-3 py-2 rounded-xl bg-[var(--accent-soft)] dark:bg-[var(--accent)]/15 text-[var(--accent)] text-xs font-bold flex items-center gap-1.5 cursor-pointer"
               >
-                {hasFeature('qrAttendance') ? <QrCode className="w-4 h-4" /> : <Lock className="w-3.5 h-3.5 text-amber-500" />}
+                <QrCode className="w-4 h-4" />
                 <span className="hidden sm:inline">مسح QR</span>
               </button>
             ) : null}
@@ -757,9 +686,7 @@ export function TeacherPortal({
                   مرحباً بك في NexoraEDU، {withTitle(workspaceTeacherName)}!
                 </div>
                 <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
-                  تم تفعيل مساحتك المجانية (Starter) بنجاح — يمكنك الآن إضافة طلابك وإدارة الحضور والاشتراكات
-                  {planUsage.usage && Number.isFinite(planUsage.usage.maxStudents) ? ` حتى ${planUsage.usage.maxStudents} طالب` : ''}
-                  {planUsage.usage?.expiresAt ? ` مجاناً حتى ${planUsage.usage.expiresAt.toLocaleDateString('ar-EG')}` : ' مجاناً'}.
+                  تم تفعيل مساحتك بنجاح — مجانية بالكامل وبدون حد للطلاب ولا مدة انتهاء. يمكنك الآن إضافة طلابك وإدارة الحضور والاشتراكات.
                 </p>
               </div>
               <button
@@ -781,7 +708,6 @@ export function TeacherPortal({
           {tab === 'dashboard' ? (
             <div className="space-y-6">
               <div className="md:hidden space-y-2">
-                <PlanUsageCard usage={planUsage.usage} showAssistants={canManageAssistants} />
                 <button
                   type="button"
                   onClick={() => setInstallGuideOpen(true)}
@@ -793,7 +719,7 @@ export function TeacherPortal({
               </div>
               {(() => {
                 const activeAddons = Object.values(FEATURE_REGISTRY).filter(
-                  (f) => f.category === 'addon' && f.status === 'live' && hasFeature(f.key) && !isOwnerInspecting
+                  (f) => f.category === 'addon' && f.status === 'live' && !isOwnerInspecting
                 );
                 if (activeAddons.length === 0) return null;
                 return (
@@ -823,8 +749,7 @@ export function TeacherPortal({
                 canAttendance={canScanQr}
                 canFinance={canManageSubscriptions}
                 showRevenueHistory={!isAssistant}
-                allowExport={() => requireFeature('financialReports', 'التقارير المالية وتصدير البيانات', 'تصدير تقارير الاشتراكات بصيغة Excel', 'Pro')}
-                canExams={isOwnerInspecting || hasFeature('examsModule')}
+
                 onNavigate={(target, group) => {
                   // the dashboard speaks about today, so open the tabs on today too
                   if (target === 'attendance') setDateKey(todayDateKey());
@@ -834,9 +759,6 @@ export function TeacherPortal({
                 }}
               />
               </Suspense>
-              {!isOwnerInspecting && planUsage.usage?.planId === 'starter' && !hasFeature('hideAds') ? (
-                <AdBannerSlot placement="teacher_starter" />
-              ) : null}
             </div>
           ) : null}
 
@@ -917,14 +839,12 @@ export function TeacherPortal({
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <button
                               onClick={() => {
-                                if (requireFeature('qrAttendance', 'بطاقات حضور QR للطلاب', 'توليد وتحميل بطاقات QR عالية الدقة للطلاب متاح في باقة Pro وما فوق.', 'Pro')) {
-                                  downloadStudentQrCardPng(stu);
-                                }
+                                downloadStudentQrCardPng(stu);
                               }}
                               className="px-2.5 py-1.5 rounded-lg bg-[var(--glass-bg-soft)] font-bold flex items-center gap-1"
                               title="تحميل بطاقة QR PNG"
                             >
-                              {hasFeature('qrAttendance') ? <Download className="w-3.5 h-3.5" /> : <Lock className="w-3 h-3 text-amber-500" />}
+                              <Download className="w-3.5 h-3.5" />
                               <span>QR</span>
                             </button>
                             <button
@@ -939,14 +859,12 @@ export function TeacherPortal({
                               onClick={() => sendWelcome(stu, true)}
                               className="px-2.5 py-1.5 rounded-lg bg-[#22C55E] text-white font-bold flex items-center gap-1"
                             >
-                              {!hasFeature('whatsappAlerts') ? <Lock className="w-3 h-3" /> : null}
                               <span>واتساب ولي الأمر</span>
                             </button>
                             <button
                               onClick={() => sendWelcome(stu, false)}
                               className="px-2.5 py-1.5 rounded-lg bg-[#16A34A] text-white font-bold flex items-center gap-1"
                             >
-                              {!hasFeature('whatsappAlerts') ? <Lock className="w-3 h-3" /> : null}
                               <span>واتساب الطالب</span>
                             </button>
                             {canManageStudents && !isOwnerInspecting ? (
@@ -1025,13 +943,11 @@ export function TeacherPortal({
                   {canScanQr && !isOwnerInspecting ? (
                     <button
                       onClick={() => {
-                        if (requireFeature('qrAttendance', 'تسجيل الحضور والانصراف بالـ QR', 'مسح كود QR بالكاميرا لتسجيل حضور وانصراف الطلاب تلقائياً متاح في باقة Pro وما فوق.', 'Pro')) {
-                          setShowQrModal(true);
-                        }
+                        setShowQrModal(true);
                       }}
                       className="px-3.5 py-2 rounded-xl accent-btn text-xs font-bold flex items-center gap-1.5"
                     >
-                      {hasFeature('qrAttendance') ? <QrCode className="w-4 h-4" /> : <Lock className="w-3.5 h-3.5" />}
+                      <QrCode className="w-4 h-4" />
                       <span>قراءة QR بالكاميرا</span>
                     </button>
                   ) : null}
@@ -1144,23 +1060,20 @@ export function TeacherPortal({
                         {entry?.status === 'ABSENT' ? (
                           <button
                             onClick={() => {
-                              if (requireFeature('whatsappAlerts', 'تنبيهات الغياب الفورية عبر واتساب', 'إرسال تنبيه غياب تلقائي لولي الأمر بضغطة زر متاح في باقة Pro وما فوق.', 'Pro')) {
-                                openWhatsApp(
-                                  stu.guardianPhone || stu.phone,
-                                  absenceMessage({
-                                    studentName: stu.fullName,
-                                    dateKey,
-                                    subject: workspaceSubject,
-                                    teacherName: workspaceTeacherName,
-                                    code: stu.joinCode,
-                                  })
-                                );
-                              }
+                              openWhatsApp(
+                                stu.guardianPhone || stu.phone,
+                                absenceMessage({
+                                  studentName: stu.fullName,
+                                  dateKey,
+                                  subject: workspaceSubject,
+                                  teacherName: workspaceTeacherName,
+                                  code: stu.joinCode,
+                                })
+                              );
                             }}
                             className="px-3 py-1.5 rounded-xl text-xs font-bold bg-[#22C55E] text-white flex items-center gap-1"
                             title="إرسال تنبيه غياب لولي الأمر عبر واتساب"
                           >
-                            {!hasFeature('whatsappAlerts') ? <Lock className="w-3 h-3" /> : null}
                             <span>تنبيه غياب واتساب</span>
                           </button>
                         ) : null}
@@ -1203,38 +1116,32 @@ export function TeacherPortal({
                   <div className="flex gap-2 mt-4">
                     <button
                       onClick={async () => {
-                        if (requireFeature('financialReports', 'التقارير المالية وتصدير البيانات', 'تصدير تقارير الاشتراكات بصيغة Excel / PDF متاح في باقة Pro وما فوق.', 'Pro')) {
-                          const rows = await studentsForExport();
-                          exportXlsx(
-                            `subscriptions_${monthKey}.xlsx`,
-                            ['الطالب', 'المجموعة', 'المطلوب', 'المدفوع', 'الحالة'],
-                            rows.map((s) => {
-                              const sub = subsByStudentId.get(s.id);
-                              return [
-                                s.fullName,
-                                s.groupName,
-                                s.monthlyFee,
-                                sub?.paidAmount || 0,
-                                sub?.status || 'UNPAID',
-                              ];
-                            })
-                          );
-                        }
+                        const rows = await studentsForExport();
+                        exportXlsx(
+                          `subscriptions_${monthKey}.xlsx`,
+                          ['الطالب', 'المجموعة', 'المطلوب', 'المدفوع', 'الحالة'],
+                          rows.map((s) => {
+                            const sub = subsByStudentId.get(s.id);
+                            return [
+                              s.fullName,
+                              s.groupName,
+                              s.monthlyFee,
+                              sub?.paidAmount || 0,
+                              sub?.status || 'UNPAID',
+                            ];
+                          })
+                        );
                       }}
                       className="flex-1 py-2 rounded-xl border border-[var(--glass-border)] text-xs font-bold flex items-center justify-center gap-1"
                     >
-                      {!hasFeature('financialReports') ? <Lock className="w-3 h-3 text-amber-500" /> : null}
                       <span>تصدير Excel</span>
                     </button>
                     <button
                       onClick={() => {
-                        if (requireFeature('financialReports', 'طباعة وتصدير التقارير المالية PDF', 'تصدير وطباعة تقارير الاشتراكات متاح في باقة Pro وما فوق.', 'Pro')) {
-                          window.print();
-                        }
+                        window.print();
                       }}
                       className="flex-1 py-2 rounded-xl border border-[var(--glass-border)] text-xs font-bold flex items-center justify-center gap-1"
                     >
-                      {!hasFeature('financialReports') ? <Lock className="w-3 h-3 text-amber-500" /> : null}
                       <span>طباعة / PDF</span>
                     </button>
                   </div>
@@ -1290,31 +1197,25 @@ export function TeacherPortal({
                         {!isPaid ? (
                           <button
                             onClick={() => {
-                              if (requireFeature('whatsappAlerts', 'تذكير السداد عبر واتساب', 'إرسال تذكيرات السداد لولي الأمر عبر واتساب متاح في باقة Pro وما فوق.', 'Pro')) {
-                                openWhatsApp(
-                                  stu.guardianPhone || stu.phone,
-                                  paymentReminderMessage({ studentName: stu.fullName, monthKey, amount: due, code: stu.joinCode })
-                                );
-                              }
+                              openWhatsApp(
+                                stu.guardianPhone || stu.phone,
+                                paymentReminderMessage({ studentName: stu.fullName, monthKey, amount: due, code: stu.joinCode })
+                              );
                             }}
                             className="px-3 py-2 rounded-xl bg-[#22C55E] text-white text-xs font-bold flex items-center gap-1"
                           >
-                            {!hasFeature('whatsappAlerts') ? <Lock className="w-3 h-3" /> : null}
                             <span>تذكير واتساب</span>
                           </button>
                         ) : (
                           <button
                             onClick={() => {
-                              if (requireFeature('whatsappAlerts', 'إرسال إيصال الدفع عبر واتساب', 'إرسال إيصال الدفع الإلكتروني لولي الأمر عبر واتساب متاح في باقة Pro وما فوق.', 'Pro')) {
-                                openWhatsApp(
-                                  stu.guardianPhone || stu.phone,
-                                  paymentReceiptMessage({ studentName: stu.fullName, monthKey, code: stu.joinCode })
-                                );
-                              }
+                              openWhatsApp(
+                                stu.guardianPhone || stu.phone,
+                                paymentReceiptMessage({ studentName: stu.fullName, monthKey, code: stu.joinCode })
+                              );
                             }}
                             className="px-3 py-2 rounded-xl bg-[#22C55E] text-white text-xs font-bold flex items-center gap-1"
                           >
-                            {!hasFeature('whatsappAlerts') ? <Lock className="w-3 h-3" /> : null}
                             <span>إيصال واتساب</span>
                           </button>
                         )}
@@ -1344,21 +1245,9 @@ export function TeacherPortal({
               invites={assistantsData?.invites || []}
               onChanged={() => {
                 void qc.invalidateQueries({ queryKey: ['ws-assistants'] });
-                void planUsage.invalidate();
               }}
               onToast={showToast}
-              maxAssistants={planUsage.usage?.maxAssistants ?? 0}
-              usedAssistants={planUsage.usage?.assistants ?? null}
-              planName={planUsage.usage?.planName ?? ''}
-              checkCapacity={async () => {
-                if (isOwnerInspecting) return true;
-                const u = await planUsage.fresh();
-                if (u.assistants !== null && isAtLimit(u.assistants, u.maxAssistants)) {
-                  setUpgradeReason({ kind: 'assistants', max: u.maxAssistants });
-                  return false;
-                }
-                return true;
-              }}
+
             />
           ) : null}
 
@@ -1389,67 +1278,22 @@ export function TeacherPortal({
               schedules={schedules}
               materials={materials}
               canEdit={canManageStudents && !isOwnerInspecting}
-              examsEnabled={hasFeature('examsModule')}
-              whatsappEnabled={hasFeature('whatsappAlerts')}
-              onLockedExams={() =>
-                requireFeature(
-                  'examsModule',
-                  'نظام الامتحانات ورصد الدرجات',
-                  'إدارة الامتحانات ورصد درجات الطلاب ومشاركتها مع أولياء الأمور متاح في باقة Plus وما فوق.',
-                  'Plus'
-                )
-              }
-              onLockedWhatsapp={() =>
-                requireFeature(
-                  'whatsappAlerts',
-                  'إرسال نتيجة الامتحان عبر واتساب',
-                  'مشاركة نتائج الامتحانات مع أولياء الأمور عبر واتساب متاح في باقة Pro وما فوق.',
-                  'Pro'
-                )
-              }
               onRefresh={() => qc.invalidateQueries({ queryKey: ['ws-exams'] })}
             />
           ) : null}
 
           {/* TAB: FINANCE (Teacher/Owner ONLY) */}
           {tab === 'finance' && canViewFinance ? (
-            hasFeature('financialReports') ? (
-              <FinanceSection
-                readOnly={isOwnerInspecting}
-                teacherId={workspaceTeacherId}
-                monthKey={monthKey}
-                totalCollected={totalCollected}
-                expenses={expenses}
-                onRefresh={() => qc.invalidateQueries({ queryKey: ['ws-expenses'] })}
-              />
-            ) : (
-              <div className="p-8 rounded-2xl glass-card text-center space-y-3">
-                <div className="flex justify-center">
-                  <FeatureLockBadge tier="Pro / Plus" />
-                </div>
-                <h3 className="font-black text-base">المصروفات والتقارير المالية</h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  إدارة المصروفات التشغيلية وحساب صافي الربح متاحة بدءاً من باقة Pro.
-                </p>
-                <button
-                  onClick={() => setTab('myplan')}
-                  className="px-5 py-2.5 rounded-xl accent-btn text-xs font-bold"
-                >
-                  ترقية الباقة الآن
-                </button>
-              </div>
-            )
-          ) : null}
-
-          {tab === 'myplan' && !isAssistant && !isOwnerInspecting ? (
-            <MyPlanSection
+            <FinanceSection
+              readOnly={isOwnerInspecting}
               teacherId={workspaceTeacherId}
-              teacherName={workspaceTeacherName}
-              workspaceCode={profile.workspaceCode || ''}
-              usage={planUsage.usage}
-              onSubmitted={() => showToast('تم إرسال طلب الترقية، سيتم مراجعته قريباً')}
+              monthKey={monthKey}
+              totalCollected={totalCollected}
+              expenses={expenses}
+              onRefresh={() => qc.invalidateQueries({ queryKey: ['ws-expenses'] })}
             />
           ) : null}
+
 
           {/* TAB: SUPPORT */}
           {tab === 'support' && !isOwnerInspecting ? (
@@ -1588,14 +1432,6 @@ export function TeacherPortal({
         <StudentFormModal
           initialStudent={studentFormTarget}
           onSave={async (data) => {
-            if (!studentFormTarget && !isOwnerInspecting) {
-              const u = await planUsage.fresh();
-              if (isAtLimit(u.students, u.maxStudents)) {
-                setStudentFormTarget(undefined);
-                setUpgradeReason({ kind: 'students', max: u.maxStudents });
-                return;
-              }
-            }
             await createOrUpdateStudent({
               teacherId: workspaceTeacherId,
               teacherName: workspaceTeacherName,
@@ -1610,7 +1446,6 @@ export function TeacherPortal({
               qc.invalidateQueries({ queryKey: ['ws-agg'] }),
               qc.invalidateQueries({ queryKey: ['dash-students'] }),
               qc.invalidateQueries({ queryKey: ['dash-subs'] }),
-              planUsage.invalidate(),
             ]);
             showToast(studentFormTarget ? 'تم تحديث بيانات الطالب' : 'تمت إضافة الطالب وتوليد الأكواد');
           }}
@@ -1618,17 +1453,6 @@ export function TeacherPortal({
         />
       ) : null}
 
-      {upgradeReason ? (
-        <UpgradeModal
-          reason={upgradeReason}
-          canUpgrade={!isAssistant && !isOwnerInspecting}
-          onUpgrade={() => {
-            setUpgradeReason(null);
-            setTab('myplan');
-          }}
-          onClose={() => setUpgradeReason(null)}
-        />
-      ) : null}
 
       {paymentTarget && !isOwnerInspecting ? (
         <PaymentModal
@@ -1676,7 +1500,6 @@ export function TeacherPortal({
                 qc.invalidateQueries({ queryKey: ['dash-students'] }),
                 qc.invalidateQueries({ queryKey: ['dash-subs'] }),
               ]);
-              void planUsage.invalidate();
               setDeleteStudentTarget(null);
               showToast('تم حذف الطالب');
             } catch (err) {
@@ -1730,16 +1553,8 @@ function AssistantsSection({
   invites,
   onChanged,
   onToast,
-  maxAssistants,
-  usedAssistants,
-  planName,
-  checkCapacity,
 }: {
   readOnly?: boolean;
-  maxAssistants: number;
-  usedAssistants: number | null;
-  planName: string;
-  checkCapacity: () => Promise<boolean>;
   teacherId: string;
   teacherName: string;
   staff: StaffAccess[];
@@ -1765,7 +1580,7 @@ function AssistantsSection({
     phone?: string;
   } | null>(null);
 
-  const blocked = isAtLimit(usedAssistants, maxAssistants);
+
 
   const generateTempPassword = () => {
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -1795,7 +1610,7 @@ function AssistantsSection({
       setFormError('كلمة المرور المؤقتة يجب أن تكون 6 أحرف على الأقل.');
       return;
     }
-    if (!(await checkCapacity())) return;
+
 
     setSubmitting(true);
     try {
@@ -1860,13 +1675,7 @@ function AssistantsSection({
             <UserPlus className="w-4 h-4 text-[var(--accent)]" />
             <h3 className="font-bold text-sm">إضافة مساعد جديد</h3>
           </div>
-          {blocked ? (
-            <div className="p-3 rounded-xl bg-amber-50 dark:bg-[#3B2B0C] text-amber-800 dark:text-amber-200 text-[11px] leading-relaxed">
-              {maxAssistants === 0
-                ? `باقتك الحالية (${planName}) لا تتضمن مساعدين — إضافة المساعدين تبدأ من باقة Pro.`
-                : `وصلت للحد الأقصى للمساعدين في باقتك (${maxAssistants.toLocaleString('ar-EG')}). قم بالترقية لإضافة المزيد.`}
-            </div>
-          ) : null}
+
           {formError ? (
             <div className="p-3 rounded-xl bg-red-50 dark:bg-[#3D161E] border border-red-200 dark:border-red-900/50 text-red-700 dark:text-red-200 text-xs">
               {formError}
@@ -1980,7 +1789,7 @@ function AssistantsSection({
 
           <button
             type="submit"
-            disabled={blocked || submitting}
+            disabled={submitting}
             className="w-full py-2.5 rounded-xl accent-btn text-xs font-bold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
           >
             {submitting ? 'جارٍ إنشاء الحساب...' : 'إنشاء حساب المساعد'}
@@ -2268,10 +2077,7 @@ function AcademicsSection({
   schedules,
   materials,
   canEdit,
-  examsEnabled,
-  whatsappEnabled,
-  onLockedExams,
-  onLockedWhatsapp,
+
   onRefresh,
 }: {
   teacherId: string;
@@ -2280,10 +2086,7 @@ function AcademicsSection({
   schedules: { id: string; groupName: string; dayOfWeek: string; startTime: string; location?: string | null }[];
   materials: { id: string; title: string; groupName: string; materialType: string }[];
   canEdit: boolean;
-  examsEnabled: boolean;
-  whatsappEnabled: boolean;
-  onLockedExams: () => void;
-  onLockedWhatsapp: () => void;
+
   onRefresh: () => void;
 }) {
   const [studentId, setStudentId] = useState(students[0]?.id || '');
@@ -2333,22 +2136,8 @@ function AcademicsSection({
             <GraduationCap className="w-4 h-4 text-[var(--accent)]" />
             <span>الامتحانات والدرجات ({exams.length})</span>
           </h3>
-          {!examsEnabled ? <FeatureLockBadge tier="Plus" /> : null}
         </div>
-        {!examsEnabled ? (
-          <div className="p-4 rounded-xl bg-[var(--glass-bg-soft)] text-center space-y-2.5">
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              ميزة الامتحانات ورصد الدرجات متاحة بدءاً من باقة Plus.
-            </p>
-            <button
-              onClick={onLockedExams}
-              className="px-4 py-2 rounded-xl accent-btn text-xs font-bold"
-            >
-              ترقية الباقة لفتح الامتحانات
-            </button>
-          </div>
-        ) : null}
-        {examsEnabled && canEdit && students.length > 0 ? (
+        {canEdit && students.length > 0 ? (
           <form onSubmit={handleAddExam} className="space-y-2 pb-3 border-b border-[var(--glass-border)]">
             <select
               value={studentId}
@@ -2410,19 +2199,14 @@ function AcademicsSection({
                   if (!stu) return null;
                   return (
                     <button
-                      onClick={() => {
-                        if (!whatsappEnabled) {
-                          onLockedWhatsapp();
-                          return;
-                        }
+                      onClick={() =>
                         openWhatsApp(
                           stu.guardianPhone || stu.phone,
                           examMessage({ studentName: stu.fullName, score: ex.score, maxScore: ex.maxScore, examTitle: ex.examTitle, code: stu.joinCode })
-                        );
-                      }}
+                        )
+                      }
                       className="px-2 py-1 rounded-lg bg-[#22C55E] text-white font-bold flex items-center gap-1"
                     >
-                      {!whatsappEnabled ? <Lock className="w-2.5 h-2.5" /> : null}
                       <span>واتساب</span>
                     </button>
                   );
