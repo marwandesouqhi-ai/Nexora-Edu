@@ -15,13 +15,11 @@ import {
 } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { db, functions } from './firebase';
-import { withVerifiedEmailRetry } from './emailVerificationApi';
 import {
   DEFAULT_MARKETPLACE_SETTINGS,
   type EnrollmentRequest,
   type ListingStatus,
   type MarketplaceSettings,
-  type PaymentMethod,
   type PayoutMethod,
   type PayoutRequest,
   type PublicOffering,
@@ -44,17 +42,6 @@ export function normalizeEgyptPhone(raw?: string | null): string {
   else if (digits.startsWith('20') && digits.length === 12) digits = `0${digits.slice(2)}`;
   else if (/^1[0125]\d{8}$/.test(digits)) digits = `0${digits}`;
   return digits.slice(0, 11);
-}
-
-export async function fetchPublishedTeachers(): Promise<PublicTeacher[]> {
-  const q = query(
-    collection(db, 'public_teachers'),
-    where('approvalStatus', '==', 'approved'),
-    where('isPubliclyVisible', '==', true),
-    limit(100)
-  );
-  const snap = await getDocs(q);
-  return snap.docs.map((d) => ({ teacherId: d.id, ...(d.data() as Omit<PublicTeacher, 'teacherId'>) }));
 }
 
 export async function fetchPublicTeacherById(teacherId: string): Promise<PublicTeacher | null> {
@@ -240,48 +227,6 @@ export async function fetchTeacherEnrollmentRequests(teacherId: string): Promise
   return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<EnrollmentRequest, 'id'>) }));
 }
 
-export async function fetchMyEnrollmentRequests(studentUid: string): Promise<EnrollmentRequest[]> {
-  const q = query(
-    collection(db, 'enrollment_requests'),
-    where('studentUid', '==', studentUid),
-    orderBy('createdAt', 'desc'),
-    limit(30)
-  );
-  const snap = await getDocs(q);
-  return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<EnrollmentRequest, 'id'>) }));
-}
-
-export async function submitEnrollmentRequestApi(input: {
-  offeringId: string;
-  studentName: string;
-  studentPhone: string;
-  guardianPhone?: string;
-  gradeLevel?: string;
-  selectedMode?: 'ONLINE' | 'OFFLINE';
-  paymentMethod: PaymentMethod;
-  paymentRef?: string;
-  studentNote?: string;
-}) {
-  const fn = httpsCallable<typeof input, {
-    requestId: string;
-    status: string;
-    totalAmount: number;
-    platformFee: number;
-    teacherPrice: number;
-    currency: string;
-    paymentStatus: string;
-    checkoutUrl: string | null;
-  }>(functions, 'submitEnrollmentRequest');
-  const res = await withVerifiedEmailRetry(() => fn(input));
-  return res.data;
-}
-
-export async function cancelEnrollmentRequestApi(requestId: string) {
-  const fn = httpsCallable<{ requestId: string }, { ok: boolean }>(functions, 'cancelEnrollmentRequest');
-  const res = await fn({ requestId });
-  return res.data;
-}
-
 export async function approveEnrollmentRequestApi(input: {
   requestId: string;
   teacherReply?: string;
@@ -302,44 +247,6 @@ export async function rejectEnrollmentRequestApi(input: { requestId: string; rea
   const fn = httpsCallable<typeof input, { ok: boolean }>(functions, 'rejectEnrollmentRequest');
   const res = await fn(input);
   return res.data;
-}
-
-export async function saveStudentProfile(
-  uid: string,
-  profile: {
-    displayName: string;
-    email?: string;
-    gradeLevel: string;
-    phone: string;
-    guardianPhone?: string;
-    governorate: string;
-    city?: string;
-  }
-) {
-  const ref = doc(db, 'users', uid);
-  const existing = await getDoc(ref);
-  const base = {
-    displayName: profile.displayName.trim().slice(0, 120),
-    email: (profile.email || '').trim().slice(0, 160),
-    gradeLevel: profile.gradeLevel.trim().slice(0, 80),
-    phone: profile.phone.trim().slice(0, 30),
-    guardianPhone: (profile.guardianPhone || '').trim().slice(0, 30),
-    governorate: profile.governorate.trim().slice(0, 60),
-    city: (profile.city || '').trim().slice(0, 60),
-    updatedAt: serverTimestamp(),
-  };
-  if (!existing.exists()) {
-    await setDoc(ref, {
-      userId: uid,
-      accountMode: 'STUDENT',
-      // Student accounts never open the teacher portal; firestore.rules require false here (isValidUserProfile).
-      webPortalAllowed: false,
-      ...base,
-      createdAt: serverTimestamp(),
-    });
-  } else {
-    await updateDoc(ref, base);
-  }
 }
 
 export async function fetchTeacherPayouts(teacherId: string): Promise<PayoutRequest[]> {

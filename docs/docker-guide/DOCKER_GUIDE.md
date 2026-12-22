@@ -3,7 +3,7 @@
 ## إيه اللي بيعمله Docker هنا؟
 1. Docker بيشغّل **نسخة وهمية من Firebase** (تسجيل الدخول، قاعدة البيانات، التخزين، والـ Functions) على جهازك بس، جوه حاوية معزولة.
 2. كل اللي بتجربه (طلاب، دفعات، امتحانات) بيتحفظ في فولدر `.emulator-data` محلي، **ومفيش أي حاجة بتلمس الـ Production**.
-3. مواقع الـ Vite (`web-teacher` و `web-admin`) بتفضل شغالة على ويندوز مباشرة (أسرع في الـ HMR)، وبتتوصّل بالـ Emulators على `127.0.0.1`.
+3. مواقع الـ Vite (`web-teacher` و `web-student` و `web-admin`) بتفضل شغالة على ويندوز مباشرة (أسرع في الـ HMR)، وبتتوصّل بالـ Emulators على `127.0.0.1`.
 
 > أول مرة: لازم Docker Desktop يكون شغّال (الأيقونة خضرا). أول تشغيل بياخد وقت لأنه بينزّل الصورة وملفات الـ Emulators، وبعد كده بيتخزنوا في Volume ومبيتنزّلوش تاني.
 
@@ -27,6 +27,11 @@ npm --prefix web-teacher run dev:emu
 **4) تشغيل web-admin على الـ Emulators** (http://localhost:5174)
 ```powershell
 npm --prefix web-admin run dev:emu
+```
+
+**4-ب) تشغيل web-student (موقع الطلاب) على الـ Emulators** (http://localhost:5175)
+```powershell
+npm --prefix web-student run dev:emu
 ```
 
 **5) تشغيل الاختبارات الآلية**
@@ -56,9 +61,9 @@ docker compose down; Remove-Item -Recurse -Force .emulator-data; docker compose 
 |---|---|---|---|
 | مالك المنصة | `owner@local.test` | `Test@123456` | http://localhost:5174 |
 | معلم | `teacher@local.test` | `Test@123456` | http://localhost:5173 |
-| طالب 1 | `STU-1001` | هاتف `01000000001` | http://localhost:5173/portal |
-| طالب 2 | `STU-1002` | هاتف `01000000002` | http://localhost:5173/portal |
-| طالب 3 | `STU-1003` | هاتف `01000000003` | http://localhost:5173/portal |
+| طالب 1 | `STU-1001` | هاتف `01000000001` | http://localhost:5175/portal |
+| طالب 2 | `STU-1002` | هاتف `01000000002` | http://localhost:5175/portal |
+| طالب 3 | `STU-1003` | هاتف `01000000003` | http://localhost:5175/portal |
 
 أكواد أولياء الأمور: `PAR-1001` و `PAR-1002` و `PAR-1003` (مع رقم هاتف الطالب).
 لوحة الـ Emulators: http://localhost:4000
@@ -93,5 +98,5 @@ docker compose -f docker-compose.demo.yml up -d --build
 | معلم Starter | `teacher2@demo.test` | http://localhost:5173 |
 | معلم Center | `teacher3@demo.test` | http://localhost:5173 |
 | مساعد | `assistant@demo.test` | http://localhost:5173 |
-| طالب | `STU-1001` + هاتف `01000001001` (أو 1002..1005) | http://localhost:5173/portal |
-| ولي أمر | `PAR-1001` + نفس الهاتف | http://localhost:5173/portal |
+| طالب | `STU-1001` + هاتف `01000001001` (أو 1002..1005) | http://localhost:5175/portal |
+| ولي أمر | `PAR-1001` + نفس الهاتف | http://localhost:5175/portal |

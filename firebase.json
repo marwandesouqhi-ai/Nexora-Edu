@@ -44,7 +44,7 @@
   "hosting": [
     {
       "site": "nexora-edu-app",
-      "public": "web-teacher/dist",
+      "public": "web-student/dist",
       "postdeploy": "node scripts/prune-old-deploys.mjs --site nexora-edu-app --apply",
       "ignore": [
         "firebase.json",

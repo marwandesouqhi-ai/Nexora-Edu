@@ -160,18 +160,6 @@ export async function resolveParentMagicLink(token: string): Promise<PortalCard 
   }
 }
 
-export async function fetchPortalCard(code: string, phone: string): Promise<PortalCard | null> {
-  const lookup = httpsCallable<{ code: string; phone: string }, PortalCard>(functions, 'lookupStudentPortal');
-  try {
-    const result = await lookup({ code, phone });
-    return result.data;
-  } catch (error) {
-    const code = (error as { code?: string })?.code;
-    if (code === 'functions/not-found' || code === 'functions/invalid-argument') return null;
-    throw error;
-  }
-}
-
 const DAY_AR: Record<string, string> = {
   SAT: 'السبت',
   SUN: 'الأحد',

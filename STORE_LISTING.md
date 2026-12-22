@@ -1,7 +1,7 @@
 # NexoraEDU — Google Play Store Listing (copy & paste)
 
 > Privacy Policy URL: **https://nexoraedu.app/privacy**
-> Support email placeholder: `nexoraedu.support@gmail.com` (edit in `web-teacher/src/portal/PrivacyPolicy.tsx` → `SUPPORT_EMAIL`).
+> Support email placeholder: `nexoraedu.support@gmail.com` (edit in `web-teacher/src/portal/PrivacyPolicy.tsx` and `web-student/src/portal/PrivacyPolicy.tsx` → `SUPPORT_EMAIL`).
 
 > ⚠️ Google Play limits the app title to **30 characters**. The two titles requested in the brief are 32 characters each, so they would be rejected. Use the "Safe" titles below (or the long ones as the *store-page tagline* in the graphic/feature text).
 

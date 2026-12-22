@@ -31,6 +31,7 @@ jobs:
           cache: 'npm'
           cache-dependency-path: |
             web-teacher/package-lock.json
+            web-student/package-lock.json
             web-admin/package-lock.json
 
       - name: Static Security Scan — Secrets & Owner Email Check
@@ -38,19 +39,19 @@ jobs:
         run: |
           set -euo pipefail
 
-          if grep -rniE 'OWNER_EMAIL' web-teacher/src web-admin/src firestore.rules; then
+          if grep -rniE 'OWNER_EMAIL' web-teacher/src web-student/src web-admin/src firestore.rules; then
             echo "::error::Forbidden OWNER_EMAIL identifier found in source or rules."
             exit 1
           fi
 
-          GMAIL_HITS=$(grep -rniE '@gmail\.com' web-teacher/src web-admin/src firestore.rules | grep -vi 'nexoraedu\.support@gmail\.com' || true)
+          GMAIL_HITS=$(grep -rniE '@gmail\.com' web-teacher/src web-student/src web-admin/src firestore.rules | grep -vi 'nexoraedu\.support@gmail\.com' || true)
           if [ -n "$GMAIL_HITS" ]; then
             echo "::error::Unexpected hardcoded @gmail.com address found:"
             echo "$GMAIL_HITS"
             exit 1
           fi
 
-          if grep -rnE '(BEGIN (RSA |EC )?PRIVATE KEY|"type"[[:space:]]*:[[:space:]]*"service_account"|SERVICE_ROLE_KEY|private_key_id)' web-teacher/src web-admin/src firestore.rules; then
+          if grep -rnE '(BEGIN (RSA |EC )?PRIVATE KEY|"type"[[:space:]]*:[[:space:]]*"service_account"|SERVICE_ROLE_KEY|private_key_id)' web-teacher/src web-student/src web-admin/src firestore.rules; then
             echo "::error::Potential private key or service account secret leaked in source or rules."
             exit 1
           fi
@@ -62,7 +63,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          if grep -rnE '(^|[^.a-zA-Z0-9_$])(window\.)?(confirm|prompt)[[:space:]]*\(' web-teacher/src web-admin/src; then
+          if grep -rnE '(^|[^.a-zA-Z0-9_$])(window\.)?(confirm|prompt)[[:space:]]*\(' web-teacher/src web-student/src web-admin/src; then
             echo "::error::Direct browser confirm()/prompt() call detected. Use an in-app modal instead."
             exit 1
           fi
@@ -73,12 +74,20 @@ jobs:
         working-directory: web-teacher
         run: npm ci
 
+      - name: Install dependencies (web-student)
+        working-directory: web-student
+        run: npm ci
+
       - name: Install dependencies (web-admin)
         working-directory: web-admin
         run: npm ci
 
       - name: Typecheck & Build (web-teacher)
         working-directory: web-teacher
+        run: npm run build
+
+      - name: Typecheck & Build (web-student)
+        working-directory: web-student
         run: npm run build
 
       - name: Typecheck & Build (web-admin)

@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const BASE = 'http://127.0.0.1:5173';
+const STUDENT_BASE = 'http://127.0.0.1:5175'; // web-student
 const OUT = (process.env.PROMO_OUT || 'D:/My Projects/Nexora-Edu/promo-videos/latest') + '/';
 fs.mkdirSync(OUT, { recursive: true });
 const STAGE = process.argv[2];
@@ -96,7 +97,7 @@ if (STAGE === 'teacher-b') {
   const { chromium } = await import('playwright');
   const b0 = await chromium.launch({ channel: 'msedge', headless: true });
   const p0 = await (await b0.newContext({ viewport: { width: 1280, height: 720 }, locale: 'ar-EG' })).newPage();
-  await p0.goto(BASE + '/portal', { waitUntil: 'commit', timeout: 60000 });
+  await p0.goto(STUDENT_BASE + '/portal', { waitUntil: 'commit', timeout: 60000 });
   await p0.getByPlaceholder('STU-XXXXX').fill('STU-1012', { timeout: 60000 });
   await p0.getByPlaceholder('01XXXXXXXXX').fill('01000001012');
   await p0.getByRole('button', { name: 'عرض بيانات الطالب' }).click();
@@ -190,7 +191,7 @@ if (STAGE === 'teacher-b') {
 
 // ============================ STUDENT ============================
 const portalLogin = async (r, p, code, phone, who) => {
-  await r.open(BASE + '/portal', p.getByPlaceholder('STU-XXXXX')); await sleep(1800);
+  await r.open(STUDENT_BASE + '/portal', p.getByPlaceholder('STU-XXXXX')); await sleep(1800);
   await r.type(p.getByPlaceholder('STU-XXXXX'), code, { delay: 55 });
   await r.type(p.getByPlaceholder('01XXXXXXXXX'), phone, { delay: 55 });
   await r.click(p.getByRole('button', { name: 'عرض بيانات الطالب' }), { zoom: 1.6 });

@@ -1,9 +1,5 @@
 import { httpsCallable } from 'firebase/functions';
 import { functions } from './firebase';
-import { hostKind } from './hosts';
-
-/** Who is asking: it decides which site the link in the email opens. */
-export type ResetAudience = 'teacher' | 'student';
 
 interface RequestResetResult {
   ok: boolean;
@@ -31,25 +27,18 @@ function arabicMessage(err: unknown, fallback: string): string {
   return typeof message === 'string' && HAS_ARABIC.test(message) ? message : fallback;
 }
 
-/** The student site resets for students; every other host (teachers, legacy, local) resets for teachers. */
-export function defaultResetAudience(): ResetAudience {
-  return hostKind() === 'student' ? 'student' : 'teacher';
-}
 
 /**
  * Asks the server to email a branded reset link (template `password_reset`, link on our own /reset/confirm page).
  * Never throws. Works for signed-out visitors.
  */
-export async function requestPasswordResetEmail(
-  email: string,
-  audience: ResetAudience = defaultResetAudience()
-): Promise<PasswordResetOutcome> {
-  const send = httpsCallable<{ email: string; audience: ResetAudience; origin: string }, RequestResetResult>(
+export async function requestPasswordResetEmail(email: string): Promise<PasswordResetOutcome> {
+  const send = httpsCallable<{ email: string; audience: 'teacher'; origin: string }, RequestResetResult>(
     functions,
     'requestPasswordReset'
   );
   try {
-    const { data } = await send({ email: email.trim(), audience, origin: window.location.origin });
+    const { data } = await send({ email: email.trim(), audience: 'teacher', origin: window.location.origin });
     return { ok: true, message: RESET_SENT_MESSAGE, retryAfterSeconds: data.cooldownSeconds ?? 60 };
   } catch (err) {
     const e = err as { code?: string; details?: { retryAfterSeconds?: unknown } };

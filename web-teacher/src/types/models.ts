@@ -380,31 +380,6 @@ export interface SupportTicket {
   createdAt?: unknown;
 }
 
-export type AdBannerMode = 'image' | 'template';
-export type AdAccentTheme = 'emerald' | 'cyan' | 'amber' | 'gradient';
-export type AdPlacement = 'student_portal' | 'teacher_starter' | 'both';
-
-export interface PlatformAd {
-  id: string;
-  title: string;
-  sponsorName: string;
-  bannerMode: AdBannerMode;
-  templateId?: string | null;
-  headline: string;
-  subheadline?: string | null;
-  ctaText: string;
-  accentTheme: AdAccentTheme;
-  imageUrl?: string | null;
-  targetUrl: string;
-  placement: AdPlacement;
-  isActive: boolean;
-  startsAt?: unknown;
-  endsAt?: unknown;
-  impressionsCount: number;
-  clicksCount: number;
-  createdAt?: unknown;
-}
-
 export type SecurityLogSeverity = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
 
 export type SecurityLogPortal = 'teacher' | 'admin' | 'student_portal';

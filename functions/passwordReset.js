@@ -25,7 +25,8 @@ const ORIGINS = {
   student: 'https://nexoraedu.app',
 };
 // Only honoured inside the emulator suite, so a production caller can never point the link elsewhere.
-const DEV_ORIGINS = new Set(['http://localhost:5173', 'http://127.0.0.1:5173']);
+// 5173 = teacher app, 5175 = student app.
+const DEV_ORIGINS = new Set(['http://localhost:5173', 'http://127.0.0.1:5173', 'http://localhost:5175', 'http://127.0.0.1:5175']);
 // The platform-admin app runs on 5174 locally; its reset page lives on the teachers app (5173).
 const DEV_ADMIN_ORIGINS = new Set(['http://localhost:5174', 'http://127.0.0.1:5174']);
 

@@ -1,5 +1,5 @@
 # Local Firebase Emulators for Nexora-Edu. NEVER touches production.
-# Vite dev servers (web-teacher / web-admin) run on the Windows host, not here.
+# Vite dev servers (web-teacher / web-student / web-admin) run on the Windows host, not here.
 services:
   emulators:
     build:

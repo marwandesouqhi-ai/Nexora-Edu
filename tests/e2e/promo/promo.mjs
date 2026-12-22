@@ -6,6 +6,7 @@ import ffmpegPath from 'ffmpeg-static';
 import fs from 'node:fs';
 
 const BASE = 'http://localhost:5173';
+const STUDENT_BASE = 'http://localhost:5175'; // web-student
 import { fileURLToPath } from 'node:url';
 // Outputs MUST live outside the repo: Tailwind/Vite in the container rescan the bind mount when big files appear.
 const OUT = (process.env.PROMO_OUT || 'C:/Users/marwa/AppData/Local/Temp/claude/s/141527021253/scratchpad/promo-out') + '/';
@@ -101,7 +102,7 @@ await t.finish(OUT + 'act1-teacher.mp4');
 async function portalAct(file, code, phone, label, caps) {
   const r = await launch(label, OUT);
   const p = r.page;
-  await r.open(BASE + '/portal', p.getByPlaceholder('STU-XXXXX')); await sleep(2000);
+  await r.open(STUDENT_BASE + '/portal', p.getByPlaceholder('STU-XXXXX')); await sleep(2000);
   r.caption(caps[0]);
   await r.type(p.getByPlaceholder('STU-XXXXX'), code, { delay: 55 });
   await r.type(p.getByPlaceholder('01XXXXXXXXX'), phone, { delay: 55 });

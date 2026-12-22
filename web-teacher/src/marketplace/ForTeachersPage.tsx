@@ -27,6 +27,7 @@ import {
   Link2,
 } from 'lucide-react';
 import { useDarkMode } from '../hooks/useDarkMode';
+import { studentOrigin } from '../lib/hosts';
 
 /**
  * Add real success partners (centers, payment gateways, etc.) here later.
@@ -239,7 +240,7 @@ export function ForTeachersPage() {
           <div className="flex-1" />
 
           <a
-            href="/explore"
+            href={`${studentOrigin()}/explore`}
             className="hidden sm:inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-[#1F2937] px-3 py-2 text-xs font-bold hover:border-[#1D4ED8] transition"
           >
             <GraduationCap className="w-4 h-4 text-[#1D4ED8]" />
@@ -737,8 +738,8 @@ export function ForTeachersPage() {
         <div className="max-w-6xl mx-auto px-4 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-500 dark:text-slate-400">
           <div className="font-bold text-slate-700 dark:text-slate-300">NexoraEDU — منصة إدارة التعليم الذكي</div>
           <div className="flex flex-wrap items-center gap-4">
-            <a href="/explore" className="hover:text-[#1D4ED8]">دليل المدرسين</a>
-            <a href="/portal" className="hover:text-[#1D4ED8]">بوابة الطالب</a>
+            <a href={`${studentOrigin()}/explore`} className="hover:text-[#1D4ED8]">دليل المدرسين</a>
+            <a href={`${studentOrigin()}/portal`} className="hover:text-[#1D4ED8]">بوابة الطالب</a>
             <a href="/privacy" className="hover:text-[#1D4ED8]">سياسة الخصوصية</a>
           </div>
         </div>

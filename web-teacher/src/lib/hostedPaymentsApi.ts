@@ -1,6 +1,5 @@
 import { collection, getDocs, limit, orderBy, query, where, type Timestamp } from 'firebase/firestore';
-import { httpsCallable } from 'firebase/functions';
-import { db, functions } from './firebase';
+import { db } from './firebase';
 
 export type EnrollmentPayStatus =
   | 'pending_approval'
@@ -33,17 +32,6 @@ export interface MonthlyEnrollment {
   nextRenewalDate?: Timestamp | Date | null;
   createdAt?: Timestamp | Date | null;
   updatedAt?: Timestamp | Date | null;
-}
-
-export interface CreatePaymentSessionResult {
-  enrollmentId: string;
-  referenceId: string;
-  gatewayName: HostedGatewayName;
-  subscriptionAmount: number;
-  gatewayFee: number;
-  totalPaid: number;
-  currency: 'EGP';
-  checkoutUrl: string;
 }
 
 export function toDateSafe(v: unknown): Date | null {
@@ -80,14 +68,6 @@ export function formatDateAr(v: unknown): string {
   }).format(d);
 }
 
-export async function fetchStudentEnrollments(studentId: string): Promise<MonthlyEnrollment[]> {
-  const q = query(collection(db, 'enrollments'), where('studentId', '==', studentId), limit(25));
-  const snap = await getDocs(q);
-  return snap.docs
-    .map((d) => ({ id: d.id, ...(d.data() as Omit<MonthlyEnrollment, 'id'>) }))
-    .sort((a, b) => (toDateSafe(b.createdAt)?.getTime() || 0) - (toDateSafe(a.createdAt)?.getTime() || 0));
-}
-
 export async function fetchTeacherPaidEnrollments(teacherId: string): Promise<MonthlyEnrollment[]> {
   const q = query(
     collection(db, 'enrollments'),
@@ -108,14 +88,4 @@ export async function fetchTeacherPaidEnrollments(teacherId: string): Promise<Mo
       .filter((e) => e.status === 'paid')
       .sort((a, b) => (toDateSafe(b.paidAt)?.getTime() || 0) - (toDateSafe(a.paidAt)?.getTime() || 0));
   }
-}
-
-export async function startHostedPaymentSession(params: {
-  enrollmentId: string;
-  gatewayName: HostedGatewayName;
-  returnUrl?: string;
-}): Promise<CreatePaymentSessionResult> {
-  const fn = httpsCallable<typeof params, CreatePaymentSessionResult>(functions, 'createPaymentSession');
-  const res = await fn(params);
-  return res.data;
 }

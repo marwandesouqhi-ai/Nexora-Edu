@@ -118,6 +118,8 @@ const PORTAL_ORIGINS = [
   'https://nexora-edu-app.firebaseapp.com',
   'http://localhost:5173',
   'http://127.0.0.1:5173',
+  'http://localhost:5175',
+  'http://127.0.0.1:5175',
 ];
 const examHits = new Map();
 /** Soft per-instance limiter (code+IP-agnostic): 60 calls/min per student code. */

@@ -9,26 +9,11 @@ import { useDarkMode } from './hooks/useDarkMode';
 import { ThemeSwitch } from './components/ThemeSwitch';
 import { PRODUCT_NAME } from './lib/brand';
 import { logSecurityEvent } from './lib/securityLog';
-import { crossHostRedirect, hostKind, TEACHER_ORIGIN } from './lib/hosts';
+import { crossHostRedirect, isTeacherHost, TEACHER_ORIGIN } from './lib/hosts';
 
-// Route-level code splitting: a student opening /portal no longer downloads the teacher dashboard (charts, QR scanner, exports).
+// Route-level code splitting: each page is its own chunk, so the login screen never downloads the whole dashboard (charts, QR scanner, exports).
 const TeacherPortal = lazy(() => import('./components/TeacherPortal').then((m) => ({ default: m.TeacherPortal })));
-const StudentPortal = lazy(() => import('./portal/StudentPortal').then((m) => ({ default: m.StudentPortal })));
-const CheckoutPage = lazy(() => import('./portal/CheckoutPage').then((m) => ({ default: m.CheckoutPage })));
-const PaymentStatusPage = lazy(() =>
-  import('./portal/PaymentStatusPage').then((m) => ({ default: m.PaymentStatusPage }))
-);
-const PaymentsHistoryPage = lazy(() =>
-  import('./portal/PaymentsHistoryPage').then((m) => ({ default: m.PaymentsHistoryPage }))
-);
 const PrivacyPolicy = lazy(() => import('./portal/PrivacyPolicy').then((m) => ({ default: m.PrivacyPolicy })));
-const ExplorePage = lazy(() => import('./marketplace/ExplorePage').then((m) => ({ default: m.ExplorePage })));
-const TeacherPublicPage = lazy(() =>
-  import('./marketplace/TeacherPublicPage').then((m) => ({ default: m.TeacherPublicPage }))
-);
-const StudentLandingPage = lazy(() =>
-  import('./marketplace/StudentLandingPage').then((m) => ({ default: m.StudentLandingPage }))
-);
 const ForTeachersPage = lazy(() =>
   import('./marketplace/ForTeachersPage').then((m) => ({ default: m.ForTeachersPage }))
 );
@@ -302,47 +287,22 @@ const TEACHER_ROUTES = new Set([
 
 export function App() {
   const path = window.location.pathname.replace(/\/+$/, '') || '/';
-  const teacherMatch = path.match(/^\/teacher\/([^/]+)$/);
-  const isStudentRoute =
-    path === '/explore' ||
-    path === '/portal' ||
-    path === '/checkout' ||
-    path === '/payment-status' ||
-    path === '/payments-history' ||
-    Boolean(teacherMatch);
 
-  // Students live on nexoraedu.app and teachers on teachers.nexoraedu.app: send each page to its own host.
-  const redirectTarget = crossHostRedirect(path, TEACHER_ROUTES);
+  // Student pages (and the old *.web.app address) are forwarded to the right host.
+  const redirectTarget = crossHostRedirect(path);
   useEffect(() => {
     if (redirectTarget) window.location.replace(redirectTarget);
   }, [redirectTarget]);
 
-  // The static <link rel="canonical"> names the student site; the teacher host must not claim it.
+  // On the teachers host every page names that host as its own address.
   useEffect(() => {
-    if (hostKind() !== 'teacher') return;
+    if (!isTeacherHost()) return;
     const link = document.querySelector('link[rel="canonical"]');
     if (link) link.setAttribute('href', `${TEACHER_ORIGIN}${path === '/' ? '/' : path}`);
   }, [path]);
 
-  useEffect(() => {
-    if (!isStudentRoute) return;
-    const setAttr = (selector: string, attr: string, value: string) => {
-      const el = document.querySelector(selector);
-      if (el) el.setAttribute(attr, value);
-    };
-    setAttr('link[rel="manifest"]', 'href', '/manifest-student.webmanifest');
-    setAttr('link[rel="icon"]', 'href', '/student-icon-192.png');
-    setAttr('link[rel="apple-touch-icon"]', 'href', '/student-icon-192.png');
-    setAttr('meta[name="theme-color"]', 'content', '#1D4ED8');
-    document.title = path === '/explore' ? 'NexoraEDU للطلاب | دليل المدرسين' : 'NexoraEDU للطلاب | بوابة الطالب';
-  }, [isStudentRoute, path]);
-
   const content = redirectTarget ? (
     <RouteFallback />
-  ) : path === '/' && hostKind() === 'student' ? (
-    <Suspense fallback={<RouteFallback />}>
-      <StudentLandingPage />
-    </Suspense>
   ) : path === '/privacy' ? (
       <Suspense fallback={<RouteFallback />}>
         <PrivacyPolicy />
@@ -350,30 +310,6 @@ export function App() {
     ) : path === '/for-teachers' ? (
       <Suspense fallback={<RouteFallback />}>
         <ForTeachersPage />
-      </Suspense>
-    ) : path === '/explore' ? (
-      <Suspense fallback={<RouteFallback />}>
-        <ExplorePage />
-      </Suspense>
-    ) : teacherMatch ? (
-      <Suspense fallback={<RouteFallback />}>
-        <TeacherPublicPage teacherId={decodeURIComponent(teacherMatch[1])} />
-      </Suspense>
-    ) : path === '/portal' ? (
-      <Suspense fallback={<RouteFallback />}>
-        <StudentPortal />
-      </Suspense>
-    ) : path === '/checkout' ? (
-      <Suspense fallback={<RouteFallback />}>
-        <CheckoutPage />
-      </Suspense>
-    ) : path === '/payment-status' ? (
-      <Suspense fallback={<RouteFallback />}>
-        <PaymentStatusPage />
-      </Suspense>
-    ) : path === '/payments-history' ? (
-      <Suspense fallback={<RouteFallback />}>
-        <PaymentsHistoryPage />
       </Suspense>
     ) : path === '/verify-email' ? (
       <Suspense fallback={<RouteFallback />}>

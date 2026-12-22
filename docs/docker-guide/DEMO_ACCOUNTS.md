@@ -7,7 +7,7 @@
 | الخدمة | الرابط |
 |---|---|
 | موقع المعلم | http://localhost:5173 |
-| بوابة الطالب / ولي الأمر | http://localhost:5173/portal |
+| موقع الطالب / ولي الأمر (بوابة الطالب) | http://localhost:5175/portal |
 | لوحة الإدارة (المالك) | http://localhost:5174 |
 | لوحة Firebase Emulators | http://localhost:4000 |
 
@@ -30,7 +30,7 @@
 
 ## 3. حسابات الطلاب وأولياء الأمور
 
-الرابط: http://localhost:5173/portal
+الرابط: http://localhost:5175/portal
 
 ### طلاب أ. محمد عبد الله (`TCH-DEMO0001` — الصف الثالث الثانوي)
 - نطاق الأكواد: `STU-1001` إلى `STU-1030` (أولياء الأمور: `PAR-1001` إلى `PAR-1030`)
@@ -103,6 +103,9 @@ docker compose -f docker-compose.demo.yml down
 # بعد تعديل web-teacher
 docker compose -f docker-compose.demo.yml restart web-teacher
 
+# بعد تعديل web-student (موقع الطلاب، المنفذ 5175)
+docker compose -f docker-compose.demo.yml restart web-student
+
 # بعد تعديل web-admin
 docker compose -f docker-compose.demo.yml restart web-admin
 ```
@@ -111,8 +114,9 @@ docker compose -f docker-compose.demo.yml restart web-admin
 لو شغال على تعديلات واجهة وعايز تشوف التغيير فورًا بدون انتظار إعادة البناء، أوقف حاويات الواجهة وسيب الـ `emulators` شغّالة، ثم شغّل Vite على ويندوز مباشرة:
 
 ```powershell
-docker compose -f docker-compose.demo.yml stop web-teacher web-admin
+docker compose -f docker-compose.demo.yml stop web-teacher web-student web-admin
 npm --prefix web-teacher run dev:emu
+npm --prefix web-student run dev:emu
 npm --prefix web-admin run dev:emu
 ```
 
@@ -130,5 +134,5 @@ npm --prefix web-admin run dev:emu
 ---
 
 ## 7. ملاحظات سريعة عند التشغيل
-- في أول تشغيل، يحتاج `web-teacher` و`web-admin` حوالي **دقيقة إلى دقيقة ونصف** لإكمال `vite build` داخل Docker قبل أن يستجيب الرابطان `:5173` و`:5174`.
+- في أول تشغيل، يحتاج `web-teacher` و`web-student` و`web-admin` حوالي **دقيقة إلى دقيقة ونصف** لإكمال `vite build` داخل Docker قبل أن تستجيب الروابط `:5173` و`:5175` و`:5174`.
 - إذا أظهر المتصفح خطأ اتصال أو نسخة قديمة بعد التشغيل، اضغط **`Ctrl + Shift + R`** أو افتح الرابط في نافذة **Incognito** (أو جرّب `http://127.0.0.1:5173` و`http://127.0.0.1:5174`).

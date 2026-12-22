@@ -46,26 +46,6 @@ export function formatMonthYearAr(monthKey?: string | null): string {
   return `${AR_MONTHS[idx]} ${m[1]}`;
 }
 
-/** Formats time in Africa/Cairo timezone using Western digits (0-9). */
-export function formatCairoTime(input?: string | Date | number | null): string {
-  if (input == null || input === '') return '';
-  const d = input instanceof Date ? input : new Date(input);
-  if (Number.isNaN(d.getTime())) return String(input);
-  return d.toLocaleTimeString('ar-EG-u-nu-latn', {
-    timeZone: 'Africa/Cairo',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
-
-/** Formats date + time in Africa/Cairo timezone using DD/MM/YYYY and Western digits. */
-export function formatCairoDateTime(input?: Date | number | null): string {
-  if (input == null) return '';
-  const d = input instanceof Date ? input : new Date(input);
-  if (Number.isNaN(d.getTime())) return '';
-  return `${formatDateDMY(d)} · ${formatCairoTime(d)}`;
-}
-
 export function normalizeArabicName(input: string): string {
   return input
     .trim()

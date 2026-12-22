@@ -1,0 +1,138 @@
+/**
+ * Client-side exam protection. Deterrence only: a browser cannot truly block screenshots or a second device,
+ * so every violation is logged (see `onViolation`) and the server must be the source of truth for time and results.
+ */
+
+export type ViolationType =
+  | 'tab_hidden'
+  | 'window_blur'
+  | 'fullscreen_exit'
+  | 'copy_cut_paste'
+  | 'context_menu'
+  | 'blocked_shortcut'
+  | 'print_screen';
+
+export interface ViolationEvent {
+  type: ViolationType;
+  /** Client wall-clock; the server stamps its own time when the log is stored. */
+  at: number;
+}
+
+export interface ExamGuardOptions {
+  /** Violations that count towards `maxViolations` (shortcuts/copy are logged but only warn). */
+  maxViolations: number;
+  onViolation: (e: ViolationEvent, count: number) => void;
+  /** Called once when the count passes the limit; the caller auto-submits and flags the attempt. */
+  onLimitExceeded: (count: number) => void;
+  /** Called when focus is lost / regained so the UI can blur the questions. */
+  onObscure: (obscured: boolean) => void;
+  requireFullscreen?: boolean;
+}
+
+const COUNTED: ViolationType[] = ['tab_hidden', 'window_blur', 'fullscreen_exit'];
+
+const isBlockedCombo = (e: KeyboardEvent): boolean => {
+  const k = e.key.toLowerCase();
+  const mod = e.ctrlKey || e.metaKey;
+  if (k === 'f12') return true;
+  if (mod && ['c', 'x', 'v', 'a', 'p', 's', 'u'].includes(k)) return true;
+  if (mod && e.shiftKey && ['i', 'j', 'c'].includes(k)) return true;
+  return false;
+};
+
+/** Installs every listener and returns a disposer. Safe to call once per exam attempt. */
+export function installExamGuard(opts: ExamGuardOptions): () => void {
+  let count = 0;
+  let exceeded = false;
+  let lastCounted = 0;
+
+  const report = (type: ViolationType) => {
+    const now = Date.now();
+    // blur + visibilitychange fire together for one tab switch: count the pair once.
+    if (COUNTED.includes(type)) {
+      if (now - lastCounted < 800) return;
+      lastCounted = now;
+      count += 1;
+    }
+    opts.onViolation({ type, at: now }, count);
+    if (!exceeded && count >= opts.maxViolations) {
+      exceeded = true;
+      opts.onLimitExceeded(count);
+    }
+  };
+
+  const stop = (e: Event) => {
+    e.preventDefault();
+    e.stopPropagation();
+  };
+
+  const onVisibility = () => {
+    if (document.hidden) {
+      opts.onObscure(true);
+      report('tab_hidden');
+    } else if (document.hasFocus()) {
+      opts.onObscure(false);
+    }
+  };
+  const onBlur = () => {
+    opts.onObscure(true);
+    report('window_blur');
+  };
+  const onFocus = () => {
+    if (!document.hidden) opts.onObscure(false);
+  };
+  const onFullscreen = () => {
+    if (opts.requireFullscreen && !document.fullscreenElement) {
+      opts.onObscure(true);
+      report('fullscreen_exit');
+    }
+  };
+  const onClipboard = (e: Event) => {
+    stop(e);
+    report('copy_cut_paste');
+  };
+  const onContext = (e: Event) => {
+    stop(e);
+    report('context_menu');
+  };
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === 'PrintScreen') {
+      void navigator.clipboard?.writeText('').catch(() => undefined);
+      report('print_screen');
+      return;
+    }
+    if (isBlockedCombo(e)) {
+      stop(e);
+      report('blocked_shortcut');
+    }
+  };
+
+  document.addEventListener('visibilitychange', onVisibility);
+  window.addEventListener('blur', onBlur);
+  window.addEventListener('focus', onFocus);
+  document.addEventListener('fullscreenchange', onFullscreen);
+  for (const ev of ['copy', 'cut', 'paste', 'dragstart']) document.addEventListener(ev, onClipboard, true);
+  document.addEventListener('contextmenu', onContext, true);
+  document.addEventListener('keydown', onKey, true);
+  document.addEventListener('keyup', onKey, true);
+
+  return () => {
+    document.removeEventListener('visibilitychange', onVisibility);
+    window.removeEventListener('blur', onBlur);
+    window.removeEventListener('focus', onFocus);
+    document.removeEventListener('fullscreenchange', onFullscreen);
+    for (const ev of ['copy', 'cut', 'paste', 'dragstart']) document.removeEventListener(ev, onClipboard, true);
+    document.removeEventListener('contextmenu', onContext, true);
+    document.removeEventListener('keydown', onKey, true);
+    document.removeEventListener('keyup', onKey, true);
+  };
+}
+
+export async function enterExamFullscreen(): Promise<boolean> {
+  try {
+    await document.documentElement.requestFullscreen?.();
+    return Boolean(document.fullscreenElement);
+  } catch {
+    return false; // iOS Safari / some PWAs: fullscreen unsupported, rely on the other signals.
+  }
+}

@@ -1,0 +1,85 @@
+import type { FirebaseApp } from 'firebase/app';
+import { initializeAppCheck, ReCaptchaEnterpriseProvider } from 'firebase/app-check';
+import { initializeApp } from 'firebase/app';
+import { connectAuthEmulator, getAuth } from 'firebase/auth';
+import { connectStorageEmulator, getStorage } from 'firebase/storage';
+import { connectFunctionsEmulator, getFunctions } from 'firebase/functions';
+import {
+  connectFirestoreEmulator,
+  initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+} from 'firebase/firestore';
+
+export const FIRESTORE_DATABASE_ID =
+  import.meta.env.VITE_FIREBASE_DATABASE_ID ||
+  'ai-studio-android-0f4a4d9e-9e81-4fe3-aa3f-f5b62e722633';
+
+export const firebaseConfig = {
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || 'AIzaSyAr59pYtBzZJ9g90LSaztmgtnzJfbOAz2I',
+  authDomain:
+    import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || 'nexora-edu-app.web.app',
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || 'gen-lang-client-0125290990',
+  storageBucket:
+    import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || 'gen-lang-client-0125290990.firebasestorage.app',
+  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || '980653542081',
+  appId: import.meta.env.VITE_FIREBASE_APP_ID || '1:980653542081:web:61b53c859f4cecddace240',
+};
+
+// The owner console, the teacher portal and the student web app are three separate standalone web apps.
+// Each uses its own origin, so sessions never mix.
+export type PortalKind = 'student_portal';
+
+export const PORTAL: PortalKind = 'student_portal';
+
+export const app = initializeApp(firebaseConfig, '[DEFAULT]');
+
+const APP_CHECK_ENABLED = false;
+
+// App Check: proves requests come from our published sites. The reCAPTCHA key is public and
+// only works on these hosts, so local development and the emulators skip it.
+/** Every Firebase app that talks to the backend needs this, including short-lived secondary ones. */
+export function attachAppCheck(target: FirebaseApp): void {
+  // TEMPORARILY DISABLED until the final production build. Set to true to re-enable.
+  if (!APP_CHECK_ENABLED) return;
+  // Local emulator mode: no App Check at all.
+  if (import.meta.env.VITE_USE_EMULATORS === 'true') return;
+  if (typeof window !== 'undefined' && /^nexora-edu-(app|admin)\.(web\.app|firebaseapp\.com)$/.test(window.location.hostname)) {
+    initializeAppCheck(target, {
+      provider: new ReCaptchaEnterpriseProvider('6LdzmUkuAAAAAExLPwN_ENocA_NVXMdVtPoNRrtF'),
+      isTokenAutoRefreshEnabled: true,
+    });
+    return;
+  }
+  // Local dev only: lets localhost pass App Check enforcement. Never runs in production builds.
+  const debugToken = import.meta.env.DEV ? import.meta.env.VITE_APPCHECK_DEBUG_TOKEN : undefined;
+  if (typeof window !== 'undefined' && debugToken) {
+    (self as unknown as { FIREBASE_APPCHECK_DEBUG_TOKEN?: string | boolean }).FIREBASE_APPCHECK_DEBUG_TOKEN =
+      debugToken === 'true' ? true : debugToken;
+    initializeAppCheck(target, {
+      provider: new ReCaptchaEnterpriseProvider('6LdzmUkuAAAAAExLPwN_ENocA_NVXMdVtPoNRrtF'),
+      isTokenAutoRefreshEnabled: true,
+    });
+  }
+}
+attachAppCheck(app);
+export const auth = getAuth(app);
+export const storage = getStorage(app);
+export const functions = getFunctions(app, 'europe-west2');
+
+export const db = initializeFirestore(
+  app,
+  {
+    localCache: persistentLocalCache({
+      tabManager: persistentMultipleTabManager(),
+    }),
+  },
+  FIRESTORE_DATABASE_ID
+);
+
+if (import.meta.env.VITE_USE_EMULATORS === 'true') {
+  connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+  connectFirestoreEmulator(db, '127.0.0.1', Number(import.meta.env.VITE_FIRESTORE_EMULATOR_PORT || 8086));
+  connectStorageEmulator(storage, '127.0.0.1', 9199);
+  connectFunctionsEmulator(functions, '127.0.0.1', 5001);
+}

@@ -238,16 +238,3 @@ export const PAYOUT_STATUS_LABEL: Record<PayoutStatus, { text: string; cls: stri
   PAID: { text: 'تم التحويل', cls: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300' },
   REJECTED: { text: 'مرفوض', cls: 'bg-red-100 text-red-800 dark:bg-red-500/15 dark:text-red-300' },
 };
-
-export function computeDisplayPrice(teacherPrice: number, settings: MarketplaceSettings) {
-  const base = Math.max(0, Number(teacherPrice) || 0);
-  const pct = Math.min(100, Math.max(0, Number(settings.platformFeePercent) || 0));
-  const fee =
-    settings.feeType === 'PERCENT'
-      ? Math.round(base * pct) / 100
-      : Math.max(0, Number(settings.platformFeePerStudent) || 0);
-  if (settings.feeMode === 'DEDUCT_FROM_TEACHER') {
-    return { totalAmount: base, platformFee: fee, teacherNet: Math.max(0, base - fee) };
-  }
-  return { totalAmount: base + fee, platformFee: fee, teacherNet: base };
-}

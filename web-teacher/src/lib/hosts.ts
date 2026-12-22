@@ -1,41 +1,42 @@
 /**
- * Two public hosts share one build:
- *  - nexoraedu.app            → students (landing, teacher directory, portal, checkout)
+ * This is the teacher web app. It is served on:
  *  - teachers.nexoraedu.app   → teachers and assistants (CRM)
- * Any other host (the legacy *.web.app site, localhost, previews) behaves as before and serves everything.
+ * Students and parents have their own app (web-student) on nexoraedu.app, so links between the two apps are always
+ * absolute. On localhost the two dev servers sit side by side (teacher 5173, student 5175).
  */
 export const STUDENT_ORIGIN = 'https://nexoraedu.app';
 export const TEACHER_ORIGIN = 'https://teachers.nexoraedu.app';
+const LOCAL_STUDENT_ORIGIN = 'http://localhost:5175';
 
-/** Old production addresses that now only forward. Localhost and preview channels are untouched. */
-const LEGACY_STUDENT_HOSTS = new Set(['nexora-edu-app.web.app']);
+/** Old production address that now only forwards. Localhost and preview channels are untouched. */
 const LEGACY_TEACHER_HOSTS = new Set(['nexora-edu-teachers.web.app']);
 
-export type HostKind = 'student' | 'teacher' | 'legacy';
-
-const STUDENT_HOSTS = new Set(['nexoraedu.app', 'www.nexoraedu.app']);
-const TEACHER_HOSTS = new Set(['teachers.nexoraedu.app']);
-
-export function hostKind(hostname?: string): HostKind {
-  const h = (hostname ?? (typeof window !== 'undefined' ? window.location.hostname : '')).toLowerCase();
-  if (STUDENT_HOSTS.has(h)) return 'student';
-  if (TEACHER_HOSTS.has(h)) return 'teacher';
-  return 'legacy';
+function isLocalHost(hostname: string): boolean {
+  return hostname === 'localhost' || hostname === '127.0.0.1' || hostname.endsWith('.localhost');
 }
 
-/** Origin to use in links that students open. Legacy/local hosts keep using themselves. */
+function currentHost(): string {
+  return typeof window === 'undefined' ? '' : window.location.hostname.toLowerCase();
+}
+
+/** Origin to use in links that students open: the student app, never this one. */
 export function studentOrigin(): string {
-  if (typeof window === 'undefined') return STUDENT_ORIGIN;
-  return hostKind() === 'legacy' ? window.location.origin : STUDENT_ORIGIN;
+  return isLocalHost(currentHost()) ? LOCAL_STUDENT_ORIGIN : STUDENT_ORIGIN;
 }
 
-/** Origin to use in links that teachers and assistants open. */
+/** Origin to use in links that teachers and assistants open: this very app. */
 export function teacherOrigin(): string {
   if (typeof window === 'undefined') return TEACHER_ORIGIN;
-  return hostKind() === 'legacy' ? window.location.origin : TEACHER_ORIGIN;
+  return isLocalHost(currentHost()) ? window.location.origin : TEACHER_ORIGIN;
 }
 
-/** Paths that belong to the student side. */
+/** True on the production teacher host (and the legacy forwarding address), false on localhost and previews. */
+export function isTeacherHost(): boolean {
+  const host = currentHost();
+  return host === 'teachers.nexoraedu.app' || LEGACY_TEACHER_HOSTS.has(host);
+}
+
+/** Pages that only exist in the student app. Old links to them are forwarded there. */
 export function isStudentPath(path: string): boolean {
   return (
     path === '/explore' ||
@@ -47,32 +48,17 @@ export function isStudentPath(path: string): boolean {
   );
 }
 
-/** Paths that belong to the teacher side (everything except the shared ones below). */
-export function isTeacherPath(path: string, teacherRoutes: ReadonlySet<string>): boolean {
-  if (path === '/') return false; // the root is decided per host
-  return path === '/for-teachers' || teacherRoutes.has(path);
-}
-
 /**
- * Cross-host redirect target for the current location, or null when the page belongs to this host.
- * Shared pages (/privacy, /reset, /reset/confirm, /verify-email) are served by both hosts.
+ * Where the current address must be forwarded to, or null when this app serves it.
+ *  - the old *.web.app address forwards to the custom domain, keeping path, query and hash;
+ *  - student-only pages opened on the teacher site go to the student site.
  */
-export function crossHostRedirect(path: string, teacherRoutes: ReadonlySet<string>): string | null {
+export function crossHostRedirect(path: string): string | null {
   if (typeof window === 'undefined') return null;
-  const kind = hostKind();
   const tail = `${path === '/' ? '' : path}${window.location.search}${window.location.hash}`;
-  // The old *.web.app addresses forward to the custom domains, keeping path, query and hash.
-  const host = window.location.hostname.toLowerCase();
-  if (LEGACY_STUDENT_HOSTS.has(host) || LEGACY_TEACHER_HOSTS.has(host)) {
-    const teacherSide =
-      LEGACY_TEACHER_HOSTS.has(host) ||
-      isTeacherPath(path, teacherRoutes) ||
-      path === '/reset' ||
-      path === '/reset/confirm' ||
-      path === '/verify-email';
-    return `${teacherSide ? TEACHER_ORIGIN : STUDENT_ORIGIN}${tail}`;
+  if (LEGACY_TEACHER_HOSTS.has(currentHost())) {
+    return `${isStudentPath(path) ? STUDENT_ORIGIN : TEACHER_ORIGIN}${tail}`;
   }
-  if (kind === 'student' && isTeacherPath(path, teacherRoutes)) return `${TEACHER_ORIGIN}${tail}`;
-  if (kind === 'teacher' && isStudentPath(path)) return `${STUDENT_ORIGIN}${tail}`;
+  if (isStudentPath(path)) return `${studentOrigin()}${tail}`;
   return null;
 }

@@ -1,7 +1,7 @@
 import { chromium } from 'playwright';
 const b = await chromium.launch({ channel: 'msedge', headless: true });
 const p = await (await b.newContext({ viewport: { width: 1280, height: 720 }, locale: 'ar-EG' })).newPage();
-await p.goto('http://localhost:5173/portal');
+await p.goto('http://localhost:5175/portal');
 await p.waitForTimeout(2000);
 const dump = async (l) => console.log('=== '+l+'\n'+(await p.$$eval('button,a,input,select', els => els.filter(e=>e.offsetParent).map(e=>`${e.tagName}${e.type?'['+e.type+']':''}:${(e.innerText||e.placeholder||'').trim().replace(/\s+/g,' ').slice(0,40)}`))).join(' | '));
 await dump('portal');

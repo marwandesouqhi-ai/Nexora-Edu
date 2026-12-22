@@ -3,7 +3,7 @@ const r = await launch('student', './out-test'); const p = r.page;
 const t0 = Date.now();
 p.on('console', m => console.log('console', Date.now()-t0, m.text().slice(0,120)));
 try {
-await p.goto('http://localhost:5173/portal', { waitUntil: 'domcontentloaded', timeout: 40000 }); console.log('loaded', Date.now()-t0);
+await p.goto('http://localhost:5175/portal', { waitUntil: 'domcontentloaded', timeout: 40000 }); console.log('loaded', Date.now()-t0);
 await sleep(2500);
 await r.type(p.getByPlaceholder('STU-XXXXX'), 'STU-1001', { delay: 90 });
 await r.type(p.getByPlaceholder('01XXXXXXXXX'), '01000001001', { delay: 90 });

@@ -37,7 +37,7 @@ export function AccountSettingsCard({
     if (!email) return;
     setBusy(true);
     try {
-      const outcome = await requestPasswordResetEmail(email, 'teacher');
+      const outcome = await requestPasswordResetEmail(email);
       notify(outcome.ok ? 'أرسلنا رابط تغيير كلمة المرور إلى بريدك الإلكتروني' : outcome.message);
     } finally {
       setBusy(false);

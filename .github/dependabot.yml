@@ -5,6 +5,10 @@ updates:
     schedule: { interval: weekly }
     open-pull-requests-limit: 3
   - package-ecosystem: npm
+    directory: /web-student
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 3
+  - package-ecosystem: npm
     directory: /web-admin
     schedule: { interval: weekly }
     open-pull-requests-limit: 3

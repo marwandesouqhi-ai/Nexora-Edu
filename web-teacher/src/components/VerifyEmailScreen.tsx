@@ -3,7 +3,6 @@ import { applyActionCode } from 'firebase/auth';
 import { CheckCircle2, Loader2, XCircle } from 'lucide-react';
 import { auth } from '../lib/firebase';
 import { PRODUCT_NAME } from '../lib/brand';
-import { hostKind } from '../lib/hosts';
 import { useDarkMode } from '../hooks/useDarkMode';
 import { ThemeSwitch } from './ThemeSwitch';
 
@@ -23,19 +22,11 @@ function applyOnce(code: string): Promise<void> {
   return pending;
 }
 
-/** Teacher links open on the teachers site and student links on the student site; local and legacy hosts say so in the link. */
-function linkAudience(): 'teacher' | 'student' {
-  const kind = hostKind();
-  if (kind === 'student') return 'student';
-  if (kind === 'teacher') return 'teacher';
-  return new URLSearchParams(window.location.search).get('aud') === 'student' ? 'student' : 'teacher';
-}
 
 /** Landing page of the link in the verification email: confirms the address, then points the user back to the app. */
 export function VerifyEmailScreen() {
   const [isDark, toggleDark] = useDarkMode();
   const [phase, setPhase] = useState<Phase>('working');
-  const audience = linkAudience();
 
   useEffect(() => {
     let cancelled = false;
@@ -58,8 +49,8 @@ export function VerifyEmailScreen() {
     };
   }, []);
 
-  const continueHref = audience === 'student' ? '/explore' : '/?login=1';
-  const continueLabel = audience === 'student' ? 'العودة إلى NexoraEDU' : 'متابعة إلى حسابك';
+  const continueHref = '/?login=1';
+  const continueLabel = 'متابعة إلى حسابك';
 
   return (
     <div dir="rtl" className="min-h-screen flex flex-col items-center justify-center p-6 bg-[var(--bg-base)] relative">
@@ -83,9 +74,7 @@ export function VerifyEmailScreen() {
             </div>
             <h2 className="text-lg font-black text-slate-900 dark:text-white">تم تفعيل بريدك الإلكتروني</h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-              {audience === 'student'
-                ? 'يمكنك الآن العودة إلى الصفحة التي كنت فيها لإكمال الاشتراك، أو المتابعة من الزر أدناه.'
-                : 'ارجع إلى صفحة التسجيل وسيُكمل إنشاء حسابك تلقائياً، أو سجّل الدخول من الزر أدناه.'}
+              ارجع إلى صفحة التسجيل وسيُكمل إنشاء حسابك تلقائياً، أو سجّل الدخول من الزر أدناه.
             </p>
             <a
               href={continueHref}
@@ -107,7 +96,7 @@ export function VerifyEmailScreen() {
               href={continueHref}
               className="min-h-11 inline-flex items-center justify-center px-6 py-2.5 rounded-2xl accent-btn text-sm font-bold"
             >
-              {audience === 'student' ? 'العودة إلى NexoraEDU' : 'تسجيل الدخول'}
+              تسجيل الدخول
             </a>
           </div>
         )}

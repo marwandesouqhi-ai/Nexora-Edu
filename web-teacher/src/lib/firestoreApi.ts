@@ -58,7 +58,6 @@ import type {
   GroupAnnouncement,
   PaymentMethod,
   PlanFeatures,
-  PlatformAd,
   StaffAccess,
   Student,
   StudyMaterial,
@@ -1698,69 +1697,4 @@ export async function updateWorkspaceBranding(
     branding: clean,
     updatedAt: serverTimestamp(),
   });
-}
-
-// --- INTERNAL AD MANAGER (platform_ads) ---
-
-const ADS_CACHE_PREFIX = 'nexora_ads_cache_v1_';
-const ADS_CACHE_TTL_MS = 15 * 60 * 1000;
-
-export async function fetchActivePlatformAds(
-  placement: 'student_portal' | 'teacher_starter'
-): Promise<PlatformAd[]> {
-  const cacheKey = `${ADS_CACHE_PREFIX}${placement}`;
-  try {
-    const raw = sessionStorage.getItem(cacheKey);
-    if (raw) {
-      const parsed = JSON.parse(raw) as { ts: number; ads: PlatformAd[] };
-      if (Date.now() - parsed.ts < ADS_CACHE_TTL_MS && Array.isArray(parsed.ads)) {
-        return parsed.ads;
-      }
-    }
-  } catch {
-    /* ignore sessionStorage errors */
-  }
-
-  const snap = await getDocs(
-    query(collection(db, 'platform_ads'), where('isActive', '==', true), limit(5))
-  );
-  const nowMs = Date.now();
-  const active = snap.docs
-    .map((d) => ({ id: d.id, ...(d.data() as Omit<PlatformAd, 'id'>) }))
-    .filter((ad) => {
-      if (ad.placement !== placement && ad.placement !== 'both') return false;
-      const startMs = tsToDate(ad.startsAt)?.getTime();
-      const endMs = tsToDate(ad.endsAt)?.getTime();
-      if (startMs && nowMs < startMs) return false;
-      if (endMs && nowMs > endMs) return false;
-      return true;
-    });
-
-  try {
-    sessionStorage.setItem(cacheKey, JSON.stringify({ ts: nowMs, ads: active }));
-  } catch {
-    /* ignore */
-  }
-  return active;
-}
-
-export async function trackAdImpression(adId: string): Promise<void> {
-  if (!adId || adId.startsWith('house_')) return;
-  const seenKey = `nexora_ad_imp_${adId}`;
-  try {
-    if (sessionStorage.getItem(seenKey) === '1') return;
-    sessionStorage.setItem(seenKey, '1');
-  } catch {
-    /* ignore */
-  }
-  await updateDoc(doc(db, 'platform_ads', adId), {
-    impressionsCount: increment(1),
-  }).catch(() => undefined);
-}
-
-export async function trackAdClick(adId: string): Promise<void> {
-  if (!adId || adId.startsWith('house_')) return;
-  await updateDoc(doc(db, 'platform_ads', adId), {
-    clicksCount: increment(1),
-  }).catch(() => undefined);
 }

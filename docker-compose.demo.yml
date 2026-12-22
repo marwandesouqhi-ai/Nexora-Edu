@@ -1,4 +1,4 @@
-# One-command DEMO: emulators + full demo data + both web apps, all in Docker. Never touches production.
+# One-command DEMO: emulators + full demo data + the three web apps (teacher 5173, admin 5174, student 5175), all in Docker. Never touches production.
 #   docker compose -f docker-compose.demo.yml up -d --build
 # Data is re-seeded on every start (nothing is imported/exported), so the demo is always clean.
 # Uses the same host ports as docker-compose.yml: stop the dev stack first (docker compose stop emulators).
@@ -54,6 +54,17 @@ services:
       - teacher_node_modules:/workspace/web-teacher/node_modules
       - teacher_dist:/workspace/web-teacher/dist # keeps the host's real dist/ untouched
 
+  web-student:
+    <<: *web
+    # production build + preview: no dev-server stalls, fast for demos/recording
+    command: sh -c "[ -d node_modules/react ] || npm ci --no-audit --no-fund; npx vite build --mode emulators && exec npx vite preview --mode emulators --host 0.0.0.0 --port 5175 --strictPort"
+    working_dir: /workspace/web-student
+    ports: ["5175:5175"]
+    volumes:
+      - .:/workspace
+      - student_node_modules:/workspace/web-student/node_modules
+      - student_dist:/workspace/web-student/dist # keeps the host's real dist/ untouched
+
   web-admin:
     <<: *web
     # production build + preview: no dev-server stalls, fast for demos/recording
@@ -69,6 +80,8 @@ volumes:
   firebase_cache:
   functions_node_modules:
   teacher_node_modules:
+  student_node_modules:
   admin_node_modules:
   teacher_dist:
+  student_dist:
   admin_dist:

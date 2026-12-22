@@ -1,7 +1,7 @@
 import { chromium } from 'playwright';
 const b=await chromium.launch({channel:'msedge',headless:true});
 const p=await (await b.newContext({viewport:{width:1280,height:720},locale:'ar-EG'})).newPage();
-await p.goto('http://localhost:5173/portal',{waitUntil:'commit'});
+await p.goto('http://localhost:5175/portal',{waitUntil:'commit'});
 await p.getByPlaceholder('STU-XXXXX').fill('STU-1015',{timeout:60000});
 await p.getByPlaceholder('01XXXXXXXXX').fill('01000001015');
 await p.getByRole('button',{name:'عرض بيانات الطالب'}).click();

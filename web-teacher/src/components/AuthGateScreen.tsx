@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { ShieldAlert, ShieldCheck, Smartphone, UserPlus } from 'lucide-react';
 import type { TeacherSignupInput } from '../hooks/useAuthPortal';
 import { PRODUCT_NAME } from '../lib/brand';
+import { studentOrigin } from '../lib/hosts';
 import { captureReferralFromUrl } from '../lib/referralsApi';
 import { AmbientBg, ThemeSwitch } from './ThemeSwitch';
 
@@ -412,13 +413,13 @@ export function AuthGateScreen({
 
         <div className="mt-4 pt-4 border-t border-[var(--glass-border)] space-y-2">
           <a
-            href="/explore"
+            href={`${studentOrigin()}/explore`}
             className="w-full min-h-11 py-3 px-4 rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent)] hover:bg-[var(--accent)] hover:text-white font-bold text-xs flex items-center justify-center gap-2 transition"
           >
             <span>🎓 أنا طالب — تصفح المدرسين واطلب اشتراك</span>
           </a>
           <a
-            href="/portal"
+            href={`${studentOrigin()}/portal`}
             className="inline-block text-[11px] font-bold text-[var(--text-muted)] hover:text-[var(--accent)] hover:underline"
           >
             لدي كود انضمام بالفعل — دخول بوابة الطالب

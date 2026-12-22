@@ -204,7 +204,7 @@ for (const { id, ...q } of QUESTIONS) {
 // ---- summary ---------------------------------------------------------------------------------
 console.log('\nSeed OK (emulator only: Firestore ' + fsHost + ', Auth ' + authHost + ')\n');
 console.log('Owner   : owner@local.test   / ' + PASSWORD + '  (web-admin  http://localhost:5174)');
-console.log('Teacher : teacher@local.test / ' + PASSWORD + '  (web-teacher http://localhost:5173)  workspace ' + WORKSPACE_CODE);
+console.log('Teacher : teacher@local.test / ' + PASSWORD + '  (web-teacher http://localhost:5173, students: web-student http://localhost:5175)  workspace ' + WORKSPACE_CODE);
 console.log('\nStudents (http://localhost:5173/portal -> code + phone):');
 for (const c of cards) console.log(`  ${c.joinCode}  phone ${c.phone}  (guardian code ${c.guardianCode})  card ${c.proofId.slice(0, 12)}...`);
 console.log('\nQuestions: ' + QUESTIONS.length + ' in question_bank');
