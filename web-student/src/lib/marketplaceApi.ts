@@ -34,6 +34,8 @@ export async function fetchPublishedTeachers(): Promise<PublicTeacher[]> {
     collection(db, 'public_teachers'),
     where('approvalStatus', '==', 'approved'),
     where('isPubliclyVisible', '==', true),
+    // a teacher who hides the page only changes listingStatus
+    where('listingStatus', '==', 'PUBLISHED'),
     limit(100)
   );
   const snap = await getDocs(q);
@@ -41,8 +43,12 @@ export async function fetchPublishedTeachers(): Promise<PublicTeacher[]> {
 }
 
 export async function fetchPublicTeacherById(teacherId: string): Promise<PublicTeacher | null> {
-  const snap = await getDoc(doc(db, 'public_teachers', teacherId));
-  if (!snap.exists()) return null;
+  // the rules refuse a hidden page: for a visitor it is the same as a page that does not exist
+  const snap = await getDoc(doc(db, 'public_teachers', teacherId)).catch((e: { code?: string }) => {
+    if (e?.code === 'permission-denied') return null;
+    throw e;
+  });
+  if (!snap?.exists()) return null;
   return { teacherId: snap.id, ...(snap.data() as Omit<PublicTeacher, 'teacherId'>) };
 }
 

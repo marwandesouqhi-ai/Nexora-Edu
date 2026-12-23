@@ -132,9 +132,10 @@ export async function saveTeacherPublicProfile(
   }
 }
 
-export async function submitTeacherForReview(teacherId: string): Promise<void> {
+export async function submitTeacherForReview(teacherId: string, approvedBefore = false): Promise<void> {
   await updateDoc(doc(db, 'public_teachers', teacherId), {
-    approvalStatus: 'pending',
+    // the rules let a teacher move only from draft / rejected to pending
+    ...(approvedBefore ? {} : { approvalStatus: 'pending' }),
     listingStatus: 'PENDING_REVIEW',
     submittedForReviewAt: serverTimestamp(),
     updatedAt: serverTimestamp(),

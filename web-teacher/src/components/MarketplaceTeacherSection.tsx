@@ -1,5 +1,5 @@
 ﻿import { useEffect, useState } from 'react';
-import { Check, Copy, ExternalLink, Loader2, MessageCircle, Plus, QrCode, Share2, Trash2, X } from 'lucide-react';
+import { Check, Copy, ExternalLink, Loader2, MessageCircle, Pencil, Plus, QrCode, Share2, Trash2, X } from 'lucide-react';
 import QRCode from 'qrcode';
 import { openWhatsApp } from '../lib/utils';
 import { buildDirectionsUrl, parseLatLngFromMapsUrl, roundCoord } from '../lib/geo';
@@ -76,7 +76,8 @@ export function MarketplaceTeacherSection({
   const [toast, setToast] = useState<{ ok: boolean; text: string } | null>(null);
 
   const [settings, setSettings] = useState<MarketplaceSettings>(DEFAULT_MARKETPLACE_SETTINGS);
-  const currencyLabel = settings.currency === 'EGP' ? 'ج.م' : settings.currency;
+  const curLabel = (c?: string) => (!c || c === 'EGP' ? 'ج.م' : c);
+  const currencyLabel = curLabel(settings.currency);
   const [profile, setProfile] = useState<PublicTeacher | null>(null);
   const [offerings, setOfferings] = useState<PublicOffering[]>([]);
   const [requests, setRequests] = useState<EnrollmentRequest[]>([]);
@@ -113,6 +114,7 @@ export function MarketplaceTeacherSection({
   const [showAddOffering, setShowAddOffering] = useState(false);
   const [offTitle, setOffTitle] = useState('');
   const [offSubject, setOffSubject] = useState(defaultSubject);
+  const [editingOffering, setEditingOffering] = useState<PublicOffering | null>(null);
   const [offGrade, setOffGrade] = useState('تالتة ثانوي');
   const [offMode, setOffMode] = useState<DeliveryMode>('OFFLINE');
   const [offCycle, setOffCycle] = useState<BillingCycle>('MONTHLY');
@@ -251,8 +253,44 @@ export function MarketplaceTeacherSection({
     }
   }
 
+  function resetOfferingForm() {
+    setEditingOffering(null);
+    setOffTitle('');
+    setOffSchedule('');
+    setOffLocation('');
+    setOffGroupName('');
+    setOffPrice('200');
+    setOffOnlinePrice('150');
+    setOffOfflinePrice('250');
+    setOffSeats('30');
+  }
+
+  function openOfferingEdit(off: PublicOffering) {
+    setEditingOffering(off);
+    setOffTitle(off.title);
+    setOffSubject(off.subject);
+    setOffGrade(off.gradeLevel);
+    setOffMode(off.deliveryMode);
+    setOffCycle(off.billingCycle);
+    setOffPrice(String(off.price));
+    setOffOnlinePrice(String(off.onlinePrice ?? off.price));
+    setOffOfflinePrice(String(off.offlinePrice ?? off.price));
+    setOffSeats(String(off.seatsTotal || 0));
+    setOffSchedule(off.scheduleSummary || '');
+    setOffLocation(off.locationLabel || '');
+    setOffGroupName(off.linkedGroupName || '');
+    setToast(null);
+    setShowAddOffering(true);
+  }
+
   async function handleCreateOffering(e: React.FormEvent) {
     e.preventDefault();
+    const taken = editingOffering?.seatsTaken || 0;
+    const seats = Number(offSeats) || 0;
+    if (seats > 0 && seats < taken) {
+      setToast({ ok: false, text: `فيه ${taken} طالب حاجزين بالفعل، فعدد المقاعد لازم يكون ${taken} أو أكتر (أو 0 لعدد مفتوح).` });
+      return;
+    }
     setBusy(true);
     setToast(null);
     try {
@@ -276,26 +314,26 @@ export function MarketplaceTeacherSection({
           onlinePrice: offMode === 'HYBRID' ? Math.max(0, Number(offOnlinePrice) || 0) : null,
           offlinePrice: offMode === 'HYBRID' ? Math.max(0, Number(offOfflinePrice) || 0) : null,
           currency: settings.currency,
-          seatsTotal: Number(offSeats) || 0,
-          isOpenForEnrollment: true,
+          description: editingOffering?.description,
+          requiresPaymentProof: editingOffering?.requiresPaymentProof,
+          seatsTotal: seats,
+          isOpenForEnrollment: editingOffering?.isOpenForEnrollment ?? true,
           scheduleSummary: offSchedule,
           locationLabel: offLocation,
           linkedGroupName: offGroupName.trim() || offTitle,
-        }
+        },
+        editingOffering?.id
       );
       setShowAddOffering(false);
-      setOffTitle('');
-      setOffSchedule('');
-      setOffLocation('');
-      setOffGroupName('');
-      setToast({ ok: true, text: 'تمت إضافة المجموعة المتاحة للاشتراك' });
+      resetOfferingForm();
+      setToast({ ok: true, text: editingOffering ? 'تم حفظ تعديل العرض. السعر الجديد يخص الطلبات الجديدة فقط.' : 'تمت إضافة المجموعة المتاحة للاشتراك' });
       await loadAll();
     } catch (e: unknown) {
       const code = (e as { code?: string })?.code || '';
       const msg = e instanceof Error ? e.message : '';
       setToast({
         ok: false,
-        text: `تعذر إضافة العرض${code ? ` (${code})` : ''}${msg ? ` — ${msg}` : ''}`,
+        text: `تعذر حفظ العرض${code ? ` (${code})` : ''}${msg ? ` — ${msg}` : ''}`,
       });
     } finally {
       setBusy(false);
@@ -494,14 +532,18 @@ export function MarketplaceTeacherSection({
       {/* TeacherReferralCard is hidden: its reward was a commission exemption, and there is no commission since 2026-12-23. */}
 
       {!isAssistant ? (() => {
-        const appr = profile?.approvalStatus || (profile?.listingStatus === 'PUBLISHED' ? 'approved' : profile?.listingStatus === 'PENDING_REVIEW' ? 'pending' : profile?.listingStatus === 'REJECTED' ? 'rejected' : 'draft');
+        // an approved teacher can still be off the directory: hidden, back to draft, or waiting to return
+        const offDirectory = profile?.approvalStatus === 'approved' && profile.listingStatus !== 'PUBLISHED';
+        const appr = offDirectory
+          ? profile?.listingStatus === 'PENDING_REVIEW' ? 'pending' : 'hidden'
+          : profile?.approvalStatus || (profile?.listingStatus === 'PUBLISHED' ? 'approved' : profile?.listingStatus === 'PENDING_REVIEW' ? 'pending' : profile?.listingStatus === 'REJECTED' ? 'rejected' : 'draft');
         const hasBasic = Boolean(displayName.trim() && subjectsText.trim() && teacherPhone.trim().length >= 11 && offerings.length > 0);
         return (
           <div
             className={`rounded-2xl border p-4 flex flex-wrap items-center justify-between gap-3 text-xs ${
               appr === 'approved'
                 ? 'bg-emerald-50 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/30 text-emerald-900 dark:text-emerald-200'
-                : appr === 'pending'
+                : appr === 'pending' || appr === 'hidden'
                 ? 'bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/30 text-amber-900 dark:text-amber-200'
                 : appr === 'rejected'
                 ? 'bg-red-50 dark:bg-red-500/10 border-red-200 dark:border-red-500/30 text-red-900 dark:text-red-200'
@@ -512,6 +554,8 @@ export function MarketplaceTeacherSection({
               <div className="font-black">
                 {appr === 'approved'
                   ? 'حسابك معتمد ومتاح الآن للطلاب.'
+                  : appr === 'hidden'
+                  ? 'صفحتك مخفية ومش ظاهرة للطلاب في الدليل. عشان ترجع تظهر اطلب إعادة النشر.'
                   : appr === 'pending'
                   ? 'حسابك قيد المراجعة الآن، سيتواصل معك فريق الإدارة عبر الواتساب لتأكيد البيانات قبل النشر.'
                   : appr === 'rejected'
@@ -525,13 +569,13 @@ export function MarketplaceTeacherSection({
                 <div className="opacity-80">أكمل: الاسم، المادة، رقم هاتفك (01xxxxxxxxx)، وأضف مجموعة/عرض واحد على الأقل.</div>
               ) : null}
             </div>
-            {(appr === 'draft' || appr === 'rejected') && hasBasic ? (
+            {(appr === 'draft' || appr === 'rejected' || appr === 'hidden') && hasBasic ? (
               <button
                 type="button"
                 disabled={busy}
                 onClick={() => {
                   setBusy(true);
-                  void submitTeacherForReview(teacherId)
+                  void submitTeacherForReview(teacherId, offDirectory)
                     .then(() => {
                       setToast({ ok: true, text: 'تم إرسال طلب مراجعة ونشر الحساب لإدارة المنصة بنجاح' });
                       return loadAll();
@@ -541,7 +585,7 @@ export function MarketplaceTeacherSection({
                 }}
                 className="shrink-0 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white px-4 py-2 font-bold disabled:opacity-60"
               >
-                طلب مراجعة ونشر الحساب للطلاب
+                {appr === 'hidden' ? 'طلب إعادة النشر في الدليل' : 'طلب مراجعة ونشر الحساب للطلاب'}
               </button>
             ) : null}
           </div>
@@ -659,9 +703,9 @@ export function MarketplaceTeacherSection({
                           <strong>طالب عندك بالفعل: مجموعة إضافية ضمن اشتراكه الحالي، من غير عمولة</strong>
                         ) : (
                           <>
-                            سعر المدرس: <strong>{r.teacherPrice} {r.currency}</strong>
-                            {r.platformFee > 0 ? <> • عمولة المنصة: <strong>{r.platformFee} {r.currency}</strong></> : null} • الإجمالي:{' '}
-                            <strong>{r.totalAmount} {r.currency}</strong>
+                            سعر المدرس: <strong>{r.teacherPrice} {curLabel(r.currency)}</strong>
+                            {r.platformFee > 0 ? <> • عمولة المنصة: <strong>{r.platformFee} {curLabel(r.currency)}</strong></> : null} • الإجمالي:{' '}
+                            <strong>{r.totalAmount} {curLabel(r.currency)}</strong>
                           </>
                         )}
                       </div>
@@ -730,7 +774,10 @@ export function MarketplaceTeacherSection({
             </p>
             <button
               type="button"
-              onClick={() => setShowAddOffering((v) => !v)}
+              onClick={() => {
+                if (editingOffering) resetOfferingForm();
+                setShowAddOffering((v) => !v);
+              }}
               className="inline-flex items-center gap-1.5 rounded-xl bg-[#1D4ED8] text-white px-3.5 py-2 text-xs font-bold"
             >
               <Plus className="w-4 h-4" />
@@ -743,6 +790,7 @@ export function MarketplaceTeacherSection({
               onSubmit={handleCreateOffering}
               className="rounded-2xl bg-white dark:bg-[#111827] border border-[#1D4ED8]/40 p-5 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs"
             >
+              {editingOffering ? <div className="sm:col-span-2 font-black text-sm">تعديل العرض: {editingOffering.title}</div> : null}
               <input
                 required
                 value={offTitle}
@@ -867,7 +915,10 @@ export function MarketplaceTeacherSection({
               <div className="sm:col-span-2 flex justify-end gap-2">
                 <button
                   type="button"
-                  onClick={() => setShowAddOffering(false)}
+                  onClick={() => {
+                    setShowAddOffering(false);
+                    if (editingOffering) resetOfferingForm();
+                  }}
                   className="rounded-xl border border-slate-300 dark:border-[#1F2937] px-4 py-2 font-bold"
                 >
                   إلغاء
@@ -877,7 +928,7 @@ export function MarketplaceTeacherSection({
                   disabled={busy}
                   className="rounded-xl bg-[#1D4ED8] text-white px-5 py-2 font-bold disabled:opacity-60"
                 >
-                  حفظ العرض
+                  {editingOffering ? 'حفظ التعديل' : 'حفظ العرض'}
                 </button>
               </div>
             </form>
@@ -902,27 +953,39 @@ export function MarketplaceTeacherSection({
                     <div>
                       {off.deliveryMode === 'HYBRID' && (off.onlinePrice || off.offlinePrice) ? (
                         <>
-                          <strong>أونلاين: {off.onlinePrice ?? off.price} {off.currency}</strong>
+                          <strong>أونلاين: {off.onlinePrice ?? off.price} {curLabel(off.currency)}</strong>
                           {' • '}
-                          <strong>سنتر: {off.offlinePrice ?? off.price} {off.currency}</strong>
+                          <strong>سنتر: {off.offlinePrice ?? off.price} {curLabel(off.currency)}</strong>
                           {' / '}{BILLING_CYCLE_LABEL[off.billingCycle]}
                         </>
                       ) : (
                         <>
-                          <strong>{off.price} {off.currency}</strong> / {BILLING_CYCLE_LABEL[off.billingCycle]}
+                          <strong>{off.price} {curLabel(off.currency)}</strong> / {BILLING_CYCLE_LABEL[off.billingCycle]}
                         </>
                       )}
                       {off.seatsTotal > 0 ? ` • مقاعد محجوزة: ${off.seatsTaken}/${off.seatsTotal}` : ''}
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setPendingAction({ kind: 'deleteOffering', offeringId: off.id })}
-                    className="p-2 text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10 rounded-lg"
-                    title="حذف"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                  <div className="flex shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => openOfferingEdit(off)}
+                      className="min-w-11 min-h-11 flex items-center justify-center text-[#1D4ED8] dark:text-[#60A5FA] hover:bg-blue-50 dark:hover:bg-blue-500/10 rounded-lg"
+                      title="تعديل"
+                      aria-label={`تعديل ${off.title}`}
+                    >
+                      <Pencil className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPendingAction({ kind: 'deleteOffering', offeringId: off.id })}
+                      className="min-w-11 min-h-11 flex items-center justify-center text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10 rounded-lg"
+                      title="حذف"
+                      aria-label={`حذف ${off.title}`}
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -1052,7 +1115,7 @@ export function MarketplaceTeacherSection({
                       return (
                         <tr key={p.id}>
                           <td className="p-3 font-black">
-                            {p.amount} {p.currency}
+                            {p.amount} {curLabel(p.currency)}
                           </td>
                           <td className="p-3">{PAYOUT_METHOD_LABEL[p.method]}</td>
                           <td className="p-3" dir="ltr">
@@ -1431,14 +1494,16 @@ export function MarketplaceTeacherSection({
           </div>
 
           <div className="flex flex-wrap justify-end gap-2 pt-3 border-t border-slate-100 dark:border-[#1F2937]">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void handleSaveProfile('HIDDEN')}
-              className="rounded-xl border border-slate-300 dark:border-[#1F2937] px-4 py-2 font-bold disabled:opacity-60"
-            >
-              إخفاء من الدليل
-            </button>
+            {profile?.listingStatus !== 'HIDDEN' ? (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleSaveProfile('HIDDEN')}
+                className="rounded-xl border border-slate-300 dark:border-[#1F2937] px-4 py-2 font-bold disabled:opacity-60"
+              >
+                إخفاء من الدليل
+              </button>
+            ) : null}
             {profile?.listingStatus === 'PUBLISHED' ? (
               <button
                 type="button"

@@ -46,6 +46,8 @@ export interface PortalCard {
   gradeLevel?: string;
   /** The student's account id; drives the attendance QR that works with every teacher. */
   studentUid?: string | null;
+  /** The permanent number on the attendance card. */
+  cardId?: string | null;
   monthlyFee?: number;
   currency?: string;
   schedule?: string[];

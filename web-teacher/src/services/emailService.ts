@@ -65,16 +65,22 @@ export async function queueTemplatedEmail<K extends EmailTemplateName>(
   return ref.id;
 }
 
+/**
+ * Disabled to conserve Sender Quota. Welcome & invite messages are shown in-app instead.
+ */
 export function sendTeacherWelcomeEmail(
-  to: string,
-  data: TeacherWelcomeEmailData
+  _to: string,
+  _data: TeacherWelcomeEmailData
 ): Promise<string> {
-  return queueTemplatedEmail(to, 'teacher_welcome', data);
+  return Promise.resolve('');
 }
 
+/**
+ * Disabled to conserve Sender Quota. Assistant onboarding details are shown in-app instead.
+ */
 export function sendAssistantInviteEmail(
-  to: string,
-  data: AssistantInviteEmailData
+  _to: string,
+  _data: AssistantInviteEmailData
 ): Promise<string> {
-  return queueTemplatedEmail(to, 'assistant_invite', data);
+  return Promise.resolve('');
 }

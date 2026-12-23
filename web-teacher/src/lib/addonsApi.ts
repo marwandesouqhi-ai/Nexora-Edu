@@ -259,9 +259,20 @@ export async function fetchExamAttempts(teacherId: string, examId: string): Prom
     query(collection(db, 'exam_attempts'), where('teacherId', '==', teacherId), where('examId', '==', examId), limit(500))
   );
   return snap.docs.map((d) => {
-    const { questions: _q, answers: _a, graded: _g, ...rest } = d.data() as Record<string, unknown>;
-    void _q; void _a; void _g;
-    return { ...(rest as Omit<ExamAttempt, 'id'>), id: d.id };
+    const { questions, answers, graded: _g, ...rest } = d.data() as Record<string, unknown>;
+    void _g;
+    const given = (answers ?? {}) as Record<string, unknown>;
+    const essays = (Array.isArray(questions) ? (questions as Record<string, unknown>[]) : [])
+      .filter((q) => q.type === 'essay')
+      .map((q) => ({
+        id: String(q.id),
+        prompt: String(q.prompt ?? ''),
+        points: Number(q.points) || 0,
+        answer: String(given[String(q.id)] ?? '').trim(),
+        modelAnswer: String(q.correctAnswer ?? '').trim(),
+        imageUrl: typeof q.imageUrl === 'string' ? q.imageUrl : null,
+      }));
+    return { ...(rest as Omit<ExamAttempt, 'id'>), essays, id: d.id };
   });
 }
 

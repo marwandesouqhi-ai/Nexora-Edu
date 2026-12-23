@@ -1,24 +1,29 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { signOut } from 'firebase/auth';
-import { BookOpen, CalendarDays, CheckCircle2, ClipboardList, CreditCard, LogOut, Printer, RefreshCw } from 'lucide-react';
+import { Bell, BookOpen, CalendarDays, CheckCircle2, ClipboardList, CreditCard, LogOut, Printer, RefreshCw } from 'lucide-react';
 import { auth } from '../lib/firebase';
-import { fetchAgenda, fetchPeople, type Agenda, type DashCharge, type Person, type TeacherRecord } from '../lib/accountApi';
+import { cardOf, fetchAgenda, fetchPeople, type Agenda, type DashCharge, type Person, type TeacherRecord } from '../lib/accountApi';
 import { METHOD_LABEL, printReceipt } from '../lib/receipt';
-import { formatDateDMY, withTitle } from '../lib/utils';
+import { addDays, dayName, minutesOf, sessionsBetween } from '../lib/sessions';
+import { currencyLabel, formatDateDMY, withTitle } from '../lib/utils';
 import { AccountAuthForm, useAccount } from '../components/AccountAuthForm';
 import { AccountShell, accountCard } from '../components/AccountShell';
 import { StudentRequestsSection } from '../marketplace/StudentRequestsSection';
 import { AttendanceQr } from './AttendanceQr';
 import { StudentExams } from './StudentExams';
 import { StudentLessons } from './StudentLessons';
+import { StudentSupportSection } from './StudentSupportSection';
+import { ChangePasswordCard } from '../components/ChangePasswordCard';
 
-type Section = 'home' | 'attendance' | 'grades' | 'homework' | 'money';
+type Section = 'home' | 'attendance' | 'grades' | 'homework' | 'money' | 'support' | 'security';
 const SECTIONS: [Section, string][] = [
   ['home', 'الرئيسية'],
   ['attendance', 'الحضور'],
   ['grades', 'الدرجات'],
   ['homework', 'الواجبات'],
   ['money', 'الاشتراكات'],
+  ['support', 'الدعم الفني'],
+  ['security', 'الأمان'],
 ];
 const ATT: Record<string, [string, string]> = {
   PRESENT: ['حاضر', 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'],
@@ -27,41 +32,46 @@ const ATT: Record<string, [string, string]> = {
   EXCUSED: ['بعذر', 'bg-sky-500/15 text-sky-700 dark:text-sky-300'],
 };
 const MATERIAL: Record<string, string> = { HOMEWORK: 'واجب', NOTE: 'مذكرة', EXAM_MODEL: 'نموذج امتحان', VIDEO: 'فيديو' };
-const DAYS: Record<string, [number, string]> = {
-  SUN: [0, 'الأحد'], MON: [1, 'الاثنين'], TUE: [2, 'الثلاثاء'], WED: [3, 'الأربعاء'], THU: [4, 'الخميس'], FRI: [5, 'الجمعة'], SAT: [6, 'السبت'],
-};
 const pill = 'px-2.5 py-0.5 rounded-full text-[11px] font-bold shrink-0';
 const muted = 'text-xs text-slate-500 dark:text-slate-400';
-const money = (n: number, currency = 'ج.م') => `${Number(n || 0).toLocaleString('en-US')} ${currency}`;
+const money = (n: number, currency?: string) => `${Number(n || 0).toLocaleString('en-US')} ${currencyLabel(currency)}`;
 const cairoToday = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
 
 const chargesOf = (r: TeacherRecord) => Object.values(r.charges ?? {}).filter((c) => c.amount > 0).sort((a, b) => b.monthKey.localeCompare(a.monthKey));
 const owed = (r: TeacherRecord) => chargesOf(r).filter((c) => c.status === 'UNPAID');
 const teacherTitle = (r: TeacherRecord) => `${withTitle(r.teacherName)}${r.subject ? ` - ${r.subject}` : ''}`;
 
-/** Minutes of "5:30 م" or "17:30". */
-function minutes(t: string): number {
-  const m = t.replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660)).match(/(\d{1,2})(?::(\d{2}))?\s*(ص|م)?/);
-  if (!m) return 0;
-  const h = Number(m[1]);
-  return ((m[3] === 'م' && h < 12 ? h + 12 : m[3] === 'ص' && h === 12 ? 0 : h) * 60) + Number(m[2] ?? 0);
+/** The classes of the coming week with all teachers, soonest first; what already ended today is left out. */
+function upcoming(records: TeacherRecord[], agendas: Record<string, Agenda>) {
+  const today = cairoToday();
+  const [h, m] = new Date().toLocaleTimeString('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit' }).split(':').map(Number);
+  const now = h * 60 + m;
+  return records
+    .flatMap((r) => sessionsBetween(today, 8, agendas[r.studentId]?.schedule ?? [], agendas[r.studentId]?.changes ?? []).map((s) => ({ ...s, r })))
+    .filter((s) => s.dateKey !== today || (s.endTime ? minutesOf(s.endTime) : minutesOf(s.startTime) + 60) >= now)
+    .sort((a, b) => a.dateKey.localeCompare(b.dateKey) || minutesOf(a.startTime) - minutesOf(b.startTime));
 }
 
-/** The next weekly occurrences, soonest first. */
-function upcoming(records: TeacherRecord[], agendas: Record<string, Agenda>) {
-  const now = new Date(new Date().toLocaleString('en-US', { timeZone: 'Africa/Cairo' }));
-  const nowMin = now.getHours() * 60 + now.getMinutes();
+/** What changed lately with any teacher, built from what the page already loaded. */
+function news(records: TeacherRecord[], agendas: Record<string, Agenda>) {
+  const since = addDays(cairoToday(), -7);
   return records
-    .flatMap((r) => (agendas[r.studentId]?.schedule ?? []).map((s) => ({ ...s, r })))
-    .filter((s) => DAYS[s.dayOfWeek])
-    .map((s) => {
-      const start = minutes(s.startTime);
-      let days = (DAYS[s.dayOfWeek][0] - now.getDay() + 7) % 7;
-      if (days === 0 && (s.endTime ? minutes(s.endTime) : start + 60) < nowMin) days = 7;
-      return { ...s, days, order: days * 1440 + start };
+    .flatMap((r) => {
+      const who = teacherTitle(r);
+      return [
+        ...Object.values(r.attendance ?? {}).filter((a) => a.status === 'ABSENT' && a.dateKey >= since).map((a) => ({ at: a.dateKey, text: `غياب من حصة ${a.groupName}`, who })),
+        ...Object.values(r.exams ?? {}).filter((e) => e.date >= since).map((e) => ({ at: e.date, text: `نتيجة ${e.title}: ${e.score} من ${e.max}`, who })),
+        ...Object.values(r.charges ?? {}).filter((c) => c.status === 'PAID' && (c.paidDate ?? '') >= since).map((c) => ({ at: c.paidDate as string, text: `اتسجل دفع ${c.monthLabel}`, who })),
+        ...(agendas[r.studentId]?.changes ?? []).map((c) => ({ at: c.dateKey, text: `${c.kind === 'CANCELLED' ? 'اتلغت حصة' : 'حصة تعويضية:'} ${c.groupName} يوم ${dayName(c.dateKey)}${c.kind === 'EXTRA' ? ` ${c.startTime}` : ''}${c.note ? ` (${c.note})` : ''}`, who })),
+      ];
     })
-    .sort((a, b) => a.order - b.order);
+    .sort((a, b) => b.at.localeCompare(a.at));
 }
+const attendanceLine = (r: TeacherRecord) => {
+  const list = Object.values(r.attendance ?? {});
+  return list.length ? `حضر ${list.filter((a) => a.status === 'PRESENT' || a.status === 'LATE').length} من ${list.length} حصة • ` : '';
+};
+const NEWS_OFF = 'nexora_news_off';
 
 /** The student's own page, or the parent's: the same read-only view, one block per teacher. */
 export function AccountDashboard() {
@@ -72,7 +82,39 @@ export function AccountDashboard() {
   const [agendas, setAgendas] = useState<Record<string, Agenda>>({});
   const [agendaError, setAgendaError] = useState(false);
   const [error, setError] = useState('');
+  const [newsOff, setNewsOff] = useState(() => {
+    try {
+      return localStorage.getItem(NEWS_OFF) === '1';
+    } catch {
+      return false;
+    }
+  });
   const uid = user && verified ? user.uid : null;
+  const [welcomeDismissed, setWelcomeDismissed] = useState(false);
+  const welcomeKey = uid ? `nexora_student_welcome_seen_${uid}` : '';
+  const showWelcome = Boolean(uid) && !welcomeDismissed && (() => {
+    try {
+      return localStorage.getItem(welcomeKey) !== '1';
+    } catch {
+      return false;
+    }
+  })();
+  const dismissWelcome = () => {
+    setWelcomeDismissed(true);
+    try {
+      if (welcomeKey) localStorage.setItem(welcomeKey, '1');
+    } catch {
+      /* ignore */
+    }
+  };
+  const toggleNews = () => {
+    try {
+      localStorage.setItem(NEWS_OFF, newsOff ? '0' : '1');
+    } catch {
+      // the choice just is not remembered
+    }
+    setNewsOff(!newsOff);
+  };
 
   const load = useCallback(async (id: string) => {
     setError('');
@@ -183,7 +225,37 @@ export function AccountDashboard() {
     </li>
   );
 
-  const next = section === 'home' ? upcoming(records, agendas).slice(0, 6) : [];
+  const coming = section === 'home' ? upcoming(records, agendas) : [];
+  const todayKey = cairoToday();
+  const updates = section === 'home' ? news(records, agendas).slice(0, 5) : [];
+  const homework = section === 'home'
+    ? records
+        .flatMap((r) => (agendas[r.studentId]?.materials ?? []).filter((m) => m.type === 'HOMEWORK' && /^\d{4}-\d{2}-\d{2}$/.test(m.dueDate ?? '') && (m.dueDate as string) >= todayKey).map((m) => ({ ...m, r })))
+        .sort((a, b) => (a.dueDate as string).localeCompare(b.dueDate as string))
+        .slice(0, 5)
+    : [];
+  const results = section === 'home'
+    ? records.flatMap((r) => Object.entries(r.exams ?? {}).map(([id, e]) => ({ id, ...e, r }))).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 3)
+    : [];
+  const weekFrom = addDays(todayKey, -7);
+  const week = records.flatMap((r) => Object.values(r.attendance ?? {})).filter((a) => a.dateKey > weekFrom);
+  const sessionRow = (s: (typeof coming)[number], showDay: boolean) => (
+    <li key={`${s.r.studentId}-${s.key}`} className="py-2.5 flex items-center justify-between gap-3 text-xs">
+      <div className="min-w-0">
+        <div dir="auto" className={`font-bold text-sm ${s.cancelled ? 'line-through text-slate-500' : ''}`}>{s.groupName}</div>
+        <div className={muted}>
+          {teacherTitle(s.r)}
+          {s.location ? ` • ${s.location}` : ''}
+          {s.note ? ` • ${s.note}` : ''}
+        </div>
+      </div>
+      <div className="text-end shrink-0 font-bold space-y-1">
+        {showDay ? <div>{s.dateKey === addDays(todayKey, 1) ? 'بكرة' : dayName(s.dateKey)}</div> : null}
+        <div className={muted}>{s.startTime}{s.endTime ? ` - ${s.endTime}` : ''}</div>
+        {s.cancelled ? <span className={`${pill} ${ATT.ABSENT[1]}`}>اتلغت</span> : s.extra ? <span className={`${pill} ${ATT.EXCUSED[1]}`}>تعويضية</span> : null}
+      </div>
+    </li>
+  );
 
   return (
     <AccountShell
@@ -214,6 +286,8 @@ export function AccountDashboard() {
             <a href="/explore" className="min-h-11 px-5 inline-flex items-center rounded-xl accent-btn text-sm font-bold">دليل المدرسين</a>
           </section>
           <StudentRequestsSection />
+          <StudentSupportSection user={user!} person={null} />
+          <ChangePasswordCard user={user!} />
         </>
       ) : (
         <>
@@ -248,6 +322,26 @@ export function AccountDashboard() {
             </div>
           </section>
 
+          {showWelcome ? (
+            <section role="status" className="rounded-2xl border border-[var(--accent-border)] bg-[var(--accent-soft)] p-4 flex items-start justify-between gap-3">
+              <div className="space-y-1 text-xs min-w-0">
+                <div className="font-black text-sm text-[var(--accent)]">
+                  أهلاً بك في NexoraEDU، {person.name}!
+                </div>
+                <p className="text-[var(--text-main)] leading-relaxed">
+                  حسابك جاهز الآن (<span dir="ltr" className="font-mono">{user?.email || '—'}</span>). تابع الحضور والدرجات والواجبات من التبويبات بالأسفل، واطلب المساعدة من «الدعم الفني»، وغيّر كلمة المرور من «الأمان».
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={dismissWelcome}
+                className="min-h-8 px-3 rounded-lg bg-[var(--accent)] text-white text-[11px] font-bold shrink-0 cursor-pointer"
+              >
+                حسناً
+              </button>
+            </section>
+          ) : null}
+
           <nav className="flex gap-1.5 overflow-x-auto pb-1" role="tablist" aria-label="أقسام الحساب">
             {SECTIONS.map(([id, label]) => (
               <button
@@ -269,32 +363,72 @@ export function AccountDashboard() {
 
           {section === 'home' ? (
             <>
-              <section className={`${accountCard} space-y-3`} aria-label="الحصص الجاية">
+              <section className={`${accountCard} space-y-3`} aria-label="حصص النهارده">
                 <h2 className="font-black text-sm flex items-center gap-2">
-                  <CalendarDays className="w-4 h-4 text-[var(--accent)]" /> الحصص الجاية
+                  <CalendarDays className="w-4 h-4 text-[var(--accent)]" /> حصص النهارده
                 </h2>
-                {next.length ? (
-                  <ul className="divide-y divide-[var(--glass-border)]">
-                    {next.map((s) => (
-                      <li key={`${s.r.studentId}-${s.id}`} className="py-2.5 flex items-center justify-between gap-3 text-xs">
-                        <div className="min-w-0">
-                          <div dir="auto" className="font-bold text-sm">{s.groupName}</div>
-                          <div className={muted}>
-                            {teacherTitle(s.r)}
-                            {s.location ? ` • ${s.location}` : ''}
-                          </div>
-                        </div>
-                        <div className="text-end shrink-0 font-bold">
-                          <div>{s.days === 0 ? 'النهارده' : s.days === 1 ? 'بكرة' : DAYS[s.dayOfWeek][1]}</div>
-                          <div className={muted}>{s.startTime}{s.endTime ? ` - ${s.endTime}` : ''}</div>
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
+                {coming.some((s) => s.dateKey === todayKey) ? (
+                  <ul className="divide-y divide-[var(--glass-border)]">{coming.filter((s) => s.dateKey === todayKey).map((s) => sessionRow(s, false))}</ul>
+                ) : (
+                  none('مفيش حصص تانية النهارده.')
+                )}
+              </section>
+              <section className={`${accountCard} space-y-3`} aria-label="الحصص الجاية">
+                <h2 className="font-black text-sm">الحصص الجاية</h2>
+                {coming.some((s) => s.dateKey > todayKey) ? (
+                  <ul className="divide-y divide-[var(--glass-border)]">{coming.filter((s) => s.dateKey > todayKey).slice(0, 6).map((s) => sessionRow(s, true))}</ul>
                 ) : (
                   none('المدرس لسه ما ضافش مواعيد.')
                 )}
               </section>
+              <section className={`${accountCard} space-y-2`} aria-label="آخر الأخبار">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="font-black text-sm flex items-center gap-2"><Bell className="w-4 h-4 text-[var(--accent)]" /> آخر الأخبار</h2>
+                  <button type="button" onClick={toggleNews} className="min-h-9 px-3 rounded-lg text-[11px] font-bold bg-[var(--glass-bg-soft)] cursor-pointer">{newsOff ? 'إظهار' : 'إخفاء'}</button>
+                </div>
+                {newsOff ? null : updates.length ? (
+                  <ul className="space-y-1.5 text-xs">
+                    {updates.map((n, i) => (
+                      <li key={i} className="flex items-start justify-between gap-3">
+                        <span dir="auto" className="min-w-0"><b className="block">{n.text}</b><span className={muted}>{n.who}</span></span>
+                        <span className={`${muted} shrink-0`}>{formatDateDMY(n.at)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  none('مفيش جديد آخر أسبوع.')
+                )}
+                {newsOff || !week.length ? null : (
+                  <p className={`${muted} pt-1`}>ملخص آخر 7 أيام: حضر {week.filter((a) => a.status === 'PRESENT' || a.status === 'LATE').length}، وغاب {week.filter((a) => a.status === 'ABSENT').length}.</p>
+                )}
+              </section>
+              {cardOf(records) ? <AttendanceQr key={person.id} card={cardOf(records)!} teachers={records.length} /> : null}
+              {homework.length ? (
+                <section className={`${accountCard} space-y-2`} aria-label="واجبات قريبة">
+                  <h2 className="font-black text-sm flex items-center gap-2"><BookOpen className="w-4 h-4 text-[var(--accent)]" /> واجبات قريبة</h2>
+                  <ul className="divide-y divide-[var(--glass-border)] text-xs">
+                    {homework.map((m) => (
+                      <li key={m.id} className="py-2 flex items-center justify-between gap-3">
+                        <span className="min-w-0"><b dir="auto" className="block">{m.title}</b><span className={muted}>{teacherTitle(m.r)}</span></span>
+                        <span className="shrink-0 font-bold">{m.dueDate === todayKey ? 'النهارده' : formatDateDMY(m.dueDate as string)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ) : null}
+              {results.length ? (
+                <section className={`${accountCard} space-y-2`} aria-label="آخر النتائج">
+                  <h2 className="font-black text-sm flex items-center gap-2"><ClipboardList className="w-4 h-4 text-[var(--accent)]" /> آخر النتائج</h2>
+                  <ul className="divide-y divide-[var(--glass-border)] text-xs">
+                    {results.map((e) => (
+                      <li key={`${e.r.studentId}-${e.id}`} className="py-2 flex items-center justify-between gap-3">
+                        <span className="min-w-0"><b dir="auto" className="block">{e.title}</b><span className={muted}>{teacherTitle(e.r)}</span></span>
+                        <span dir="ltr" className="shrink-0 font-black tabular-nums">{e.score} / {e.max}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ) : null}
               {records.map((r) =>
                 block(
                   r,
@@ -306,7 +440,9 @@ export function AccountDashboard() {
                           ))
                         : none('مش في مجموعة حالياً.')}
                     </div>
+                    {r.active === false ? <p className="text-xs font-bold text-amber-700 dark:text-amber-300">متوقف مع المدرس ده. الحضور والدرجات والإيصالات القديمة محفوظة.</p> : null}
                     <p className={muted}>
+                      {attendanceLine(r)}
                       {r.monthlyFee > 0 ? `الاشتراك الشهري ${money(r.monthlyFee, r.currency)} • ` : ''}
                       {owed(r).length ? `عليه ${money(owed(r).reduce((a, c) => a + c.amount, 0), r.currency)}` : 'لا توجد مبالغ مطلوبة'}
                     </p>
@@ -314,9 +450,6 @@ export function AccountDashboard() {
                   </>
                 )
               )}
-              {person.self && records[0] ? (
-                <AttendanceQr studentId={records[0].studentId} teacherId={records[0].teacherId} code={records[0].studentCode} name={person.name} gradeLevel={records[0].gradeLevel} studentUid={records[0].studentUid} />
-              ) : null}
               {person.self ? <StudentRequestsSection /> : null}
             </>
           ) : null}
@@ -363,7 +496,7 @@ export function AccountDashboard() {
                               <div dir="auto" className="font-bold text-sm">{e.title}</div>
                               <div dir="auto" className={muted}>{e.groupName} • {formatDateDMY(e.date)}{e.notes ? ` • ${e.notes}` : ''}</div>
                             </div>
-                            <span className="font-black tabular-nums shrink-0">{e.score} / {e.max}</span>
+                            <span dir="ltr" className="font-black tabular-nums shrink-0">{e.score} / {e.max}</span>
                           </li>
                         ))}
                       </ul>
@@ -430,6 +563,10 @@ export function AccountDashboard() {
                 )
               )
             : null}
+
+          {section === 'support' ? <StudentSupportSection user={user!} person={person} /> : null}
+
+          {section === 'security' ? <ChangePasswordCard user={user!} /> : null}
         </>
       )}
     </AccountShell>

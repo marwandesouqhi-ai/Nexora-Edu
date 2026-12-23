@@ -22,11 +22,11 @@ export function monthLabel(key: string): string {
 
 export function fmtDate(d: Date | null | undefined): string {
   if (!d) return '—';
-  return d.toLocaleDateString('ar-EG', { day: 'numeric', month: 'long', year: 'numeric' });
+  return d.toLocaleDateString('ar-EG-u-nu-latn', { day: 'numeric', month: 'long', year: 'numeric' });
 }
 
 export function fmtNum(n: number): string {
-  return (Number.isFinite(n) ? n : 0).toLocaleString('ar-EG', { maximumFractionDigits: 0 });
+  return (Number.isFinite(n) ? n : 0).toLocaleString('ar-EG-u-nu-latn', { maximumFractionDigits: 0 });
 }
 
 export function lastKeys(n: number): string[] {

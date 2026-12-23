@@ -32,7 +32,7 @@ const DIFF: { id: QuestionDifficulty; label: string }[] = [
 const formatDateAr = (iso: string | null) => {
   if (!iso) return '';
   try {
-    return new Date(iso).toLocaleDateString('ar-EG', { dateStyle: 'medium' });
+    return new Date(iso).toLocaleDateString('ar-EG-u-nu-latn', { dateStyle: 'medium' });
   } catch {
     return '';
   }

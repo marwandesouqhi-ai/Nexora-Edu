@@ -67,7 +67,7 @@ async function runChecks(): Promise<Check[]> {
     out.push({ id: 'auth', label: 'المصادقة (Auth)', level: 'bad', detail: 'لا توجد جلسة' });
   } else {
     const tk = await timed(() => user.getIdTokenResult(true));
-    const exp = tk.value ? new Date(tk.value.expirationTime).toLocaleTimeString('ar-EG') : '';
+    const exp = tk.value ? new Date(tk.value.expirationTime).toLocaleTimeString('ar-EG-u-nu-latn') : '';
     out.push({
       id: 'auth',
       label: 'المصادقة (Auth)',
@@ -145,7 +145,7 @@ export function StatusPage({ data, go }: PageProps) {
           {checks.length ? <Badge tone={TONE[worst]}>{worst === 'ok' ? 'كل الخدمات تعمل' : worst === 'warn' ? 'أداء متأثر' : 'يوجد عطل'}</Badge> : null}
         </h1>
         <div className="flex items-center gap-2 text-xs text-slate-500">
-          {last ? <span>آخر فحص {last.toLocaleTimeString('ar-EG')}</span> : null}
+          {last ? <span>آخر فحص {last.toLocaleTimeString('ar-EG-u-nu-latn')}</span> : null}
           <button className={ghostBtn} onClick={() => setLive((v) => !v)}>
             <span className={`inline-block w-2 h-2 rounded-full me-1.5 ${live ? 'bg-[#10B981] animate-pulse' : 'bg-slate-400'}`} />
             {live ? 'مباشر (كل 15 ث)' : 'متوقف'}

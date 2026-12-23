@@ -205,7 +205,7 @@ export function AdminNotificationsBell({
                       <p className="text-[11px] text-[var(--text-muted)] line-clamp-2">{item.detail}</p>
                       {item.createdAtMs > 0 ? (
                         <div className="text-[10px] text-[var(--text-subtle)] tabular-nums">
-                          {new Date(item.createdAtMs).toLocaleString('ar-EG', {
+                          {new Date(item.createdAtMs).toLocaleString('ar-EG-u-nu-latn', {
                             month: 'short',
                             day: 'numeric',
                             hour: '2-digit',

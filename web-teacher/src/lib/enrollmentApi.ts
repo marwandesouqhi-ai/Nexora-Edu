@@ -9,6 +9,8 @@ async function run<T>(name: string, data: Record<string, unknown>): Promise<T> {
   return (await httpsCallable<Record<string, unknown>, T>(functions, name)(data)).data;
 }
 
+export type CancelledPayment = TuitionPayment & { studentName: string; cancelledAt: Date | null };
+
 export type GroupState = Pick<Student, 'groupName' | 'monthlyFee'> & { groupIds: string[]; groupNames: string[] };
 
 export const createGroup = (teacherId: string, name: string) => run<{ groupId: string; name: string }>('createGroup', { teacherId, name });
@@ -61,6 +63,26 @@ export const setChargeDiscount = (charge: Subscription, discount: number, reason
 export const cancelPayment = (paymentId: string, reason: string) => run<{ chargeId: string; receiptNumber: string }>('cancelPayment', { paymentId, reason });
 
 /** Unpaid charges of the months before `monthKey`: the overdue balances. Read only when that list is opened. */
+/** Cancelled payments of one month, newest first. Equality filters only, so no extra index. */
+export async function fetchCancelledPayments(teacherId: string, monthKey: string): Promise<CancelledPayment[]> {
+  const snap = await getDocs(
+    query(
+      collection(db, 'tuition_payments'),
+      where('teacherId', '==', teacherId),
+      where('status', '==', 'CANCELLED'),
+      where('monthKey', '==', monthKey),
+      limit(200)
+    )
+  );
+  trackWorkspaceReads(teacherId, Math.max(1, snap.size));
+  return snap.docs
+    .map((d) => {
+      const { cancelledAt, ...rest } = d.data() as Omit<CancelledPayment, 'id' | 'cancelledAt'> & { cancelledAt?: { toDate?: () => Date } };
+      return { ...rest, id: d.id, cancelledAt: cancelledAt?.toDate?.() ?? null };
+    })
+    .sort((a, b) => (b.cancelledAt?.getTime() ?? 0) - (a.cancelledAt?.getTime() ?? 0));
+}
+
 export async function fetchOverdueCharges(teacherId: string, monthKey: string): Promise<Subscription[]> {
   const snap = await getDocs(
     query(
@@ -93,11 +115,11 @@ export async function fetchStudentPayments(teacherId: string, studentId: string,
   return snap.docs.map((d) => ({ ...(d.data() as Omit<TuitionPayment, 'id'>), id: d.id }));
 }
 
-/** The one charge of a student for a month: the stored one, or what will be issued. Empty for a free student. */
+/** The one charge of a student for a month: the stored one, or what will be issued. A free or stopped student gets no new one. */
 export function chargesOf(student: Student, monthKey: string, stored: Subscription[] | undefined): Subscription[] {
   const monthly = stored?.find((c) => c.kind !== 'EXTRA_GROUP');
   if (monthly) return [monthly];
-  if (!(student.monthlyFee > 0)) return [];
+  if (!(student.monthlyFee > 0) || student.status === 'INACTIVE') return [];
   return [
     {
       id: `${student.id}_${monthKey}`,

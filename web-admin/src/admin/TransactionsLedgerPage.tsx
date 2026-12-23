@@ -48,7 +48,7 @@ function toDate(v: unknown): Date | null {
 function formatDateTime(v: unknown): string {
   const d = toDate(v);
   if (!d) return '—';
-  return new Intl.DateTimeFormat('ar-EG', {
+  return new Intl.DateTimeFormat('ar-EG-u-nu-latn', {
     year: 'numeric',
     month: 'numeric',
     day: 'numeric',

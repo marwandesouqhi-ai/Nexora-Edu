@@ -277,6 +277,7 @@ const TEACHER_ROUTES = new Set([
   '/students',
   '/attendance',
   '/subscriptions',
+  '/activity',
   '/assistants',
   '/announcements',
   '/marketplace',
@@ -322,9 +323,11 @@ export function App() {
       <Suspense fallback={<RouteFallback kind="form" />}>
         <VerifyEmailScreen />
       </Suspense>
-    ) : path === '/reset' || path === '/reset/confirm' ? (
+    ) : path === '/reset' || path === '/reset/confirm' || path === '/reset-password' ? (
       <Suspense fallback={<RouteFallback kind="form" />}>
-        <ResetPasswordScreen mode={path === '/reset' ? 'request' : 'confirm'} />
+        <ResetPasswordScreen
+          mode={path === '/reset/confirm' || (path === '/reset-password' && new URLSearchParams(window.location.search).has('oobCode')) ? 'confirm' : 'request'}
+        />
       </Suspense>
     ) : TEACHER_ROUTES.has(path) ? (
       <QueryClientProvider client={queryClient}>

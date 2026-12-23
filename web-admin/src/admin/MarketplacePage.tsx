@@ -372,9 +372,9 @@ export function MarketplacePage({ notify }: PageProps) {
             visibleTeachers.map((t) => (
               <div
                 key={t.teacherId}
-                className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+                className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-4 flex flex-col xl:flex-row xl:items-center justify-between gap-3 text-xs"
               >
-                <div className="space-y-1">
+                <div className="space-y-1 min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-black text-sm text-slate-900 dark:text-white">{t.displayName}</span>
                     {t.verified ? <BadgeCheck className="w-4 h-4 text-[#1D4ED8]" /> : null}
@@ -392,7 +392,7 @@ export function MarketplacePage({ notify }: PageProps) {
                     </div>
                   ) : null}
                 </div>
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <div className="flex flex-wrap items-center gap-2 xl:justify-end">
                   {t.phone ? (
                     <a
                       href={`https://wa.me/2${normalizeEgPhoneForWa(t.phone)}?text=${encodeURIComponent(
@@ -406,7 +406,7 @@ export function MarketplacePage({ notify }: PageProps) {
                       <span>تواصل واتساب</span>
                     </a>
                   ) : null}
-                  {t.approvalStatus !== 'approved' || !t.isPubliclyVisible ? (
+                  {t.approvalStatus !== 'approved' || !t.isPubliclyVisible || t.listingStatus !== 'PUBLISHED' ? (
                     <button
                       type="button"
                       disabled={busy}
@@ -448,15 +448,15 @@ export function MarketplacePage({ notify }: PageProps) {
                     <Star className="w-3.5 h-3.5" />
                     <span>{t.featured ? 'إلغاء التمييز' : 'تمييز'}</span>
                   </button>
-                  <button
+                  {t.listingStatus !== 'HIDDEN' ? <button
                     type="button"
                     disabled={busy}
-                    onClick={() => void updateTeacherListing(t, { listingStatus: 'HIDDEN' })}
+                    onClick={() => void updateTeacherListing(t, { listingStatus: 'HIDDEN', isPubliclyVisible: false })}
                     className="inline-flex items-center gap-1 rounded-xl border border-slate-300 dark:border-[#1F2937] px-3 py-1.5 font-bold disabled:opacity-60"
                   >
                     <EyeOff className="w-3.5 h-3.5" />
                     <span>إخفاء</span>
-                  </button>
+                  </button> : null}
                 </div>
               </div>
             ))

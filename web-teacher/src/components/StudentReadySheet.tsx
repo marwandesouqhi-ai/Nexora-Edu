@@ -1,4 +1,4 @@
-import { CheckCircle2, Download, Link2, MessageCircle, UserPlus, X } from 'lucide-react';
+import { CheckCircle2, CreditCard, Link2, MessageCircle, UserPlus, X } from 'lucide-react';
 import type { Student } from '../types/models';
 
 /** Shown right after a new student is saved: the account, codes and QR are ready, now send them on WhatsApp. */
@@ -6,7 +6,7 @@ export function StudentReadySheet({
   student,
   sent,
   onSend,
-  onDownloadQr,
+  onOpenCard,
   onCopyLink,
   onInviteStudent,
   onInviteGuardian,
@@ -16,7 +16,7 @@ export function StudentReadySheet({
   student: Student;
   sent: { guardian: boolean; student: boolean };
   onSend: (forGuardian: boolean) => void;
-  onDownloadQr: () => void;
+  onOpenCard: () => void;
   onCopyLink: () => void;
   onInviteStudent: () => void;
   onInviteGuardian: () => void;
@@ -77,9 +77,9 @@ export function StudentReadySheet({
             </button>
           ) : null}
           <div className="grid grid-cols-2 gap-2">
-            <button type="button" onClick={onDownloadQr} className={`${btn} bg-[var(--glass-bg-soft)]`}>
-              <Download className="w-4 h-4" />
-              <span>بطاقة QR</span>
+            <button type="button" onClick={onOpenCard} className={`${btn} bg-[var(--glass-bg-soft)]`}>
+              <CreditCard className="w-4 h-4" />
+              <span>بطاقة الحضور</span>
             </button>
             <button type="button" onClick={onCopyLink} className={`${btn} bg-[var(--accent)]/15 text-[var(--accent)]`}>
               <Link2 className="w-4 h-4" />

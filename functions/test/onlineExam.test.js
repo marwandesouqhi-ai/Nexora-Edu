@@ -122,13 +122,10 @@ function fakeSessionDb({ students = {}, studentCodes = {} }) {
         },
       }),
       where: (field, _op, val) => ({
-        limit: () => ({
-          get: async () => {
-            const docs = Object.entries(students)
-              .filter(([, s]) => s[field] === val)
-              .map(([id, s]) => ({ id, data: () => s }));
-            return { docs };
-          },
+        get: async () => ({
+          docs: Object.entries(students)
+            .filter(([, s]) => s[field] === val)
+            .map(([id, s]) => ({ id, data: () => s })),
         }),
       }),
     }),
@@ -237,6 +234,9 @@ test('resultView: showResultsMode immediate / after_close / hidden', () => {
   assert.equal(X.resultView(a, ac, 5000).score, 7);
   // no end time: stays hidden until the teacher switches mode
   assert.equal(X.resultView(a, { showResultsMode: 'after_close' }, 9e12).score, null);
+  // the teacher published the grades into the exam records: same grade here
+  assert.equal(X.resultView({ ...a, resultPublished: true }, { showResultsMode: 'hidden' }, 1).score, 7);
+  assert.equal(X.resultView({ ...a, resultPublished: true, pendingManualGrading: true }, { showResultsMode: 'hidden' }, 1).score, null);
   // essays pending: never a score
   assert.equal(X.resultView({ ...a, pendingManualGrading: true }, {}, 1).score, null);
 });

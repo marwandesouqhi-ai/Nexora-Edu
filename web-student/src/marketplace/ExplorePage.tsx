@@ -161,11 +161,11 @@ export function ExplorePage() {
         if (gradeFilter !== 'ALL' && !t.gradeLevels?.includes(gradeFilter)) return false;
         if (modeFilter !== 'ALL' && !t.serviceModes?.includes(modeFilter)) return false;
         if (govFilter !== 'ALL' && t.governorate !== govFilter) {
-          // Always keep ONLINE teachers visible even when a governorate filter is picked
-          if (!t.serviceModes?.includes('ONLINE')) return false;
+          // Online teachers stay visible in every governorate, unless the student asked for in-person only
+          if (modeFilter === 'OFFLINE' || !t.serviceModes?.includes('ONLINE')) return false;
         }
         if (userLoc && radiusKm !== null) {
-          const isOnline = Boolean(t.serviceModes?.includes('ONLINE'));
+          const isOnline = modeFilter !== 'OFFLINE' && Boolean(t.serviceModes?.includes('ONLINE'));
           // STRICT user requirement: ALL online teachers stay visible even when filtering by distance!
           if (!isOnline && (distanceKm === null || distanceKm > radiusKm)) return false;
         }
@@ -254,7 +254,7 @@ export function ExplorePage() {
             <div className="mt-4 inline-flex items-center gap-2 rounded-full bg-white/10 px-3.5 py-1.5 text-xs text-blue-50">
               <span>رسوم خدمة المنصة:</span>
               <span className="font-black">
-                {settings.feeType === 'PERCENT' ? `${settings.platformFeePercent}%` : `${settings.platformFeePerStudent} ${settings.currency}`}
+                {settings.feeType === 'PERCENT' ? `${settings.platformFeePercent}%` : `${settings.platformFeePerStudent} ${settings.currency === 'EGP' ? 'ج.م' : settings.currency}`}
               </span>
               <span>{settings.feeType === 'PERCENT' ? 'من سعر الاشتراك' : 'لكل طالب'} (تُضاف تلقائياً بوضوح قبل تأكيد الطلب)</span>
             </div>

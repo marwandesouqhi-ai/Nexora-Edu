@@ -12,6 +12,8 @@ const U = require('./usage');
 const P = require('./portal');
 const ENR = require('./enrollment');
 const DASH = require('./dashboards');
+const ACT = require('./activity');
+const SESS = require('./sessions');
 const B = require('./broadcast');
 const T = require('./telegramApi');
 const A = require('./adminTelegramBot');
@@ -67,7 +69,7 @@ exports.portalOnStudentWritten = onDocumentWritten(opts('students/{studentId}'),
   const studentId = event.params.studentId;
   // groups, memberships and this month's charge first: the cards below read them
   await ENR.reconcileStudent(db, studentId, before, after);
-  await Promise.all([P.syncStudent(db, studentId, before, after), DASH.syncDashboard(db, studentId, before, after)]);
+  await Promise.all([P.syncStudent(db, studentId, before, after), DASH.syncDashboard(db, studentId, before, after), ACT.followStudent(db, studentId, before, after)]);
   await bumpTelemetry((after || before)?.teacherId);
 });
 
@@ -80,6 +82,7 @@ exports.portalOnAttendanceWritten = onDocumentWritten(opts('attendance/{id}'), a
   const key = `attendance.${P.attKey(ref)}`;
   const { student } = await P.patchStudentCards(db, ref.studentId, { [key]: after ? P.attEntry(after) : FieldValue.delete() });
   await DASH.patchDashboard(db, ref.studentId, student, 'attendance', event.params.id, after && DASH.attendanceEntry(after));
+  await ACT.followAttendance(db, before, after);
   await bumpTelemetry(ref.teacherId);
 });
 
@@ -105,6 +108,7 @@ exports.portalOnExamWritten = onDocumentWritten(opts('exam_results/{id}'), async
   const key = `exams.${event.params.id}`;
   const { student } = await P.patchStudentCards(db, ref.studentId, { [key]: after ? P.examEntry(after) : FieldValue.delete() });
   await DASH.patchDashboard(db, ref.studentId, student, 'exams', event.params.id, after && DASH.examEntry(after));
+  await ACT.followExam(db, before, after);
   await bumpTelemetry(ref.teacherId);
 });
 
@@ -1199,6 +1203,10 @@ exports.createGroup = accountCall((uid, data) => ENR.createGroup(db, uid, data))
 exports.addStudentToGroup = accountCall((uid, data) => ENR.addStudentToGroup(db, uid, data));
 exports.removeStudentFromGroup = accountCall((uid, data) => ENR.removeStudentFromGroup(db, uid, data));
 exports.transferStudentGroup = accountCall((uid, data) => ENR.transferStudentGroup(db, uid, data));
+exports.setStudentStatus = accountCall((uid, data) => ENR.setStudentStatus(db, uid, data));
+exports.cancelSession = accountCall((uid, data) => SESS.cancelSession(db, uid, data));
+exports.addExtraSession = accountCall((uid, data) => SESS.addExtraSession(db, uid, data));
+exports.undoSessionChange = accountCall((uid, data) => SESS.undoSessionChange(db, uid, data));
 exports.setMonthlyFee = accountCall((uid, data) => ENR.setMonthlyFee(db, uid, data));
 exports.setChargeDiscount = accountCall((uid, data) => ENR.setChargeDiscount(db, uid, data));
 exports.payCharge = accountCall((uid, data) => ENR.payCharge(db, uid, data));

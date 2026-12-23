@@ -479,6 +479,21 @@ service cloud.firestore {
              (!('affiliatedTeacherName' in data) || data.affiliatedTeacherName == null || (data.affiliatedTeacherName is string && data.affiliatedTeacherName.size() <= 80)) &&
              (!('affiliatedStudentName' in data) || data.affiliatedStudentName == null || (data.affiliatedStudentName is string && data.affiliatedStudentName.size() <= 100)) &&
              (!('affiliatedGroupName' in data) || data.affiliatedGroupName == null || (data.affiliatedGroupName is string && data.affiliatedGroupName.size() <= 60)) &&
+             (!('senderRole' in data) || data.senderRole == null || data.senderRole in ['student', 'teacher']) &&
+             (!('senderId' in data) || data.senderId == null || (data.senderId is string && data.senderId.size() <= 128)) &&
+             (!('studentUid' in data) || data.studentUid == null || (data.studentUid is string && data.studentUid.size() <= 128)) &&
+             (!('senderName' in data) || data.senderName == null || (data.senderName is string && data.senderName.size() <= 120)) &&
+             (!('whatsappPhone' in data) || data.whatsappPhone == null || (data.whatsappPhone is string && data.whatsappPhone.size() <= 30)) &&
+             (!('phone' in data) || data.phone == null || (data.phone is string && data.phone.size() <= 30)) &&
+             (!('parentPhone' in data) || data.parentPhone == null || (data.parentPhone is string && data.parentPhone.size() <= 30)) &&
+             (!('teacherId' in data) || data.teacherId == null || (data.teacherId is string && data.teacherId.size() <= 128)) &&
+             (!('teacherName' in data) || data.teacherName == null || (data.teacherName is string && data.teacherName.size() <= 100)) &&
+             (!('studentCode' in data) || data.studentCode == null || (data.studentCode is string && data.studentCode.size() <= 40)) &&
+             (!('attachmentDataUrl' in data) || data.attachmentDataUrl == null ||
+              (data.attachmentDataUrl is string &&
+               data.attachmentDataUrl.size() <= 250000 &&
+               data.attachmentDataUrl.matches('^data:image/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$'))) &&
+             (!('attachmentName' in data) || data.attachmentName == null || (data.attachmentName is string && data.attachmentName.size() <= 120)) &&
              data.category in ['TECHNICAL', 'ACCOUNT', 'ATTENDANCE_QR', 'SUBSCRIPTION', 'OTHER'] &&
              data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 120 &&
              data.description is string && data.description.size() >= 1 && data.description.size() <= 2000 &&
@@ -1269,21 +1284,34 @@ service cloud.firestore {
                      adminHasPerm('canManageSupport') ||
                      adminHasPerm('canViewOverview') ||
                      adminHasPerm('canViewStatus') ||
-                     existing().reporterUid == request.auth.uid);
+                     existing().reporterUid == request.auth.uid ||
+                     ('studentUid' in existing() && existing().studentUid == request.auth.uid));
 
       allow list: if isPlatformOwner() ||
                      adminHasPerm('canManageSupport') ||
                      adminHasPerm('canViewOverview') ||
                      adminHasPerm('canViewStatus') ||
-                     (isSignedIn() && existing().reporterUid == request.auth.uid);
+                     (isSignedIn() &&
+                      (existing().reporterUid == request.auth.uid ||
+                       ('studentUid' in existing() && existing().studentUid == request.auth.uid)));
 
       allow create: if isSignedIn() &&
                        isValidId(ticketId) &&
                        incoming().reporterUid == request.auth.uid &&
+                       (!('studentUid' in incoming()) || incoming().studentUid == null || incoming().studentUid == request.auth.uid) &&
+                       (!('senderId' in incoming()) || incoming().senderId == null || incoming().senderId == request.auth.uid) &&
                        incoming().status == 'OPEN' &&
                        !('ownerReply' in incoming()) &&
                        incoming().keys().hasAll(['reporterUid', 'reporterName', 'reporterEmail', 'reporterRole', 'category', 'subject', 'description', 'status', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['reporterUid', 'reporterName', 'reporterEmail', 'reporterRole', 'affiliatedTeacherId', 'affiliatedTeacherName', 'affiliatedStudentName', 'affiliatedGroupName', 'category', 'subject', 'description', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly([
+                         'reporterUid', 'reporterName', 'reporterEmail', 'reporterRole',
+                         'affiliatedTeacherId', 'affiliatedTeacherName', 'affiliatedStudentName', 'affiliatedGroupName',
+                         'senderRole', 'senderId', 'studentUid', 'senderName',
+                         'whatsappPhone', 'phone', 'parentPhone',
+                         'teacherId', 'teacherName', 'studentCode',
+                         'attachmentDataUrl', 'attachmentName',
+                         'category', 'subject', 'description', 'status', 'createdAt', 'updatedAt'
+                       ]) &&
                        isValidSupportTicket(incoming());
 
       allow update: if isOwnerOrPerm('canManageSupport') &&
@@ -1808,7 +1836,7 @@ service cloud.firestore {
       }
       function isValidPortalCard(d) {
         return d.keys().hasAll(['teacherId', 'studentId', 'studentCode', 'studentName', 'updatedAt']) &&
-               d.keys().hasOnly(['teacherId', 'studentId', 'studentCode', 'studentName', 'teacherName', 'subject', 'groupName', 'groupNames', 'gradeLevel', 'monthlyFee', 'currency', 'schedule', 'subs', 'attendance', 'exams', 'studentUid', 'updatedAt']) &&
+               d.keys().hasOnly(['teacherId', 'studentId', 'studentCode', 'studentName', 'teacherName', 'subject', 'groupName', 'groupNames', 'gradeLevel', 'monthlyFee', 'currency', 'schedule', 'subs', 'attendance', 'exams', 'studentUid', 'cardId', 'updatedAt']) &&
                d.teacherId is string && d.teacherId.size() >= 1 && d.teacherId.size() <= 128 &&
                d.studentId is string && isValidId(d.studentId) &&
                (!('studentUid' in d) || d.studentUid == null || (d.studentUid is string && d.studentUid.size() >= 1 && d.studentUid.size() <= 128)) &&
@@ -2287,7 +2315,8 @@ service cloud.firestore {
                (!('updatedAt' in data) || isValidTimestamp(data.updatedAt));
       }
 
-      allow get, list: if (existing().get('approvalStatus', '') == 'approved' && existing().get('isPubliclyVisible', false) == true) ||
+      allow get, list: if (existing().get('approvalStatus', '') == 'approved' && existing().get('isPubliclyVisible', false) == true &&
+                            existing().get('listingStatus', '') == 'PUBLISHED') ||
                            (isSignedIn() &&
                             (request.auth.uid == teacherId ||
                              isOwnerOrPerm('canManageTeachers') ||
@@ -2632,6 +2661,19 @@ service cloud.firestore {
     match /group_memberships/{membershipId} {
       allow read: if isSignedIn() &&
                      (existing().teacherId == request.auth.uid || isActiveAssistantOf(existing().teacherId) || canInspectWs());
+      allow write: if false;
+    }
+
+    // One class cancelled or added on one day. Changed only through functions/sessions.js.
+    match /session_changes/{changeId} {
+      allow read: if isSignedIn() &&
+                     (existing().teacherId == request.auth.uid || isActiveAssistantOf(existing().teacherId) || canInspectWs());
+      allow write: if false;
+    }
+
+    // What happened in a workspace. It includes payments, so only the teacher (and the platform owner) reads it.
+    match /activity_log/{entryId} {
+      allow read: if isSignedIn() && (existing().teacherId == request.auth.uid || canInspectWs());
       allow write: if false;
     }
 

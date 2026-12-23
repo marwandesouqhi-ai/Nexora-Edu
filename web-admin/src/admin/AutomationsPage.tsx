@@ -205,7 +205,7 @@ const statusTone = (s?: string) => (s === 'ok' ? 'ok' : s === 'alert' ? 'warn' :
 const statusWord = (s?: string) => (s === 'ok' ? 'تمام' : s === 'alert' ? 'تنبيه' : s === 'error' ? 'فشل' : 'لم يعمل بعد');
 const when = (s: Settings) => {
   const d = s.lastRunAt?.toDate?.();
-  return d ? d.toLocaleString('ar-EG', { dateStyle: 'medium', timeStyle: 'short' }) : 'لم يعمل بعد';
+  return d ? d.toLocaleString('ar-EG-u-nu-latn', { dateStyle: 'medium', timeStyle: 'short' }) : 'لم يعمل بعد';
 };
 
 export function AutomationsPage({ notify, isDark }: PageProps) {

@@ -1,4 +1,4 @@
-import QRCode from 'qrcode';
+import { parseCardId } from './studentCard';
 import type { Student } from '../types/models';
 
 export function todayDateKey(): string {
@@ -18,7 +18,7 @@ export function currentMonthKey(): string {
 
 export function formatCurrency(amount: number, currency = 'ج.م'): string {
   const num = Number.isFinite(amount) ? amount : 0;
-  return `${num.toLocaleString('ar-EG', { maximumFractionDigits: 0 })} ${currency}`;
+  return `${num.toLocaleString('ar-EG-u-nu-latn', { maximumFractionDigits: 0 })} ${currency}`;
 }
 
 export function normalizeArabicName(input: string): string {
@@ -47,19 +47,6 @@ export function generateCode(prefix: 'TCH' | 'AST' | 'STU' | 'PAR'): string {
   return `${prefix}-${out}`;
 }
 
-/**
- * Internal ids only: a phone camera learns nothing usable, and only a signed-in workspace can resolve them.
- * v2 carries just the student's account id, so one card works with every teacher the student studies with;
- * a student with no account yet gets the per-teacher v1 payload.
- */
-export function buildStudentQrPayload(
-  student: Pick<Student, 'id' | 'teacherId'> & { studentUid?: string | null }
-): string {
-  const uid = student.studentUid?.trim();
-  if (uid) return `FASLY_QR|v2|uid=${uid}`;
-  return `FASLY_QR|v1|sid=${student.id}|tid=${student.teacherId}`;
-}
-
 export interface ParsedFaslyQr {
   /** v1 only: the student's record id in one specific teacher's workspace. */
   studentId: string | null;
@@ -67,12 +54,17 @@ export interface ParsedFaslyQr {
   teacherId: string | null;
   studentUid: string | null;
   joinCode: string;
+  /** The permanent card number (lib/studentCard.ts), on every card printed since 2026-12. */
+  cardId?: string | null;
 }
 
 export function parseFaslyQrPayload(raw: string): ParsedFaslyQr | null {
   const trimmed = raw.trim();
   const version = trimmed.startsWith('FASLY_QR|v2|') ? 2 : trimmed.startsWith('FASLY_QR|v1|') ? 1 : 0;
-  if (!version) return null;
+  if (!version) {
+    const cardId = parseCardId(trimmed);
+    return cardId ? { studentId: null, teacherId: null, studentUid: null, joinCode: '', cardId } : null;
+  }
   const parts = trimmed.split('|').slice(2);
   const map: Record<string, string> = {};
   for (const p of parts) {
@@ -159,69 +151,4 @@ export async function exportXlsx(
   link.download = filename;
   link.click();
   URL.revokeObjectURL(link.href);
-}
-
-export async function downloadStudentQrCardPng(student: Student): Promise<void> {
-  const payload = buildStudentQrPayload(student);
-  const qrDataUrl = await QRCode.toDataURL(payload, {
-    width: 360,
-    margin: 2,
-    color: { dark: '#0F172A', light: '#FFFFFF' },
-  });
-
-  const canvas = document.createElement('canvas');
-  canvas.width = 560;
-  canvas.height = 700;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-
-  // NexoraEDU Dark Card Background
-  ctx.fillStyle = '#0F172A';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-  // Top Emerald Banner
-  const grad = ctx.createLinearGradient(0, 0, canvas.width, 130);
-  grad.addColorStop(0, '#10B981');
-  grad.addColorStop(1, '#059669');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, canvas.width, 120);
-
-  ctx.fillStyle = '#FFFFFF';
-  ctx.textAlign = 'center';
-  ctx.font = 'bold 30px Cairo, sans-serif';
-  // No teacher, subject, group or join code on the card: they belong to one teacher, the card serves all.
-  ctx.fillText('NexoraEDU • بطاقة الطالب', canvas.width / 2, 72);
-
-  // White QR container
-  ctx.fillStyle = '#FFFFFF';
-  ctx.beginPath();
-  ctx.roundRect(100, 155, 360, 360, 24);
-  ctx.fill();
-
-  const img = new Image();
-  await new Promise<void>((resolve) => {
-    img.onload = () => resolve();
-    img.src = qrDataUrl;
-  });
-  ctx.drawImage(img, 115, 170, 330, 330);
-
-  // Student info
-  ctx.fillStyle = '#F8FAFC';
-  ctx.font = 'bold 26px Cairo, sans-serif';
-  ctx.fillText(student.fullName, canvas.width / 2, 565);
-
-  if (student.gradeLevel) {
-    ctx.fillStyle = '#34D399';
-    ctx.font = 'bold 20px Cairo, sans-serif';
-    ctx.fillText(student.gradeLevel, canvas.width / 2, 610);
-  }
-
-  ctx.fillStyle = '#94A3B8';
-  ctx.font = '600 18px Cairo, sans-serif';
-  ctx.fillText('اعرض الرمز للمدرس أو المساعد في الحصة', canvas.width / 2, 660);
-
-  const link = document.createElement('a');
-  link.download = `NexoraEDU_QR_${student.joinCode}.png`;
-  link.href = canvas.toDataURL('image/png');
-  link.click();
 }

@@ -48,7 +48,7 @@ export function toDateSafe(v: unknown): Date | null {
 export function formatDateTimeAr(v: unknown): string {
   const d = toDateSafe(v);
   if (!d) return '—';
-  return new Intl.DateTimeFormat('ar-EG', {
+  return new Intl.DateTimeFormat('ar-EG-u-nu-latn', {
     year: 'numeric',
     month: 'numeric',
     day: 'numeric',
@@ -61,7 +61,7 @@ export function formatDateTimeAr(v: unknown): string {
 export function formatDateAr(v: unknown): string {
   const d = toDateSafe(v);
   if (!d) return '—';
-  return new Intl.DateTimeFormat('ar-EG', {
+  return new Intl.DateTimeFormat('ar-EG-u-nu-latn', {
     year: 'numeric',
     month: 'numeric',
     day: 'numeric',

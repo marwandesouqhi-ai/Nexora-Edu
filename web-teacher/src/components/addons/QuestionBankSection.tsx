@@ -339,6 +339,10 @@ function QuestionEditor({
   const [prompt, setPrompt] = useState(initial?.prompt ?? '');
   const [options, setOptions] = useState<string[]>(initial?.options?.length ? initial.options : ['', '', '', '']);
   const [correct, setCorrect] = useState(initial?.correctAnswer ?? '');
+  /** Which choice the teacher marked. Kept by position, so typing never marks one on its own. */
+  const [correctIdx, setCorrectIdx] = useState(() =>
+    initial?.type === 'mcq' ? (initial.options ?? []).findIndex((o) => o.trim() === initial.correctAnswer.trim()) : -1
+  );
   const [tfAnswer, setTfAnswer] = useState(initial?.type === 'tf' ? initial.correctAnswer : 'صح');
   const [explanation, setExplanation] = useState(initial?.explanation ?? '');
   const [points, setPoints] = useState(String(initial?.points ?? 1));
@@ -384,13 +388,14 @@ function QuestionEditor({
   const submit = async () => {
     const opts = options.map((o) => o.trim()).filter(Boolean);
     const pts = Number(points);
-    let answer = type === 'tf' ? tfAnswer : correct.trim();
+    let answer = type === 'tf' ? tfAnswer : type === 'mcq' ? (options[correctIdx] ?? '').trim() : correct.trim();
     if (!topic.trim()) return setErr('اكتب موضوع السؤال');
     if (!prompt.trim()) return setErr('اكتب نص السؤال');
     if (!(pts > 0 && pts <= 1000)) return setErr('الدرجة غير صحيحة');
     if (type === 'mcq') {
       if (opts.length < 2) return setErr('اكتب اختيارين على الأقل');
-      if (!opts.includes(answer)) return setErr('اختر الإجابة الصحيحة من الاختيارات');
+      if (!answer) return setErr('حدد الإجابة الصحيحة: اضغط الدائرة اللي جنب الاختيار الصحيح');
+      if (new Set(opts).size !== opts.length) return setErr('فيه اختيارين متكررين. خلي كل اختيار مختلف');
     }
     if (type === 'essay' && !answer) answer = '';
     if (type === 'short_answer' && !answer) return setErr('اكتب الإجابة الصحيحة');
@@ -519,8 +524,8 @@ function QuestionEditor({
                 name="qb-correct"
                 aria-label={`الاختيار ${i + 1} هو الصحيح`}
                 className="w-5 h-5 accent-[#10B981] cursor-pointer"
-                checked={Boolean(o.trim()) && correct === o.trim()}
-                onChange={() => setCorrect(o.trim())}
+                checked={correctIdx === i}
+                onChange={() => setCorrectIdx(i)}
               />
               <input
                 className={addonInput}
@@ -528,11 +533,9 @@ function QuestionEditor({
                 value={o}
                 placeholder={`الاختيار ${i + 1}`}
                 onChange={(e) => {
-                  const wasCorrect = correct === o.trim();
                   const next = [...options];
                   next[i] = e.target.value;
                   setOptions(next);
-                  if (wasCorrect) setCorrect(e.target.value.trim());
                 }}
               />
             </div>

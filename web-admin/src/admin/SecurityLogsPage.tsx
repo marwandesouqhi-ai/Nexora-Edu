@@ -53,7 +53,7 @@ const PORTAL_LABELS: Record<SecurityLogPortal, string> = {
 function fmtDateTime(v: unknown): string {
   const d = tsToDate(v);
   if (!d) return '—';
-  return d.toLocaleString('ar-EG', {
+  return d.toLocaleString('ar-EG-u-nu-latn', {
     day: 'numeric',
     month: 'short',
     year: 'numeric',
@@ -185,7 +185,7 @@ export function SecurityLogsPage({ data }: PageProps) {
           value={fmtNum(stats.total)}
           icon={<ShieldAlert className="w-5 h-5" />}
           iconCls="bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200"
-          footer="آخر ٢٠٠ حدث أمني في المنصة"
+          footer="آخر 200 حدث أمني في المنصة"
         />
         <StatCard
           title="تنبيهات حرجة وعالية غير مراجعة"

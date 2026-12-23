@@ -522,25 +522,25 @@ export function ForTeachersPage() {
       </main>
 
       {/* Footer */}
-      <footer className="relative mt-10 bg-[#0B1220] text-slate-300 border-t-4 border-[#1D4ED8]">
-        <div className="max-w-6xl mx-auto px-4 py-10 grid grid-cols-2 md:grid-cols-4 gap-8 text-sm">
-          <div className="col-span-2 space-y-3">
-            <div className="flex items-center gap-2.5">
-              <img src="/icon-192.png" alt="" className="w-10 h-10 rounded-xl" />
-              <span className="font-black text-lg text-white">NexoraEDU</span>
+      <footer className="relative mt-6 bg-[#0B1220] text-slate-300 border-t-2 border-[#1D4ED8]">
+        <div className="max-w-6xl mx-auto px-4 py-5 grid grid-cols-2 md:grid-cols-4 gap-x-6 gap-y-4 text-[11px]">
+          <div className="col-span-2 space-y-1.5">
+            <div className="flex items-center gap-2">
+              <img src="/icon-192.png" alt="" className="w-7 h-7 rounded-lg" />
+              <span className="font-black text-sm text-white">NexoraEDU</span>
             </div>
-            <p className="max-w-sm text-xs leading-relaxed text-slate-400">
+            <p className="max-w-sm text-[11px] leading-relaxed text-slate-400">
               منصة للمدرسين والسناتر: حضور بالـ QR، متابعة الاشتراكات، وتقارير لولي الأمر.
             </p>
           </div>
-          <nav aria-label="تصفّح" className="flex flex-col gap-3">
-            <h2 className="font-black text-base text-[#60A5FA]">تصفّح</h2>
+          <nav aria-label="تصفّح" className="flex flex-col gap-1">
+            <h2 className="font-black text-xs text-[#60A5FA] pb-0.5">تصفّح</h2>
             <a href="#features" className="w-fit hover:text-white transition">المميزات</a>
             <a href={`${studentOrigin()}/explore`} className="w-fit hover:text-white transition">دليل المدرسين</a>
             <a href="#faq" className="w-fit hover:text-white transition">الأسئلة الشائعة</a>
           </nav>
-          <nav aria-label="حسابك وتواصل معنا" className="flex flex-col gap-3">
-            <h2 className="font-black text-base text-[#60A5FA]">حسابك</h2>
+          <nav aria-label="حسابك وتواصل معنا" className="flex flex-col gap-1">
+            <h2 className="font-black text-xs text-[#60A5FA] pb-0.5">حسابك</h2>
             <a href="/?login=1" className="w-fit hover:text-white transition">تسجيل الدخول</a>
             <a href="/signup" className="w-fit hover:text-white transition">إنشاء حساب</a>
             <a href="https://wa.me/201006836041" target="_blank" rel="noopener noreferrer" className="w-fit hover:text-white transition">تواصل معنا واتساب</a>

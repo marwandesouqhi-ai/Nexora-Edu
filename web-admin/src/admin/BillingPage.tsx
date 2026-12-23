@@ -127,7 +127,7 @@ export function BillingPage({ data, notify }: PageProps) {
           </button>
           {result ? (
             <span className="text-[11px] text-slate-500 dark:text-slate-400">
-              آخر حساب: {new Date(result.at).toLocaleString('ar-EG', { dateStyle: 'medium', timeStyle: 'short' })}
+              آخر حساب: {new Date(result.at).toLocaleString('ar-EG-u-nu-latn', { dateStyle: 'medium', timeStyle: 'short' })}
             </span>
           ) : null}
         </div>

@@ -12,6 +12,7 @@ import { Loader2 } from 'lucide-react';
 import { auth } from '../lib/firebase';
 import { refreshVerifiedState, requestVerificationEmail } from '../lib/emailVerificationApi';
 import { VerifyEmailPanel } from './VerifyEmailPanel';
+import { PasswordInput } from './PasswordInput';
 
 /** Firebase session plus "the email address is confirmed". `user` is undefined until Auth has answered. */
 export function useAccount() {
@@ -154,19 +155,18 @@ export function AccountAuthForm({
           <span>البريد الإلكتروني</span>
           <input type="email" required dir="ltr" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@example.com" className={field} />
         </label>
-        <label className="block space-y-1.5 text-xs font-bold">
-          <span>كلمة المرور</span>
-          <input
-            type="password"
+        <div className="space-y-1.5 text-xs font-bold">
+          <label htmlFor="account-password" className="block">كلمة المرور</label>
+          <PasswordInput
+            id="account-password"
             required
             minLength={6}
-            dir="ltr"
             autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             className={field}
           />
-        </label>
+        </div>
         {error ? <p role="alert" className="text-xs font-bold text-red-600 dark:text-red-400">{error}</p> : null}
         <button disabled={busy} className="w-full min-h-12 rounded-xl accent-btn font-black text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60">
           {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : null}

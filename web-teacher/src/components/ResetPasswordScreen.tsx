@@ -6,6 +6,7 @@ import { requestPasswordResetEmail } from '../lib/passwordResetApi';
 import { PRODUCT_NAME } from '../lib/brand';
 import { useDarkMode } from '../hooks/useDarkMode';
 import { EducationBackground } from '../backgrounds/EducationBackground';
+import { PasswordInput } from './PasswordInput';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -26,6 +27,7 @@ export function ResetPasswordScreen({ mode }: { mode: 'request' | 'confirm' }) {
   const [verifying, setVerifying] = useState(mode === 'confirm');
   const [verifiedEmail, setVerifiedEmail] = useState<string | null>(null);
   const [codeInvalid, setCodeInvalid] = useState<string | null>(null);
+  const [resetDone, setResetDone] = useState(false);
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [passwordError, setPasswordError] = useState<string | null>(null);
@@ -109,7 +111,11 @@ export function ResetPasswordScreen({ mode }: { mode: 'request' | 'confirm' }) {
     setBusy(true);
     try {
       await confirmPasswordReset(auth, oobCode, newPassword);
-      window.location.replace('/?reset=success');
+      setResetDone(true);
+      setStatusMessage({ type: 'ok', text: 'تم تحديث كلمة المرور بنجاح! جارٍ تحويلك لصفحة تسجيل الدخول...' });
+      window.setTimeout(() => {
+        window.location.replace('/?reset=success');
+      }, 1800);
     } catch (err) {
       const code = (err as { code?: string })?.code;
       if (code === 'auth/weak-password') {
@@ -218,10 +224,8 @@ export function ResetPasswordScreen({ mode }: { mode: 'request' | 'confirm' }) {
               <label htmlFor="new-password" className="block text-xs font-bold text-slate-700 dark:text-slate-300">
                 كلمة المرور الجديدة
               </label>
-              <input
+              <PasswordInput
                 id="new-password"
-                type="password"
-                dir="ltr"
                 autoComplete="new-password"
                 value={newPassword}
                 onChange={(e) => {
@@ -238,10 +242,8 @@ export function ResetPasswordScreen({ mode }: { mode: 'request' | 'confirm' }) {
               <label htmlFor="confirm-password" className="block text-xs font-bold text-slate-700 dark:text-slate-300">
                 تأكيد كلمة المرور
               </label>
-              <input
+              <PasswordInput
                 id="confirm-password"
-                type="password"
-                dir="ltr"
                 autoComplete="new-password"
                 value={confirmPassword}
                 onChange={(e) => {
@@ -258,17 +260,25 @@ export function ResetPasswordScreen({ mode }: { mode: 'request' | 'confirm' }) {
             </div>
 
             {statusMessage ? (
-              <div className="p-3 rounded-xl bg-red-50 dark:bg-[#3D161E] text-red-700 dark:text-red-300 text-xs font-bold">
-                {statusMessage.text}
+              <div
+                role={statusMessage.type === 'ok' ? 'status' : 'alert'}
+                className={`p-3 rounded-xl text-xs font-bold flex items-center gap-2 ${
+                  statusMessage.type === 'ok'
+                    ? 'bg-emerald-50 dark:bg-[var(--accent-soft)] text-emerald-700 dark:text-emerald-300'
+                    : 'bg-red-50 dark:bg-[#3D161E] text-red-700 dark:text-red-300'
+                }`}
+              >
+                {statusMessage.type === 'ok' ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : null}
+                <span>{statusMessage.text}</span>
               </div>
             ) : null}
 
             <button
               type="submit"
-              disabled={busy}
+              disabled={busy || resetDone}
               className="w-full min-h-11 py-3 px-5 rounded-2xl accent-btn font-bold text-sm flex items-center justify-center gap-2 shadow-md transition disabled:opacity-60 cursor-pointer"
             >
-              <span>{busy ? 'جارٍ الحفظ...' : 'حفظ كلمة المرور الجديدة'}</span>
+              <span>{resetDone ? 'تم التحديث بنجاح ✓' : busy ? 'جارٍ الحفظ...' : 'حفظ كلمة المرور الجديدة'}</span>
             </button>
           </form>
         )}

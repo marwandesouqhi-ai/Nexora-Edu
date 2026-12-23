@@ -242,8 +242,12 @@ export function StudentFormModal({
                   if (fieldErrors.gradeLevel) setFieldErrors((p) => ({ ...p, gradeLevel: '' }));
                 }}
                 placeholder="الصف الثالث الثانوي"
+                list="stu-grades"
                 className={`${fieldCls} ${fieldErrors.gradeLevel ? errRing : ''}`}
               />
+              <datalist id="stu-grades">
+                {['الإعدادي', 'الثانوي'].flatMap((stage) => ['الأول', 'الثاني', 'الثالث'].map((n) => <option key={n + stage} value={`الصف ${n} ${stage}`} />))}
+              </datalist>
               {fieldErrors.gradeLevel ? <p className="text-[11px] text-red-600 dark:text-red-400 mt-1 font-bold">{fieldErrors.gradeLevel}</p> : null}
             </div>
             <div>

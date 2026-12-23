@@ -1,4 +1,4 @@
-﻿import { useEffect, useState } from 'react';
+﻿import { useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
 import {
@@ -36,6 +36,7 @@ import {
   type PublicOffering,
   type PublicTeacher,
 } from '../types/marketplace';
+import { currencyLabel } from '../lib/utils';
 import { GATEWAY_FEE_EGP, withGatewayFee } from '../types/marketplace';
 import { StudentAuthModal, type StudentProfileDraft } from './StudentAuthModal';
 import { isEmailNotVerifiedError } from '../lib/emailVerificationApi';
@@ -59,6 +60,7 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
   const [selectedOffering, setSelectedOffering] = useState<PublicOffering | null>(null);
   const [selectedMode, setSelectedMode] = useState<'ONLINE' | 'OFFLINE'>('OFFLINE');
   const [authOpen, setAuthOpen] = useState(false);
+  const authDone = useRef(false);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('CASH_AT_CENTER');
   const [paymentRef, setPaymentRef] = useState('');
   const [studentNote, setStudentNote] = useState('');
@@ -198,8 +200,8 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
         ok: true,
         text: res.forExistingStudent
           ? 'تم إرسال طلب الانضمام للمجموعة. اشتراكك الشهري مع المدرس زي ما هو من غير زيادة. يمكنك متابعة الحالة من بوابة الطالب.'
-          : `تم إرسال طلب الاشتراك بنجاح! الإجمالي: ${res.totalAmount} ${res.currency}${
-          paymentMethod === 'ONLINE_GATEWAY' ? ` + ${GATEWAY_FEE_EGP} ${res.currency} رسوم دفع إلكتروني` : ''
+          : `تم إرسال طلب الاشتراك بنجاح! الإجمالي: ${res.totalAmount} ${currencyLabel(res.currency)}${
+          paymentMethod === 'ONLINE_GATEWAY' ? ` + ${GATEWAY_FEE_EGP} ${currencyLabel(res.currency)} رسوم دفع إلكتروني` : ''
         }. يمكنك متابعة الحالة من بوابة الطالب.`,
       });
     } catch (err: unknown) {
@@ -399,22 +401,22 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
                         {off.deliveryMode === 'HYBRID' && (off.onlinePrice || off.offlinePrice) ? (
                           <div className="space-y-0.5">
                             <div className="text-xs font-black text-[#1D4ED8] dark:text-[#60A5FA]">
-                              أونلاين: {computeDisplayPrice(off.onlinePrice ?? off.price, settings).totalAmount} {settings.currency}
+                              أونلاين: {computeDisplayPrice(off.onlinePrice ?? off.price, settings).totalAmount} {currencyLabel(settings.currency)}
                             </div>
                             <div className="text-xs font-black text-emerald-600 dark:text-emerald-400">
-                              سنتر: {computeDisplayPrice(off.offlinePrice ?? off.price, settings).totalAmount} {settings.currency}
+                              سنتر: {computeDisplayPrice(off.offlinePrice ?? off.price, settings).totalAmount} {currencyLabel(settings.currency)}
                             </div>
                             <div className="text-[10px] text-slate-400">/ {BILLING_CYCLE_LABEL[off.billingCycle]}</div>
                           </div>
                         ) : (
                           <>
                             <div className="text-base font-black text-[#1D4ED8] dark:text-[#60A5FA]">
-                              {p.totalAmount} {settings.currency}{' '}
+                              {p.totalAmount} {currencyLabel(settings.currency)}{' '}
                               <span className="text-[11px] font-normal text-slate-500">/ {BILLING_CYCLE_LABEL[off.billingCycle]}</span>
                             </div>
                             {settings.feeMode === 'ADD_TO_PRICE' && p.platformFee > 0 ? (
                               <div className="text-[10px] text-slate-400">
-                                سعر المدرس {off.price} + رسوم المنصة {p.platformFee} {settings.currency}
+                                سعر المدرس {off.price} + رسوم المنصة {p.platformFee} {currencyLabel(settings.currency)}
                               </div>
                             ) : null}
                           </>
@@ -430,7 +432,7 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
                             ) : (
                               <>الإجمالي بالدفع الإلكتروني: {withGatewayFee(p.totalAmount)} </>
                             )}
-                            {settings.currency} (شامل {GATEWAY_FEE_EGP} {settings.currency} رسوم دفع)
+                            {currencyLabel(settings.currency)} (شامل {GATEWAY_FEE_EGP} {currencyLabel(settings.currency)} رسوم دفع)
                           </div>
                         ) : null}
                       </div>
@@ -526,7 +528,7 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
                             }`}
                           >
                             <div>{m === 'ONLINE' ? 'أونلاين' : 'حضوري (سنتر)'}</div>
-                            <div className="text-[11px] font-black mt-0.5">{mPrice} {settings.currency}</div>
+                            <div className="text-[11px] font-black mt-0.5">{mPrice} {currencyLabel(settings.currency)}</div>
                           </button>
                         );
                       })}
@@ -537,7 +539,7 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
                 {ownRecord ? (
                   <p role="status" className="rounded-xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/30 p-3 text-xs leading-relaxed text-emerald-800 dark:text-emerald-300">
                     <b>أنت مشترك بالفعل مع {teacher.displayName}.</b> المجموعة دي هتتضاف لاشتراكك الحالي
-                    {ownRecord.monthlyFee > 0 ? ` (${ownRecord.monthlyFee} ${settings.currency} شهرياً)` : ''} من غير أي زيادة، ومش مطلوب منك دفع حاجة هنا.
+                    {ownRecord.monthlyFee > 0 ? ` (${ownRecord.monthlyFee} ${currencyLabel(settings.currency)} شهرياً)` : ''} من غير أي زيادة، ومش مطلوب منك دفع حاجة هنا.
                   </p>
                 ) : (
                   <>
@@ -555,14 +557,14 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
                           <div className="flex justify-between">
                             <span className="text-slate-500">سعر المدرس</span>
                             <span className="font-bold">
-                              {chosenBasePrice} {settings.currency}
+                              {chosenBasePrice} {currencyLabel(settings.currency)}
                             </span>
                           </div>
                           {settings.feeMode === 'ADD_TO_PRICE' && p.platformFee > 0 ? (
                             <div className="flex justify-between">
                               <span className="text-slate-500">رسوم خدمة المنصة</span>
                               <span className="font-bold">
-                                {p.platformFee} {settings.currency}
+                                {p.platformFee} {currencyLabel(settings.currency)}
                               </span>
                             </div>
                           ) : null}
@@ -570,14 +572,14 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
                             <div className="flex justify-between">
                               <span className="text-slate-500">رسوم الدفع الإلكتروني</span>
                               <span className="font-bold">
-                                {GATEWAY_FEE_EGP} {settings.currency}
+                                {GATEWAY_FEE_EGP} {currencyLabel(settings.currency)}
                               </span>
                             </div>
                           ) : null}
                           <div className="flex justify-between pt-1 border-t border-slate-200 dark:border-[#1F2937] text-sm font-black text-[#1D4ED8]">
                             <span>الإجمالي</span>
                             <span>
-                              {payOnline ? withGatewayFee(p.totalAmount) : p.totalAmount} {settings.currency}
+                              {payOnline ? withGatewayFee(p.totalAmount) : p.totalAmount} {currencyLabel(settings.currency)}
                             </span>
                           </div>
                         </div>
@@ -644,8 +646,14 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
 
       <StudentAuthModal
         open={authOpen}
-        onClose={() => setAuthOpen(false)}
+        onClose={() => {
+          setAuthOpen(false);
+          // closed without finishing: the request form would have no name or phone to send
+          if (!authDone.current) setSelectedOffering(null);
+          authDone.current = false;
+        }}
         onAuthenticated={(u, p) => {
+          authDone.current = true;
           setUser(u);
           setProfile(p);
           setAuthOpen(false);

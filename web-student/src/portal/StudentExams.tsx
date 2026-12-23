@@ -20,7 +20,7 @@ const when = (ms: number | null) => (ms ? new Date(ms).toLocaleString('ar-EG-u-n
 function statusText(e: StudentExamItem): { text: string; cls: string } {
   if (e.status === 'submitted') {
     const r = e.result;
-    const t = r?.pendingManualGrading ? 'تم التسليم — بانتظار المراجعة' : r?.resultHidden ? 'تم التسليم — النتيجة لم تُعلن بعد' : r?.score != null ? `تم التسليم: ${r.score} / ${r.maxScore}` : 'تم التسليم';
+    const t = r?.pendingManualGrading ? 'تم التسليم — بانتظار المراجعة' : r?.resultHidden ? 'تم التسليم — النتيجة لم تُعلن بعد' : r?.score != null ? `تم التسليم: \u2066${r.score} / ${r.maxScore}\u2069` : 'تم التسليم';
     return { text: t, cls: 'bg-[var(--accent)]/15 text-[var(--accent)]' };
   }
   if (e.status === 'in_progress') return { text: 'قيد الحل — يمكنك المتابعة', cls: 'bg-sky-500/15 text-sky-600 dark:text-sky-300' };

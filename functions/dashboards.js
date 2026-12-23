@@ -41,6 +41,8 @@ function header(studentId, s) {
     guardianUids: guardiansOf(s),
     studentName: s.fullName || '',
     studentCode: s.joinCode || '',
+    cardId: s.cardId || null,
+    active: s.status !== 'INACTIVE',
     teacherName: s.teacherName || '',
     subject: s.subject || '',
     gradeLevel: s.gradeLevel || '',
@@ -67,7 +69,7 @@ async function build(db, studentId, student) {
   });
 }
 
-const HEADER_KEYS = ['teacherId', 'studentUid', 'fullName', 'joinCode', 'teacherName', 'subject', 'gradeLevel', 'groupName', 'monthlyFee', 'currency'];
+const HEADER_KEYS = ['teacherId', 'studentUid', 'fullName', 'joinCode', 'teacherName', 'subject', 'gradeLevel', 'groupName', 'monthlyFee', 'currency', 'cardId', 'status'];
 const sameHeader = (a, b) =>
   HEADER_KEYS.every((k) => (a?.[k] ?? null) === (b?.[k] ?? null)) &&
   JSON.stringify([guardiansOf(a), a?.groupNames || []]) === JSON.stringify([guardiansOf(b), b?.groupNames || []]);
@@ -109,8 +111,17 @@ async function getStudentAgenda(db, uid, data = {}) {
   if (!d || !(d.studentUid === uid || d.guardianUids.includes(uid))) throw E.fail('permission-denied', 'هذا الملف غير مربوط بحسابك');
   const names = [...d.groups.map((g) => g.name), 'الكل'];
   const forGroups = (col, max) => db.collection(col).where('teacherId', '==', d.teacherId).where('groupName', 'in', names).limit(max).get();
-  const [schedules, materials] = await Promise.all([forGroups('class_schedules', 60), forGroups('study_materials', 60)]);
+  if (d.active === false) return { schedule: [], materials: [], changes: [] };
+  const [schedules, materials, changes] = await Promise.all([
+    forGroups('class_schedules', 60),
+    forGroups('study_materials', 60),
+    db.collection('session_changes').where('teacherId', '==', d.teacherId).where('dateKey', '>=', E.cairoDateKey()).orderBy('dateKey').limit(60).get(),
+  ]);
   return {
+    changes: changes.docs
+      .map((x) => ({ id: x.id, ...x.data() }))
+      .filter((c) => names.includes(c.groupName))
+      .map((c) => ({ id: c.id, kind: c.kind, scheduleId: c.scheduleId ?? null, dateKey: c.dateKey, groupName: c.groupName, startTime: c.startTime, endTime: c.endTime ?? null, location: c.location ?? null, note: c.note ?? null })),
     schedule: schedules.docs.map((x) => {
       const s = x.data();
       return { id: x.id, groupName: s.groupName, dayOfWeek: s.dayOfWeek, startTime: s.startTime, endTime: s.endTime ?? null, location: s.location ?? null, notes: s.notes ?? null };

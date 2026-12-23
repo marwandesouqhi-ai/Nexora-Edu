@@ -52,6 +52,8 @@ export function ExamPublishModal({
   const [shQ, setShQ] = useState(exam.mode !== 'sheet' && exam.shuffleQuestions !== false);
   const sheet = exam.mode === 'sheet';
   const [shO, setShO] = useState(!sheet && exam.shuffleOptions !== false);
+  /** The saved mode: the exam prop is not refreshed while this window is open. */
+  const [savedMode, setSavedMode] = useState<ShowResultsMode>(exam.showResultsMode ?? 'immediate');
   const [resultsMode, setResultsMode] = useState<ShowResultsMode>(exam.showResultsMode ?? 'immediate');
   const [showCorrect, setShowCorrect] = useState(exam.showCorrectAnswers === true);
   const [essayInputs, setEssayInputs] = useState<Record<string, string>>({});
@@ -85,6 +87,7 @@ export function ExamPublishModal({
         showCorrectAnswers: showCorrect,
       });
       setPublished(nextPublished);
+      setSavedMode(resultsMode);
       onChanged();
       onToast(nextPublished ? 'تم نشر الامتحان للطلاب' : 'تم إيقاف النشر');
     } catch (er) {
@@ -92,6 +95,12 @@ export function ExamPublishModal({
     } finally {
       setBusy(false);
     }
+  };
+
+  /** Grades reach exam_results, so the lists that show them must be read again. */
+  const refreshGrades = () => {
+    void qc.invalidateQueries({ queryKey: ['ws-exams'] });
+    void qc.invalidateQueries({ queryKey: ['dash-exams'] });
   };
 
   const approve = async (a: ExamAttempt) => {
@@ -103,6 +112,7 @@ export function ExamPublishModal({
     try {
       const r = await approveExamAttempt(a.id, v);
       onToast(r.published === false ? 'تم اعتماد الدرجة (ستظهر في السجل عند نشر الدرجات)' : 'تم اعتماد الدرجة وإضافتها لسجل الامتحانات');
+      if (r.published !== false) refreshGrades();
       await qc.invalidateQueries({ queryKey: ['exam-attempts', teacherId, exam.id] });
     } catch (er) {
       onToast(examErrorMessage(er));
@@ -113,6 +123,7 @@ export function ExamPublishModal({
     setBusy(true);
     try {
       const r = await publishExamResults(exam.id);
+      if (r.published > 0) refreshGrades();
       onToast(`تم نشر ${r.published} درجة في سجل الامتحانات`);
     } catch (er) {
       onToast(examErrorMessage(er));
@@ -186,7 +197,7 @@ export function ExamPublishModal({
               إيقاف النشر
             </button>
           ) : null}
-          {published && (exam.showResultsMode ?? 'immediate') !== 'immediate' ? (
+          {published && savedMode !== 'immediate' ? (
             <button type="button" className={addonGhostBtn} disabled={busy} onClick={() => void releaseResults()}>
               نشر الدرجات في سجل الامتحانات
             </button>
@@ -215,7 +226,8 @@ export function ExamPublishModal({
               <div className="flex flex-wrap items-center gap-2 text-xs">
                 {a.status === 'submitted' ? (
                   <span className="font-black">
-                    {a.pendingManualGrading ? `${a.score ?? 0} / ${a.maxScore} (بانتظار المقالي)` : `${a.score ?? 0} / ${a.maxScore}`}
+                    <span dir="ltr">{a.score ?? 0} / {a.maxScore}</span>
+                    {a.pendingManualGrading ? ' (بانتظار المقالي)' : ''}
                   </span>
                 ) : null}
                 <span className={(a.violationsCount ?? 0) > 0 ? 'text-red-600 dark:text-red-300 font-bold' : 'text-slate-500'}>
@@ -231,6 +243,23 @@ export function ExamPublishModal({
                 <div className="text-[11px] text-slate-500 dark:text-slate-400">
                   {summary.map((s) => `${VIOLATION_LABEL[s.type] ?? s.type} (${s.n})`).join(' · ')}
                 </div>
+              ) : null}
+              {a.status === 'submitted' && a.essays?.length ? (
+                <details open={a.pendingManualGrading} className="rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg)] p-3 text-xs">
+                  <summary className="cursor-pointer font-bold min-h-6">إجابات المقالي ({a.essays.length})</summary>
+                  <div className="mt-2 space-y-3">
+                    {a.essays.map((q) => (
+                      <div key={q.id} className="space-y-1">
+                        <div dir="auto" className="font-bold whitespace-pre-wrap">{q.prompt} <span className="text-slate-500">({q.points} درجة)</span></div>
+                        {q.imageUrl ? <img src={q.imageUrl} alt="صورة السؤال" loading="lazy" className="max-h-40 rounded-lg object-contain bg-white" /> : null}
+                        <p dir="auto" className="rounded-lg bg-[var(--glass-bg-soft)] p-2.5 text-sm leading-relaxed whitespace-pre-wrap break-words">
+                          {q.answer || 'الطالب لم يكتب إجابة.'}
+                        </p>
+                        {q.modelAnswer ? <p dir="auto" className="text-slate-500 dark:text-slate-400 whitespace-pre-wrap">الإجابة النموذجية: {q.modelAnswer}</p> : null}
+                      </div>
+                    ))}
+                  </div>
+                </details>
               ) : null}
               {canWrite && a.status === 'submitted' && a.pendingManualGrading ? (
                 <div className="flex items-center gap-2 flex-wrap">

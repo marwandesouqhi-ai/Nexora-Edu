@@ -43,7 +43,7 @@ test('encryptWorkspaceField uses exact enc:v1 AES-256-GCM wire format and round-
 
 test('generateCode produces prefixed 5-char unambiguous codes', () => {
   const code = MKT.generateCode('STU');
-  assert.match(code, /^STU-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{5}$/);
+  assert.match(code, /^STU-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{10}$/);
 });
 
 test('payment provider falls back cleanly to MANUAL when gateway credentials are missing', async () => {

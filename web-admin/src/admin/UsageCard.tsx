@@ -101,7 +101,7 @@ export default function UsageCard() {
           <h2 className="font-black text-sm text-slate-900 dark:text-white">الاستهلاك اللحظي والفاتورة (Firebase)</h2>
           {data?.generatedAt ? (
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              تحديث تلقائي كل دقيقة · آخر قراءة: {new Date(data.generatedAt).toLocaleTimeString('ar-EG')}
+              تحديث تلقائي كل دقيقة · آخر قراءة: {new Date(data.generatedAt).toLocaleTimeString('ar-EG-u-nu-latn')}
             </p>
           ) : null}
         </div>

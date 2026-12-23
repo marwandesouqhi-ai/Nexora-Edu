@@ -25,7 +25,7 @@ import {
 import { logSecurityEvent } from '../lib/securityLog';
 import { useDarkMode } from '../hooks/useDarkMode';
 import { InstallAndNotifyBanner } from '../components/InstallAndNotifyBanner';
-import { formatDateDMY, formatCairoDateTime } from '../lib/utils';
+import { currencyLabel, formatDateDMY, formatCairoDateTime } from '../lib/utils';
 import { HelpCircle } from 'lucide-react';
 import { StudentExams } from './StudentExams';
 import { StudentRequestsSection } from '../marketplace/StudentRequestsSection';
@@ -272,6 +272,23 @@ export function StudentPortal() {
           </>
         )}
         <StudentRequestsSection />
+        <a
+          href="/account"
+          className={`${cardCls} flex items-center justify-between gap-3 hover:border-[var(--accent-border)] transition`}
+        >
+          <span className="flex items-center gap-3 min-w-0">
+            <span className="w-10 h-10 rounded-xl bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center shrink-0">
+              <HelpCircle className="w-5 h-5" />
+            </span>
+            <span className="min-w-0">
+              <span className="block font-black text-sm">الدعم الفني / تقديم شكوى</span>
+              <span className="block text-xs text-slate-500 dark:text-slate-400">افتح حسابك لإرسال تذكرة دعم ومتابعة رد فريق الإدارة</span>
+            </span>
+          </span>
+          <span className="min-h-9 px-3.5 rounded-xl bg-[var(--accent-soft)] text-[var(--accent)] text-xs font-bold inline-flex items-center shrink-0">
+            تقديم طلب
+          </span>
+        </a>
         <p className="text-center text-[11px] pb-4 flex items-center justify-center gap-3">
           <button type="button" onClick={() => setGuideOpen(true)} className="text-[var(--accent)] font-bold hover:underline">
             طريقة تثبيت التطبيق والإشعارات
@@ -400,7 +417,7 @@ function LoginForm({
 }
 
 function Dashboard({ card, phone }: { card: PortalCard; phone?: string }) {
-  const currency = card.currency || 'ج.م';
+  const currency = currencyLabel(card.currency);
   const now = monthKeyNow();
 
   // ---- subscription ----
@@ -470,7 +487,7 @@ function Dashboard({ card, phone }: { card: PortalCard; phone?: string }) {
         ) : null}
       </section>
 
-      <AttendanceQr studentId={card.studentId} teacherId={card.teacherId} code={card.studentCode} name={card.studentName} gradeLevel={card.gradeLevel} studentUid={card.studentUid} />
+      <AttendanceQr card={{ id: card.studentId, teacherId: card.teacherId, fullName: card.studentName, gradeLevel: card.gradeLevel, cardId: card.cardId, studentUid: card.studentUid }} />
 
       {/* Subscription */}
       <section className={`${cardCls} space-y-3`}>
@@ -577,7 +594,7 @@ function Dashboard({ card, phone }: { card: PortalCard; phone?: string }) {
                 <div key={e.id} className="rounded-xl bg-[var(--glass-bg-soft)] px-3 py-2.5">
                   <div className="flex items-center justify-between text-xs">
                     <span dir="auto" className="font-bold">{e.title}</span>
-                    <span className="font-black">{fmt(e.score)} / {fmt(e.max)}</span>
+                    <span dir="ltr" className="font-black">{fmt(e.score)} / {fmt(e.max)}</span>
                   </div>
                   <div className="mt-1.5 h-1.5 rounded-full bg-slate-200 dark:bg-[var(--glass-bg)] overflow-hidden">
                     <div className={`h-full ${p >= 50 ? 'bg-[var(--accent)]' : 'bg-red-500'}`} style={{ width: `${Math.min(100, p)}%` }} />

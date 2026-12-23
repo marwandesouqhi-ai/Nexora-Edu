@@ -17,7 +17,6 @@ import {
 } from 'firebase/firestore';
 import { auth, db, PORTAL } from '../lib/firebase';
 import { STARTER_FEATURES } from '../lib/firestoreApi';
-import { sendTeacherWelcomeEmail } from '../services/emailService';
 import { logFirestoreFailure, logSecurityEvent } from '../lib/securityLog';
 import { generateCode } from '../lib/utils';
 import type { StaffAccess, UserProfile } from '../types/models';
@@ -145,11 +144,7 @@ async function finishTeacherSetup(fbUser: User, parked: ParkedTeacherSignup): Pr
   batch.delete(doc(db, 'pending_teacher_signups', uid));
   await batch.commit();
 
-  void sendTeacherWelcomeEmail(normalizedEmail, {
-    teacherName: displayName,
-    portalUrl: teacherOrigin(),
-  }).catch(() => undefined);
-
+  // Welcome emails are disabled to conserve Sender Quota; show in-app welcome banner instead.
   try {
     localStorage.setItem('nexora_new_teacher_welcome', '1');
   } catch {

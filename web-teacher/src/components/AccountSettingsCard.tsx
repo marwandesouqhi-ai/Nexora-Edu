@@ -1,9 +1,8 @@
-import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { doc, getDoc } from 'firebase/firestore';
-import { KeyRound, UserRound } from 'lucide-react';
+import { UserRound } from 'lucide-react';
 import { db } from '../lib/firebase';
-import { requestPasswordResetEmail } from '../lib/passwordResetApi';
+import { ChangePasswordCard } from './ChangePasswordCard';
 import type { UserProfile } from '../types/models';
 
 const row = 'flex items-center justify-between gap-3 py-2 text-xs';
@@ -20,8 +19,6 @@ export function AccountSettingsCard({
   showPlatformFee: boolean;
   notify: (msg: string) => void;
 }) {
-  const [busy, setBusy] = useState(false);
-
   const feeQ = useQuery({
     queryKey: ['platform-fee'],
     enabled: showPlatformFee,
@@ -32,17 +29,6 @@ export function AccountSettingsCard({
       return Number.isFinite(v) && v >= 0 ? v : null;
     },
   });
-
-  const resetPassword = async () => {
-    if (!email) return;
-    setBusy(true);
-    try {
-      const outcome = await requestPasswordResetEmail(email);
-      notify(outcome.ok ? 'أرسلنا رابط تغيير كلمة المرور إلى بريدك الإلكتروني' : outcome.message);
-    } finally {
-      setBusy(false);
-    }
-  };
 
   return (
     <div className="p-5 rounded-[26px] glass-card space-y-3">
@@ -76,20 +62,7 @@ export function AccountSettingsCard({
         ) : null}
       </div>
 
-      {email ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-          <p className="text-xs text-[var(--text-muted)]">لتغيير كلمة المرور سنرسل لك رابطاً على بريدك.</p>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void resetPassword()}
-            className="min-h-10 px-4 rounded-full glass-pill-btn text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
-          >
-            <KeyRound className="w-3.5 h-3.5" />
-            <span>{busy ? 'جارٍ الإرسال...' : 'تغيير كلمة المرور'}</span>
-          </button>
-        </div>
-      ) : null}
+      <ChangePasswordCard onSuccess={(msg) => notify(msg)} />
 
       {showPlatformFee ? (
         <div className="rounded-2xl bg-[var(--glass-bg-soft)] p-3.5 text-xs leading-6">

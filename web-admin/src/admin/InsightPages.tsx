@@ -1,6 +1,25 @@
-import { useState } from 'react';
-import { GraduationCap, Users } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import {
+  ChevronDown,
+  ChevronUp,
+  GraduationCap,
+  Image as ImageIcon,
+  MessageSquareText,
+  Phone,
+  ShieldCheck,
+  User,
+  Users,
+} from 'lucide-react';
 import { setStaffActive } from '../lib/firestoreApi';
+import {
+  buildTicketWhatsAppMessage,
+  displayWhatsAppPhone,
+  formatEgyptianWhatsAppPhone,
+  getTicketSenderRole,
+  openWhatsAppChat,
+  shortTicketId,
+} from '../lib/whatsappHelper';
+import type { SupportTicket } from '../types/models';
 import { fmtNum } from './derive';
 import { CommissionsReport } from './CommissionsReport';
 import type { PageProps } from './pageTypes';
@@ -164,38 +183,335 @@ export function AssistantsPanel({ data, notify }: PageProps) {
   );
 }
 
+function WhatsAppBtnIcon({ className = 'w-4 h-4' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
+      <path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91C21.95 6.45 17.5 2 12.04 2zm5.82 14.01c-.24.68-1.42 1.3-1.95 1.38-.5.08-1.13.11-1.82-.11-.42-.13-.96-.31-1.66-.61-2.92-1.26-4.82-4.2-4.97-4.4-.14-.2-1.18-1.57-1.18-3 0-1.43.75-2.13 1.02-2.42.27-.29.58-.36.78-.36.19 0 .39 0 .56.01.18.01.42-.07.66.5.24.58.82 2 .89 2.15.07.14.12.31.02.5-.09.2-.14.31-.29.48-.14.17-.3.38-.43.51-.14.14-.29.3-.13.58.17.29.75 1.24 1.61 2.01 1.11.99 2.04 1.29 2.33 1.44.29.14.46.12.63-.07.17-.2.72-.84.91-1.13.19-.29.39-.24.65-.14.27.1 1.69.8 1.98.94.29.14.48.22.55.34.07.12.07.7-.17 1.38z" />
+    </svg>
+  );
+}
+
+type TicketSenderFilter = 'all' | 'teacher' | 'student';
+
 export function SupportPage({ data, notify, openReply }: PageProps) {
+  const [senderFilter, setSenderFilter] = useState<TicketSenderFilter>('all');
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [previewImg, setPreviewImg] = useState<string | null>(null);
+
+  const counts = useMemo(() => {
+    let teacher = 0;
+    let student = 0;
+    for (const t of data.tickets) {
+      if (getTicketSenderRole(t) === 'student') student += 1;
+      else teacher += 1;
+    }
+    return { all: data.tickets.length, teacher, student };
+  }, [data.tickets]);
+
+  const filteredTickets = useMemo(() => {
+    if (senderFilter === 'all') return data.tickets;
+    return data.tickets.filter((t) => getTicketSenderRole(t) === senderFilter);
+  }, [data.tickets, senderFilter]);
+
+  /** Resolves the best available WhatsApp phone for a ticket (ticket fields, then teacher workspace/contacts). */
+  const resolveTicketPhone = (t: SupportTicket): string | null => {
+    const direct = t.whatsappPhone || t.phone;
+    if (formatEgyptianWhatsAppPhone(direct)) return direct as string;
+    const teacherUid = t.teacherId || t.affiliatedTeacherId || (getTicketSenderRole(t) === 'teacher' ? t.reporterUid : null);
+    if (teacherUid && getTicketSenderRole(t) === 'teacher') {
+      const contact = data.teacherContacts[teacherUid]?.phone;
+      if (formatEgyptianWhatsAppPhone(contact)) return contact as string;
+      const wsPhone = data.workspaces.find((w) => w.ownerUid === teacherUid || w.id === teacherUid)?.teacherPhone;
+      if (formatEgyptianWhatsAppPhone(wsPhone)) return wsPhone as string;
+    }
+    return null;
+  };
+
+  const handleWhatsApp = (t: SupportTicket, forParent = false) => {
+    const rawPhone = forParent ? t.parentPhone : resolveTicketPhone(t);
+    const msg = buildTicketWhatsAppMessage(t, { forParent });
+    const ok = openWhatsAppChat(rawPhone, msg);
+    if (!ok) {
+      notify(forParent ? 'رقم ولي الأمر غير مسجل أو غير صحيح.' : 'لا يوجد رقم واتساب مسجل.', 'err');
+    } else {
+      notify(
+        forParent
+          ? `تم فتح محادثة ولي الأمر (${displayWhatsAppPhone(rawPhone)}) في نافذة واتساب.`
+          : `تم فتح محادثة ${t.senderName || t.reporterName} في نافذة واتساب.`
+      );
+    }
+  };
+
+  const filterTabs: { id: TicketSenderFilter; label: string; count: number }[] = [
+    { id: 'all', label: 'الكل', count: counts.all },
+    { id: 'teacher', label: 'تذاكر المدرسين', count: counts.teacher },
+    { id: 'student', label: 'تذاكر الطلاب', count: counts.student },
+  ];
+
   return (
     <div className="space-y-6">
-      <h1 className="text-xl font-black text-slate-900 dark:text-white">الدعم الفني</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-xl font-black text-slate-900 dark:text-white">الدعم الفني</h1>
+        {/* Quick Filter Chips */}
+        <div className="flex flex-wrap gap-2" role="tablist" aria-label="تصفية التذاكر حسب نوع المرسل">
+          {filterTabs.map((tab) => {
+            const active = senderFilter === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setSenderFilter(tab.id)}
+                className={`px-3.5 py-2 rounded-full text-xs font-bold inline-flex items-center gap-2 transition cursor-pointer ${
+                  active
+                    ? 'accent-btn'
+                    : 'glass-pill-btn text-[var(--text-muted)] hover:text-[var(--text-main)]'
+                }`}
+              >
+                <span>{tab.label}</span>
+                <span
+                  className={`px-1.5 py-0.5 rounded-full text-[10px] font-black tabular-nums ${
+                    active ? 'bg-white/20 text-white' : 'bg-[var(--glass-bg-soft)] text-[var(--text-subtle)]'
+                  }`}
+                >
+                  {tab.count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
 
       <div className={`${cardCls} p-5`}>
-        <h2 className="font-black text-sm mb-3 text-slate-900 dark:text-white">تذاكر الدعم الفني</h2>
-        {data.tickets.length === 0 ? (
-          <Empty>لا توجد تذاكر.</Empty>
+        <h2 className="font-black text-sm mb-3 text-slate-900 dark:text-white">
+          تذاكر الدعم الفني ({filteredTickets.length})
+        </h2>
+        {filteredTickets.length === 0 ? (
+          <Empty>
+            {senderFilter === 'all'
+              ? 'لا توجد تذاكر.'
+              : senderFilter === 'student'
+                ? 'لا توجد تذاكر طلاب حالياً.'
+                : 'لا توجد تذاكر مدرسين حالياً.'}
+          </Empty>
         ) : (
-          <div className="divide-y divide-slate-100 dark:divide-[#243447]">
-            {data.tickets.map((t) => (
-              <div key={t.id} className="py-3 flex items-start justify-between gap-3">
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2">
-                    <span className="font-bold text-sm text-slate-900 dark:text-white">{t.subject}</span>
-                    <Badge tone={t.status === 'RESOLVED' ? 'ok' : t.status === 'OPEN' ? 'warn' : 'muted'}>{STATUS_LABEL[t.status]}</Badge>
+          <div className="space-y-3">
+            {filteredTickets.map((t) => {
+              const role = getTicketSenderRole(t);
+              const isStudent = role === 'student';
+              const senderName = t.senderName || t.reporterName;
+              const senderId = t.studentCode || t.studentUid || t.senderId || t.reporterUid;
+              const teacherName = t.teacherName || t.affiliatedTeacherName;
+              const resolvedPhone = resolveTicketPhone(t);
+              const hasPhone = Boolean(resolvedPhone);
+              const hasParentPhone = Boolean(formatEgyptianWhatsAppPhone(t.parentPhone));
+              const isExpanded = expandedId === t.id;
+
+              return (
+                <article
+                  key={t.id}
+                  className="rounded-2xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] p-4 space-y-3 transition"
+                >
+                  {/* Top row */}
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="space-y-1.5 min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          dir="ltr"
+                          className="font-mono text-[10px] font-bold px-2 py-0.5 rounded-md bg-black/5 dark:bg-white/10 text-[var(--text-muted)]"
+                        >
+                          #{shortTicketId(t.id)}
+                        </span>
+                        <span
+                          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
+                            isStudent
+                              ? 'bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/25'
+                              : 'bg-violet-500/15 text-violet-700 dark:text-violet-300 border-violet-500/25'
+                          }`}
+                        >
+                          {isStudent ? <User className="w-3 h-3" /> : <GraduationCap className="w-3 h-3" />}
+                          {isStudent ? 'طالب' : 'مدرس'}
+                        </span>
+                        <span className="font-black text-sm text-slate-900 dark:text-white">{t.subject}</span>
+                        <Badge tone={t.status === 'RESOLVED' ? 'ok' : t.status === 'OPEN' ? 'warn' : 'muted'}>
+                          {STATUS_LABEL[t.status]}
+                        </Badge>
+                      </div>
+
+                      <p dir="auto" className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed whitespace-pre-wrap">
+                        {t.description}
+                      </p>
+
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[var(--text-muted)]">
+                        <span className="font-bold text-slate-700 dark:text-slate-200">{senderName}</span>
+                        <span>· {CAT_LABEL[t.category] ?? t.category}</span>
+                        {teacherName ? <span>· {teacherName}</span> : null}
+                        {t.attachmentDataUrl ? (
+                          <span className="inline-flex items-center gap-1 text-[var(--accent)] font-bold">
+                            <ImageIcon className="w-3 h-3" /> مرفق صورة
+                          </span>
+                        ) : null}
+                      </div>
+                    </div>
+
+                    {/* Action buttons */}
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        disabled={!hasPhone}
+                        onClick={() => handleWhatsApp(t, false)}
+                        title={
+                          hasPhone
+                            ? `مراسلة عبر واتساب (${displayWhatsAppPhone(resolvedPhone)})`
+                            : 'لا يوجد رقم واتساب مسجل'
+                        }
+                        className={`px-3.5 py-2 rounded-full text-xs font-bold inline-flex items-center gap-1.5 transition ${
+                          hasPhone
+                            ? 'bg-[#25D366]/15 hover:bg-[#25D366] text-[#15803D] dark:text-[#4ADE80] hover:text-white border border-[#25D366]/35 cursor-pointer'
+                            : 'bg-slate-200/60 dark:bg-white/5 text-slate-400 border border-[var(--glass-border)] cursor-not-allowed opacity-65'
+                        }`}
+                      >
+                        <WhatsAppBtnIcon className="w-3.5 h-3.5" />
+                        <span>مراسلة عبر واتساب</span>
+                      </button>
+
+                      {isStudent && hasParentPhone ? (
+                        <button
+                          type="button"
+                          onClick={() => handleWhatsApp(t, true)}
+                          title={`مراسلة ولي الأمر (${displayWhatsAppPhone(t.parentPhone)})`}
+                          className="px-3 py-2 rounded-full text-xs font-bold inline-flex items-center gap-1.5 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25 transition cursor-pointer"
+                        >
+                          <ShieldCheck className="w-3.5 h-3.5" />
+                          <span>ولي الأمر</span>
+                        </button>
+                      ) : null}
+
+                      <button
+                        type="button"
+                        className={`${ghostBtn} inline-flex items-center gap-1.5`}
+                        onClick={() => openReply(t)}
+                      >
+                        <MessageSquareText className="w-3.5 h-3.5" />
+                        <span>رد وتحديث الحالة</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        className="min-w-8 min-h-8 rounded-full glass-pill-btn inline-flex items-center justify-center text-[var(--text-muted)] cursor-pointer"
+                        onClick={() => setExpandedId(isExpanded ? null : t.id)}
+                        aria-expanded={isExpanded}
+                        aria-label={isExpanded ? 'إخفاء تفاصيل المرسل' : 'عرض تفاصيل المرسل'}
+                        title={isExpanded ? 'إخفاء بيانات المرسل' : 'عرض بيانات المرسل'}
+                      >
+                        {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                      </button>
+                    </div>
                   </div>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">{t.description}</p>
-                  <p className="text-[11px] text-slate-400">
-                    {t.reporterName} ({t.reporterEmail}) · {CAT_LABEL[t.category] ?? t.category}
-                    {t.affiliatedTeacherName ? ` · ${t.affiliatedTeacherName}` : ''}
-                  </p>
-                  {t.ownerReply ? <p className="text-xs text-emerald-700 dark:text-emerald-300">ردّك: {t.ownerReply}</p> : null}
-                </div>
-                <button className={ghostBtn} onClick={() => openReply(t)}>رد وتحديث الحالة</button>
-              </div>
-            ))}
+
+                  {/* Admin reply preview */}
+                  {t.ownerReply ? (
+                    <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/25 px-3.5 py-2.5 text-xs text-emerald-800 dark:text-emerald-200">
+                      <span className="font-black">ردّك: </span>
+                      <span dir="auto" className="whitespace-pre-wrap">{t.ownerReply}</span>
+                    </div>
+                  ) : null}
+
+                  {/* Expanded Sender Details Card + Attachment */}
+                  {isExpanded ? (
+                    <div className="pt-2 border-t border-[var(--glass-border)] grid grid-cols-1 md:grid-cols-12 gap-4">
+                      <div className="md:col-span-8 rounded-2xl border border-[var(--glass-border)] bg-[var(--bg-base)]/60 p-4 space-y-2.5">
+                        <div className="text-xs font-black text-slate-900 dark:text-white flex items-center gap-2">
+                          {isStudent ? (
+                            <User className="w-4 h-4 text-sky-400" />
+                          ) : (
+                            <GraduationCap className="w-4 h-4 text-violet-400" />
+                          )}
+                          <span>بطاقة بيانات المرسل</span>
+                        </div>
+                        <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2 text-xs">
+                          <div>
+                            <dt className="text-[10px] text-[var(--text-subtle)]">الاسم</dt>
+                            <dd className="font-bold text-slate-900 dark:text-white">{senderName}</dd>
+                          </div>
+                          <div>
+                            <dt className="text-[10px] text-[var(--text-subtle)]">الدور</dt>
+                            <dd className="font-bold">{isStudent ? 'طالب' : 'مدرس'}</dd>
+                          </div>
+                          <div>
+                            <dt className="text-[10px] text-[var(--text-subtle)]">المعرف / الكود</dt>
+                            <dd dir="ltr" className="font-mono text-[11px] text-right truncate">
+                              {senderId}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt className="text-[10px] text-[var(--text-subtle)]">البريد الإلكتروني</dt>
+                            <dd dir="ltr" className="text-[11px] text-right truncate">
+                              {t.reporterEmail || '—'}
+                            </dd>
+                          </div>
+                          {isStudent ? (
+                            <div>
+                              <dt className="text-[10px] text-[var(--text-subtle)]">المدرس التابع له</dt>
+                              <dd className="font-bold">
+                                {teacherName || 'غير مرتبط بمدرس'}
+                                {t.affiliatedGroupName ? ` (${t.affiliatedGroupName})` : ''}
+                              </dd>
+                            </div>
+                          ) : null}
+                          <div>
+                            <dt className="text-[10px] text-[var(--text-subtle)] flex items-center gap-1">
+                              <Phone className="w-3 h-3" /> رقم الواتساب
+                            </dt>
+                            <dd dir="ltr" className="font-mono text-right font-bold text-[#25D366]">
+                              {resolvedPhone ? displayWhatsAppPhone(resolvedPhone) : 'لا يوجد رقم واتساب مسجل'}
+                            </dd>
+                          </div>
+                          {t.parentPhone ? (
+                            <div>
+                              <dt className="text-[10px] text-[var(--text-subtle)]">رقم ولي الأمر</dt>
+                              <dd dir="ltr" className="font-mono text-right font-bold text-emerald-500">
+                                {displayWhatsAppPhone(t.parentPhone)}
+                              </dd>
+                            </div>
+                          ) : null}
+                        </dl>
+                      </div>
+
+                      {t.attachmentDataUrl ? (
+                        <div className="md:col-span-4 rounded-2xl border border-[var(--glass-border)] bg-[var(--bg-base)]/60 p-3 space-y-2">
+                          <div className="text-[11px] font-bold text-[var(--text-muted)]">الصورة المرفقة</div>
+                          <button
+                            type="button"
+                            onClick={() => setPreviewImg(t.attachmentDataUrl ?? null)}
+                            className="w-full cursor-pointer"
+                          >
+                            <img
+                              src={t.attachmentDataUrl}
+                              alt={t.attachmentName || 'مرفق التذكرة'}
+                              className="w-full max-h-40 object-cover rounded-xl border border-[var(--glass-border)] hover:opacity-90 transition"
+                            />
+                          </button>
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </article>
+              );
+            })}
           </div>
         )}
       </div>
 
+      {previewImg ? (
+        <div
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setPreviewImg(null)}
+        >
+          <img src={previewImg} alt="معاينة مرفق التذكرة" className="max-h-[90vh] max-w-full rounded-2xl shadow-2xl" />
+        </div>
+      ) : null}
     </div>
   );
 }

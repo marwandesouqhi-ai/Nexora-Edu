@@ -6,6 +6,7 @@ import { studentOrigin } from '../lib/hosts';
 import { captureReferralFromUrl } from '../lib/referralsApi';
 import { AmbientBg, ThemeSwitch } from './ThemeSwitch';
 import { EducationBackground } from '../backgrounds/EducationBackground';
+import { PasswordInput } from './PasswordInput';
 
 interface AuthGateScreenProps {
   loading: boolean;
@@ -358,10 +359,8 @@ export function AuthGateScreen({
             <label htmlFor="auth-password" className="block text-xs font-bold text-slate-700 dark:text-slate-300">
               كلمة المرور
             </label>
-            <input
+            <PasswordInput
               id="auth-password"
-              type="password"
-              dir="ltr"
               autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
               value={password}
               onChange={(e) => {

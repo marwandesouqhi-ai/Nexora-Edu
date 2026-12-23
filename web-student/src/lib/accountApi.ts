@@ -1,3 +1,4 @@
+import type { SessionChange } from './sessions';
 import { httpsCallable } from 'firebase/functions';
 import { collection, getDocs, query, where } from 'firebase/firestore';
 import { db, functions } from './firebase';
@@ -42,6 +43,10 @@ export interface TeacherRecord {
   studentUid: string | null;
   studentName: string;
   studentCode: string;
+  /** The permanent card number; the same on every record of one student. */
+  cardId?: string | null;
+  /** false when this teacher stopped the student. The history stays. */
+  active?: boolean;
   teacherName: string;
   subject: string;
   gradeLevel: string;
@@ -77,6 +82,14 @@ export async function fetchChildren(uid: string): Promise<{ id: string; name: st
   return Array.from(byId, ([id, name]) => ({ id, name }));
 }
 
+/** One card per person, whatever the number of teachers; null without a real enrolment. */
+export function cardOf(records: TeacherRecord[]) {
+  const r = records.find((x) => x.cardId) ?? records[0];
+  if (!r) return null;
+  const live = records.find((x) => x.active !== false) ?? r;
+  return { id: r.studentId, teacherId: r.teacherId, fullName: live.studentName, gradeLevel: live.gradeLevel, cardId: r.cardId, studentUid: r.studentUid };
+}
+
 export async function fetchPeople(uid: string): Promise<Person[]> {
   const dash = collection(db, 'student_dashboards');
   const [own, followed, links] = await Promise.all([
@@ -102,6 +115,8 @@ export async function fetchPeople(uid: string): Promise<Person[]> {
 export interface Agenda {
   schedule: { id: string; groupName: string; dayOfWeek: string; startTime: string; endTime: string | null; location: string | null; notes: string | null }[];
   materials: { id: string; groupName: string; type: string; title: string; description: string | null; url: string | null; dueDate: string | null }[];
+  /** Classes cancelled or added on one day, from today on. */
+  changes?: SessionChange[];
 }
 const AGENDA_TTL_MS = 10 * 60 * 1000;
 const agendas = new Map<string, { at: number; data: Promise<Agenda> }>();

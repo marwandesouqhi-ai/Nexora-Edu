@@ -1,6 +1,6 @@
 import { CheckCircle2, Printer } from 'lucide-react';
 import { paymentMethodLabel, toJsDate, type ReceiptRecord } from '../../lib/easykashApi';
-import { formatCairoDateTime } from '../../lib/utils';
+import { currencyLabel, formatCairoDateTime } from '../../lib/utils';
 
 interface PaymentReceiptProps {
   receipt: ReceiptRecord;
@@ -104,16 +104,16 @@ export function PaymentReceipt({ receipt, showPrintButton = true }: PaymentRecei
         <div className="rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-[#1F2937] p-4 space-y-2 text-sm">
           <div className="flex items-center justify-between">
             <span className="text-slate-600 dark:text-slate-300">السعر الأساسي</span>
-            <span className="font-bold tabular-nums">{fmtAmount(receipt.amount)} {receipt.currency || 'EGP'}</span>
+            <span className="font-bold tabular-nums">{fmtAmount(receipt.amount)} {currencyLabel(receipt.currency)}</span>
           </div>
           <div className="flex items-center justify-between">
             <span className="text-slate-600 dark:text-slate-300">رسوم الدفع الإلكتروني</span>
-            <span className="font-bold tabular-nums">{fmtAmount(receipt.fees)} {receipt.currency || 'EGP'}</span>
+            <span className="font-bold tabular-nums">{fmtAmount(receipt.fees)} {currencyLabel(receipt.currency)}</span>
           </div>
           <div className="pt-2 border-t border-slate-200 dark:border-[#1F2937] flex items-center justify-between text-base">
             <span className="font-black">الإجمالي النهائي</span>
             <span className="font-black text-[#1D4ED8] dark:text-[#60A5FA] tabular-nums">
-              {fmtAmount(receipt.totalAmount)} {receipt.currency || 'EGP'}
+              {fmtAmount(receipt.totalAmount)} {currencyLabel(receipt.currency)}
             </span>
           </div>
         </div>

@@ -427,7 +427,7 @@ function BubblePanel({
       <div className="flex items-center justify-between text-xs font-black">
         <span>ورقة الإجابة</span>
         <span className="text-[var(--accent)]">
-          {answered} / {questions.length}
+          <bdi dir="ltr">{answered} / {questions.length}</bdi>
         </span>
       </div>
       <div className="h-1.5 rounded-full bg-slate-100 dark:bg-[var(--glass-bg)] overflow-hidden">
@@ -490,7 +490,7 @@ function ResultScreen({ result, onDone }: { result: ExamResultView; onDone: () =
             {when ? `هتظهر درجتك بعد إغلاق الامتحان (${when}).` : 'المدرس هيعلن النتيجة لاحقاً.'}
           </p>
         ) : result.score != null ? (
-          <div className="text-3xl font-black text-[var(--accent)]">
+          <div dir="ltr" className="text-3xl font-black text-[var(--accent)]">
             {result.score} <span className="text-base text-slate-500">/ {result.maxScore}</span>
           </div>
         ) : null}
@@ -520,7 +520,7 @@ function ResultScreen({ result, onDone }: { result: ExamResultView; onDone: () =
                 ) : null}
                 {r.explanation ? <div className="text-slate-500">الشرح: {r.explanation}</div> : null}
                 <div className="text-slate-500">
-                  {r.earned} / {r.points}
+                  <bdi dir="ltr">{r.earned} / {r.points}</bdi>
                 </div>
               </div>
             ))}

@@ -18,6 +18,8 @@
  */
 const nodeCrypto = require('node:crypto');
 const { FieldValue } = require('firebase-admin/firestore');
+const CARDS = require('./cards');
+const ACT = require('./activity');
 
 const NO_GROUP = 'بدون مجموعة';
 const METHODS = new Set(['CASH', 'WALLET', 'TRANSFER']);
@@ -196,7 +198,7 @@ function bumpExpectedFee(tx, db, teacherId, delta) {
 /** Joins one more group. The teacher-student record is reused, never copied, and its fee and charges stay as they are. */
 async function addStudentToGroup(db, uid, data = {}) {
   const studentId = String(data.studentId || '');
-  await loadStudentFor(db, uid, studentId, 'canManageStudents');
+  const { role } = await loadStudentFor(db, uid, studentId, 'canManageStudents');
   const name = requireGroupName(data.groupName);
   return db.runTransaction(async (tx) => {
     const { ref, student } = await txStudent(tx, db, studentId);
@@ -209,6 +211,7 @@ async function addStudentToGroup(db, uid, data = {}) {
     writeJoin(tx, mSnap.ref, mSnap, { teacherId: student.teacherId, studentId, studentName: student.fullName, group });
     const fields = groupFields([...groups, group]);
     tx.update(ref, { ...fields, updatedAt: FieldValue.serverTimestamp() });
+    ACT.logIn(tx, db, { teacherId: student.teacherId, type: 'GROUP_ADDED', studentId, studentName: student.fullName, details: name, actorUid: uid, actorRole: role });
     return { ok: true, already: false, ...fields, monthlyFee: student.monthlyFee };
   });
 }
@@ -216,7 +219,7 @@ async function addStudentToGroup(db, uid, data = {}) {
 /** Leaves one group. Attendance and grades keep the group they were recorded in; the fee and the charges do not change. */
 async function removeStudentFromGroup(db, uid, data = {}) {
   const studentId = String(data.studentId || '');
-  await loadStudentFor(db, uid, studentId, 'canManageStudents');
+  const { role } = await loadStudentFor(db, uid, studentId, 'canManageStudents');
   return db.runTransaction(async (tx) => {
     const { ref, student } = await txStudent(tx, db, studentId);
     const groups = groupsOf(student);
@@ -226,13 +229,14 @@ async function removeStudentFromGroup(db, uid, data = {}) {
     writeLeave(tx, mSnap.ref, mSnap, 'REMOVED');
     const fields = groupFields(groups.filter((g) => g.id !== group.id));
     tx.update(ref, { ...fields, updatedAt: FieldValue.serverTimestamp() });
+    ACT.logIn(tx, db, { teacherId: student.teacherId, type: 'GROUP_LEFT', studentId, studentName: student.fullName, details: group.name, actorUid: uid, actorRole: role });
     return { ok: true, ...fields, monthlyFee: student.monthlyFee };
   });
 }
 
 async function transferStudentGroup(db, uid, data = {}) {
   const studentId = String(data.studentId || '');
-  await loadStudentFor(db, uid, studentId, 'canManageStudents');
+  const { role } = await loadStudentFor(db, uid, studentId, 'canManageStudents');
   const name = requireGroupName(data.toGroupName);
   return db.runTransaction(async (tx) => {
     const { ref, student } = await txStudent(tx, db, studentId);
@@ -249,6 +253,7 @@ async function transferStudentGroup(db, uid, data = {}) {
     });
     const fields = groupFields(groups.map((g) => (g.id === from.id ? to : g)));
     tx.update(ref, { ...fields, updatedAt: FieldValue.serverTimestamp() });
+    ACT.logIn(tx, db, { teacherId: student.teacherId, type: 'GROUP_MOVED', studentId, studentName: student.fullName, details: `من ${from.name} إلى ${name}`, actorUid: uid, actorRole: role });
     return { ok: true, ...fields, monthlyFee: student.monthlyFee };
   });
 }
@@ -336,10 +341,45 @@ function writeFeeOnCharge(tx, snap, fee) {
   tx.update(snap.ref, { ...prior, originalAmount: fee, discount, amount: round2(fee - discount), updatedAt: FieldValue.serverTimestamp() });
 }
 
+/** The counters that go with a student becoming active or stopped. `ws` was read in the same transaction. */
+function writeActiveCount(tx, db, { teacherId, studentId, fee, ws, delta }) {
+  const now = FieldValue.serverTimestamp();
+  tx.set(
+    db.collection('workspace_summaries').doc(teacherId),
+    { teacherId, activeStudentsCount: FieldValue.increment(delta), totalExpectedMonthlyFee: FieldValue.increment(round2(fee) * delta), updatedAt: now },
+    { merge: true }
+  );
+  if (!ws || ws.empty) return;
+  const count = Math.max(0, (Number(ws.docs[0].data().studentsCount) || 0) + delta);
+  tx.update(ws.docs[0].ref, { studentsCount: count, lastCounterEventId: studentId, updatedAt: now });
+}
+const workspaceQuery = (db, teacherId) => db.collection('teacher_workspaces').where('ownerUid', '==', teacherId).limit(1);
+
+/**
+ * Stops a student with THIS teacher, or brings them back. Nothing is deleted or refunded: charges, payments, receipts,
+ * attendance and grades stay, the month already issued stays owed, and no new month is issued while stopped.
+ * Records with other teachers and the student's card are not involved.
+ */
+async function setStudentStatus(db, uid, data = {}) {
+  const studentId = String(data.studentId || '');
+  const { role } = await loadStudentFor(db, uid, studentId, 'canManageStudents');
+  if (typeof data.active !== 'boolean') throw fail('invalid-argument', 'الحالة المطلوبة غير صحيحة');
+  const status = data.active ? 'ACTIVE' : 'INACTIVE';
+  return db.runTransaction(async (tx) => {
+    const { ref, student } = await txStudent(tx, db, studentId);
+    if ((student.status || 'ACTIVE') === status) return { ok: true, changed: false, status };
+    const ws = await tx.get(workspaceQuery(db, student.teacherId));
+    tx.update(ref, { status, statusChangedAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() });
+    writeActiveCount(tx, db, { teacherId: student.teacherId, studentId, fee: student.monthlyFee, ws, delta: data.active ? 1 : -1 });
+    ACT.logIn(tx, db, { teacherId: student.teacherId, type: data.active ? 'STUDENT_RESUMED' : 'STUDENT_STOPPED', studentId, studentName: student.fullName, details: data.active ? '' : 'الحضور والدرجات والإيصالات محفوظة', actorUid: uid, actorRole: role });
+    return { ok: true, changed: true, status };
+  });
+}
+
 /** The only way the app changes what a student pays this teacher each month. */
 async function setMonthlyFee(db, uid, data = {}) {
   const studentId = String(data.studentId || '');
-  await loadStudentFor(db, uid, studentId, 'canManageSubscriptions');
+  const { role } = await loadStudentFor(db, uid, studentId, 'canManageSubscriptions');
   const fee = requireFee(data.monthlyFee);
   return db.runTransaction(async (tx) => {
     const { ref, student } = await txStudent(tx, db, studentId);
@@ -347,8 +387,9 @@ async function setMonthlyFee(db, uid, data = {}) {
     const previousFee = round2(student.monthlyFee);
     if (previousFee !== fee) {
       tx.update(ref, { monthlyFee: fee, updatedAt: FieldValue.serverTimestamp() });
-      bumpExpectedFee(tx, db, student.teacherId, round2(fee - previousFee));
+      if (student.status !== 'INACTIVE') bumpExpectedFee(tx, db, student.teacherId, round2(fee - previousFee));
       writeFeeOnCharge(tx, snap, fee);
+      ACT.logIn(tx, db, { teacherId: student.teacherId, type: 'FEE_CHANGED', studentId, studentName: student.fullName, details: `من ${previousFee} إلى ${fee}`, actorUid: uid, actorRole: role });
     }
     return { ok: true, monthlyFee: fee, previousFee, monthPaid: snap.exists && snap.data().status === 'PAID' };
   });
@@ -430,6 +471,7 @@ function writePayment(tx, db, { ref, chargeId, charge, student, counter, method,
     updatedAt: now,
   });
   summaryPaid(tx, db, charge.teacherId, charge.monthKey, charge.amount);
+  ACT.logIn(tx, db, { teacherId: charge.teacherId, type: 'PAYMENT', studentId: charge.studentId, studentName: charge.studentName, details: `${charge.amount} ${charge.currency} - ${charge.monthLabel} - ${receiptNumber}`, actorUid: uid, actorRole: role });
   return { paymentId: paymentRef.id, receiptNumber };
 }
 
@@ -478,7 +520,7 @@ async function cancelPayment(db, uid, data = {}) {
   const peek = await ref.get();
   if (!uid) throw fail('unauthenticated', 'سجّل الدخول أولاً');
   if (!peek.exists) throw fail('not-found', 'الدفعة غير موجودة');
-  await authorize(db, uid, peek.data().teacherId, 'canManageSubscriptions');
+  const role = await authorize(db, uid, peek.data().teacherId, 'canManageSubscriptions');
   return db.runTransaction(async (tx) => {
     const p = (await tx.get(ref)).data();
     if (p.status !== 'ACTIVE') throw fail('failed-precondition', 'الدفعة ملغية بالفعل');
@@ -493,6 +535,7 @@ async function cancelPayment(db, uid, data = {}) {
       });
     }
     summaryPaid(tx, db, p.teacherId, p.monthKey, -p.amount);
+    ACT.logIn(tx, db, { teacherId: p.teacherId, type: 'PAYMENT_CANCELLED', studentId: p.studentId, studentName: p.studentName, details: `${p.amount} ${p.currency} - ${p.receiptNumber} - السبب: ${reason}`, actorUid: uid, actorRole: role });
     return { ok: true, chargeId: p.chargeId, receiptNumber: p.receiptNumber };
   });
 }
@@ -532,6 +575,7 @@ async function reconcileStudent(db, studentId, before, after) {
   const complete = Array.isArray(after.groupNames) && Array.isArray(after.groupIds);
   const consistent = complete && after.groupName === (after.groupNames[0] || NO_GROUP);
   const groupsChanged = !wasLive || !consistent || !sameList(before.groupNames, after.groupNames);
+  let carded = false;
   if (groupsChanged) {
     await db.runTransaction(async (tx) => {
       const sRef = db.collection('students').doc(studentId);
@@ -558,15 +602,20 @@ async function reconcileStudent(db, studentId, before, after) {
         if (!wanted.has(d.data().groupId)) writeLeave(tx, d.ref, d, 'TRANSFERRED');
       });
       const fields = groupFields(groups);
-      if (s.groupName !== fields.groupName || !sameList(s.groupNames, fields.groupNames) || !sameList(s.groupIds, fields.groupIds)) {
-        tx.update(sRef, fields);
+      // a new record without a link gets its permanent card number in the same write; a linked one may already have a number
+      const newCard = !s.cardId && !CARDS.isLinked(s);
+      if (newCard || s.groupName !== fields.groupName || !sameList(s.groupNames, fields.groupNames) || !sameList(s.groupIds, fields.groupIds)) {
+        tx.update(sRef, newCard ? { ...fields, ...CARDS.ownCard(studentId) } : fields);
       }
+      if (newCard) carded = true;
     });
   }
+  if (!carded || CARDS.isLinked(after)) await CARDS.followCard(db, studentId, before, after);
 
-  if (!wasLive) {
+  // a stopped student who comes back owes the current month, once
+  if (after.status !== 'INACTIVE' && (!wasLive || before.status === 'INACTIVE')) {
     await issueCharge(db, studentId, after);
-  } else if (Number(before.monthlyFee) !== Number(after.monthlyFee)) {
+  } else if (wasLive && Number(before.monthlyFee) !== Number(after.monthlyFee)) {
     await followFee(db, studentId);
   }
   return { groupsChanged };
@@ -612,8 +661,8 @@ const sessionKey = (studentId, groupId) => `${studentId}${groupId ? `_${groupId}
 module.exports = {
   attendanceId, sessionKey, getMany,
   NO_GROUP, fail, round2, cairoDateKey, currentMonthKey, isMonthKey, isId, arabicMonthLabel, cleanGroupName, groupIdFor, groupsOf, groupNamesOf, groupFields,
-  authorize, groupRef, memberRef, chargeRef, counterRef, writeGroup, writeJoin, writePayment, chargeDoc, countsForStudent, settlePartPaid, writeFeeOnCharge, bumpExpectedFee,
+  authorize, groupRef, memberRef, chargeRef, counterRef, writeGroup, writeJoin, writePayment, chargeDoc, countsForStudent, settlePartPaid, writeFeeOnCharge, bumpExpectedFee, writeActiveCount, workspaceQuery,
   createGroup, addStudentToGroup, removeStudentFromGroup, transferStudentGroup,
-  setMonthlyFee, setChargeDiscount, payCharge, cancelPayment,
+  setStudentStatus, setMonthlyFee, setChargeDiscount, payCharge, cancelPayment,
   issueCharge, reconcileStudent, issueMonthlyCharges, isPaidFor,
 };

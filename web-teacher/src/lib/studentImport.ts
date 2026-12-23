@@ -1,3 +1,7 @@
+import type { Student } from '../types/models';
+import { namesOf } from './groups';
+import { normalizeArabicName } from './utils';
+
 /**
  * Excel (.xlsx) student import. The file is untrusted input: everything is size-capped and
  * validated here, and firestore.rules re-checks every write on the server.
@@ -10,6 +14,53 @@ export interface ImportRow {
   guardianPhone: string;
   monthlyFee: number;
   notes: string;
+}
+
+/**
+ * What saving a row will do:
+ *   NEW    a new file and a card
+ *   GROUP  already here (same name and phone): joins the group, no second file and no second charge
+ *   SAME   already in that group: nothing to do
+ *   STOPPED  stopped with this teacher: brought back from their own page, not by a file
+ *   MAYBE  same name, another phone: the teacher decides
+ */
+export type ImportKind = 'NEW' | 'GROUP' | 'SAME' | 'STOPPED' | 'MAYBE';
+export interface PlannedRow {
+  row: ImportRow;
+  kind: ImportKind;
+  /** The existing record; null when the first file row of this student creates it. */
+  existing: Student | null;
+  /** The record of an earlier row in the same file. */
+  sameAs?: number;
+}
+
+const tail = (v?: string | null) => (v ?? '').replace(/\D/g, '').slice(-10);
+
+export function planImport(rows: ImportRow[], roster: Student[]): PlannedRow[] {
+  const plan: PlannedRow[] = [];
+  const fold = (v: string) => normalizeArabicName(v).toLowerCase();
+  for (const row of rows) {
+    const name = fold(row.fullName);
+    const phones = [tail(row.phone), tail(row.guardianPhone)].filter(Boolean);
+    const samePerson = (p: { fullName: string; phone?: string | null; guardianPhone?: string | null }) =>
+      fold(p.fullName) === name && phones.some((x) => x === tail(p.phone) || x === tail(p.guardianPhone));
+    const existing = roster.find(samePerson) ?? null;
+    if (existing) {
+      const known = namesOf(existing).includes(row.groupName) || plan.some((p) => p.existing?.id === existing.id && p.row.groupName === row.groupName);
+      plan.push({ row, existing, kind: existing.status === 'INACTIVE' ? 'STOPPED' : known ? 'SAME' : 'GROUP' });
+      continue;
+    }
+    const first = plan.findIndex((p) => !p.existing && p.sameAs === undefined && samePerson(p.row));
+    if (first >= 0) {
+      const known = plan.some((p, i) => (i === first || p.sameAs === first) && p.row.groupName === row.groupName);
+      plan.push({ row, existing: null, sameAs: first, kind: known ? 'SAME' : 'GROUP' });
+      continue;
+    }
+    const maybe = roster.find((s) => fold(s.fullName) === name) ?? null;
+    const inFile = plan.some((p) => fold(p.row.fullName) === name);
+    plan.push({ row, existing: null, kind: maybe || inFile ? 'MAYBE' : 'NEW' });
+  }
+  return plan;
 }
 
 export const IMPORT_MAX_BYTES = 1024 * 1024;

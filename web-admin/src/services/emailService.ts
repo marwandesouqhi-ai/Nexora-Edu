@@ -60,9 +60,12 @@ export async function queueTemplatedEmail<K extends EmailTemplateName>(
 }
 
 
+/**
+ * Disabled to conserve Sender Quota. Assistant onboarding details are shown in-app instead.
+ */
 export function sendAssistantInviteEmail(
-  to: string,
-  data: AssistantInviteEmailData
+  _to: string,
+  _data: AssistantInviteEmailData
 ): Promise<string> {
-  return queueTemplatedEmail(to, 'assistant_invite', data);
+  return Promise.resolve('');
 }

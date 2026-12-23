@@ -68,12 +68,12 @@ function shortWhen(v?: Timestamp | null): string {
   if (!d) return '';
   const sameDay = d.toDateString() === new Date().toDateString();
   return sameDay
-    ? d.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })
-    : d.toLocaleDateString('ar-EG', { day: 'numeric', month: 'short' });
+    ? d.toLocaleTimeString('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit' })
+    : d.toLocaleDateString('ar-EG-u-nu-latn', { day: 'numeric', month: 'short' });
 }
 
 const fullWhen = (v?: Timestamp | null) =>
-  toDate(v)?.toLocaleString('ar-EG', { dateStyle: 'medium', timeStyle: 'short' }) ?? '';
+  toDate(v)?.toLocaleString('ar-EG-u-nu-latn', { dateStyle: 'medium', timeStyle: 'short' }) ?? '';
 
 const sizeLabel = (n: number) => (n >= 1_048_576 ? `${(n / 1_048_576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 

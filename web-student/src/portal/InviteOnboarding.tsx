@@ -9,6 +9,9 @@ import { AccountAuthForm, useAccount } from '../components/AccountAuthForm';
 import { AccountShell, accountCard } from '../components/AccountShell';
 
 const NEW_CHILD = '';
+const foldName = (s: string) =>
+  s.replace(/[\u064B-\u065F\u0670\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/\s+/g, ' ').trim().toLowerCase();
+const sameName = (a: string, b: string) => foldName(a) !== '' && foldName(a) === foldName(b);
 
 /** Opened from a personal invitation: who is inviting whom, sign in, then confirm the link to the existing record. */
 export function InviteOnboarding() {
@@ -36,7 +39,17 @@ export function InviteOnboarding() {
         pendingInvite.set(token);
         setInvite(p);
         setError('');
-        if (p.kind === 'GUARDIAN' && uid) void fetchChildren(uid).then((c) => alive && setChildren(c)).catch(() => undefined);
+        if (p.kind === 'GUARDIAN' && uid) {
+          void fetchChildren(uid)
+            .then((c) => {
+              if (!alive) return;
+              setChildren(c);
+              // the same name is most likely the same child; the parent still sees the choice and confirms it
+              const same = c.filter((x) => sameName(x.name, p.studentName));
+              if (same.length === 1) setChildId(same[0].id);
+            })
+            .catch(() => undefined);
+        }
       })
       .catch((e) => {
         if (!alive) return;

@@ -7,7 +7,7 @@ export function ExamWatermark({ studentName, studentRef }: { studentName: string
     const t = setInterval(() => setNow(new Date()), 15_000);
     return () => clearInterval(t);
   }, []);
-  const label = `${studentName} · ${studentRef} · ${now.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}`;
+  const label = `${studentName} · ${studentRef} · ${now.toLocaleTimeString('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit' })}`;
   return (
     <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-[60] overflow-hidden select-none">
       <style>{`@keyframes exam-wm-drift{0%{transform:translate(0,0) rotate(-24deg)}50%{transform:translate(-18px,12px) rotate(-24deg)}100%{transform:translate(0,0) rotate(-24deg)}}`}</style>

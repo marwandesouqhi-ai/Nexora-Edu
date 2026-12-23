@@ -43,7 +43,6 @@ import { compressImage } from './imageCompressor';
 import { sanitizeFileName, validateSafePdf } from './fileSecurity';
 import { uploadToWorkspace } from './staffUpload';
 import { addDailyUsage } from './dailyLimits';
-import { sendAssistantInviteEmail } from '../services/emailService';
 import { logFirestoreFailure, withAudit } from './securityLog';
 import { trackWorkspaceReads } from './telemetryTracker';
 import {
@@ -71,6 +70,7 @@ import type {
   TeacherWorkspace,
   WorkspaceBranding,
   WorkspaceSummary,
+  AttendanceSessionEntry,
 } from '../types/models';
 import { teacherOrigin } from './hosts';
 
@@ -135,11 +135,13 @@ export async function fetchWorkspaceSummary(teacherId: string): Promise<Workspac
 /** Students of a workspace, excluding soft-deleted ones (older docs have no isDeleted field). */
 export async function countActiveStudents(teacherId: string): Promise<number> {
   const mine = where('teacherId', '==', teacherId);
-  const [all, deleted] = await Promise.all([
-    getCountFromServer(query(collection(db, 'students'), mine)),
-    getCountFromServer(query(collection(db, 'students'), mine, where('isDeleted', '==', true))),
-  ]);
-  return Math.max(0, all.data().count - deleted.data().count);
+  const gone = where('isDeleted', '==', true);
+  const stopped = where('status', '==', 'INACTIVE');
+  // a deleted record is stopped too, so the last count puts back what the other two take away twice
+  const [all, deleted, inactive, both] = await Promise.all(
+    [[mine], [mine, gone], [mine, stopped], [mine, gone, stopped]].map((w) => getCountFromServer(query(collection(db, 'students'), ...w)))
+  );
+  return Math.max(0, all.data().count - deleted.data().count - inactive.data().count + both.data().count);
 }
 
 export async function fetchWorkspaceAggregates(teacherId: string, monthKey: string) {
@@ -533,14 +535,15 @@ export async function deleteStudentRecord(student: Student): Promise<void> {
     doc(db, 'workspace_summaries', student.teacherId),
     {
       teacherId: student.teacherId,
-      activeStudentsCount: increment(-1),
-      totalExpectedMonthlyFee: increment(-student.monthlyFee),
+      // a stopped student left these totals when they stopped
+      activeStudentsCount: increment(student.status === 'INACTIVE' ? 0 : -1),
+      totalExpectedMonthlyFee: increment(student.status === 'INACTIVE' ? 0 : -student.monthlyFee),
       writesCount: increment(3),
       updatedAt: serverTimestamp(),
     },
     { merge: true }
   );
-  if (ws && ws.studentsCount > 0) {
+  if (ws && ws.studentsCount > 0 && student.status !== 'INACTIVE') {
     batch.update(doc(db, 'teacher_workspaces', ws.workspaceCode), {
       studentsCount: increment(-1),
       lastCounterEventId: student.id,
@@ -574,6 +577,13 @@ export async function fetchAttendanceSession(
   };
 }
 
+/** What the sheet said before the last correction, shown next to the student. The full trace is in the activity log. */
+function correctionOf(prev: AttendanceSessionEntry | undefined, next: AttendanceStatus, now: Date) {
+  if (!prev) return {};
+  if (prev.status !== next) return { prevStatus: prev.status, correctedAtMillis: now.getTime() };
+  return prev.prevStatus ? { prevStatus: prev.prevStatus, correctedAtMillis: prev.correctedAtMillis ?? null } : {};
+}
+
 export async function recordAttendanceEntry(params: {
   teacherId: string;
   /** The record, with the `groupId` / `groupName` of the class being recorded. */
@@ -599,7 +609,9 @@ export async function recordAttendanceEntry(params: {
   } = params;
 
   const now = new Date();
-  const timeLabel = now.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+  // a sheet filled in later has no real arrival time
+  const live = dateKey === todayDateKey();
+  const timeLabel = now.toLocaleTimeString('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit' });
   const { key: entryKey, groupId, entry: prevEntry } = attendanceSlot(existingSession, student);
 
   // Dirty check: skip redundant write if status already matches and not checking out
@@ -613,13 +625,14 @@ export async function recordAttendanceEntry(params: {
     ...(groupId ? { groupId } : {}),
     groupName: student.groupName,
     status: isCheckOut ? prevEntry?.status || 'PRESENT' : status,
-    checkInMillis: prevEntry?.checkInMillis ?? (status === 'PRESENT' || status === 'LATE' ? now.getTime() : null),
+    checkInMillis: prevEntry?.checkInMillis ?? (live && (status === 'PRESENT' || status === 'LATE') ? now.getTime() : null),
     checkOutMillis: isCheckOut ? now.getTime() : prevEntry?.checkOutMillis ?? null,
-    checkInTime: prevEntry?.checkInTime ?? (status === 'PRESENT' || status === 'LATE' ? timeLabel : null),
+    checkInTime: prevEntry?.checkInTime ?? (live && (status === 'PRESENT' || status === 'LATE') ? timeLabel : null),
     checkOutTime: isCheckOut ? timeLabel : prevEntry?.checkOutTime ?? null,
     recordedViaQr: recordedViaQr || prevEntry?.recordedViaQr || false,
     recordedByUid,
     recordedByRole,
+    ...correctionOf(prevEntry, isCheckOut ? prevEntry?.status || 'PRESENT' : status, now),
   };
 
   const batch = writeBatch(db);
@@ -733,7 +746,9 @@ export async function recordBulkAttendanceBatch(params: {
   if (targets.length === 0) return { updated: 0, skipped: students.length };
 
   const now = new Date();
-  const timeLabel = now.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+  // a sheet filled in later has no real arrival time
+  const live = dateKey === todayDateKey();
+  const timeLabel = now.toLocaleTimeString('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit' });
   const entriesPatch: Record<string, Record<string, unknown>> = {};
   let newStorageBytes = 0;
 
@@ -746,13 +761,14 @@ export async function recordBulkAttendanceBatch(params: {
       ...(groupId ? { groupId } : {}),
       groupName: stu.groupName,
       status,
-      checkInMillis: prevEntry?.checkInMillis ?? (status === 'PRESENT' || status === 'LATE' ? now.getTime() : null),
+      checkInMillis: prevEntry?.checkInMillis ?? (live && (status === 'PRESENT' || status === 'LATE') ? now.getTime() : null),
       checkOutMillis: prevEntry?.checkOutMillis ?? null,
-      checkInTime: prevEntry?.checkInTime ?? (status === 'PRESENT' || status === 'LATE' ? timeLabel : null),
+      checkInTime: prevEntry?.checkInTime ?? (live && (status === 'PRESENT' || status === 'LATE') ? timeLabel : null),
       checkOutTime: prevEntry?.checkOutTime ?? null,
       recordedViaQr: prevEntry?.recordedViaQr || false,
       recordedByUid,
       recordedByRole,
+      ...correctionOf(prevEntry, status, now),
     };
   });
 
@@ -932,8 +948,7 @@ export async function sendGroupAnnouncement(params: {
     (groupName === 'الكل'
       ? await fetchAllStudents(teacherId, null)
       : await fetchStudentsByGroup(teacherId, groupName, null));
-  const targetStudents =
-    groupName === 'الكل' ? everyone : everyone.filter((s) => inGroup(s, groupName));
+  const targetStudents = everyone.filter((s) => s.status !== 'INACTIVE' && (groupName === 'الكل' || inGroup(s, groupName)));
   const recipientSet = new Set<string>();
   targetStudents.forEach((s) => {
     if (s.studentUid) recipientSet.add(s.studentUid);
@@ -1145,13 +1160,7 @@ export async function createAssistantAccount(params: {
     batch.set(doc(secondaryDb, 'users', uid), userPayload);
     await batch.commit();
 
-    void sendAssistantInviteEmail(email, {
-      assistantName: username,
-      teacherName: params.teacherName,
-      email,
-      loginUrl: teacherOrigin(),
-    }).catch(() => undefined);
-
+    // Assistant welcome/invite emails disabled to conserve Sender Quota; credentials shown in-app.
     return { assistantUid: uid, assistantCode, email, username };
   } catch (err) {
     if (createdUser) {
@@ -1394,6 +1403,22 @@ export async function createClassSchedule(params: {
   return ref.id;
 }
 
+/** `recipientUids` is left out when the group did not change. */
+export async function updateClassSchedule(
+  scheduleId: string,
+  params: Pick<ClassSchedule, 'groupName' | 'dayOfWeek' | 'startTime'> & { endTime: string | null; location: string | null; recipientUids?: string[] }
+): Promise<void> {
+  await updateDoc(doc(db, 'class_schedules', scheduleId), {
+    groupName: params.groupName.trim().slice(0, 60),
+    dayOfWeek: params.dayOfWeek,
+    startTime: params.startTime.trim().slice(0, 20),
+    endTime: params.endTime?.trim().slice(0, 20) || null,
+    location: params.location?.trim().slice(0, 120) || null,
+    ...(params.recipientUids ? { recipientUids: params.recipientUids.slice(0, 500) } : {}),
+    updatedAt: serverTimestamp(),
+  });
+}
+
 export async function deleteClassSchedule(scheduleId: string): Promise<void> {
   await deleteDoc(doc(db, 'class_schedules', scheduleId));
 }
@@ -1467,6 +1492,28 @@ export async function createStudyMaterial(params: {
     updatedAt: serverTimestamp(),
   });
   return ref.id;
+}
+
+/** `recipientUids` is left out when the group did not change. */
+export async function updateStudyMaterial(
+  materialId: string,
+  params: Pick<StudyMaterial, 'groupName' | 'materialType' | 'title'> & {
+    description: string | null;
+    resourceUrl: string | null;
+    dueDateLabel: string | null;
+    recipientUids?: string[];
+  }
+): Promise<void> {
+  await updateDoc(doc(db, 'study_materials', materialId), {
+    groupName: params.groupName.trim().slice(0, 60),
+    materialType: params.materialType,
+    title: params.title.trim().slice(0, 120),
+    description: params.description?.trim().slice(0, 1000) || null,
+    resourceUrl: params.resourceUrl?.trim().slice(0, 600) || null,
+    dueDateLabel: params.dueDateLabel?.trim().slice(0, 40) || null,
+    ...(params.recipientUids ? { recipientUids: params.recipientUids.slice(0, 500) } : {}),
+    updatedAt: serverTimestamp(),
+  });
 }
 
 export async function deleteStudyMaterial(materialId: string): Promise<void> {
@@ -1573,15 +1620,25 @@ export async function createSupportTicket(params: {
   reporterRole: SupportTicket['reporterRole'];
   affiliatedTeacherId?: string | null;
   affiliatedTeacherName?: string | null;
+  whatsappPhone?: string | null;
+  phone?: string | null;
   category: SupportTicket['category'];
   subject: string;
   description: string;
 }): Promise<void> {
+  const isStudent = params.reporterRole === 'STUDENT' || params.reporterRole === 'GUARDIAN';
   await setDoc(doc(collection(db, 'support_tickets')), {
     reporterUid: params.reporterUid,
     reporterName: params.reporterName,
     reporterEmail: params.reporterEmail,
     reporterRole: params.reporterRole,
+    senderRole: isStudent ? 'student' : 'teacher',
+    senderId: params.reporterUid,
+    senderName: params.reporterName,
+    whatsappPhone: params.whatsappPhone || params.phone || null,
+    phone: params.phone || params.whatsappPhone || null,
+    teacherId: params.affiliatedTeacherId || null,
+    teacherName: params.affiliatedTeacherName || null,
     affiliatedTeacherId: params.affiliatedTeacherId || null,
     affiliatedTeacherName: params.affiliatedTeacherName || null,
     category: params.category,

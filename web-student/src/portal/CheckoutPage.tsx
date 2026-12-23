@@ -100,14 +100,14 @@ export function CheckoutPage() {
       }
       try {
         const [tSnap, oSnap, gSnap, feeSnap] = await Promise.all([
-          getDoc(doc(db, 'public_teachers', teacherId)),
+          getDoc(doc(db, 'public_teachers', teacherId)).catch(() => null), // refused while the page is hidden
           getDoc(doc(db, 'public_offerings', groupId)),
           getDoc(doc(db, 'groups', groupId)).catch(() => null),
           getDoc(doc(db, 'platform_settings', 'payments')).catch(() => null),
         ]);
         if (!alive) return;
-        if (!tSnap.exists()) {
-          setOrderErr('تعذر العثور على بيانات المدرس.');
+        if (!tSnap?.exists()) {
+          setOrderErr('صفحة المدرس غير متاحة حالياً.');
           setLoadingOrder(false);
           return;
         }
@@ -271,7 +271,7 @@ export function CheckoutPage() {
                 </div>
 
                 <div className="flex flex-wrap items-center justify-center gap-4 text-xs text-slate-600 dark:text-slate-300">
-                  <span>الإجمالي: <strong className="font-black">{fmt(result.totalAmount)} EGP</strong></span>
+                  <span>الإجمالي: <strong className="font-black">{fmt(result.totalAmount)} ج.م</strong></span>
                   <span>ينتهي في: <strong className="font-bold">{formatCairoDateTime(new Date(result.expiresAt))}</strong></span>
                 </div>
 
@@ -479,7 +479,7 @@ export function CheckoutPage() {
                 className="w-full min-h-12 rounded-2xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-black text-sm flex items-center justify-center gap-2 transition cursor-pointer disabled:opacity-60"
               >
                 {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4" />}
-                <span>{submitting ? 'جارٍ إنشاء طلب الدفع...' : `تأكيد والدفع الآن (${fmt(total)} EGP)`}</span>
+                <span>{submitting ? 'جارٍ إنشاء طلب الدفع...' : `تأكيد والدفع الآن (${fmt(total)} ج.م)`}</span>
               </button>
 
               <p className="text-[11px] text-center text-slate-500 dark:text-slate-400">
@@ -503,15 +503,15 @@ export function CheckoutPage() {
               <div className="pt-3 border-t border-slate-200 dark:border-[#1F2937] space-y-2 text-sm">
                 <div className="flex justify-between">
                   <span className="text-slate-500 dark:text-slate-400">السعر الأساسي</span>
-                  <span className="font-bold tabular-nums">{fmt(basePrice)} EGP</span>
+                  <span className="font-bold tabular-nums">{fmt(basePrice)} ج.م</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-slate-500 dark:text-slate-400">رسوم الدفع الإلكتروني</span>
-                  <span className="font-bold tabular-nums">{fmt(gatewayFee)} EGP</span>
+                  <span className="font-bold tabular-nums">{fmt(gatewayFee)} ج.م</span>
                 </div>
                 <div className="pt-2 border-t border-slate-200 dark:border-[#1F2937] flex justify-between text-base">
                   <span className="font-black">الإجمالي النهائي</span>
-                  <span className="font-black text-[#1D4ED8] dark:text-[#60A5FA] tabular-nums">{fmt(total)} EGP</span>
+                  <span className="font-black text-[#1D4ED8] dark:text-[#60A5FA] tabular-nums">{fmt(total)} ج.م</span>
                 </div>
               </div>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">

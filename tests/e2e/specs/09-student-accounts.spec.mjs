@@ -12,6 +12,9 @@ test.describe('9. Students, invitations and several teachers', () => {
     const page = await teacherPage(open, teacher);
     const name = `${PREFIX}يدوي ${uniq()}`;
     await page.getByRole('button', { name: 'إضافة طالب جديد' }).first().click();
+    const kind = page.getByRole('dialog', { name: 'إضافة طالب', exact: true }).getByRole('button', { name: /^طالب جديد/ });
+    await kind.or(page.locator('#stu-field-fullName')).first().waitFor();
+    if (await kind.isVisible()) await kind.click();
     await page.locator('#stu-field-fullName').fill(name);
     await page.locator('#stu-field-phone').fill(phone());
     await page.locator('#stu-field-guardianPhone').fill(phone());

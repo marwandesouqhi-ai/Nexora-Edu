@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { doc, getDoc, onSnapshot, type DocumentSnapshot } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, limit, onSnapshot, query, where, type DocumentSnapshot } from 'firebase/firestore';
+import { cardIdFor, downloadCardSide } from '../lib/studentCard';
 import {
   ArrowRight,
   BookOpen,
@@ -69,7 +70,6 @@ import {
   normalizeArabicName,
   withTitle,
   currentMonthKey,
-  downloadStudentQrCardPng,
   exportXlsx,
   formatCurrency,
   openWhatsApp,
@@ -488,10 +488,20 @@ export function TeacherPortal({
   };
 
   const handleQrScan = async (parsed: ParsedFaslyQr): Promise<string> => {
-    let stu: Student | undefined | null = parsed.studentId
-      ? allLoadedStudents.find((s) => s.id === parsed.studentId)
-      : allLoadedStudents.find((s) => s.studentUid === parsed.studentUid);
-    if (!stu && parsed.studentId) {
+    const cardId = parsed.cardId ?? (parsed.studentId ? await cardIdFor(parsed.studentId) : null);
+    const mine = cardId
+      ? await getDocs(query(collection(db, 'students'), where('teacherId', '==', workspaceTeacherId), where('cardIds', 'array-contains', cardId), limit(5)))
+      : null;
+    const found = (mine?.docs ?? []).filter((d) => d.data().isDeleted !== true);
+    if (found.length > 1) throw new Error('البطاقة دي على أكتر من سجل. راجع ربط الطالب قبل تسجيل الحضور.');
+    let stu: Student | undefined | null = found[0]
+      ? ({ ...found[0].data(), id: found[0].id } as Student)
+      : parsed.studentId
+        ? allLoadedStudents.find((s) => s.id === parsed.studentId)
+        : parsed.studentUid
+          ? allLoadedStudents.find((s) => s.studentUid === parsed.studentUid)
+          : null;
+    if (!stu && parsed.studentId && parsed.teacherId === workspaceTeacherId) {
       // not in the loaded pages; phone fields stay encrypted, which attendance does not use
       const snap = await getDoc(doc(db, 'students', parsed.studentId));
       const d = snap.data();
@@ -501,9 +511,7 @@ export function TeacherPortal({
     }
     if (!stu) {
       throw new Error(
-        parsed.studentId
-          ? 'لم يتم العثور على الطالب في قائمة المساحة الحالية'
-          : 'هذا الطالب غير مسجّل في مساحتك. أضفه أولاً أو اربط حسابه بكود الانضمام.'
+        'هذا الطالب غير مسجّل في مساحتك. أضفه أولاً أو اربط حسابه بكود الانضمام.'
       );
     }
     const prev = attendanceSession.entries[stu.id];
@@ -866,7 +874,7 @@ export function TeacherPortal({
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <button
                               onClick={() => {
-                                downloadStudentQrCardPng(stu);
+                                void downloadCardSide(stu, 'Front');
                               }}
                               className="px-2.5 py-1.5 rounded-lg bg-[var(--glass-bg-soft)] font-bold flex items-center gap-1"
                               title="تحميل بطاقة QR PNG"
@@ -1448,7 +1456,6 @@ export function TeacherPortal({
       {showQrModal && !isOwnerInspecting ? (
         <Suspense fallback={null}>
         <QrScannerModal
-          workspaceTeacherId={workspaceTeacherId}
           onScanSuccess={handleQrScan}
           onClose={() => setShowQrModal(false)}
         />

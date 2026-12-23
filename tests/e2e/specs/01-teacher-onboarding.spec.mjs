@@ -72,7 +72,7 @@ test.describe('1. Teacher onboarding', () => {
     await expect(ready).toBeVisible({ timeout: 30_000 });
     await expect(ready.getByText(/^STU-[A-Z0-9]+$/)).toBeVisible();
     await expect(ready.getByText(/^PAR-[A-Z0-9]+$/)).toBeVisible();
-    const [download] = await Promise.all([page.waitForEvent('download'), ready.getByRole('button', { name: 'بطاقة QR' }).click()]);
+    const [download] = await Promise.all([page.waitForEvent('download'), (async () => { await ready.getByRole('button', { name: 'بطاقة الحضور' }).click(); await page.getByRole('button', { name: 'تنزيل الوجه' }).click(); })()]);
     expect(download.suggestedFilename()).toMatch(/\.png$/);
 
     const doc = (await db.collection('students').where('teacherId', '==', teacher.uid).get()).docs[0];

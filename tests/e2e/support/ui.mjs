@@ -94,7 +94,7 @@ export async function accountSignUp(page) {
   const email = `${PREFIX}acc_${uniq()}@nexora.test`;
   await page.getByRole('tab', { name: 'حساب جديد' }).click();
   await page.getByLabel('البريد الإلكتروني').fill(email);
-  await page.getByLabel('كلمة المرور').fill(PASSWORD);
+  await page.getByLabel('كلمة المرور', { exact: true }).fill(PASSWORD);
   await page.getByRole('button', { name: 'إنشاء الحساب' }).click();
   await expect(page.getByRole('heading', { name: 'فعّل بريدك الإلكتروني' })).toBeVisible({ timeout: 30_000 });
   const link = await page.context().newPage();
@@ -111,8 +111,18 @@ export async function accountSignUp(page) {
 export async function accountSignIn(page, email) {
   await page.getByRole('tab', { name: 'عندي حساب' }).click();
   await page.getByLabel('البريد الإلكتروني').fill(email);
-  await page.getByLabel('كلمة المرور').fill(PASSWORD);
+  await page.getByLabel('كلمة المرور', { exact: true }).fill(PASSWORD);
   await page.getByRole('button', { name: 'تسجيل الدخول', exact: true }).click();
+}
+
+/** Opens a student's card in the teacher app, downloads one face and closes it. Returns { path, name }. */
+export async function cardFace(page, side = 'الوجه') {
+  const dialog = page.getByRole('dialog', { name: /^بطاقة / });
+  if (!(await dialog.isVisible())) await page.getByRole('button', { name: /^بطاقة / }).filter({ visible: true }).first().click();
+  const [dl] = await Promise.all([page.waitForEvent('download'), dialog.getByRole('button', { name: `تنزيل ${side}` }).click()]);
+  const file = { path: await dl.path(), name: dl.suggestedFilename() };
+  await dialog.getByRole('button', { name: 'إغلاق' }).click();
+  return file;
 }
 
 export async function portalLogin(page, code, phone) {

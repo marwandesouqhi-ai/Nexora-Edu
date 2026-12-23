@@ -7,10 +7,12 @@ import {
   Activity,
   GraduationCap,
   Home,
+  KeyRound,
   LifeBuoy,
   LogOut,
   Megaphone,
   Menu,
+  MessageCircle,
   Pin,
   PinOff,
   Receipt,
@@ -45,6 +47,8 @@ import { BroadcastsPage } from './BroadcastsPage';
 import { SecurityLogsPage } from './SecurityLogsPage';
 import { TeamPage } from './TeamPage';
 import { InboxPage } from './InboxPage';
+import { WhatsAppSupportPage } from './WhatsAppSupportPage';
+import { AdminSecuritySettingsPage } from '../components/ChangePasswordCard';
 const AutomationsPage = lazy(() => import('./AutomationsPage').then((m) => ({ default: m.AutomationsPage })));
 const LandingContentPage = lazy(() => import('./LandingContentPage').then((m) => ({ default: m.LandingContentPage })));
 import type { AdminPage, PageProps } from './pageTypes';
@@ -73,6 +77,7 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
     title: 'التواصل والدعم',
     items: [
       { id: 'support', label: 'الدعم والبريد', icon: LifeBuoy },
+      { id: 'whatsapp', label: 'الدعم عبر واتساب', icon: MessageCircle },
       { id: 'ads', label: 'إدارة الإعلانات', icon: Megaphone },
       { id: 'landing', label: 'محتوى صفحة الشرح والفيديوهات', icon: Video },
       { id: 'broadcasts', label: 'إرسال الإشعارات', icon: Send },
@@ -83,6 +88,7 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
     items: [
       { id: 'team', label: 'فريق الإدارة والصلاحيات', icon: UserCog },
       { id: 'security', label: 'سجل الأمان والمحاولات', icon: ShieldAlert },
+      { id: 'account_security', label: 'الأمان وتغيير كلمة المرور', icon: KeyRound },
       { id: 'status', label: 'حالة النظام', icon: Activity },
       { id: 'automations', label: 'الأوتوميشن', icon: Workflow },
     ],
@@ -134,6 +140,7 @@ function canAccessPage(
     case 'broadcasts':
       return permissions.canSendBroadcasts;
     case 'support':
+    case 'whatsapp':
       return permissions.canManageSupport;
     case 'inbox':
       return Boolean(permissions.canViewInbox || permissions.canReplyInbox);
@@ -147,6 +154,8 @@ function canAccessPage(
       return isSuperAdmin;
     case 'security':
       return permissions.canViewSecurity;
+    case 'account_security':
+      return true;
     case 'status':
       return permissions.canViewStatus;
     case 'reports':
@@ -579,6 +588,8 @@ export function AdminShell({
             </Suspense>
           ) : page === 'broadcasts' ? (
             <BroadcastsPage {...props} />
+          ) : page === 'whatsapp' ? (
+            <WhatsAppSupportPage {...props} />
           ) : isSupportPage(page) ? (
             <div className="space-y-5">
               <div className="flex flex-wrap gap-2" role="tablist" aria-label="أقسام الدعم">
@@ -616,6 +627,8 @@ export function AdminShell({
             <TeamPage {...props} />
           ) : page === 'security' ? (
             <SecurityLogsPage {...props} />
+          ) : page === 'account_security' ? (
+            <AdminSecuritySettingsPage email={profile.email} displayName={profile.displayName} notify={notify} />
           ) : (
             <ReportsPage {...props} />
           )}

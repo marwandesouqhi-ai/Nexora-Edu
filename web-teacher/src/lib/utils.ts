@@ -1,12 +1,9 @@
-import QRCode from 'qrcode';
+import { parseCardId } from './studentCard';
 import type { Student } from '../types/models';
 
 export function todayDateKey(): string {
-  const d = new Date();
-  const yyyy = d.getFullYear();
-  const mm = String(d.getMonth() + 1).padStart(2, '0');
-  const dd = String(d.getDate()).padStart(2, '0');
-  return `${yyyy}-${mm}-${dd}`;
+  // the server counts Cairo days, whatever the clock of this device says
+  return new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
 }
 
 export function currentMonthKey(): string {
@@ -72,21 +69,6 @@ export function generateCode(prefix: 'TCH' | 'AST' | 'STU' | 'PAR'): string {
   return `${prefix}-${out}`;
 }
 
-/**
- * Internal ids only: a phone camera learns nothing usable, and only a signed-in workspace can resolve them.
- *
- * v2 carries just the student's account id, so one card works with every teacher the student studies with:
- * each teacher looks the student up inside their own workspace. A student with no account yet has no such id
- * and gets the per-teacher v1 payload (record id + teacher id), which only opens in that teacher's workspace.
- */
-export function buildStudentQrPayload(
-  student: Pick<Student, 'id' | 'teacherId'> & { studentUid?: string | null }
-): string {
-  const uid = student.studentUid?.trim();
-  if (uid) return `FASLY_QR|v2|uid=${uid}`;
-  return `FASLY_QR|v1|sid=${student.id}|tid=${student.teacherId}`;
-}
-
 export interface ParsedFaslyQr {
   /** v1 only: the student's record id in one specific teacher's workspace. */
   studentId: string | null;
@@ -94,12 +76,17 @@ export interface ParsedFaslyQr {
   teacherId: string | null;
   studentUid: string | null;
   joinCode: string;
+  /** The permanent card number (lib/studentCard.ts), on every card printed since 2026-12. */
+  cardId?: string | null;
 }
 
 export function parseFaslyQrPayload(raw: string): ParsedFaslyQr | null {
   const trimmed = raw.trim();
   const version = trimmed.startsWith('FASLY_QR|v2|') ? 2 : trimmed.startsWith('FASLY_QR|v1|') ? 1 : 0;
-  if (!version) return null;
+  if (!version) {
+    const cardId = parseCardId(trimmed);
+    return cardId ? { studentId: null, teacherId: null, studentUid: null, joinCode: '', cardId } : null;
+  }
   const parts = trimmed.split('|').slice(2);
   const map: Record<string, string> = {};
   for (const p of parts) {
@@ -238,98 +225,7 @@ export async function exportXlsx(
   URL.revokeObjectURL(link.href);
 }
 
-/** What the card needs. It never shows teacher, subject, group or join code: those belong to one teacher only. */
-export type StudentCardData = Pick<Student, 'id' | 'teacherId' | 'joinCode' | 'fullName' | 'gradeLevel'> & {
-  studentUid?: string | null;
-};
 
-/** The printable / downloadable student card, as a PNG data URL. */
-export interface CardBrand {
-  centerName?: string | null;
-  logoDataUrl?: string | null;
-}
-
-export async function renderStudentCardPng(student: StudentCardData, brand?: CardBrand | null): Promise<string> {
-  // The logo is optional: a broken data URL must never block the card.
-  let logoImg: HTMLImageElement | null = null;
-  if (brand?.logoDataUrl && /^data:image\/(webp|jpeg|png);base64,/.test(brand.logoDataUrl)) {
-    const l = new Image();
-    logoImg = await new Promise<HTMLImageElement | null>((resolve) => {
-      l.onload = () => resolve(l);
-      l.onerror = () => resolve(null);
-      l.src = brand.logoDataUrl as string;
-    });
-  }
-  const qrDataUrl = await QRCode.toDataURL(buildStudentQrPayload(student), {
-    width: 560,
-    margin: 1,
-    color: { dark: '#0F172A', light: '#FFFFFF' },
-  });
-  await document.fonts?.ready;
-  const img = new Image();
-  await new Promise<void>((resolve, reject) => {
-    img.onload = () => resolve();
-    img.onerror = () => reject(new Error('qr'));
-    img.src = qrDataUrl;
-  });
-
-  const W = 720;
-  const H = 1080;
-  const canvas = document.createElement('canvas');
-  canvas.width = W;
-  canvas.height = H;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('canvas');
-  const box = (x: number, y: number, w: number, h: number, r: number, fill: string | CanvasGradient) => {
-    ctx.fillStyle = fill;
-    ctx.beginPath();
-    ctx.roundRect(x, y, w, h, r);
-    ctx.fill();
-  };
-  const text = (value: string, y: number, size: number, color: string, weight = 700) => {
-    ctx.fillStyle = color;
-    ctx.font = `${weight} ${size}px Cairo, sans-serif`;
-    ctx.fillText(value, W / 2, y, W - 100);
-  };
-
-  ctx.direction = 'rtl';
-  ctx.textAlign = 'center';
-  box(0, 0, W, H, 0, '#F1F5F9');
-  box(24, 24, W - 48, H - 48, 40, '#FFFFFF');
-  const grad = ctx.createLinearGradient(24, 24, W - 24, 250);
-  grad.addColorStop(0, '#10B981');
-  grad.addColorStop(1, '#06B6D4');
-  box(24, 24, W - 48, 230, 40, grad);
-  // No teacher or subject on the card: one student can be with several teachers and uses the same card for all.
-  if (logoImg) {
-    const s = 84;
-    const k = Math.min(s / logoImg.width, s / logoImg.height);
-    ctx.save();
-    box(W - 24 - 20 - s, 44, s, s, 18, '#FFFFFF');
-    ctx.drawImage(logoImg, W - 24 - 20 - s + (s - logoImg.width * k) / 2, 44 + (s - logoImg.height * k) / 2, logoImg.width * k, logoImg.height * k);
-    ctx.restore();
-  }
-  const title = brand?.centerName?.trim();
-  text(title || 'NexoraEDU', 128, title && title.length > 18 ? 42 : 54, '#FFFFFF', 900);
-  text('بطاقة حضور الطالب', 190, 28, '#ECFDF5');
-
-  text(student.fullName, 335, 44, '#0F172A', 900);
-  if (student.gradeLevel) text(student.gradeLevel, 388, 27, '#059669');
-
-  box(130, 425, 460, 460, 28, '#10B981');
-  box(136, 431, 448, 448, 24, '#FFFFFF');
-  ctx.drawImage(img, 160, 455, 400, 400);
-
-  text('اعرض الرمز للمدرس أو المساعد في الحصة', 965, 26, '#64748B');
-  return canvas.toDataURL('image/png');
-}
-
-export async function downloadStudentQrCardPng(student: StudentCardData, brand?: CardBrand | null): Promise<void> {
-  const link = document.createElement('a');
-  link.download = `NexoraEDU_QR_${student.joinCode}.png`;
-  link.href = await renderStudentCardPng(student, brand);
-  link.click();
-}
 
 /** Every parent account linked to a student. */
 export function guardianUidsOf(s: { guardianUid?: string | null; guardianUids?: string[] }): string[] {

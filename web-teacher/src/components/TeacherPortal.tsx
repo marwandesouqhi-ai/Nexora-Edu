@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { doc, getDoc, onSnapshot, type DocumentSnapshot } from 'firebase/firestore';
+import { doc, onSnapshot, type DocumentSnapshot } from 'firebase/firestore';
 import {
   ArrowRight,
   BookOpen,
@@ -32,13 +32,15 @@ import {
   Users,
   Wallet,
 } from 'lucide-react';
-import { ChevronDown, LayoutGrid, Monitor, PanelRightClose, PanelRightOpen, Settings, X as CloseIcon } from 'lucide-react';
+import { ChevronDown, LayoutGrid, Monitor, PanelRightClose, PanelRightOpen, Pencil, Settings, X as CloseIcon } from 'lucide-react';
 import { db } from '../lib/firebase';
 import { fetchTeacherOfferings, savePublicOffering } from '../lib/marketplaceApi';
 import type { PublicOffering } from '../types/marketplace';
 import {
   createAssistantAccount,
   createClassSchedule,
+  updateClassSchedule,
+  updateStudyMaterial,
   createExamResult,
   createOrUpdateStudent,
   createStudyMaterial,
@@ -51,13 +53,11 @@ import {
   fetchAnnouncementsPage,
   fetchAssistantsAndInvites,
   fetchExamsPage,
-  fetchSchedules,
   fetchAllStudents,
   countActiveStudents,
   fetchStudentGroupNames,
   fetchStudentsByGroup,
   fetchStudentsPage,
-  fetchStudentByUid,
   fetchStudyMaterials,
   fetchSupportTickets,
   fetchTeacherExpensesPage,
@@ -76,7 +76,6 @@ import {
   normalizeArabicName,
   withTitle,
   currentMonthKey,
-  downloadStudentQrCardPng,
   exportXlsx,
   printTable,
   formatCurrency,
@@ -111,7 +110,9 @@ import { PaymentModal } from './PaymentModal';
 import { StudentGroupsModal } from './StudentGroupsModal';
 import { FeeModal } from './FeeModal';
 import {
+  addStudentToGroup,
   cancelPayment,
+  fetchCancelledPayments,
   chargesOf,
   createGroup,
   createGuardianInviteLink,
@@ -123,7 +124,14 @@ import {
 } from '../lib/enrollmentApi';
 import { attendanceSlot, groupIdFor, groupRows, groupsLabel, groupsOf, inGroup, namesOf, rowFor, withGroups, type GroupRef } from '../lib/groups';
 import { printReceipt } from '../lib/receipt';
-import { StudentImportModal } from './StudentImportModal';
+import { StudentImportModal, type ImportResult } from './StudentImportModal';
+import { StudentCardModal } from './StudentCardModal';
+import { AddStudentChooser } from './AddStudentChooser';
+import { SessionsBoard } from './SessionsBoard';
+import { DailyCollection } from './DailyCollection';
+import { ActivityLogSection } from './ActivityLogSection';
+import { minutesOf, sessionsOn } from '../lib/sessions';
+import { findByCard, schedulesQuery, sessionChangesQuery, setStudentStatus } from '../lib/workspaceApi';
 import { StudentReadySheet } from './StudentReadySheet';
 import { BrandingSettingsModal } from './addons/BrandingSettingsModal';
 import { ParentDailyDigestModal } from './addons/ParentDailyDigestModal';
@@ -138,7 +146,7 @@ const MarketplaceTeacherSection = lazy(() =>
 const OnlineLessonsSection = lazy(() =>
   import('./OnlineLessonsSection').then((m) => ({ default: m.OnlineLessonsSection }))
 );
-import type { ImportRow } from '../lib/studentImport';
+import type { PlannedRow } from '../lib/studentImport';
 import {
   buildGuardianInviteUrl,
   buildParentMagicUrl,
@@ -187,6 +195,7 @@ type PortalTab =
   | 'earnings'
   | 'onlinePayments'
 
+  | 'activity'
   | 'support'
   | 'settings';
 
@@ -228,6 +237,7 @@ const PATH_TO_TAB: Record<string, PortalTab> = {
   '/money/online-payments': 'onlinePayments',
   '/money': 'subscriptions',
 
+  '/activity': 'activity',
   '/support': 'support',
   '/settings': 'settings',
 };
@@ -247,6 +257,7 @@ const TAB_TO_PATH: Record<PortalTab, string> = {
   earnings: '/money/earnings',
   onlinePayments: '/money/online-payments',
 
+  activity: '/activity',
   support: '/support',
   settings: '/settings',
 };
@@ -261,6 +272,8 @@ const TAB_BACKGROUNDS: Partial<Record<string, EducationScreen>> = {
 };
 
 const backgroundForTab = (tab: string): EducationScreen => TAB_BACKGROUNDS[tab] ?? 'dashboard';
+
+const ATT_AR: Record<AttendanceStatus, string> = { PRESENT: 'حاضر', LATE: 'متأخر', ABSENT: 'غائب', EXCUSED: 'بعذر' };
 
 export function TeacherPortal({
   profile,
@@ -314,11 +327,12 @@ export function TeacherPortal({
   const [sidebarMoreOpen, setSidebarMoreOpen] = useState(true);
   const [dateKey, setDateKey] = useState(todayDateKey());
   const [monthKey, setMonthKey] = useState(currentMonthKey());
-  const [subStatusFilter, setSubStatusFilter] = useState<'ALL' | 'UNPAID' | 'PAID' | 'OVERDUE'>(() => {
+  const [subStatusFilter, setSubStatusFilter] = useState<'ALL' | 'UNPAID' | 'PAID' | 'OVERDUE' | 'TODAY' | 'CANCELLED'>(() => {
     try {
       const f = new URLSearchParams(window.location.search).get('filter')?.toLowerCase();
       if (f === 'unpaid' || f === 'overdue') return 'UNPAID';
       if (f === 'paid') return 'PAID';
+      if (f === 'today') return 'TODAY';
     } catch {
       // ignore
     }
@@ -330,6 +344,7 @@ export function TeacherPortal({
         const f = new URLSearchParams(window.location.search).get('filter')?.toLowerCase();
         if (f === 'unpaid' || f === 'overdue') setSubStatusFilter('UNPAID');
         else if (f === 'paid') setSubStatusFilter('PAID');
+        else if (f === 'today') setSubStatusFilter('TODAY');
       } catch {
         // ignore
       }
@@ -372,6 +387,11 @@ export function TeacherPortal({
     student: Student;
     charge: Subscription;
   } | null>(null);
+  const [cardTarget, setCardTarget] = useState<Student | null>(null);
+  const [choosingAdd, setChoosingAdd] = useState(false);
+  const [showStopped, setShowStopped] = useState(false);
+  const [stopTarget, setStopTarget] = useState<Student | null>(null);
+  const [stopping, setStopping] = useState(false);
   const [groupsTarget, setGroupsTarget] = useState<Student | null>(null);
   const [feeTarget, setFeeTarget] = useState<Student | null>(null);
   const [unlinkTarget, setUnlinkTarget] = useState<{ student: Student; kind: 'STUDENT' | 'GUARDIAN' } | null>(null);
@@ -404,7 +424,8 @@ export function TeacherPortal({
   const tabClosed =
     (tab === 'academics' && !canManageExams) ||
     (tab === 'lessons' && !canManageLessons) ||
-    (tab === 'marketplace' && !canManageRequests);
+    (tab === 'marketplace' && !canManageRequests) ||
+    (tab === 'activity' && isAssistant);
   useEffect(() => {
     if (tabClosed) setTab('dashboard');
   }, [tabClosed]);
@@ -573,42 +594,53 @@ export function TeacherPortal({
     return () => window.removeEventListener('keydown', onKey);
   }, [searchOpen]);
 
-  const importStudents = async (rows: ImportRow[], progress: (done: number) => void) => {
+  /** Saves the reviewed file: new students get a file and a card, known ones only join the group. */
+  const importStudents = async (plan: PlannedRow[], chosen: Set<number>, progress: (done: number) => void): Promise<ImportResult> => {
     if (!cryptoKey && !keyFetched) throw new Error('جاري تجهيز التشفير، حاول بعد ثوانٍ.');
-    const existing = await fetchAllStudents(workspaceTeacherId, cryptoKey);
-    const keyOf = (name: string, phone?: string | null) => `${normalizeArabicName(name)}|${(phone || '').replace(/\D/g, '').slice(-10)}`;
-    const seen = new Set(existing.map((s) => keyOf(s.fullName, s.guardianPhone || s.phone)));
-    const fresh = rows.filter((r) => {
-      const k = keyOf(r.fullName, r.guardianPhone || r.phone);
-      if (seen.has(k)) return false;
-      seen.add(k);
-      return true;
-    });
     const nextGroups = new Set(groups);
-    let added = 0;
+    const created = new Map<number, Student>();
+    let joined = 0;
+    let done = 0;
     try {
-      for (const row of fresh) {
+      for (let i = 0; i < plan.length; i++) {
+        if (!chosen.has(i)) continue;
+        const { row, kind, existing, sameAs } = plan[i];
         nextGroups.add(row.groupName);
-        await createOrUpdateStudent({
-          teacherId: workspaceTeacherId,
-          teacherName: workspaceTeacherName,
-          subject: workspaceSubject || undefined,
-          cryptoKey,
-          ...row,
-          nextGroupsCount: nextGroups.size,
-        });
-        progress(++added);
+        if (kind === 'GROUP') {
+          const id = existing?.id ?? created.get(sameAs ?? -1)?.id;
+          if (id) {
+            await addStudentToGroup(id, row.groupName);
+            joined++;
+          }
+        } else {
+          await createOrUpdateStudent({
+            teacherId: workspaceTeacherId,
+            teacherName: workspaceTeacherName,
+            subject: workspaceSubject || undefined,
+            cryptoKey,
+            ...row,
+            nextGroupsCount: nextGroups.size,
+            onCreated: (s) => created.set(i, s),
+          });
+        }
+        progress(++done);
       }
     } catch {
-      throw new Error(`تمت إضافة ${added} طالب ثم توقف الاستيراد (الصلاحيات أو الاتصال).`);
+      throw new Error(`تمت إضافة ${created.size} طالب ثم توقف الاستيراد (الصلاحيات أو الاتصال). ارفع نفس الملف تاني وهيكمل من غير تكرار.`);
     } finally {
       await qc.invalidateQueries();
     }
-    const skipped = rows.length - fresh.length;
-    return `تمت إضافة ${added} طالب${skipped ? `، وتم تخطي ${skipped} مكرر` : ''}.`;
+    const skipped = plan.length - chosen.size;
+    return {
+      message: `تمت إضافة ${created.size} طالب${joined ? `، و${joined} اتضافوا لمجموعة تانية من غير رسوم زيادة` : ''}${skipped ? `، وتم تخطي ${skipped}` : ''}.`,
+      created: [...created.values()],
+    };
   };
 
-  const openAddStudent = () => {
+  /** Asks first who is being added: new, already here, or already on the platform. */
+  const openAddStudent = () => setChoosingAdd(true);
+  const openNewStudent = () => {
+    setChoosingAdd(false);
     setStartNewGroup(false);
     setStudentFormTarget(null);
   };
@@ -655,6 +687,8 @@ export function TeacherPortal({
   // The roster is shared with the dashboard (lib/rosterCache). While a fresh copy is in memory every
   // screen uses it and the paged, search, count and group queries below stay off.
   const needsAllStudents = tab === 'attendance' || tab === 'subscriptions';
+  // the stopped students are spread over the whole list, so showing them needs all of it
+  const wantRoster = needsAllStudents || (tab === 'students' && showStopped);
   const keyReady = !canManageStudents || keyFetched;
   const {
     data: fullRosterData = null,
@@ -663,7 +697,7 @@ export function TeacherPortal({
     dataUpdatedAt: rosterUpdatedAt,
   } = useQuery({
     ...rosterQuery(workspaceTeacherId, cryptoKey),
-    enabled: needsAllStudents && keyReady,
+    enabled: wantRoster && keyReady,
   });
   const rosterFresh = Boolean(fullRosterData) && Date.now() - rosterUpdatedAt < SHARED_STALE_MS;
 
@@ -709,10 +743,9 @@ export function TeacherPortal({
     queryKey: ['ws-groups', workspaceTeacherId],
     // needs the (teacherId, groupName) index; until it is deployed the chips come from the loaded students
     queryFn: () => fetchStudentGroupNames(workspaceTeacherId).catch(() => []),
+    // also with a cached roster: a group that has no students yet is known only from here (about one read per group)
     enabled:
-      !rosterFresh &&
-      (['students', 'announcements', 'academics', 'lessons', 'marketplace'].includes(tab) ||
-        studentFormTarget !== undefined),
+      ['students', 'announcements', 'academics', 'lessons', 'marketplace'].includes(tab) || studentFormTarget !== undefined,
     staleTime: 10 * 60 * 1000,
   });
   const filteringGroup = tab === 'students' && selectedGroup !== 'الكل';
@@ -724,7 +757,7 @@ export function TeacherPortal({
   });
 
   const allLoadedStudents = useMemo(() => {
-    const whole = needsAllStudents || rosterFresh ? fullRosterData : filteringGroup ? groupRoster : null;
+    const whole = wantRoster || rosterFresh ? fullRosterData : filteringGroup ? groupRoster : null;
     const map = new Map<string, Student>();
     (whole ?? firstPageData?.students ?? []).forEach((s) => map.set(s.id, s));
     if (!whole) extraStudents.forEach((s) => map.set(s.id, s));
@@ -732,7 +765,7 @@ export function TeacherPortal({
       searchedStudents.forEach((s) => map.set(s.id, s));
     }
     return Array.from(map.values());
-  }, [needsAllStudents, rosterFresh, fullRosterData, filteringGroup, groupRoster, firstPageData, extraStudents, searchedStudents, debouncedSearch]);
+  }, [wantRoster, rosterFresh, fullRosterData, filteringGroup, groupRoster, firstPageData, extraStudents, searchedStudents, debouncedSearch]);
 
   const studentsForExport = async (): Promise<Student[]> => {
     if (debouncedSearch) return filteredStudents;
@@ -741,7 +774,7 @@ export function TeacherPortal({
       showToast('تعذر جلب كل الطلاب: تم تصدير الطلاب المعروضين فقط');
       return filteredStudents;
     }
-    return selectedGroup === 'الكل' ? all : all.filter((s) => inGroup(s, selectedGroup));
+    return all.filter((s) => inGroup(s, selectedGroup) && (tab === 'subscriptions' || s.status !== 'INACTIVE'));
   };
 
   const groups = useMemo(() => {
@@ -754,6 +787,8 @@ export function TeacherPortal({
   const filteredStudents = useMemo(() => {
     return allLoadedStudents.filter((s) => {
       if (!inGroup(s, selectedGroup)) return false;
+      // stopped students: found by search, listed on request, and kept in the money list for what they still owe
+      if (tab === 'students' && !debouncedSearch && (s.status === 'INACTIVE') !== showStopped) return false;
       if (debouncedSearch) {
         const fold = (v: string) => normalizeArabicName(v).toLowerCase();
         const q = fold(debouncedSearch);
@@ -770,9 +805,8 @@ export function TeacherPortal({
       }
       return true;
     });
-  }, [allLoadedStudents, selectedGroup, debouncedSearch]);
-
-  const attendanceRows = useMemo(() => groupRows(filteredStudents, selectedGroup), [filteredStudents, selectedGroup]);
+  }, [allLoadedStudents, selectedGroup, debouncedSearch, tab, showStopped]);
+  const activeStudents = useMemo(() => allLoadedStudents.filter((s) => s.status !== 'INACTIVE'), [allLoadedStudents]);
 
   // Single-doc real-time listener on /attendance_sessions/{teacherId}_{dateKey}
   const [attendanceSession, setAttendanceSession] = useState<AttendanceSessionDoc>({
@@ -780,6 +814,12 @@ export function TeacherPortal({
     dateKey,
     entries: {},
   });
+
+  // a stopped student stays on the sheets of the days they came
+  const attendanceRows = useMemo(
+    () => groupRows(filteredStudents, selectedGroup).filter((s) => s.status !== 'INACTIVE' || attendanceSlot(attendanceSession, s).entry),
+    [filteredStudents, selectedGroup, attendanceSession]
+  );
 
   useEffect(() => {
     // the header QR button works from every tab and must see the current sheet
@@ -832,6 +872,14 @@ export function TeacherPortal({
     staleTime: 5 * 60 * 1000,
   });
 
+  // Cancelled payments of the chosen month, downloaded only when that list is opened.
+  const { data: cancelledPayments, isFetching: loadingCancelled, isError: cancelledError } = useQuery({
+    queryKey: ['ws-cancelled-payments', workspaceTeacherId, monthKey],
+    queryFn: () => fetchCancelledPayments(workspaceTeacherId, monthKey),
+    enabled: tab === 'subscriptions' && canManageSubscriptions && subStatusFilter === 'CANCELLED',
+    staleTime: 5 * 60 * 1000,
+  });
+
   /** Puts a changed charge in every cached list, so no list is downloaded again. */
   const storeCharge = (c: Subscription) => {
     upsertMonthSub(qc, workspaceTeacherId, c.monthKey, c);
@@ -841,6 +889,7 @@ export function TeacherPortal({
       return c.status === 'UNPAID' && c.amount > 0 && c.monthKey < currentMonthKey() ? [c, ...rest] : rest;
     });
     setPaymentTarget((t) => (t ? { ...t, charge: c } : t));
+    void qc.invalidateQueries({ queryKey: ['ws-day-payments'] });
     void qc.invalidateQueries({ queryKey: ['ws-summary'] });
     void qc.invalidateQueries({ queryKey: ['ws-agg'] });
     void qc.invalidateQueries({ queryKey: ['student-overview', workspaceTeacherId, c.studentId] });
@@ -940,11 +989,25 @@ export function TeacherPortal({
   }, [examsPage, extraExams]);
 
   const { data: schedules = [] } = useQuery({
-    queryKey: ['ws-schedules', workspaceTeacherId],
-    queryFn: () => fetchSchedules(workspaceTeacherId),
-    enabled: tab === 'academics' && canManageExams,
-    staleTime: 2 * 60 * 1000,
+    ...schedulesQuery(workspaceTeacherId),
+    enabled: (tab === 'academics' && canManageExams) || tab === 'attendance',
   });
+  const { data: sessionChanges = [] } = useQuery({
+    ...sessionChangesQuery(workspaceTeacherId),
+    enabled: tab === 'attendance',
+  });
+  /** The classes of the chosen day. A past day shows what was recorded, so a later change of the timetable never rewrites it. */
+  const daySessions = useMemo(() => {
+    if (tab !== 'attendance') return [];
+    const recorded = new Map<string, number>();
+    Object.values(attendanceSession.entries).forEach((e) => recorded.set(e.groupName, (recorded.get(e.groupName) ?? 0) + 1));
+    const planned = dateKey >= todayDateKey() ? sessionsOn(dateKey, schedules, sessionChanges) : [];
+    const list = planned.map((s) => ({ key: s.key, groupName: s.groupName, time: s.startTime, cancelled: s.cancelled, extra: s.extra, recorded: recorded.get(s.groupName) ?? 0 }));
+    recorded.forEach((n, groupName) => {
+      if (groupName && !planned.some((s) => s.groupName === groupName)) list.push({ key: groupName, groupName, time: '', cancelled: false, extra: false, recorded: n });
+    });
+    return list;
+  }, [tab, attendanceSession, dateKey, schedules, sessionChanges]);
 
   const { data: materials = [] } = useQuery({
     queryKey: ['ws-materials', workspaceTeacherId],
@@ -981,12 +1044,10 @@ export function TeacherPortal({
   });
 
   // KPI metrics
-  const presentTodayCount = Object.values(attendanceSession.entries).filter(
-    (e) => e.status === 'PRESENT' || e.status === 'LATE'
-  ).length;
-  const absentTodayCount = Object.values(attendanceSession.entries).filter(
-    (e) => e.status === 'ABSENT'
-  ).length;
+  /** Each row has one status, so the counters never overlap. */
+  const attendanceCount = (status: AttendanceStatus) =>
+    attendanceRows.filter((s) => attendanceSlot(attendanceSession, s).entry?.status === status).length;
+  const attendanceStudents = new Set(attendanceRows.map((s) => s.id)).size;
 
   const totalCollected = monthSubs.length
     ? monthSubs.reduce((acc, s) => acc + s.paidAmount, 0)
@@ -1001,7 +1062,7 @@ export function TeacherPortal({
 
   // One row per student and month, whatever the number of groups.
   const moneyRows = useMemo(() => {
-    if (tab !== 'subscriptions') return [];
+    if (tab !== 'subscriptions' || subStatusFilter === 'CANCELLED' || subStatusFilter === 'TODAY') return [];
     if (subStatusFilter === 'OVERDUE') {
       const byId = new Map(filteredStudents.map((s) => [s.id, s]));
       return (overdueCharges ?? []).flatMap((charge) => {
@@ -1025,24 +1086,16 @@ export function TeacherPortal({
   };
 
   const handleQrScan = async (parsed: ParsedFaslyQr): Promise<string> => {
-    let stu: Student | undefined | null = parsed.studentId
-      ? allLoadedStudents.find((s) => s.id === parsed.studentId)
-      : allLoadedStudents.find((s) => s.studentUid === parsed.studentUid);
-    if (!stu && parsed.studentId) {
-      // not in the loaded pages; phone fields stay encrypted, which attendance does not use
-      const snap = await getDoc(doc(db, 'students', parsed.studentId));
-      const d = snap.data();
-      if (d && d.teacherId === workspaceTeacherId && d.isDeleted !== true) stu = await withGroups({ ...d, id: snap.id } as Student);
-    } else if (!stu && parsed.studentUid) {
-      stu = await fetchStudentByUid(workspaceTeacherId, parsed.studentUid);
-    }
-    if (!stu) {
+    const hit = await findByCard(workspaceTeacherId, parsed, allLoadedStudents);
+    if ('problem' in hit) {
       throw new Error(
-        parsed.studentId
-          ? 'لم يتم العثور على الطالب في قائمة المساحة الحالية'
-          : 'هذا الطالب غير مسجّل في مساحتك. أضفه أولاً أو اربط حسابه بكود الانضمام.'
+        hit.problem === 'AMBIGUOUS'
+          ? 'البطاقة دي على أكتر من سجل عندك. راجع السجلين واربط الصح أو احذف المكرر، وبعدها سجّل الحضور.'
+          : 'هذا الطالب غير مسجّل في مساحتك. أضفه أولاً، ولو عنده حساب على المنصة ابعتله دعوة ربط من صفحته.'
       );
     }
+    const stu = hit.student;
+    if (stu.status === 'INACTIVE') throw new Error(`${stu.fullName} موقوف عندك. رجّعه من صفحته الأول.`);
     const mine = groupsOf(stu);
     let group: GroupRef | null = mine.find((g) => g.name === selectedGroup) ?? mine[0] ?? null;
     if (mine.length > 1 && !inGroup(stu, selectedGroup === 'الكل' ? '' : selectedGroup)) {
@@ -1111,6 +1164,7 @@ export function TeacherPortal({
     },
     { id: 'wallet', label: 'المحفظة والسحب', icon: <Wallet className="w-4 h-4" />, visible: false },
 
+    { id: 'activity', label: 'سجل النشاط', icon: <BookOpen className="w-4 h-4" />, visible: !isAssistant },
     { id: 'support', label: 'الدعم الفني', icon: <LifeBuoy className="w-4 h-4" />, visible: !isOwnerInspecting },
     { id: 'settings', label: 'الإعدادات', icon: <Settings className="w-4 h-4" />, visible: true },
   ];
@@ -1170,13 +1224,14 @@ export function TeacherPortal({
         <button
           type="button"
           onClick={() => {
-            downloadStudentQrCardPng(stu, branding);
+            setCardTarget(stu);
           }}
           className={`${sz} bg-[var(--glass-bg-soft)] font-bold flex items-center gap-1.5`}
-          title="تحميل بطاقة QR PNG"
+          title="معاينة بطاقة الحضور وتنزيلها وطباعتها"
+          aria-label={`بطاقة ${stu.fullName}`}
         >
-          <Download className="w-3.5 h-3.5" />
-          <span>QR</span>
+          <QrCode className="w-3.5 h-3.5" />
+          <span>البطاقة</span>
         </button>
         {canManageStudents ? (
           <button
@@ -1211,6 +1266,9 @@ export function TeacherPortal({
             <button type="button" onClick={() => setGroupsTarget(stu)} className={`${btn} accent-btn`}>
               <Users className="w-3.5 h-3.5" />
               <span>المجموعات: إضافة أو نقل</span>
+            </button>
+            <button type="button" onClick={() => setStopTarget(stu)} className={`${btn} border border-amber-500/40 text-amber-800 dark:text-amber-200`} title="إيقاف الطالب عندك بس. كل القديم بيفضل محفوظ">
+              <span>{stu.status === 'INACTIVE' ? 'رجوع الطالب' : 'إيقاف الطالب (ساب المدرس)'}</span>
             </button>
             {stu.studentUid ? (
               <button type="button" onClick={() => setUnlinkTarget({ student: stu, kind: 'STUDENT' })} className={`${btn} border border-[var(--glass-border)]`} title="الحساب مربوط بالفعل. افصله لو اتربط بالشخص الغلط">
@@ -1257,6 +1315,10 @@ export function TeacherPortal({
             <span>تغيير قيمة الاشتراك</span>
           </button>
         ) : null}
+        <button type="button" onClick={() => setCardTarget(stu)} className={`${btn} border border-[var(--glass-border)]`}>
+          <QrCode className="w-3.5 h-3.5" />
+          <span>بطاقة الحضور</span>
+        </button>
         <button type="button" onClick={() => sendWelcome(stu, false)} className={`${btn} bg-[#16A34A] text-white`}>
           <span>واتساب الطالب</span>
         </button>
@@ -1268,6 +1330,7 @@ export function TeacherPortal({
               setDeleteStudentTarget(stu);
             }}
             className={`${btn} text-red-600 dark:text-red-400 border border-red-500/30 ms-auto`}
+            title="لسجل اتضاف بالغلط. لو الطالب بس ساب المدرس استخدم «إيقاف الطالب»"
           >
             <Trash2 className="w-4 h-4" />
             <span>حذف الطالب</span>
@@ -1695,6 +1758,7 @@ export function TeacherPortal({
                   canAttendance={canScanQr}
                   canFinance={canManageSubscriptions}
                   canManageStudents={canManageStudents}
+                  canExams={canManageExams}
                   onAddStudent={openAddStudent}
                   onScanQr={() => setShowQrModal(true)}
                   showRevenueHistory={!isAssistant}
@@ -1702,7 +1766,7 @@ export function TeacherPortal({
                   onNavigate={(target, group) => {
                     if (target === 'attendance') setDateKey(todayDateKey());
                     if (target === 'subscriptions') setMonthKey(currentMonthKey());
-                    if (group) setSelectedGroup(group);
+                    if (group || target === 'attendance') setSelectedGroup(group ?? 'الكل');
                     setTab(target);
                   }}
                   addonChips={(() => {
@@ -1825,6 +1889,14 @@ export function TeacherPortal({
                   <div className="flex gap-2 flex-wrap">
                     <button
                       type="button"
+                      aria-pressed={showStopped}
+                      onClick={() => setShowStopped((v) => !v)}
+                      className={`px-4 py-2 rounded-xl text-xs font-bold ${showStopped ? 'accent-btn' : 'border border-[var(--glass-border)]'}`}
+                    >
+                      {showStopped ? 'رجوع للنشطين' : 'الموقوفين'}
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => setShowImport(true)}
                       className="px-4 py-2 rounded-xl border border-[var(--accent-border)] text-[var(--accent)] text-xs font-bold"
                     >
@@ -1860,12 +1932,16 @@ export function TeacherPortal({
                     <Users className="w-6 h-6" />
                   </div>
                   <div className="font-black text-sm text-slate-900 dark:text-white">
-                    {searchText.trim() || selectedGroup !== 'الكل'
+                    {showStopped && !searchText.trim()
+                      ? 'مفيش طلاب موقوفين'
+                      : searchText.trim() || selectedGroup !== 'الكل'
                       ? 'لا توجد نتائج مطابقة للبحث أو المجموعة المختارة'
                       : 'لا يوجد طلاب مسجّلون بعد'}
                   </div>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    {searchText.trim() || selectedGroup !== 'الكل'
+                    {showStopped && !searchText.trim()
+                      ? 'اللي توقفه بيظهر هنا بكل حضوره ودرجاته وإيصالاته، وتقدر ترجّعه في أي وقت.'
+                      : searchText.trim() || selectedGroup !== 'الكل'
                       ? 'جرّب تعديل كلمة البحث أو عرض كل المجموعات.'
                       : 'ابدأ بإضافة أول طالب لتوليد كود البوابة وبطاقة QR تلقائياً.'}
                   </p>
@@ -1880,10 +1956,10 @@ export function TeacherPortal({
                     >
                       إعادة ضبط البحث
                     </button>
-                  ) : canManageStudents ? (
+                  ) : canManageStudents && !showStopped ? (
                     <button
                       type="button"
-                      onClick={() => void openAddStudent()}
+                      onClick={openNewStudent}
                       className="px-5 py-2.5 rounded-xl accent-btn text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                     >
                       <UserPlus className="w-4 h-4" />
@@ -1918,6 +1994,7 @@ export function TeacherPortal({
                       <span className="px-2.5 py-1 rounded-lg bg-[var(--glass-bg-soft)] text-slate-700 dark:text-slate-300 font-bold">
                         {groupsLabel(stu)} · {stu.gradeLevel}
                       </span>
+                      {stu.status === 'INACTIVE' ? <span className="px-2.5 py-1 rounded-lg bg-amber-500/15 text-amber-800 dark:text-amber-200 font-bold">موقوف</span> : null}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-[var(--glass-border)] text-xs">
@@ -1942,7 +2019,10 @@ export function TeacherPortal({
                     {filteredStudents.map((stu) => (
                       <tr key={stu.id}>
                         <td className="py-3 px-4">
-                          <div dir="auto" className="font-bold text-sm">{stu.fullName}</div>
+                          <div dir="auto" className="font-bold text-sm">
+                            {stu.fullName}
+                            {stu.status === 'INACTIVE' ? <span className="ms-2 px-2 py-0.5 rounded-lg bg-amber-500/15 text-amber-800 dark:text-amber-200 text-[11px]">موقوف</span> : null}
+                          </div>
                           <div className="text-[11px] text-slate-500 dark:text-slate-400">
                             {stu.guardianPhone || stu.phone || 'بدون هاتف'}
                           </div>
@@ -1965,7 +2045,7 @@ export function TeacherPortal({
               </>
               )}
 
-              {hasMoreStudents && !filteringGroup && !rosterFresh ? (
+              {hasMoreStudents && !filteringGroup && !rosterFresh && !showStopped ? (
                 <button
                   onClick={handleLoadMoreStudents}
                   className="w-full py-2.5 rounded-xl glass-card text-xs font-bold text-[var(--accent)]"
@@ -1988,7 +2068,7 @@ export function TeacherPortal({
                 <div>
                   <h2 className="text-lg font-black text-[var(--text-main)]">كشف الحضور السريع</h2>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    تاريخ اليوم: <span dir="ltr" className="font-bold">{formatDateDMY(dateKey)}</span>
+                    {dateKey === todayDateKey() ? 'تاريخ اليوم' : 'تاريخ الكشف'}: <span dir="ltr" className="font-bold">{formatDateDMY(dateKey)}</span>
                   </p>
                 </div>
               </div>
@@ -2013,19 +2093,20 @@ export function TeacherPortal({
                     className="px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-base sm:text-xs font-bold outline-none focus:border-[var(--accent-border)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50"
                   />
                   <span className="px-3 py-1.5 rounded-full bg-emerald-100 dark:bg-[var(--accent-soft)] text-emerald-700 dark:text-emerald-300 text-xs font-bold">
-                    حاضر: {presentTodayCount}
+                    حاضر: {attendanceCount('PRESENT')}
                   </span>
                   <span className="px-3 py-1.5 rounded-full bg-amber-100 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 text-xs font-bold">
-                    متأخر: {attendanceRows.filter((s) => attendanceSlot(attendanceSession, s).entry?.status === 'LATE').length}
+                    متأخر: {attendanceCount('LATE')}
                   </span>
                   <span className="px-3 py-1.5 rounded-full bg-sky-100 dark:bg-sky-500/15 text-sky-800 dark:text-sky-300 text-xs font-bold">
-                    بعذر: {attendanceRows.filter((s) => attendanceSlot(attendanceSession, s).entry?.status === 'EXCUSED').length}
+                    بعذر: {attendanceCount('EXCUSED')}
                   </span>
                   <span className="px-3 py-1.5 rounded-full bg-red-100 dark:bg-[#3D161E] text-red-700 dark:text-red-300 text-xs font-bold">
-                    غائب: {absentTodayCount}
+                    غائب: {attendanceCount('ABSENT')}
                   </span>
                   <span className="px-3 py-1.5 rounded-full bg-[var(--accent-soft)] dark:bg-[var(--accent)]/15 text-[var(--accent)] text-xs font-bold">
-                    إجمالي: {attendanceRows.length}
+                    إجمالي الطلاب: {attendanceStudents}
+                    {attendanceRows.length > attendanceStudents ? ` (${attendanceRows.length} تسجيل في المجموعات)` : ''}
                   </span>
                 </div>
 
@@ -2046,7 +2127,7 @@ export function TeacherPortal({
                         try {
                           const res = await recordBulkAttendanceBatch({
                             teacherId: workspaceTeacherId,
-                            students: attendanceRows,
+                            students: attendanceRows.filter((s) => s.status !== 'INACTIVE'),
                             dateKey,
                             status: 'PRESENT',
                             recordedByUid: profile.userId,
@@ -2127,6 +2208,24 @@ export function TeacherPortal({
                 </div>
               </div>
 
+              {daySessions.length ? (
+                <div className="flex gap-2 overflow-x-auto pb-1" role="group" aria-label="حصص اليوم">
+                  {daySessions.map((s) => (
+                    <button
+                      key={s.key}
+                      type="button"
+                      disabled={s.cancelled}
+                      aria-pressed={selectedGroup === s.groupName}
+                      onClick={() => setSelectedGroup(selectedGroup === s.groupName ? 'الكل' : s.groupName)}
+                      className={`min-h-11 px-3.5 py-2 rounded-xl text-xs text-start whitespace-nowrap cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${selectedGroup === s.groupName ? 'accent-btn' : 'glass-card'}`}
+                    >
+                      <b className={`block ${s.cancelled ? 'line-through' : ''}`}>{s.groupName}{s.time ? ` • ${s.time}` : ''}</b>
+                      <span>{s.cancelled ? 'اتلغت' : s.recorded ? `اتسجل ${s.recorded}` : 'لسه ما اتسجلتش'}{s.extra ? ' • تعويضية' : ''}</span>
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+
               <div className="space-y-2.5">
                 {attendanceRows.map((stu) => {
                   const entry = attendanceSlot(attendanceSession, stu).entry;
@@ -2173,6 +2272,7 @@ export function TeacherPortal({
                           {stu.groupName}
                           {entry?.checkInTime ? ` • دخول: ${entry.checkInTime}` : ''}
                           {entry?.checkOutTime ? ` • انصراف: ${entry.checkOutTime}` : ''}
+                          {entry?.prevStatus ? <span className="text-amber-700 dark:text-amber-300"> • اتعدّل من {ATT_AR[entry.prevStatus]}</span> : null}
                         </div>
                       </div>
 
@@ -2261,6 +2361,8 @@ export function TeacherPortal({
                       ['UNPAID', 'غير مدفوع'],
                       ['PAID', 'المدفوعون'],
                       ['OVERDUE', 'متأخرات شهور فاتت'],
+                      ['TODAY', 'تحصيل اليوم'],
+                      ['CANCELLED', 'دفعات ملغية'],
                     ] as const).map(([id, label]) => (
                       <button
                         key={id}
@@ -2363,7 +2465,34 @@ export function TeacherPortal({
                 </div>
               </div>
 
-              {loadingStudents || (loadingSubs && !monthSubs.length) || (loadingAllStudents && !fullRosterData) ? (
+              {subStatusFilter === 'TODAY' ? (
+                <DailyCollection teacherId={workspaceTeacherId} />
+              ) : subStatusFilter === 'CANCELLED' ? (
+                <div className="space-y-2.5">
+                  {cancelledError ? (
+                    <p role="alert" className="text-xs font-bold text-red-600 text-center py-6">تعذر تحميل الدفعات الملغية. حاول مرة أخرى.</p>
+                  ) : loadingCancelled && !cancelledPayments ? (
+                    <p className="text-xs text-slate-500 text-center py-6" aria-busy="true">جارٍ تحميل الدفعات الملغية...</p>
+                  ) : !cancelledPayments?.length ? (
+                    <p className="text-xs text-slate-500 dark:text-slate-400 text-center py-6">لا توجد دفعات ملغية في {formatMonthYearAr(monthKey)}.</p>
+                  ) : null}
+                  {cancelledPayments?.map((pay) => (
+                    <div key={pay.id} className="p-4 rounded-2xl glass-card flex flex-wrap items-start justify-between gap-3">
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-bold text-sm">{pay.studentName}</span>
+                          <span className="text-[11px] px-2.5 py-0.5 rounded-full font-bold bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200">ملغية</span>
+                        </div>
+                        <div className="text-xs text-slate-500 dark:text-slate-400">
+                          {pay.groupName} • اتدفعت {formatDateDMY(pay.paidDate)} • اتلغت {pay.cancelledAt ? formatDateDMY(pay.cancelledAt) : '-'} • <span dir="ltr">{pay.receiptNumber}</span>
+                        </div>
+                        <div dir="auto" className="text-xs font-bold break-words">سبب الإلغاء: {pay.cancelReason || 'غير مكتوب'}</div>
+                      </div>
+                      <span className="font-black tabular-nums line-through text-slate-500">{formatCurrency(pay.amount)}</span>
+                    </div>
+                  ))}
+                </div>
+              ) : loadingStudents || (loadingSubs && !monthSubs.length) || (loadingAllStudents && !fullRosterData) ? (
                 <div className="space-y-2.5 animate-pulse">
                   {[0, 1, 2].map((i) => (
                     <div
@@ -2466,6 +2595,9 @@ export function TeacherPortal({
             </div>
           ) : null}
 
+          {/* TAB: ACTIVITY LOG */}
+          {tab === 'activity' && !isAssistant ? <ActivityLogSection teacherId={workspaceTeacherId} /> : null}
+
           {/* TAB: ASSISTANTS */}
           {tab === 'assistants' && canManageAssistants ? (
             <AssistantsSection
@@ -2490,7 +2622,7 @@ export function TeacherPortal({
               senderName={profile.displayName}
               senderRole={isOwnerInspecting ? 'PLATFORM_OWNER' : isAssistant ? 'ASSISTANT' : 'TEACHER'}
               groups={groups}
-              students={allLoadedStudents}
+              students={activeStudents}
               roster={rosterFresh ? fullRosterData : null}
               announcements={announcements}
               hasMore={hasMoreAnn}
@@ -2512,10 +2644,12 @@ export function TeacherPortal({
           {tab === 'academics' && canManageExams && !qbOpen ? (
             <div className="space-y-5">
             {academicsTabsBar}
+            <div className="space-y-4">
+            <SessionsBoard teacherId={workspaceTeacherId} groups={groups} canEdit={canManageExams} />
             <AcademicsSection
               teacherId={workspaceTeacherId}
               teacherName={workspaceTeacherName}
-              students={allLoadedStudents}
+              students={activeStudents}
               exams={exams}
               schedules={schedules}
               materials={materials}
@@ -2530,11 +2664,13 @@ export function TeacherPortal({
                 setExamsCursor(page.lastVisible);
                 setHasMoreExams(page.hasMore);
               }}
-              onRefresh={() => {
-                void qc.invalidateQueries({ queryKey: ['ws-exams'] });
-                void qc.invalidateQueries({ queryKey: ['dash-exams'] });
+              onRefresh={(what) => {
+                // only the list that changed is read again
+                void qc.invalidateQueries({ queryKey: [`ws-${what}`] });
+                if (what === 'exams') void qc.invalidateQueries({ queryKey: ['dash-exams'] });
               }}
             />
+            </div>
             </div>
           ) : null}
 
@@ -2923,20 +3059,42 @@ export function TeacherPortal({
       {showQrModal ? (
         <Suspense fallback={null}>
         <QrScannerModal
-          workspaceTeacherId={workspaceTeacherId}
           onScanSuccess={handleQrScan}
           onClose={() => setShowQrModal(false)}
         />
         </Suspense>
       ) : null}
 
-      {showImport ? <StudentImportModal onImport={importStudents} onClose={() => setShowImport(false)} /> : null}
+      {showImport ? (
+        <StudentImportModal
+          loadRoster={() => fetchAllStudents(workspaceTeacherId, cryptoKey)}
+          onImport={importStudents}
+          onOpenCard={setCardTarget}
+          onClose={() => setShowImport(false)}
+        />
+      ) : null}
+
+      {choosingAdd ? (
+        <AddStudentChooser
+          teacherId={workspaceTeacherId}
+          cryptoKey={cryptoKey}
+          onNew={openNewStudent}
+          onPlatform={openNewStudent}
+          onExisting={(s) => {
+            setChoosingAdd(false);
+            if (s.status === 'INACTIVE') setDetailStudent(s);
+            else setGroupsTarget(s);
+          }}
+          onClose={() => setChoosingAdd(false)}
+        />
+      ) : null}
 
       {detailStudent ? (
         <Suspense fallback={null}>
           <StudentDetailPanel
             student={detailStudent}
             actions={studentPanelActions(detailStudent)}
+            onPrint={(c) => printReceipt(receiptOf(detailStudent, c))}
             onClose={() => setDetailStudent(null)}
           />
         </Suspense>
@@ -3033,15 +3191,13 @@ export function TeacherPortal({
           student={readyStudent}
           sent={readySent}
           onSend={(forGuardian) => sendWelcome(readyStudent, forGuardian)}
-          onDownloadQr={() => {
-            void downloadStudentQrCardPng(readyStudent, branding);
-          }}
+          onOpenCard={() => setCardTarget(readyStudent)}
           onCopyLink={() => void copyPortalLinkFor(readyStudent)}
           onInviteStudent={() => void sendInvite(readyStudent, false)}
           onInviteGuardian={() => void sendInvite(readyStudent, true)}
           onAddAnother={() => {
             setReadyStudent(null);
-            void openAddStudent();
+            openNewStudent();
           }}
           onClose={() => setReadyStudent(null)}
         />
@@ -3083,6 +3239,7 @@ export function TeacherPortal({
             const c = paymentTarget.charge;
             await cancelPayment(c.paymentId as string, reason);
             storeCharge({ ...c, status: 'UNPAID', paidAmount: c.priorPaid ?? 0, paymentMethod: null, paidDateLabel: null, paymentId: null, receiptNumber: null });
+            void qc.invalidateQueries({ queryKey: ['ws-cancelled-payments'] });
             showToast('تم إلغاء الدفعة ورجع الاشتراك غير مدفوع');
           }}
           onPrint={() => printReceipt(receiptOf(paymentTarget.student, paymentTarget.charge))}
@@ -3100,6 +3257,45 @@ export function TeacherPortal({
             showToast(message);
           }}
           onClose={() => setGroupsTarget(null)}
+        />
+      ) : null}
+
+      {cardTarget ? (
+        <StudentCardModal
+          student={cardTarget}
+          onInvite={canManageStudents ? () => void sendInvite(cardTarget, false) : undefined}
+          onClose={() => setCardTarget(null)}
+        />
+      ) : null}
+
+      {stopTarget ? (
+        <ConfirmDialog
+          title={stopTarget.status === 'INACTIVE' ? 'رجوع الطالب' : 'إيقاف الطالب'}
+          message={
+            stopTarget.status === 'INACTIVE'
+              ? `"${stopTarget.fullName}" هيرجع لقوائمك ومجموعاته بنفس البطاقة، ويتحسب له اشتراك الشهر الحالي لو لسه ما اتحسبش.`
+              : `"${stopTarget.fullName}" هيقف عندك بس، ومش هيتحسب له اشتراك من الشهر الجاي. اشتراك الشهر الحالي بيفضل زي ما هو (تقدر تعمله خصم)، والحضور والدرجات والإيصالات محفوظة. مدرسينه التانيين وبطاقته مش هيتأثروا. لو قصدك تلغي دفعة اتسجلت غلط، ده من شاشة «الفلوس».`
+          }
+          confirmLabel={stopTarget.status === 'INACTIVE' ? 'رجوع الطالب' : 'إيقاف الطالب'}
+          tone={stopTarget.status === 'INACTIVE' ? undefined : 'danger'}
+          busy={stopping}
+          onConfirm={async () => {
+            const active = stopTarget.status === 'INACTIVE';
+            setStopping(true);
+            try {
+              const r = await setStudentStatus(stopTarget.id, active);
+              storeStudent({ ...stopTarget, status: r.status });
+              void qc.invalidateQueries({ queryKey: ['ws-count'] });
+              void planUsage.invalidate();
+              setStopTarget(null);
+              showToast(active ? 'الطالب رجع نشط' : 'تم إيقاف الطالب، وكل بياناته محفوظة');
+            } catch (err) {
+              showToast(userMessage(err, 'تعذر تغيير حالة الطالب'));
+            } finally {
+              setStopping(false);
+            }
+          }}
+          onClose={() => setStopTarget(null)}
         />
       ) : null}
 
@@ -3184,7 +3380,7 @@ export function TeacherPortal({
       {deleteStudentTarget ? (
         <ConfirmDialog
           title="تأكيد حذف الطالب"
-          message={`هل تريد حذف / أرشفة سجل الطالب "${deleteStudentTarget.fullName}"؟ يمكنك التواصل مع الدعم إذا احتجت لاسترجاعه لاحقاً.`}
+          message={`الحذف للسجل اللي اتضاف بالغلط. لو "${deleteStudentTarget.fullName}" ساب المدرس بس، ارجع واستخدم «إيقاف الطالب». لو حذفت السجل هيختفي من عندك، واسترجاعه بيكون من الدعم.`}
           confirmLabel="حذف الطالب"
           tone="danger"
           busy={deletingStudent}
@@ -3897,6 +4093,15 @@ function AnnouncementsSection({
   );
 }
 
+/** What students read as the homework date, e.g. "الجمعة 25/12/2026". */
+const dueDateLabel = (key: string) =>
+  `${new Date(`${key}T12:00:00`).toLocaleDateString('ar-EG-u-nu-latn', { weekday: 'long' })} ${formatDateDMY(key)}`;
+/** The date inside such a label, for <input type="date">; '' for older free text. */
+const dueDateKey = (label?: string | null) => {
+  const m = /(\d{2})\/(\d{2})\/(\d{4})/.exec(label ?? '');
+  return m ? `${m[3]}-${m[2]}-${m[1]}` : '';
+};
+
 function AcademicsSection({
   teacherId,
   teacherName,
@@ -3924,7 +4129,7 @@ function AcademicsSection({
   canDelete: boolean;
   hasMoreExams?: boolean;
   onLoadMoreExams?: () => void;
-  onRefresh: () => void;
+  onRefresh: (what: 'exams' | 'schedules' | 'materials') => void;
 }) {
   const DAY_LABELS: Record<string, string> = {
     SAT: 'السبت',
@@ -3985,9 +4190,37 @@ function AcademicsSection({
     const h12 = h % 12 === 0 ? 12 : h % 12;
     return `${String(h12).padStart(2, '0')}:${String(m).padStart(2, '0')} ${period}`;
   };
+  /** Back to the value of <input type="time">; '' when the saved text is not a time. */
+  const parseTime12hAr = (label?: string | null): string => {
+    const m = /^(\d{1,2}):(\d{2})\s*(ص|م)?/.exec((label ?? '').trim());
+    if (!m) return '';
+    const h = m[3] ? (Number(m[1]) % 12) + (m[3] === 'م' ? 12 : 0) : Number(m[1]);
+    return `${String(h).padStart(2, '0')}:${m[2]}`;
+  };
   const [schedLoc, setSchedLoc] = useState('');
   const [schedBusy, setSchedBusy] = useState(false);
   const [schedError, setSchedError] = useState('');
+  const [editSched, setEditSched] = useState<(typeof schedules)[number] | null>(null);
+  const [toDelete, setToDelete] = useState<{ kind: 'schedule' | 'material'; id: string; label: string } | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const closeSchedForm = () => {
+    setShowAddSched(false);
+    setEditSched(null);
+    setSchedEnd('');
+    setSchedLoc('');
+    setSchedError('');
+  };
+  const openSchedEdit = (sc: (typeof schedules)[number]) => {
+    setEditSched(sc);
+    setSchedGroup(sc.groupName);
+    setSchedDay(sc.dayOfWeek as typeof schedDay);
+    setSchedStart(parseTime12hAr(sc.startTime));
+    setSchedEnd(parseTime12hAr(sc.endTime));
+    setSchedLoc(sc.location || '');
+    setSchedError('');
+    setShowAddSched(true);
+  };
 
   // Study Material state
   const [showAddMat, setShowAddMat] = useState(false);
@@ -4000,6 +4233,52 @@ function AcademicsSection({
   const [matDesc, setMatDesc] = useState('');
   const [matBusy, setMatBusy] = useState(false);
   const [matError, setMatError] = useState('');
+  const [editMat, setEditMat] = useState<(typeof materials)[number] | null>(null);
+
+  const closeMatForm = () => {
+    setShowAddMat(false);
+    setEditMat(null);
+    setMatTitle('');
+    setMatUrl('');
+    setMatFile(null);
+    setMatDue('');
+    setMatDesc('');
+    setMatError('');
+  };
+  const openMatEdit = (m: (typeof materials)[number]) => {
+    setEditMat(m);
+    setMatTitle(m.title);
+    setMatType(m.materialType as typeof matType);
+    setMatGroup(m.groupName);
+    setMatUrl(m.resourceUrl || '');
+    setMatFile(null);
+    setMatDue(dueDateKey(m.dueDateLabel));
+    setMatDesc(m.description || '');
+    setMatError('');
+    setShowAddMat(true);
+  };
+
+  const confirmDelete = async () => {
+    if (!toDelete) return;
+    setDeleting(true);
+    try {
+      if (toDelete.kind === 'schedule') {
+        await deleteClassSchedule(toDelete.id);
+        if (editSched?.id === toDelete.id) closeSchedForm();
+        onRefresh('schedules');
+      } else {
+        await deleteStudyMaterial(toDelete.id);
+        if (editMat?.id === toDelete.id) closeMatForm();
+        onRefresh('materials');
+      }
+    } catch {
+      if (toDelete.kind === 'schedule') setSchedError('تعذر حذف الموعد.');
+      else setMatError('تعذر حذف العنصر.');
+    } finally {
+      setDeleting(false);
+      setToDelete(null);
+    }
+  };
 
   const handleAddSchedule = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -4008,23 +4287,31 @@ function AcademicsSection({
       setSchedError('أدخل اسم المجموعة ووقت البداية.');
       return;
     }
+    if (schedEnd.trim() && schedEnd <= schedStart) {
+      setSchedError('وقت النهاية لازم يكون بعد وقت البداية.');
+      return;
+    }
     setSchedBusy(true);
     setSchedError('');
     try {
-      await createClassSchedule({
-        teacherId,
-        teacherName,
+      const slot = {
         groupName: grp,
         dayOfWeek: schedDay,
         startTime: formatTime12hAr(schedStart.trim()),
         endTime: schedEnd.trim() ? formatTime12hAr(schedEnd.trim()) : null,
         location: schedLoc.trim() || null,
-        recipientUids: recipientUidsForGroup(grp),
-      });
-      setShowAddSched(false);
-      setSchedEnd('');
-      setSchedLoc('');
-      onRefresh();
+      };
+      if (schedules.some((s) => s.id !== editSched?.id && s.groupName === grp && s.dayOfWeek === slot.dayOfWeek && minutesOf(s.startTime) === minutesOf(slot.startTime))) {
+        setSchedError('الموعد ده متسجل للمجموعة دي بالفعل.');
+        return;
+      }
+      if (editSched) {
+        await updateClassSchedule(editSched.id, { ...slot, ...(grp === editSched.groupName ? {} : { recipientUids: recipientUidsForGroup(grp) }) });
+      } else {
+        await createClassSchedule({ teacherId, teacherName, ...slot, recipientUids: recipientUidsForGroup(grp) });
+      }
+      closeSchedForm();
+      onRefresh('schedules');
       // Best-effort sync portal cards for students in that group
       students.filter((s) => inGroup(s, grp)).slice(0, 20).forEach((s) => void publishPortalCard(s).catch(() => undefined));
     } catch (err) {
@@ -4053,24 +4340,22 @@ function AcademicsSection({
         setMatBusy(false);
         return;
       }
-      await createStudyMaterial({
-        teacherId,
-        teacherName,
+      const item = {
         groupName: grp,
         materialType: matType,
         title,
         description: matDesc.trim() || null,
         resourceUrl: url,
-        dueDateLabel: matDue.trim() || null,
-        recipientUids: recipientUidsForGroup(grp),
-      });
-      setShowAddMat(false);
-      setMatTitle('');
-      setMatUrl('');
-      setMatFile(null);
-      setMatDue('');
-      setMatDesc('');
-      onRefresh();
+        // an older free-text date is kept until a real one is chosen
+        dueDateLabel: matType !== 'HOMEWORK' ? null : matDue ? dueDateLabel(matDue) : dueDateKey(editMat?.dueDateLabel) ? null : editMat?.dueDateLabel ?? null,
+      };
+      if (editMat) {
+        await updateStudyMaterial(editMat.id, { ...item, ...(grp === editMat.groupName ? {} : { recipientUids: recipientUidsForGroup(grp) }) });
+      } else {
+        await createStudyMaterial({ teacherId, teacherName, ...item, recipientUids: recipientUidsForGroup(grp) });
+      }
+      closeMatForm();
+      onRefresh('materials');
     } catch (err) {
       setMatError(userMessage(err, 'تعذر حفظ المذكرة أو الواجب.'));
     } finally {
@@ -4108,7 +4393,7 @@ function AcademicsSection({
     }
     setExamTitle('');
     setScore('');
-    onRefresh();
+    onRefresh('exams');
   };
 
   return (
@@ -4136,7 +4421,7 @@ function AcademicsSection({
               students={students}
               groups={groupNames}
               onClose={() => setBulkOpen(false)}
-              onDone={() => onRefresh()}
+              onDone={() => onRefresh('exams')}
             />
           </Suspense>
         ) : null}
@@ -4213,7 +4498,7 @@ function AcademicsSection({
               </div>
               <div className="flex items-center gap-2">
                 <div className="font-black text-[var(--accent)]">
-                  {ex.score}/{ex.maxScore}
+                  <bdi dir="ltr">{ex.score} / {ex.maxScore}</bdi>
                 </div>
                 {(() => {
                   const stu = students.find((s) => s.id === ex.studentId);
@@ -4254,8 +4539,8 @@ function AcademicsSection({
             <button
               type="button"
               onClick={() => {
-                setShowAddSched((v) => !v);
-                setSchedError('');
+                if (showAddSched) return closeSchedForm();
+                setShowAddSched(true);
                 if (!schedGroup && groupNames[0]) setSchedGroup(groupNames[0]);
               }}
               className="min-h-11 px-3 rounded-xl accent-btn text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
@@ -4327,7 +4612,7 @@ function AcademicsSection({
             />
             {schedError ? <p role="alert" className="text-[11px] font-bold text-red-600 dark:text-red-300">{schedError}</p> : null}
             <button type="submit" disabled={schedBusy} className="w-full min-h-11 rounded-xl accent-btn font-bold cursor-pointer disabled:opacity-60">
-              {schedBusy ? 'جارٍ الحفظ...' : 'حفظ الموعد'}
+              {schedBusy ? 'جارٍ الحفظ...' : editSched ? 'حفظ تعديل الموعد' : 'حفظ الموعد'}
             </button>
           </form>
         ) : null}
@@ -4345,23 +4630,28 @@ function AcademicsSection({
                 {sc.location ? ` • ${sc.location}` : ''}
               </div>
             </div>
-            {canDelete ? (
-              <button
-                type="button"
-                aria-label="حذف الموعد"
-                onClick={async () => {
-                  try {
-                    await deleteClassSchedule(sc.id);
-                    onRefresh();
-                  } catch {
-                    setSchedError('تعذر حذف الموعد.');
-                  }
-                }}
-                className="min-w-11 min-h-11 flex items-center justify-center rounded-xl text-red-500 hover:bg-red-500/10 cursor-pointer shrink-0"
-              >
-                <Trash2 className="w-4 h-4" />
-              </button>
-            ) : null}
+            <div className="flex shrink-0">
+              {canEdit ? (
+                <button
+                  type="button"
+                  aria-label={`تعديل موعد ${sc.groupName}`}
+                  onClick={() => openSchedEdit(sc)}
+                  className="min-w-11 min-h-11 flex items-center justify-center rounded-xl text-[var(--accent)] hover:bg-[var(--accent)]/10 cursor-pointer"
+                >
+                  <Pencil className="w-4 h-4" />
+                </button>
+              ) : null}
+              {canDelete ? (
+                <button
+                  type="button"
+                  aria-label="حذف الموعد"
+                  onClick={() => setToDelete({ kind: 'schedule', id: sc.id, label: `${sc.groupName}، ${DAY_LABELS[sc.dayOfWeek] || sc.dayOfWeek} ${sc.startTime}` })}
+                  className="min-w-11 min-h-11 flex items-center justify-center rounded-xl text-red-500 hover:bg-red-500/10 cursor-pointer"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              ) : null}
+            </div>
           </div>
         ))}
       </div>
@@ -4376,8 +4666,8 @@ function AcademicsSection({
             <button
               type="button"
               onClick={() => {
-                setShowAddMat((v) => !v);
-                setMatError('');
+                if (showAddMat) return closeMatForm();
+                setShowAddMat(true);
                 if (!matGroup && groupNames[0]) setMatGroup(groupNames[0]);
               }}
               className="min-h-11 px-3 rounded-xl accent-btn text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
@@ -4440,13 +4730,20 @@ function AcademicsSection({
               />
             </label>
             {matType === 'HOMEWORK' ? (
-              <input
-                value={matDue}
-                onChange={(e) => setMatDue(e.target.value)}
-                placeholder="موعد التسليم (مثال: الجمعة 5 م)"
-                aria-label="موعد التسليم"
-                className="w-full px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--bg-base)] outline-none focus:border-[var(--accent-border)]"
-              />
+              <label className="block space-y-1">
+                <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                  موعد التسليم (اختياري)
+                  {editMat?.dueDateLabel && !dueDateKey(editMat.dueDateLabel) ? ` — المكتوب حالياً: ${editMat.dueDateLabel}` : ''}
+                </span>
+                <input
+                  type="date"
+                  value={matDue}
+                  min={editMat ? undefined : todayDateKey()}
+                  onChange={(e) => setMatDue(e.target.value)}
+                  aria-label="موعد التسليم"
+                  className="w-full min-h-11 px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--bg-base)] outline-none focus:border-[var(--accent-border)]"
+                />
+              </label>
             ) : null}
             <textarea
               value={matDesc}
@@ -4457,7 +4754,7 @@ function AcademicsSection({
             />
             {matError ? <p role="alert" className="text-[11px] font-bold text-red-600 dark:text-red-300">{matError}</p> : null}
             <button type="submit" disabled={matBusy} className="w-full min-h-11 rounded-xl accent-btn font-bold cursor-pointer disabled:opacity-60">
-              {matBusy ? 'جارٍ الرفع والحفظ...' : 'حفظ المذكرة / الواجب'}
+              {matBusy ? 'جارٍ الرفع والحفظ...' : editMat ? 'حفظ التعديل' : 'حفظ المذكرة / الواجب'}
             </button>
           </form>
         ) : null}
@@ -4482,27 +4779,43 @@ function AcademicsSection({
                   </a>
                 ) : null}
               </div>
-              {canDelete ? (
-                <button
-                  type="button"
-                  aria-label="حذف المذكرة أو الواجب"
-                  onClick={async () => {
-                    try {
-                      await deleteStudyMaterial(m.id);
-                      onRefresh();
-                    } catch {
-                      setMatError('تعذر حذف العنصر.');
-                    }
-                  }}
-                  className="min-w-11 min-h-11 flex items-center justify-center rounded-xl text-red-500 hover:bg-red-500/10 cursor-pointer shrink-0"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
-              ) : null}
+              <div className="flex shrink-0">
+                {canEditMaterials ? (
+                  <button
+                    type="button"
+                    aria-label={`تعديل ${m.title}`}
+                    onClick={() => openMatEdit(m)}
+                    className="min-w-11 min-h-11 flex items-center justify-center rounded-xl text-[var(--accent)] hover:bg-[var(--accent)]/10 cursor-pointer"
+                  >
+                    <Pencil className="w-4 h-4" />
+                  </button>
+                ) : null}
+                {canDelete ? (
+                  <button
+                    type="button"
+                    aria-label="حذف المذكرة أو الواجب"
+                    onClick={() => setToDelete({ kind: 'material', id: m.id, label: m.title })}
+                    className="min-w-11 min-h-11 flex items-center justify-center rounded-xl text-red-500 hover:bg-red-500/10 cursor-pointer"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                ) : null}
+              </div>
             </div>
           );
         })}
       </div>
+
+      {toDelete ? (
+        <ConfirmDialog
+          title={toDelete.kind === 'schedule' ? 'حذف الموعد؟' : 'حذف المذكرة أو الواجب؟'}
+          message={`${toDelete.label}. هيتشال من عندك ومن عند الطلاب، ومش هينفع يرجع.`}
+          confirmLabel="حذف"
+          busy={deleting}
+          onConfirm={confirmDelete}
+          onClose={() => setToDelete(null)}
+        />
+      ) : null}
     </div>
   );
 }

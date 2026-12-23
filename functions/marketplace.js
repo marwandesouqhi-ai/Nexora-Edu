@@ -29,13 +29,25 @@ function makeError(code, message) {
 }
 
 function generateCode(prefix) {
-  const bytes = crypto.randomBytes(5);
+  // same length as the codes made in web-teacher/src/lib/utils.ts
+  const bytes = crypto.randomBytes(10);
   let out = '';
-  for (let i = 0; i < 5; i += 1) {
+  for (let i = 0; i < 10; i += 1) {
     out += CODE_ALPHABET[bytes[i] % CODE_ALPHABET.length];
   }
   return `${prefix}-${out}`;
 }
+
+/** The directory uses short grade names; student records use the full ones teachers write. */
+const GRADE_FULL_NAMES = {
+  'أولى إعدادي': 'الصف الأول الإعدادي',
+  'تانية إعدادي': 'الصف الثاني الإعدادي',
+  'تالتة إعدادي': 'الصف الثالث الإعدادي',
+  'أولى ثانوي': 'الصف الأول الثانوي',
+  'تانية ثانوي': 'الصف الثاني الثانوي',
+  'تالتة ثانوي': 'الصف الثالث الثانوي',
+};
+const fullGradeName = (grade) => GRADE_FULL_NAMES[String(grade || '').trim()] || grade || '';
 
 function normalizeArabicName(name) {
   return String(name || '')
@@ -432,12 +444,14 @@ async function approveEnrollmentRequest(db, { FieldValue }, actorUid, requestId,
     const group = { id: ENR.groupIdFor(r.teacherId, name), name };
     const groups = existing ? ENR.groupsOf(existing) : [];
     const isMember = groups.some((g) => g.id === group.id);
+    const comesBack = existing?.status === 'INACTIVE'; // stopped earlier: the same record, card and history go on
 
     const offRef = db.collection('public_offerings').doc(r.offeringId);
     const [offSnap, groupSnap, memberSnap, base, counter] = await ENR.getMany(tx, [
       offRef, ENR.groupRef(db, group.id), ENR.memberRef(db, studentId, group.id),
       ENR.chargeRef(db, studentId, monthKey), ENR.counterRef(db, r.teacherId),
     ]);
+    const ws = comesBack ? await tx.get(ENR.workspaceQuery(db, r.teacherId)) : null;
     // ---- every read is above this line ----
 
     if (offSnap.exists && !isMember) {
@@ -465,10 +479,12 @@ async function approveEnrollmentRequest(db, { FieldValue }, actorUid, requestId,
       tx.update(studentRef, {
         studentUid: r.studentUid,
         ...fields,
+        ...(comesBack ? { status: 'ACTIVE', statusChangedAt: FieldValue.serverTimestamp() } : {}),
         enrollmentRequestId: id,
         offeringId: r.offeringId,
         updatedAt: FieldValue.serverTimestamp(),
       });
+      if (comesBack) ENR.writeActiveCount(tx, db, { teacherId: r.teacherId, studentId, fee: existing.monthlyFee, ws, delta: 1 });
     } else {
       student = {
         teacherId: r.teacherId,
@@ -476,7 +492,7 @@ async function approveEnrollmentRequest(db, { FieldValue }, actorUid, requestId,
         subject: r.subject || '',
         fullName: r.studentName,
         normalizedFullName: normalizeArabicName(r.studentName),
-        gradeLevel: r.gradeLevel || '',
+        gradeLevel: fullGradeName(r.gradeLevel),
         ...ENR.groupFields([group]),
         phone: encryptWorkspaceField(keyMaterial, r.studentPhone),
         guardianPhone: encryptWorkspaceField(keyMaterial, r.guardianPhone),
@@ -485,7 +501,7 @@ async function approveEnrollmentRequest(db, { FieldValue }, actorUid, requestId,
           `انضم عبر دليل المنصة (${r.deliveryMode === 'ONLINE' ? 'أونلاين' : 'أوفلاين'})${r.studentNote ? ` — ${r.studentNote}` : ''}`
         ),
         monthlyFee: price,
-        currency: r.currency || 'EGP',
+        currency: !r.currency || r.currency === 'EGP' ? 'ج.م' : r.currency, // as in records the teacher adds
         joinCode,
         guardianCode,
         status: 'ACTIVE',

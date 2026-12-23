@@ -33,7 +33,7 @@ export interface StudentProfileDraft {
 }
 
 export function StudentAuthModal({ open, onClose, onAuthenticated, title = 'سجّل دخولك كطالب' }: StudentAuthModalProps) {
-  const [step, setStep] = useState<'auth' | 'verify' | 'profile'>('auth');
+  const [step, setStep] = useState<'auth' | 'verify' | 'profile' | 'loading'>('auth');
   const [mode, setMode] = useState<'signin' | 'signup'>('signin');
   const [showEmailForm, setShowEmailForm] = useState(false);
   const [showPw, setShowPw] = useState(false);
@@ -55,17 +55,27 @@ export function StudentAuthModal({ open, onClose, onAuthenticated, title = 'سج
     city: '',
   });
 
-  // Someone who is already signed in with an unconfirmed address (for example after the enrollment was refused)
-  // lands straight on the "check your inbox" step.
+  // Someone who is already signed in is never asked to sign in again: an unconfirmed address (for example after the
+  // enrollment was refused) opens the "check your inbox" step, a confirmed one opens what is missing from the profile.
   useEffect(() => {
     if (!open) return;
+    setError('');
     const current = auth.currentUser;
-    if (current && !current.emailVerified) {
+    if (!current) {
+      setStep('auth');
+    } else if (current.emailVerified) {
+      setStep('loading');
+      afterAuth(current).catch(() => {
+        setPendingUser(current);
+        setStep('profile');
+      });
+    } else {
       setPendingUser(current);
       setVerifyJustSent(false);
       setVerifyError(null);
       setStep('verify');
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   if (!open) return null;
@@ -216,6 +226,12 @@ export function StudentAuthModal({ open, onClose, onAuthenticated, title = 'سج
         >
           <X className="w-5 h-5" />
         </button>
+
+        {step === 'loading' ? (
+          <div className="py-12 flex justify-center" aria-busy="true">
+            <Loader2 className="w-6 h-6 animate-spin text-[#1D4ED8]" />
+          </div>
+        ) : null}
 
         {step === 'auth' ? (
           <div className="space-y-4">

@@ -34,7 +34,6 @@ import {
 import { setDoc, updateDoc, deleteDoc, writeBatch } from './guardedFirestore';
 import { assertInspectionWritable, isInspectionReadOnly } from './guardedFirestore';
 import { db, firebaseConfig, FIRESTORE_DATABASE_ID, attachAppCheck } from './firebase';
-import { sendAssistantInviteEmail } from '../services/emailService';
 import {
   decryptIfEncrypted,
   encryptOrPlain,
@@ -559,7 +558,7 @@ export async function recordAttendanceEntry(params: {
   } = params;
 
   const now = new Date();
-  const timeLabel = now.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+  const timeLabel = now.toLocaleTimeString('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit' });
   const prevEntry = existingSession.entries[student.id];
 
   const nextEntry = {
@@ -918,13 +917,7 @@ export async function createAssistantAccount(params: {
     batch.set(doc(secondaryDb, 'users', uid), userPayload);
     await batch.commit();
 
-    void sendAssistantInviteEmail(email, {
-      assistantName: username,
-      teacherName: params.teacherName,
-      email,
-      loginUrl: 'https://nexora-edu-app.web.app',
-    }).catch(() => undefined);
-
+    // Assistant welcome/invite emails disabled to conserve Sender Quota; credentials shown in-app.
     return { assistantUid: uid, assistantCode, email, username };
   } catch (err) {
     if (createdUser) {
@@ -1176,7 +1169,7 @@ export async function fetchSupportTickets(reporterUid?: string): Promise<Support
         where('reporterUid', '==', reporterUid),
         limit(50)
       )
-    : query(collection(db, 'support_tickets'), limit(50));
+    : query(collection(db, 'support_tickets'), orderBy('createdAt', 'desc'), limit(50));
   const snap = await getDocs(q);
   return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<SupportTicket, 'id'>) }));
 }

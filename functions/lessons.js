@@ -33,7 +33,7 @@ function dateKeyOf(ms = Date.now()) {
 }
 
 function timeLabelOf(ms = Date.now()) {
-  return new Date(ms).toLocaleTimeString('ar-EG', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit' });
+  return new Date(ms).toLocaleTimeString('ar-EG-u-nu-latn', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit' });
 }
 
 function toMillis(val) {

@@ -27,7 +27,7 @@ function safeHref(raw?: string | null): string | null {
 function formatArabicDate(v: unknown): string {
   const ms = tsMillis(v);
   if (!ms) return 'الآن';
-  return new Date(ms).toLocaleString('ar-EG', {
+  return new Date(ms).toLocaleString('ar-EG-u-nu-latn', {
     month: 'short',
     day: 'numeric',
     hour: '2-digit',

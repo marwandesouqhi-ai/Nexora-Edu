@@ -5,13 +5,11 @@ import { parseFaslyQrPayload, type ParsedFaslyQr } from '../lib/utils';
 import { userMessage } from '../lib/userMessage';
 
 interface QrScannerModalProps {
-  workspaceTeacherId: string;
   onScanSuccess: (parsed: ParsedFaslyQr) => Promise<string>;
   onClose: () => void;
 }
 
 export function QrScannerModal({
-  workspaceTeacherId,
   onScanSuccess,
   onClose,
 }: QrScannerModalProps) {
@@ -33,15 +31,7 @@ export function QrScannerModal({
       setStatusMsg({ type: 'err', text: 'صيغة QR غير صالحة لتطبيق NexoraEDU' });
       return;
     }
-    // v2 cards carry no teacher: they are resolved inside this workspace. Only old v1 cards name a teacher.
-    if (parsed.teacherId !== null && parsed.teacherId !== workspaceTeacherId) {
-      setStatusMsg({
-        type: 'err',
-        text: 'مرفوض: هذا الطالب يتبع لمساحة معلم آخر (عزل تام للمساحات)',
-      });
-      return;
-    }
-
+    // Every card is looked up among this workspace's own students, also the old ones printed by another teacher.
     setBusy(true);
     try {
       const msg = await onScanSuccess(parsed);
@@ -150,6 +140,7 @@ export function QrScannerModal({
               value={manualInput}
               onChange={(e) => setManualInput(e.target.value)}
               placeholder="أو الصق كود البطاقة هنا"
+              aria-label="رقم أو كود البطاقة"
               className="flex-1 px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-xs text-slate-900 dark:text-white"
             />
             <button

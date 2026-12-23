@@ -141,6 +141,7 @@ async function buildCard(db, studentId, student) {
     gradeLevel: student.gradeLevel || '',
     // the student's account id: the attendance QR on the card works with every teacher they study with
     studentUid: student.studentUid || null,
+    cardId: student.cardId || null,
     monthlyFee: Number(student.monthlyFee) || 0,
     currency: student.currency || 'ج.م',
     schedule,
@@ -165,7 +166,7 @@ const subEntry = (stored) => {
 const attEntry = (a) => ({ status: a.status, group: a.groupName ?? null, checkIn: a.checkInTime ?? null, checkOut: a.checkOutTime ?? null });
 const examEntry = (e) => ({ title: e.examTitle, score: Number(e.score) || 0, max: Number(e.maxScore) || 100, date: e.examDateLabel ?? '' });
 
-const STUDENT_FIELDS = ['fullName', 'groupName', 'gradeLevel', 'phone', 'guardianPhone', 'monthlyFee', 'teacherName', 'subject', 'joinCode', 'guardianCode', 'currency', 'studentUid', 'portalVersion'];
+const STUDENT_FIELDS = ['fullName', 'groupName', 'gradeLevel', 'phone', 'guardianPhone', 'monthlyFee', 'teacherName', 'subject', 'joinCode', 'guardianCode', 'currency', 'studentUid', 'cardId', 'portalVersion'];
 // `portalVersion` is a marker an operator can bump on student docs to force a re-sync of their cards
 // (e.g. when the set of codes a card is issued under changes).
 const sameStudent = (a, b) =>

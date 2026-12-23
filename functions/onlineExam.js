@@ -313,7 +313,9 @@ async function verifyStudent(db, data, callerUid = null) {
         }
       }
     } else {
-      const q = await db.collection('students').where('studentUid', '==', callerUid).limit(10).get();
+      // no limit: a student can be with any number of teachers
+      const mine = db.collection('students').where('studentUid', '==', callerUid);
+      const q = await (reqTeacherId ? mine.where('teacherId', '==', reqTeacherId) : mine).get();
       const active = q.docs
         .map((d) => ({ id: d.id, data: d.data() }))
         .filter((x) => x.data && x.data.isDeleted !== true && x.data.status !== 'INACTIVE');
@@ -367,7 +369,8 @@ async function loadExam(db, examId, card, nowMs) {
  */
 function resultView(a, exam, now = Date.now()) {
   const pending = a.pendingManualGrading === true;
-  const visible = resultsVisible(exam, now) && !pending;
+  // published by the teacher into the exam records: the student already sees the grade there
+  const visible = (resultsVisible(exam, now) || a.resultPublished === true) && !pending;
   const base = {
     status: a.status,
     submitReason: a.submitReason ?? null,
@@ -675,9 +678,13 @@ async function publishExamResults(db, uid, data, now = Date.now()) {
   }
   const snap = await db.collection('exam_attempts').where('teacherId', '==', exam.teacherId).where('examId', '==', examId).limit(500).get();
   const todo = snap.docs.filter((d) => d.data().status === 'submitted' && d.data().pendingManualGrading !== true);
-  for (let i = 0; i < todo.length; i += 400) {
+  // two writes per attempt at most, and a batch takes 500
+  for (let i = 0; i < todo.length; i += 200) {
     const batch = db.batch();
-    for (const d of todo.slice(i, i + 400)) batch.set(db.collection('exam_results').doc(`attempt_${d.id}`), resultDoc(d.data()));
+    for (const d of todo.slice(i, i + 200)) {
+      batch.set(db.collection('exam_results').doc(`attempt_${d.id}`), resultDoc(d.data()));
+      if (d.data().resultPublished !== true) batch.update(d.ref, { resultPublished: true });
+    }
     await batch.commit();
   }
   return { published: todo.length };

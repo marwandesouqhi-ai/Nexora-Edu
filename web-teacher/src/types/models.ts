@@ -130,6 +130,10 @@ export interface Student {
   guardianUids?: string[];
   isDeleted?: boolean;
   deletedAt?: unknown;
+  /** Permanent card number, written by the server only (functions/cards.js). */
+  cardId?: string | null;
+  /** Every number that opens this record, old cards included. */
+  cardIds?: string[];
 }
 
 export type AttendanceStatus = 'PRESENT' | 'LATE' | 'ABSENT' | 'EXCUSED';
@@ -147,6 +151,9 @@ export interface AttendanceSessionEntry {
   recordedViaQr?: boolean;
   recordedByUid?: string;
   recordedByRole?: string;
+  /** Set when a saved status was changed later. */
+  prevStatus?: AttendanceStatus | null;
+  correctedAtMillis?: number | null;
 }
 
 export interface AttendanceSessionDoc {
@@ -347,6 +354,8 @@ export interface ExamAttempt {
   essayMax?: number | null;
   pendingManualGrading?: boolean;
   essayScore?: number | null;
+  /** Essay questions with what the student wrote, for manual grading. */
+  essays?: { id: string; prompt: string; points: number; answer: string; modelAnswer: string; imageUrl: string | null }[];
   startedAt?: unknown;
   submittedAt?: unknown;
 }
@@ -403,6 +412,18 @@ export interface SupportTicket {
   reporterName: string;
   reporterEmail: string;
   reporterRole: AccountMode;
+  senderRole?: 'student' | 'teacher' | null;
+  senderId?: string | null;
+  studentUid?: string | null;
+  senderName?: string | null;
+  whatsappPhone?: string | null;
+  phone?: string | null;
+  parentPhone?: string | null;
+  teacherId?: string | null;
+  teacherName?: string | null;
+  studentCode?: string | null;
+  attachmentDataUrl?: string | null;
+  attachmentName?: string | null;
   affiliatedTeacherId?: string | null;
   affiliatedTeacherName?: string | null;
   affiliatedStudentName?: string | null;
@@ -413,6 +434,7 @@ export interface SupportTicket {
   status: 'OPEN' | 'IN_PROGRESS' | 'RESOLVED';
   ownerReply?: string | null;
   createdAt?: unknown;
+  updatedAt?: unknown;
 }
 
 export type SecurityLogSeverity = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';

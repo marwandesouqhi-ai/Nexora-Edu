@@ -3,7 +3,7 @@ import { onAuthStateChanged, type User } from 'firebase/auth';
 import { ArrowRight, CheckCircle2, Loader2, Moon, Printer, ReceiptText, Sun, X } from 'lucide-react';
 import { auth } from '../lib/firebase';
 import { fetchStudentReceipts, toJsDate, type ReceiptRecord } from '../lib/easykashApi';
-import { formatCairoDateTime } from '../lib/utils';
+import { currencyLabel, formatCairoDateTime } from '../lib/utils';
 import { useDarkMode } from '../hooks/useDarkMode';
 import { PaymentReceipt } from '../components/payments/PaymentReceipt';
 import { StudentAuthModal } from '../marketplace/StudentAuthModal';
@@ -124,7 +124,7 @@ export function PaymentsHistoryPage() {
                   </div>
                   <div className="flex items-center gap-3">
                     <div className="text-base font-black tabular-nums">
-                      {fmt(r.totalAmount)} {r.currency || 'EGP'}
+                      {fmt(r.totalAmount)} {currencyLabel(r.currency)}
                     </div>
                     <button
                       type="button"

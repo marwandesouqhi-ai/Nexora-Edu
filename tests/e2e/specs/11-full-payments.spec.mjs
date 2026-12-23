@@ -53,6 +53,11 @@ test.describe('11. Full payments and marketplace approval', () => {
     await poll(async () => (await chargeRef(s).get()).data().status === 'UNPAID', { timeout: 90_000, what: 'N: unpaid again' });
     expect((await chargeRef(s).get()).data()).toMatchObject({ paidAmount: 0, amount: 400 });
     expect((await db.doc(`tuition_payments/${paid.paymentId}`).get()).data()).toMatchObject({ status: 'CANCELLED', cancelReason: 'اتسجلت على طالب غلط' });
+    await expect(dialog, 'the window goes back to collecting this month').toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await page.getByRole('button', { name: 'دفعات ملغية' }).click();
+    await expect(page.getByText('سبب الإلغاء: اتسجلت على طالب غلط')).toBeVisible({ timeout: 30_000 });
   });
 
   test('Q. one row of 500 for a student of two groups, and the fee changes only from its own window', async ({ open }) => {

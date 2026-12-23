@@ -34,6 +34,8 @@ import type { AttendanceSessionDoc, Student, Subscription } from '../types/model
 import { attendanceSlot, groupRows, type GroupRow } from '../lib/groups';
 import { chargesOf } from '../lib/enrollmentApi';
 import { groupsLabel } from '../lib/groups';
+import { sessionsOn } from '../lib/sessions';
+import { dayPaymentsQuery, schedulesQuery, sessionChangesQuery } from '../lib/workspaceApi';
 
 export type DashboardTarget = 'students' | 'attendance' | 'subscriptions' | 'academics';
 
@@ -69,6 +71,7 @@ export function TeacherDashboard({
   canAttendance,
   canFinance,
   canManageStudents,
+  canExams,
   onAddStudent,
   onScanQr,
   onNavigate,
@@ -85,6 +88,7 @@ export function TeacherDashboard({
   canFinance: boolean;
   showRevenueHistory: boolean;
   canManageStudents?: boolean;
+  canExams?: boolean;
   onAddStudent?: () => void;
   onScanQr?: () => void;
   onNavigate: (tab: DashboardTarget, group?: string) => void;
@@ -105,6 +109,10 @@ export function TeacherDashboard({
     ...fresh,
   });
   const subsQ = useQuery({ ...monthSubsQuery(teacherId, monthKey), enabled: canFinance });
+  const slotsQ = useQuery(schedulesQuery(teacherId));
+  const changesQ = useQuery(sessionChangesQuery(teacherId));
+  const paidTodayQ = useQuery({ ...dayPaymentsQuery(teacherId, today), enabled: canFinance });
+  const sessions = useMemo(() => sessionsOn(today, slotsQ.data ?? [], changesQ.data ?? []), [today, slotsQ.data, changesQ.data]);
   const examsQ = useQuery({
     queryKey: ['dash-exams', teacherId],
     queryFn: () => fetchExams(teacherId),
@@ -139,6 +147,8 @@ export function TeacherDashboard({
     const last7 = week.slice(-7);
     return {
       todayTotals: tally(rows, last7.slice(-1)),
+      absentToday: rows.filter((s) => attendanceSlot(last7[last7.length - 1], s).entry?.status === 'ABSENT'),
+      recordedToday: new Set(rows.filter((s) => attendanceSlot(last7[last7.length - 1], s).entry).map((s) => s.groupName)),
       groups: names.map((name) => {
         const members = rows.filter((s) => s.groupName === name);
         return { name, ...tally(members, last7) };
@@ -213,7 +223,15 @@ export function TeacherDashboard({
     };
   }, [examsQ.data]);
 
-  const queries = [studentsQ, weekQ, subsQ, examsQ];
+  const queries = [studentsQ, weekQ, subsQ, examsQ, slotsQ, changesQ, paidTodayQ];
+  const goMoney = (filter: 'today' | 'unpaid') => {
+    try {
+      window.history.replaceState(null, '', `/subscriptions?filter=${filter}`);
+    } catch {
+      // ignore
+    }
+    onNavigate('subscriptions');
+  };
   if (studentsQ.isPending) {
     return (
       <div className="space-y-5 animate-pulse" aria-busy="true">
@@ -232,7 +250,7 @@ export function TeacherDashboard({
 
   const chartData = mode === 'groups' ? attendance.groups.filter((g) => g.present + g.absent > 0) : attendance.days;
   const t = attendance.todayTotals;
-  const recorded = t.present + t.absent > 0;
+  const recorded = t.present + t.absent > 0 || attendance.recordedToday.size > 0;
   const overdue = moneyReady ? money.unpaid : 0;
   const chartColor = isDark ? '#3B82F6' : '#1D4ED8';
   const gridColor = isDark ? 'rgba(255,255,255,0.12)' : 'rgba(24,24,27,0.06)';
@@ -317,6 +335,12 @@ export function TeacherDashboard({
               <span>مسح QR</span>
             </button>
           ) : null}
+          {canExams ? (
+            <button type="button" onClick={() => onNavigate('academics')} className="glass-pill-btn min-h-11 px-4 py-2 rounded-full text-xs sm:text-sm font-bold flex items-center gap-1.5 cursor-pointer">
+              <FileText className="w-4 h-4 text-[var(--accent)]" />
+              <span>رصد درجات</span>
+            </button>
+          ) : null}
         </div>
       </div>
 
@@ -375,6 +399,51 @@ export function TeacherDashboard({
           </section>
         );
       })()}
+
+      {/* What needs doing today */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <section className={`${glassCard} space-y-2.5`} aria-label="حصص اليوم">
+          <h2 className="font-bold text-sm text-[var(--text-main)] flex items-center gap-2"><CalendarClock className="w-4 h-4 text-[var(--accent)]" /> حصص اليوم ({num(sessions.filter((s) => !s.cancelled).length)})</h2>
+          {sessions.length ? (
+            <ul className="space-y-1.5 max-h-44 overflow-y-auto">
+              {sessions.map((s) => (
+                <li key={s.key}>
+                  <button type="button" disabled={s.cancelled || !canAttendance} onClick={() => onNavigate('attendance', s.groupName)} className="w-full min-h-11 px-3 rounded-2xl glass-soft text-xs flex items-center justify-between gap-2 text-start cursor-pointer disabled:cursor-default">
+                    <span className="min-w-0"><b dir="auto" className={`block truncate ${s.cancelled ? 'line-through' : ''}`}>{s.groupName}</b><span className={muted}>{s.startTime}</span></span>
+                    <span className={`shrink-0 font-bold ${s.cancelled ? 'text-rose-500' : attendance.recordedToday.has(s.groupName) ? 'text-[var(--mint)]' : 'text-[var(--accent)]'}`}>{s.cancelled ? 'اتلغت' : attendance.recordedToday.has(s.groupName) ? 'اتسجلت' : 'سجّل الحضور'}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className={`text-xs ${muted}`}>مفيش حصص في الجدول النهارده.</p>
+          )}
+        </section>
+        <section className={`${glassCard} space-y-2.5`} aria-label="غياب اليوم">
+          <h2 className="font-bold text-sm text-[var(--text-main)] flex items-center gap-2"><Users className="w-4 h-4 text-rose-500" /> غياب اليوم ({num(attendance.absentToday.length)})</h2>
+          {attendance.absentToday.length ? (
+            <>
+              <ul className="text-xs space-y-1 max-h-28 overflow-y-auto">
+                {attendance.absentToday.map((s) => <li key={s.rowKey} className="flex justify-between gap-2"><b dir="auto" className="truncate">{s.fullName}</b><span className={`${muted} shrink-0`}>{s.groupName}</span></li>)}
+              </ul>
+              <button type="button" onClick={() => onNavigate('attendance')} className="w-full min-h-10 rounded-full glass-pill-btn text-xs font-bold cursor-pointer">بلّغ أولياء الأمور</button>
+            </>
+          ) : (
+            <p className={`text-xs ${muted}`}>{recorded ? 'مفيش غياب متسجل النهارده.' : 'لسه ما اتسجلش حضور النهارده.'}</p>
+          )}
+        </section>
+        {canFinance ? (
+          <section className={`${glassCard} flex flex-col gap-2.5`} aria-label="تحصيل اليوم">
+            <h2 className="font-bold text-sm text-[var(--text-main)] flex items-center gap-2"><Wallet className="w-4 h-4 text-[var(--mint)]" /> تحصيل اليوم</h2>
+            <div className="text-2xl font-bold tabular-nums">{paidTodayQ.data ? formatCurrency(paidTodayQ.data.reduce((a, x) => a + x.amount, 0)) : '—'}</div>
+            <p className={`text-xs ${muted}`}>{paidTodayQ.data ? `${num(paidTodayQ.data.length)} إيصال • ` : ''}لسه عليهم فلوس: {moneyReady ? num(money.unpaid) : '—'} طالب</p>
+            <div className="flex gap-2 mt-auto">
+              <button type="button" onClick={() => goMoney('today')} className="flex-1 min-h-10 rounded-full glass-pill-btn text-xs font-bold cursor-pointer">كشف اليوم</button>
+              <button type="button" onClick={() => goMoney('unpaid')} className="flex-1 min-h-10 rounded-full glass-pill-btn text-xs font-bold cursor-pointer">حصّل دلوقتي</button>
+            </div>
+          </section>
+        ) : null}
+      </div>
 
       {/* Top Row: 12-column Bento Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
@@ -701,7 +770,7 @@ export function TeacherDashboard({
                   <div className="min-w-0">
                     <div className="font-bold text-[var(--text-main)] truncate">{x.title}</div>
                     <div className={`text-[11px] tabular-nums ${subtle}`}>
-                      المتوسط {Math.round((x.total / x.n) * x.max * 10) / 10} / {x.max}
+                      المتوسط <bdi dir="ltr">{Math.round((x.total / x.n) * x.max * 10) / 10} / {x.max}</bdi>
                     </div>
                   </div>
                   <button

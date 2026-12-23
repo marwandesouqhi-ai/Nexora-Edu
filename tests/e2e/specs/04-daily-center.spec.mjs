@@ -3,7 +3,7 @@ import jsQR from 'jsqr';
 import { PNG } from 'pngjs';
 import { attendancePath, call, createOffering, createOwner, createStudent, createTeacher, createUser, dayKey, db, FieldValue, groupId, idToken, monthKey, phone, poll, portalCard, rules, setSubscription, Timestamp, uniq } from '../support/backend.mjs';
 import { PREFIX } from '../support/env.mjs';
-import { expect, loginStaff, nav, portalLogin, recordPayloads, test } from '../support/ui.mjs';
+import { cardFace, expect, loginStaff, nav, portalLogin, recordPayloads, test } from '../support/ui.mjs';
 
 /** The smallest block that holds both this student's name and the given button. */
 const rowOf = (page, name, button) => page.locator('div').filter({ hasText: name }).filter({ has: page.getByRole('button', button) }).last();
@@ -39,10 +39,9 @@ test.describe('4. Daily center operations', () => {
     const page = await open('teacher', '/?login=1');
     await loginStaff(page, teacher.email);
     await nav(page, 'الطلاب والمجموعات');
-    const [dl] = await Promise.all([page.waitForEvent('download'), page.getByTitle('تحميل بطاقة QR PNG').filter({ visible: true }).first().click()]);
-    const png = PNG.sync.read(await readFile(await dl.path()));
+    const png = PNG.sync.read(await readFile((await cardFace(page)).path));
     const payload = jsQR(new Uint8ClampedArray(png.data), png.width, png.height)?.data;
-    expect(payload, 'the downloaded card must decode').toMatch(/^FASLY_QR\|/);
+    expect(payload, 'the downloaded card must decode').toMatch(/^NX-[0-9A-Z]{5}-[0-9A-Z]{5}$/);
     expect(payload).not.toContain(student.phone);
 
     await nav(page, 'كشف الحضور السريع');
@@ -60,7 +59,7 @@ test.describe('4. Daily center operations', () => {
     await expect(page.getByText(`حضور ${student.fullName} مسجّل بالفعل`)).toBeVisible();
     expect((await db.doc(attendancePath(student)).get()).data().checkOutTime ?? null).toBeNull();
     await scan(`FASLY_QR|v1|sid=${foreign.id}|tid=${foreign.teacherId}`);
-    await expect(page.getByText(/مرفوض: هذا الطالب يتبع/)).toBeVisible();
+    await expect(page.getByText(/هذا الطالب غير مسجّل في مساحتك/)).toBeVisible();
     await scan('hello');
     await expect(page.getByText('صيغة QR غير صالحة لتطبيق NexoraEDU')).toBeVisible();
     expect((await db.collection('attendance').where('teacherId', '==', teacher.uid).get()).size).toBe(1);
@@ -154,8 +153,7 @@ test.describe('4b. One student, two teachers', () => {
       const seen = recordPayloads(page);
       await loginStaff(page, me.teacher.email);
       await nav(page, 'الطلاب والمجموعات');
-      const [dl] = await Promise.all([page.waitForEvent('download'), page.getByTitle('تحميل بطاقة QR PNG').filter({ visible: true }).first().click()]);
-      const png = PNG.sync.read(await readFile(await dl.path()));
+      const png = PNG.sync.read(await readFile((await cardFace(page)).path));
       cards.push(jsQR(new Uint8ClampedArray(png.data), png.width, png.height)?.data);
       await nav(page, 'كشف الحضور السريع');
       await page.getByRole('button', { name: 'قراءة QR بالكاميرا' }).click();
@@ -186,7 +184,7 @@ test.describe('4b. One student, two teachers', () => {
         expect(wire, `teacher ${me.key} was sent ${m}`).not.toContain(m);
       }
     }
-    expect(cards[0], 'both teachers print the same card').toBe(`FASLY_QR|v2|uid=${account.uid}`);
+    expect(cards[0], 'both teachers print the same card').toMatch(/^NX-/);
     expect(cards[1]).toBe(cards[0]);
   });
 

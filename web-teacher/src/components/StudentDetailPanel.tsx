@@ -1,10 +1,11 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { collection, getDocs, limit, orderBy, query, where } from 'firebase/firestore';
-import { X } from 'lucide-react';
+import { Printer, X } from 'lucide-react';
+import { METHOD_LABEL } from '../lib/receipt';
 import { db } from '../lib/firebase';
 import type { Student, Subscription } from '../types/models';
-import { countsForStudent, toCharge } from '../lib/enrollmentApi';
+import { countsForStudent, fetchStudentPayments, toCharge } from '../lib/enrollmentApi';
 import { groupsLabel, namesOf } from '../lib/groups';
 import { formatCurrency, formatDateDMY, formatMonthYearAr } from '../lib/utils';
 
@@ -61,16 +62,27 @@ const empty = <p className="text-xs text-slate-500 dark:text-slate-400">لا ت�
 export function StudentDetailPanel({
   student,
   actions,
+  onPrint,
   onClose,
 }: {
   student: Student;
   /** Full set of action buttons (links, WhatsApp, edit, delete) built by the portal. */
   actions: ReactNode;
+  /** Prints the receipt of a paid month. */
+  onPrint: (charge: Subscription) => void;
   onClose: () => void;
 }) {
   const q = useQuery({
     queryKey: ['student-overview', student.teacherId, student.id],
     queryFn: () => fetchOverview(student),
+    staleTime: 60 * 1000,
+  });
+  // the whole receipts log, cancelled ones included, is read only when it is opened
+  const [showLog, setShowLog] = useState(false);
+  const log = useQuery({
+    queryKey: ['student-overview', student.teacherId, student.id, 'receipts'],
+    queryFn: () => fetchStudentPayments(student.teacherId, student.id, 50),
+    enabled: showLog,
     staleTime: 60 * 1000,
   });
   const data = q.data;
@@ -90,7 +102,7 @@ export function StudentDetailPanel({
           <div className="min-w-0">
             <h2 dir="auto" className="font-black text-lg truncate">{student.fullName}</h2>
             <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              {groupsLabel(student)} · {student.gradeLevel} · {formatCurrency(student.monthlyFee)} شهرياً
+              {student.status === 'INACTIVE' ? 'موقوف · ' : ''}{groupsLabel(student)} · {student.gradeLevel} · {formatCurrency(student.monthlyFee)} شهرياً
             </div>
             <div dir="ltr" className="text-xs text-slate-500 dark:text-slate-400 text-end mt-0.5">
               {student.guardianPhone || student.phone || 'بدون هاتف'}
@@ -146,12 +158,41 @@ export function StudentDetailPanel({
                         {formatCurrency(s.amount)}
                         {s.discount ? <span className="text-slate-500"> (بعد خصم {formatCurrency(s.discount)})</span> : null}
                       </span>
-                      <span className={`${pill} ${SUB_LABEL[s.status]?.cls ?? ''}`}>{SUB_LABEL[s.status]?.label ?? s.status}</span>
+                      <span className="flex items-center gap-1.5">
+                        <span className={`${pill} ${SUB_LABEL[s.status]?.cls ?? ''}`}>{SUB_LABEL[s.status]?.label ?? s.status}</span>
+                        {s.status === 'PAID' && s.receiptNumber ? (
+                          <button type="button" onClick={() => onPrint(s)} aria-label={`طباعة إيصال ${formatMonthYearAr(s.monthKey)}`} className="w-9 h-9 rounded-lg bg-[var(--glass-bg-soft)] flex items-center justify-center cursor-pointer">
+                            <Printer className="w-3.5 h-3.5" />
+                          </button>
+                        ) : null}
+                      </span>
                     </li>
                   ))}
                 </ul>
               ) : (
                 empty
+              )}
+              {data?.subs === null ? null : !showLog ? (
+                <button type="button" onClick={() => setShowLog(true)} className="min-h-10 px-3 rounded-xl border border-[var(--glass-border)] text-xs font-bold cursor-pointer">سجل الإيصالات كله</button>
+              ) : log.isError ? (
+                <p role="alert" className="text-xs font-bold text-red-600">تعذر تحميل السجل.</p>
+              ) : !log.data ? (
+                <p className="text-xs text-slate-500" aria-busy="true">جارٍ التحميل...</p>
+              ) : log.data.length ? (
+                <ul className="rounded-xl border border-[var(--glass-border)] divide-y divide-[var(--glass-border)] text-xs" aria-label="سجل الإيصالات">
+                  {log.data.map((x) => (
+                    <li key={x.id} className="p-2.5 flex items-start justify-between gap-2">
+                      <span>
+                        <b dir="ltr">{x.receiptNumber}</b>
+                        <span className="block text-[11px] text-slate-500 dark:text-slate-400">{formatMonthYearAr(x.monthKey)} · {METHOD_LABEL[x.method] ?? x.method} · {formatDateDMY(x.paidDate)}</span>
+                        {x.status === 'CANCELLED' ? <span className="block text-[11px] font-bold text-red-600 dark:text-red-300">ملغية: {x.cancelReason || 'بدون سبب'}</span> : null}
+                      </span>
+                      <span className={`font-bold tabular-nums ${x.status === 'CANCELLED' ? 'line-through text-slate-500' : ''}`}>{formatCurrency(x.amount)}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-xs text-slate-500">لا توجد إيصالات.</p>
               )}
             </section>
 
@@ -189,7 +230,7 @@ export function StudentDetailPanel({
                     <li key={`${e.title}-${i}`} className="py-2 flex items-center justify-between gap-2">
                       <span dir="auto" className="font-bold truncate">{e.title}</span>
                       <span className="text-slate-500 dark:text-slate-400 shrink-0">{namesOf(student).length > 1 && e.group ? `${e.group} · ` : ''}{e.date}</span>
-                      <span className="tabular-nums font-bold shrink-0">{e.score} / {e.max}</span>
+                      <span dir="ltr" className="tabular-nums font-bold shrink-0">{e.score} / {e.max}</span>
                     </li>
                   ))}
                 </ul>

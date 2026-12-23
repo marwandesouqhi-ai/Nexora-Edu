@@ -303,6 +303,18 @@ export interface SupportTicket {
   reporterName: string;
   reporterEmail: string;
   reporterRole: AccountMode;
+  senderRole?: 'student' | 'teacher' | null;
+  senderId?: string | null;
+  studentUid?: string | null;
+  senderName?: string | null;
+  whatsappPhone?: string | null;
+  phone?: string | null;
+  parentPhone?: string | null;
+  teacherId?: string | null;
+  teacherName?: string | null;
+  studentCode?: string | null;
+  attachmentDataUrl?: string | null;
+  attachmentName?: string | null;
   affiliatedTeacherId?: string | null;
   affiliatedTeacherName?: string | null;
   affiliatedStudentName?: string | null;
@@ -313,6 +325,7 @@ export interface SupportTicket {
   status: 'OPEN' | 'IN_PROGRESS' | 'RESOLVED';
   ownerReply?: string | null;
   createdAt?: unknown;
+  updatedAt?: unknown;
 }
 
 export type AdBannerMode = 'image' | 'template';

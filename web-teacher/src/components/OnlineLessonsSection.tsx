@@ -114,6 +114,7 @@ export function OnlineLessonsSection({
   const [logsTarget, setLogsTarget] = useState<LessonDoc | null>(null);
   const [logs, setLogs] = useState<AttendanceLog[]>([]);
   const [logsLoading, setLogsLoading] = useState(false);
+  const [logsError, setLogsError] = useState(false);
 
   async function loadLessons() {
     setLoading(true);
@@ -267,11 +268,19 @@ export function OnlineLessonsSection({
   async function handleOpenLogs(l: LessonDoc) {
     setLogsTarget(l);
     setLogs([]);
+    setLogsError(false);
     setLogsLoading(true);
     try {
-      const q = query(collection(db, 'lesson_attendance_logs'), where('lessonId', '==', l.id), limit(200));
+      const q = query(
+        collection(db, 'lesson_attendance_logs'),
+        where('teacherId', '==', teacherId), // the rules refuse the list without it
+        where('lessonId', '==', l.id),
+        limit(200)
+      );
       const snap = await getDocs(q);
       setLogs(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AttendanceLog, 'id'>) })));
+    } catch {
+      setLogsError(true);
     } finally {
       setLogsLoading(false);
     }
@@ -361,7 +370,7 @@ export function OnlineLessonsSection({
                 <div className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
                   <CalendarClock className="w-3.5 h-3.5 text-[#1D4ED8]" />
                   <span>
-                    {l.startsAt.toDate().toLocaleString('ar-EG', { dateStyle: 'medium', timeStyle: 'short' })} • {l.durationMinutes} دقيقة
+                    {l.startsAt.toDate().toLocaleString('ar-EG-u-nu-latn', { dateStyle: 'medium', timeStyle: 'short' })} • {l.durationMinutes} دقيقة
                   </span>
                 </div>
               ) : null}
@@ -462,9 +471,9 @@ export function OnlineLessonsSection({
             </div>
 
             <details className="rounded-xl border border-slate-200 dark:border-[#1F2937] px-3 py-2">
-              <summary className="cursor-pointer font-bold text-[#1D4ED8] dark:text-[#60A5FA]">إزاي تأمّن حصتك في ٣ خطوات؟</summary>
+              <summary className="cursor-pointer font-bold text-[#1D4ED8] dark:text-[#60A5FA]">إزاي تأمّن حصتك في 3 خطوات؟</summary>
               <ol className="list-decimal ps-4 mt-2 space-y-1.5 leading-relaxed text-slate-600 dark:text-slate-300">
-                <li>للمجموعات الصغيرة (حتى ٣٠ طالب) اعمل غرفة Jitsi من الزرار تحت. للأعداد الكبيرة أو المسجّل الصق رابط YouTube غير مدرج.</li>
+                <li>للمجموعات الصغيرة (حتى 30 طالب) اعمل غرفة Jitsi من الزرار تحت. للأعداد الكبيرة أو المسجّل الصق رابط YouTube غير مدرج.</li>
                 <li>في Jitsi فعّل Lobby أو كلمة مرور، علشان يدخل طلاب مجموعتك بس.</li>
                 <li>المنصة بتبعت الإشعار للمشتركين، وتسجّل الحضور، وتحط علامة مائية باسم وكود كل طالب.</li>
               </ol>
@@ -665,6 +674,8 @@ export function OnlineLessonsSection({
               <div className="py-8 flex justify-center">
                 <Loader2 className="w-5 h-5 animate-spin text-[#1D4ED8]" />
               </div>
+            ) : logsError ? (
+              <div role="alert" className="py-6 text-center font-bold text-red-600 dark:text-red-300">تعذر تحميل كشف الحضور. حاول مرة أخرى.</div>
             ) : logs.length === 0 ? (
               <div className="py-6 text-center text-slate-500">لم يدخل أي طالب الحصة بعد.</div>
             ) : (
