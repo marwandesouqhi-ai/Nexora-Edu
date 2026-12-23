@@ -104,7 +104,7 @@ const FEATURE_GROUPS: { title: string; blurb: string; items: string[] }[] = [
     items: [
       'تسجيل المصروفات وحساب صافي الربح',
       'تقارير مالية ورسوم بيانية',
-      'محفظة بإجمالي المبيعات وعمولة المنصة والرصيد القابل للسحب',
+      'محفظة بإجمالي المبيعات والرصيد القابل للسحب',
       'طلب سحب وتسويات شفافة لأرباح الدليل',
     ],
   },
@@ -135,7 +135,6 @@ const FEATURE_GROUPS: { title: string; blurb: string; items: string[] }[] = [
       'ظهور في دليل المدرسين مع ميزة «الأقرب ليا»',
       'تقديم الطلاب على مجموعاتك أونلاين',
       'تقييمات موثّقة من الطلاب المشتركين فقط',
-      'دعوة زميل واكسبوا الاتنين',
     ],
   },
   {
@@ -301,7 +300,7 @@ export function ForTeachersPage() {
             </div>
             <h2 className="text-lg font-black text-slate-900 dark:text-white">متابعة الفلوس والمحفظة</h2>
             <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-              اعرف في لحظة مين دفع ومين متأخر، صافي ربحك بعد المصروفات التشغيلية، وتفاصيل محفظتك والعمولات بدون أي حسابات يدوية.
+              اعرف في لحظة مين دفع ومين متأخر، صافي ربحك بعد المصروفات التشغيلية، وتفاصيل محفظتك بدون أي حسابات يدوية.
             </p>
             <div className="text-xs font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5 pt-1">
               <CheckCircle2 className="w-4 h-4" />

@@ -23,7 +23,7 @@ export interface MarketplaceSettings {
 }
 
 export const DEFAULT_MARKETPLACE_SETTINGS: MarketplaceSettings = {
-  platformFeePerStudent: 15,
+  platformFeePerStudent: 0,
   feeType: 'FIXED',
   platformFeePercent: 10,
   currency: 'EGP',

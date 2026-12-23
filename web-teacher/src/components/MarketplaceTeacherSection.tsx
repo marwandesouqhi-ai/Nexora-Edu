@@ -4,7 +4,6 @@ import QRCode from 'qrcode';
 import { openWhatsApp } from '../lib/utils';
 import { buildDirectionsUrl, parseLatLngFromMapsUrl, roundCoord } from '../lib/geo';
 import { TeacherPaymentsSection } from './TeacherPaymentsSection';
-import { TeacherReferralCard } from './TeacherReferralCard';
 import {
   approveEnrollmentRequestApi,
   deletePublicOffering,
@@ -492,7 +491,7 @@ export function MarketplaceTeacherSection({
         </div>
       </div>
 
-      {!isAssistant ? <TeacherReferralCard /> : null}
+      {/* TeacherReferralCard is hidden: its reward was a commission exemption, and there is no commission since 2026-12-23. */}
 
       {!isAssistant ? (() => {
         const appr = profile?.approvalStatus || (profile?.listingStatus === 'PUBLISHED' ? 'approved' : profile?.listingStatus === 'PENDING_REVIEW' ? 'pending' : profile?.listingStatus === 'REJECTED' ? 'rejected' : 'draft');
@@ -660,8 +659,8 @@ export function MarketplaceTeacherSection({
                           <strong>طالب عندك بالفعل: مجموعة إضافية ضمن اشتراكه الحالي، من غير عمولة</strong>
                         ) : (
                           <>
-                            سعر المدرس: <strong>{r.teacherPrice} {r.currency}</strong> • عمولة المنصة:{' '}
-                            <strong>{r.platformFee} {r.currency}</strong> • الإجمالي:{' '}
+                            سعر المدرس: <strong>{r.teacherPrice} {r.currency}</strong>
+                            {r.platformFee > 0 ? <> • عمولة المنصة: <strong>{r.platformFee} {r.currency}</strong></> : null} • الإجمالي:{' '}
                             <strong>{r.totalAmount} {r.currency}</strong>
                           </>
                         )}
@@ -722,8 +721,12 @@ export function MarketplaceTeacherSection({
         <div className="space-y-4">
           <div className="flex justify-between items-center">
             <p className="text-xs text-slate-500 dark:text-slate-400">
+              {(settings.feeType === 'PERCENT' ? settings.platformFeePercent : settings.platformFeePerStudent) ? (
+              <>
               رسوم المنصة الحالية: <strong>{settings.feeType === 'PERCENT' ? `${settings.platformFeePercent ?? 0}%` : `${settings.platformFeePerStudent} ${currencyLabel}`}</strong> {settings.feeType === 'PERCENT' ? 'من سعر كل اشتراك' : 'لكل طالب'} (
               {settings.feeMode === 'ADD_TO_PRICE' ? 'تُضاف فوق سعرك' : 'تُخصم من سعرك'}).
+              </>
+              ) : 'من غير عمولة على طلبات الدليل: سعرك بيوصلك كامل.'}
             </p>
             <button
               type="button"

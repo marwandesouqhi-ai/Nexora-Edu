@@ -105,7 +105,7 @@ export function TeacherWalletSection({ teacherId }: { teacherId: string }) {
     totalPaidOut: 0,
     paidStudentsCount: 0,
   });
-  const [platformFee, setPlatformFee] = useState(15);
+  const [platformFee, setPlatformFee] = useState(0);
   const [rows, setRows] = useState<LedgerRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -134,7 +134,7 @@ export function TeacherWalletSection({ teacherId }: { teacherId: string }) {
         setWallet(snap.data() as WalletDoc);
       }
       if (sSnap?.exists()) {
-        const feeVal = Number(sSnap.data()?.platformFeePerStudent ?? sSnap.data()?.feeAmount ?? 15);
+        const feeVal = Number(sSnap.data()?.platformFeePerStudent ?? sSnap.data()?.feeAmount ?? 0);
         if (Number.isFinite(feeVal) && feeVal >= 0) setPlatformFee(feeVal);
       }
     } catch {
@@ -265,10 +265,10 @@ export function TeacherWalletSection({ teacherId }: { teacherId: string }) {
         <div className="rounded-2xl border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#111827] p-4 space-y-1">
           <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
             <MinusCircle className="w-4 h-4 text-[#D97706] dark:text-[#FBBF24]" />
-            <span>خصم المنصة ({platformFee} ج.م / طالب)</span>
+            <span>{platformFee > 0 ? `خصم المنصة (${platformFee} ج.م / طالب)` : 'خصم المنصة'}</span>
           </div>
           <div className="text-2xl font-black text-[#D97706] dark:text-[#FBBF24]">- {fee} ج.م</div>
-          <div className="text-[11px] text-slate-500 dark:text-slate-400">عمولة ثابتة لكل اشتراك مدفوع</div>
+          <div className="text-[11px] text-slate-500 dark:text-slate-400">{platformFee > 0 ? 'عمولة ثابتة لكل اشتراك مدفوع' : 'من غير عمولة على الاشتراكات الجديدة'}</div>
         </div>
 
         <div className="rounded-2xl border border-[#1D4ED8]/30 bg-gradient-to-l from-[#1D4ED8]/10 to-white dark:from-[#1D4ED8]/20 dark:to-[#111827] p-4 space-y-1">

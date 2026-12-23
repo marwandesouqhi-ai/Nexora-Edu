@@ -246,11 +246,6 @@ export function AuthGateScreen({
         ) : null}
 
         <form noValidate onSubmit={handleSubmit} className="mt-5 space-y-3 text-start">
-          {mode === 'signup' && referralCode ? (
-            <div className="mb-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/50 px-3 py-2 text-xs font-bold text-amber-800 dark:text-amber-300 text-center">
-              🎉 تم دعوتك بواسطة زميلك — ستحصلان معاً على إعفاء من العمولة لأول 10 طلاب!
-            </div>
-          ) : null}
           {mode === 'signup' ? (
             <>
               <div className="space-y-1">

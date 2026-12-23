@@ -93,15 +93,16 @@ export function AccountSettingsCard({
 
       {showPlatformFee ? (
         <div className="rounded-2xl bg-[var(--glass-bg-soft)] p-3.5 text-xs leading-6">
-          <div className="font-black mb-1">نسبة المنصة</div>
+          <div className="font-black mb-1">رسوم المنصة</div>
           {feeQ.isLoading ? (
             <span className="text-[var(--text-muted)]">جارٍ التحميل...</span>
-          ) : feeQ.data != null ? (
+          ) : feeQ.data ? (
+            // a directory commission, only while the admin panel sets one
             <span>
               تحصّل المنصة <b>{feeQ.data} ج.م</b> عن كل طالب مشترك عبر دليل المنصة.
             </span>
           ) : (
-            <span className="text-[var(--text-muted)]">تُحدَّد عمولة المنصة من الإدارة عن كل طالب مشترك عبر الدليل.</span>
+            <span className="text-[var(--text-muted)]">10 ج.م في الشهر لكل طالب نشط (حضر أو دفع)، ومن غير عمولة على طلبات الدليل.</span>
           )}
         </div>
       ) : null}

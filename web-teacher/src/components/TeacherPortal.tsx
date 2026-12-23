@@ -1741,15 +1741,6 @@ export function TeacherPortal({
                   })()}
                 />
               </Suspense>
-              {!isAssistant && !isOwnerInspecting ? (
-                <button
-                  type="button"
-                  onClick={() => setTab('marketplace')}
-                  className="no-print w-full glass-card rounded-2xl px-4 py-3 text-start text-xs font-bold cursor-pointer"
-                >
-                  🎁 ادعُ زميلك المدرس، وانتو الاتنين تاخدوا إعفاء عمولة
-                </button>
-              ) : null}
             </div>
           ) : null}
 
