@@ -14,9 +14,10 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { deleteObject, getDownloadURL, ref as storageRef, uploadBytes } from 'firebase/storage';
+import { deleteObject, getDownloadURL, ref as storageRef } from 'firebase/storage';
 import { db, storage } from './firebase';
 import { sanitizeFileName, validateSafePdf } from './fileSecurity';
+import { uploadToWorkspace } from './staffUpload';
 import type { ExamAttempt, GeneratedExam, QuestionItem, SheetFile, SheetItem, ShowResultsMode } from '../types/models';
 
 /** Firestore + rules for the custom add-ons (daily digest, question bank). Loaded lazily by their views only. */
@@ -111,7 +112,7 @@ export async function uploadQuestionImage(teacherId: string, blob: Blob): Promis
   const ext = blob.type === 'image/webp' ? 'webp' : blob.type === 'image/png' ? 'png' : 'jpg';
   const path = `materials/${teacherId}/q_${Date.now()}_${rand6()}.${ext}`;
   const r = storageRef(storage, path);
-  await uploadBytes(r, blob, {
+  await uploadToWorkspace(r, blob, {
     contentType: blob.type,
     contentDisposition: `inline; filename="q.${ext}"`,
   });
@@ -127,7 +128,7 @@ export async function uploadExamSheetFile(teacherId: string, examId: string, blo
   const path = `exam_files/${teacherId}/${examId}/p${String(index + 1).padStart(2, '0')}_${rand6()}.${ext}`;
   const safeBase = sanitizeFileName((name || 'sheet').replace(/\.[^.]+$/, ''), 64);
   const r = storageRef(storage, path);
-  await uploadBytes(r, blob, {
+  await uploadToWorkspace(r, blob, {
     contentType: blob.type,
     contentDisposition: `inline; filename="${safeBase}.${ext}"`,
   });

@@ -146,7 +146,7 @@ export function StudentRequestsSection() {
                     <div>
                       <div className="font-bold text-sm">{r.teacherName} — {r.offeringTitle}</div>
                       <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                        {DELIVERY_MODE_LABEL[r.deliveryMode]} • الإجمالي: {r.totalAmount} {r.currency}
+                        {DELIVERY_MODE_LABEL[r.deliveryMode]} • {r.forExistingStudent ? 'ضمن اشتراكك الحالي من غير زيادة' : `الإجمالي: ${r.totalAmount} ${r.currency}`}
                       </div>
                     </div>
                     <span className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-bold ${badge.cls}`}>

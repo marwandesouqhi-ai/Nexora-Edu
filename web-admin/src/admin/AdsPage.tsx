@@ -87,7 +87,7 @@ function AdEditorModal({
   );
   const [imageUrl, setImageUrl] = useState(existing?.imageUrl ?? '');
   const [imgNote, setImgNote] = useState('');
-  const [targetUrl, setTargetUrl] = useState(existing?.targetUrl ?? 'https://wa.me/201060723106');
+  const [targetUrl, setTargetUrl] = useState(existing?.targetUrl ?? 'https://wa.me/201006836041');
   const [placement, setPlacement] = useState<AdPlacement>(
     existing?.placement ?? preset?.defaultPlacement ?? 'both'
   );

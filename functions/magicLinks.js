@@ -1,10 +1,13 @@
 'use strict';
 const nodeCrypto = require('node:crypto');
 const P = require('./portal');
+const { groupNamesOf } = require('./enrollment');
+const { guardiansOf } = require('./dashboards');
 
 const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;   // 7 days
 const PARENT_TTL_MS = 180 * 24 * 60 * 60 * 1000; // 180 days
 const MAGIC_COL = 'portal_magic_links';
+const MAX_GUARDIANS = 4;
 
 function hashToken(raw) {
   const clean = typeof raw === 'string' ? raw.trim() : '';
@@ -53,26 +56,26 @@ async function assertCanManageStudent(db, callerUid, studentId) {
   return { student, teacherId: student.teacherId };
 }
 
-/** Teacher creates/regenerates a one-time invite link for an existing student to link their Google/Email account. */
-async function createStudentInviteLink(db, { Timestamp }, callerUid, data = {}) {
+/** One-time invitation: `kind` decides who may redeem it, `hashField` keeps only the newest link of that kind alive. */
+async function createInvite(db, { Timestamp }, callerUid, data, kind, hashField) {
   const studentId = String(data.studentId || '').trim();
   const { student, teacherId } = await assertCanManageStudent(db, callerUid, studentId);
-
+  if (kind === 'student_invite' && student.studentUid) {
+    throw httpError('failed-precondition', 'الطالب مربوط بحساب بالفعل. فك الربط أولاً لو عايز تغيّر الحساب');
+  }
   const token = generateToken();
   const tokenHash = hashToken(token);
   const nowMs = Date.now();
   const expiresAtMs = nowMs + INVITE_TTL_MS;
-
   const stuRef = db.collection('students').doc(studentId);
-  const linkRef = db.collection(MAGIC_COL).doc(tokenHash);
 
   await db.runTransaction(async (tx) => {
-    const oldHash = student.studentInviteHash;
+    const oldHash = student[hashField];
     if (oldHash && typeof oldHash === 'string' && oldHash !== tokenHash) {
       tx.set(db.collection(MAGIC_COL).doc(oldHash), { revokedAt: Timestamp.fromMillis(nowMs) }, { merge: true });
     }
-    tx.set(linkRef, {
-      kind: 'student_invite',
+    tx.set(db.collection(MAGIC_COL).doc(tokenHash), {
+      kind,
       teacherId,
       studentId,
       createdBy: callerUid,
@@ -82,61 +85,109 @@ async function createStudentInviteLink(db, { Timestamp }, callerUid, data = {}) 
       usedByUid: null,
       revokedAt: null,
     });
-    tx.set(stuRef, { studentInviteHash: tokenHash }, { merge: true });
+    tx.set(stuRef, { [hashField]: tokenHash }, { merge: true });
   });
 
   return { token, expiresAt: new Date(expiresAtMs).toISOString() };
 }
 
-/** Authenticated student redeems a one-time invite token to attach their Firebase Auth UID to their existing record. */
-async function redeemStudentInviteLink(db, { Timestamp }, callerUid, data = {}) {
+const createStudentInviteLink = (db, sdk, callerUid, data = {}) => createInvite(db, sdk, callerUid, data, 'student_invite', 'studentInviteHash');
+const createGuardianInviteLink = (db, sdk, callerUid, data = {}) => createInvite(db, sdk, callerUid, data, 'guardian_invite', 'guardianInviteHash');
+
+/** Why a stored invitation cannot be used, or null. The person who already used it may open it again. */
+function inviteProblem(link, callerUid, nowMs = Date.now()) {
+  if (link.revokedAt) return 'تم إلغاء هذا الرابط. اطلب رابطاً جديداً من مدرسك';
+  if (link.usedAt && link.usedByUid) return link.usedByUid === callerUid ? null : 'تم استخدام رابط الدعوة هذا بالفعل من حساب آخر';
+  const expMs = typeof link.expiresAt?.toMillis === 'function' ? link.expiresAt.toMillis() : Number(link.expiresAt || 0);
+  if (expMs && nowMs > expMs) return 'انتهت صلاحية رابط الدعوة. اطلب رابطاً جديداً من مدرسك';
+  return null;
+}
+
+/** What the invitation page shows before sign-in. The holder of the link sees names only: no phones, codes or money. */
+async function previewInvite(db, callerUid, data = {}) {
+  const tokenHash = hashToken(data.token);
+  const linkSnap = tokenHash ? await db.collection(MAGIC_COL).doc(tokenHash).get() : null;
+  const link = linkSnap?.exists ? linkSnap.data() : null;
+  if (!link || !['student_invite', 'guardian_invite'].includes(link.kind)) {
+    throw httpError('not-found', 'رابط الدعوة غير موجود. تأكد إنك فتحت الرابط كاملاً');
+  }
+  const problem = inviteProblem(link, callerUid);
+  if (problem) throw httpError('failed-precondition', problem);
+  const snap = await db.collection('students').doc(link.studentId).get();
+  const s = snap.exists ? snap.data() : null;
+  if (!s || s.isDeleted === true || s.teacherId !== link.teacherId) throw httpError('not-found', 'ملف الطالب غير موجود');
+  return {
+    kind: link.kind === 'student_invite' ? 'STUDENT' : 'GUARDIAN',
+    studentName: s.fullName || '',
+    teacherName: s.teacherName || '',
+    subject: s.subject || '',
+    groups: groupNamesOf(s),
+    alreadyLinked: Boolean(callerUid && (link.kind === 'student_invite' ? s.studentUid === callerUid : guardiansOf(s).includes(callerUid))),
+  };
+}
+
+/** Reads and checks everything a redemption needs, inside the transaction. */
+async function readInvite(tx, db, token, kind, callerUid) {
   if (!callerUid || typeof callerUid !== 'string') {
     throw httpError('unauthenticated', 'سجّل الدخول أولاً بحساب Google أو البريد الإلكتروني');
   }
-  const tokenHash = hashToken(data.token);
-  if (!tokenHash) {
-    throw httpError('invalid-argument', 'رابط الدعوة غير صالح');
-  }
-
-  const nowMs = Date.now();
+  const tokenHash = hashToken(token);
+  if (!tokenHash) throw httpError('invalid-argument', 'رابط الدعوة غير صالح');
   const linkRef = db.collection(MAGIC_COL).doc(tokenHash);
+  const linkSnap = await tx.get(linkRef);
+  if (!linkSnap.exists) throw httpError('not-found', 'رابط الدعوة غير موجود أو منتهي الصلاحية');
+  const link = linkSnap.data() || {};
+  if (link.kind !== kind) throw httpError('invalid-argument', 'نوع الرابط غير صحيح');
+  const problem = inviteProblem(link, callerUid);
+  if (problem) throw httpError('failed-precondition', problem);
 
+  const stuRef = db.collection('students').doc(link.studentId);
+  const stuSnap = await tx.get(stuRef);
+  if (!stuSnap.exists || stuSnap.data()?.isDeleted === true) throw httpError('not-found', 'ملف الطالب غير موجود');
+  const student = stuSnap.data() || {};
+  if (student.teacherId !== link.teacherId) throw httpError('failed-precondition', 'تعذر التحقق من ملكية الملف');
+
+  const userRef = db.collection('users').doc(callerUid);
+  const userSnap = await tx.get(userRef);
+  const mode = userSnap.exists ? userSnap.data().accountMode : null;
+  const wanted = kind === 'student_invite' ? 'STUDENT' : 'GUARDIAN';
+  if (mode && mode !== wanted) {
+    const names = { STUDENT: 'حساب طالب', GUARDIAN: 'حساب ولي أمر' };
+    throw httpError('failed-precondition', `أنت داخل بـ${names[mode] || 'حساب مدرس أو إدارة'}، والدعوة دي محتاجة ${names[wanted]}. ادخل بحساب تاني.`);
+  }
+  return { link, linkRef, stuRef, student, userRef, hasProfile: userSnap.exists, wanted };
+}
+
+function writeInviteUsed(tx, { Timestamp }, inv, callerUid, account) {
+  const now = Timestamp.fromMillis(Date.now());
+  if (!inv.hasProfile) {
+    tx.set(inv.userRef, {
+      userId: callerUid,
+      displayName: String(account?.name || (inv.wanted === 'STUDENT' ? inv.student.fullName : 'ولي أمر')).trim().slice(0, 80),
+      email: String(account?.email || '').slice(0, 160),
+      accountMode: inv.wanted,
+      webPortalAllowed: false,
+      createdAt: now,
+      updatedAt: now,
+    });
+  }
+  tx.set(inv.linkRef, { usedAt: now, usedByUid: callerUid }, { merge: true });
+}
+
+/** The signed-in student confirms the invitation: their account is attached to the teacher's existing record. */
+async function redeemStudentInviteLink(db, sdk, callerUid, data = {}, account = null) {
   return db.runTransaction(async (tx) => {
-    const linkSnap = await tx.get(linkRef);
-    if (!linkSnap.exists) {
-      throw httpError('not-found', 'رابط الدعوة غير موجود أو منتهي الصلاحية');
-    }
-    const link = linkSnap.data() || {};
-    if (link.kind !== 'student_invite') {
-      throw httpError('invalid-argument', 'نوع الرابط غير صحيح');
-    }
-    if (link.revokedAt) {
-      throw httpError('failed-precondition', 'تم إلغاء هذا الرابط. اطلب رابطاً جديداً من مدرسك');
-    }
-    const expMs = typeof link.expiresAt?.toMillis === 'function' ? link.expiresAt.toMillis() : Number(link.expiresAt || 0);
-    if (expMs && nowMs > expMs) {
-      throw httpError('failed-precondition', 'انتهت صلاحية رابط الدعوة. اطلب رابطاً جديداً من مدرسك');
-    }
-    if (link.usedAt && link.usedByUid && link.usedByUid !== callerUid) {
-      throw httpError('failed-precondition', 'تم استخدام رابط الدعوة هذا بالفعل من حساب آخر');
-    }
-
-    const stuRef = db.collection('students').doc(link.studentId);
-    const stuSnap = await tx.get(stuRef);
-    if (!stuSnap.exists || stuSnap.data()?.isDeleted === true) {
-      throw httpError('not-found', 'ملف الطالب غير موجود');
-    }
-    const student = stuSnap.data() || {};
-    if (student.teacherId !== link.teacherId) {
-      throw httpError('failed-precondition', 'تعذر التحقق من ملكية الملف');
-    }
+    const inv = await readInvite(tx, db, data.token, 'student_invite', callerUid);
+    const { student, link } = inv;
     if (student.studentUid && student.studentUid !== callerUid) {
       throw httpError('failed-precondition', 'هذا الطالب مربوط بالفعل بحساب آخر. تواصل مع مدرسك لتحديث الربط');
     }
-
-    tx.set(stuRef, { studentUid: callerUid, studentInviteHash: null }, { merge: true });
-    tx.set(linkRef, { usedAt: Timestamp.fromMillis(nowMs), usedByUid: callerUid }, { merge: true });
-
+    const mine = await tx.get(db.collection('students').where('teacherId', '==', link.teacherId).where('studentUid', '==', callerUid));
+    if (mine.docs.some((d) => d.id !== link.studentId && d.data().isDeleted !== true)) {
+      throw httpError('failed-precondition', 'حسابك مربوط بالفعل بسجل تاني عند نفس المدرس. اطلب منه يضيفك للمجموعة على سجلك الحالي');
+    }
+    tx.set(inv.stuRef, { studentUid: callerUid, studentInviteHash: null }, { merge: true });
+    writeInviteUsed(tx, sdk, inv, callerUid, account);
     return {
       ok: true,
       teacherId: student.teacherId,
@@ -144,8 +195,69 @@ async function redeemStudentInviteLink(db, { Timestamp }, callerUid, data = {}) 
       studentId: link.studentId,
       studentName: student.fullName || '',
       studentCode: student.joinCode || '',
-      groupName: student.groupName || '',
+      groupName: groupNamesOf(student).join('، '),
     };
+  });
+}
+
+/**
+ * The signed-in parent confirms the invitation. `childId` is the parent's own answer to "is this a child you already
+ * follow?": it groups the records of one child from different teachers. Records are never matched by name or phone;
+ * two records of the same student account are the same child by definition.
+ */
+async function redeemGuardianInviteLink(db, sdk, callerUid, data = {}, account = null) {
+  return db.runTransaction(async (tx) => {
+    const inv = await readInvite(tx, db, data.token, 'guardian_invite', callerUid);
+    const { student, link } = inv;
+    if (student.studentUid === callerUid) throw httpError('failed-precondition', 'ده حساب الطالب نفسه. ادخل بحساب ولي الأمر');
+    const guardians = guardiansOf(student);
+    if (!guardians.includes(callerUid) && guardians.length >= MAX_GUARDIANS) {
+      throw httpError('failed-precondition', 'وصل الطالب لأقصى عدد من أولياء الأمور المربوطين');
+    }
+    const linksSnap = await tx.get(db.collection('guardian_students').where('guardianUid', '==', callerUid));
+    const links = linksSnap.docs.map((d) => d.data()).filter((l) => l.status === 'ACTIVE');
+    const same = links.find((l) => l.studentId === link.studentId) || (student.studentUid ? links.find((l) => l.studentUid === student.studentUid) : null);
+    const chosen = links.find((l) => l.childId === data.childId);
+    const childId = (same || chosen)?.childId || link.studentId;
+
+    const next = guardians.includes(callerUid) ? guardians : [...guardians, callerUid];
+    tx.set(inv.stuRef, { guardianUids: next, guardianUid: next[0], guardianInviteHash: null }, { merge: true });
+    tx.set(db.collection('guardian_students').doc(`${callerUid}_${link.studentId}`), {
+      guardianUid: callerUid,
+      studentId: link.studentId,
+      studentUid: student.studentUid || null,
+      childId,
+      teacherId: student.teacherId,
+      teacherName: student.teacherName || '',
+      studentName: student.fullName || '',
+      status: 'ACTIVE',
+      linkedAt: sdk.Timestamp.fromMillis(Date.now()),
+    });
+    writeInviteUsed(tx, sdk, inv, callerUid, account);
+    return { ok: true, studentId: link.studentId, childId, studentName: student.fullName || '', teacherName: student.teacherName || '' };
+  });
+}
+
+/** The teacher detaches a wrong account from a record. The record itself, its grades and payments are untouched. */
+async function unlinkAccount(db, { Timestamp }, callerUid, data = {}) {
+  const studentId = String(data.studentId || '').trim();
+  await assertCanManageStudent(db, callerUid, studentId);
+  const stuRef = db.collection('students').doc(studentId);
+  return db.runTransaction(async (tx) => {
+    const student = (await tx.get(stuRef)).data();
+    if (data.kind === 'STUDENT') {
+      if (!student.studentUid) return { ok: true, changed: false };
+      tx.set(stuRef, { studentUid: null }, { merge: true });
+      return { ok: true, changed: true };
+    }
+    if (data.kind !== 'GUARDIAN') throw httpError('invalid-argument', 'نوع الحساب غير صحيح');
+    const guardians = guardiansOf(student);
+    if (!guardians.length) return { ok: true, changed: false };
+    tx.set(stuRef, { guardianUids: [], guardianUid: null }, { merge: true });
+    for (const uid of guardians) {
+      tx.set(db.collection('guardian_students').doc(`${uid}_${studentId}`), { status: 'ENDED', endedAt: Timestamp.fromMillis(Date.now()) }, { merge: true });
+    }
+    return { ok: true, changed: true };
   });
 }
 
@@ -221,6 +333,10 @@ async function resolveParentMagicLink(db, data = {}) {
 module.exports = {
   hashToken,
   createStudentInviteLink,
+  createGuardianInviteLink,
+  previewInvite,
+  redeemGuardianInviteLink,
+  unlinkAccount,
   redeemStudentInviteLink,
   createParentMagicLink,
   revokeParentMagicLink,

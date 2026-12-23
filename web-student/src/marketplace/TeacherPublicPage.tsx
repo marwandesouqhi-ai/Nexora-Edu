@@ -21,6 +21,7 @@ import { useDarkMode } from '../hooks/useDarkMode';
 import { auth, db } from '../lib/firebase';
 import {
   fetchMarketplaceSettings,
+  fetchOwnRecord,
   fetchPublicTeacherById,
   fetchTeacherOfferings,
   submitEnrollmentRequestApi,
@@ -64,6 +65,22 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
   const [submitting, setSubmitting] = useState(false);
   const [submitMsg, setSubmitMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [linkCopied, setLinkCopied] = useState(false);
+  /** The student's record with this teacher, if any: another group then costs nothing. */
+  const [ownRecord, setOwnRecord] = useState<{ monthlyFee: number } | null>(null);
+
+  // Read only once the request form is open for a signed-in student.
+  const formOpen = Boolean(selectedOffering);
+  useEffect(() => {
+    setOwnRecord(null);
+    if (!formOpen || !user) return;
+    let alive = true;
+    fetchOwnRecord(user.uid, teacherId)
+      .then((r) => alive && setOwnRecord(r))
+      .catch(() => undefined); // the server decides anyway, and its answer is shown after sending
+    return () => {
+      alive = false;
+    };
+  }, [formOpen, user, teacherId]);
 
   async function handleCopyTeacherUrl() {
     const url = window.location.href;
@@ -179,7 +196,9 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
       });
       setSubmitMsg({
         ok: true,
-        text: `تم إرسال طلب الاشتراك بنجاح! الإجمالي: ${res.totalAmount} ${res.currency}${
+        text: res.forExistingStudent
+          ? 'تم إرسال طلب الانضمام للمجموعة. اشتراكك الشهري مع المدرس زي ما هو من غير زيادة. يمكنك متابعة الحالة من بوابة الطالب.'
+          : `تم إرسال طلب الاشتراك بنجاح! الإجمالي: ${res.totalAmount} ${res.currency}${
           paymentMethod === 'ONLINE_GATEWAY' ? ` + ${GATEWAY_FEE_EGP} ${res.currency} رسوم دفع إلكتروني` : ''
         }. يمكنك متابعة الحالة من بوابة الطالب.`,
       });
@@ -317,6 +336,11 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
 
         <section className="space-y-3">
           <h2 className="text-lg font-black">المجموعات والباقات المتاحة للاشتراك ({offerings.length})</h2>
+          {teacher.commissionSuspended === true && offerings.length > 0 ? (
+            <p role="status" className="rounded-xl bg-amber-50 dark:bg-[#3B2B0C] text-amber-900 dark:text-amber-200 px-4 py-3 text-sm">
+              المدرس لا يستقبل طلبات اشتراك جديدة حالياً.
+            </p>
+          ) : null}
           {offerings.length === 0 ? (
             <div className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-8 text-center text-sm text-slate-500">
               لا توجد مجموعات مفتوحة للاشتراك حالياً لدى هذا المدرس.
@@ -411,14 +435,16 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
                         ) : null}
                       </div>
 
-                      <button
-                        type="button"
-                        disabled={full}
-                        onClick={() => openEnroll(off)}
-                        className="shrink-0 whitespace-nowrap rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:bg-slate-300 dark:disabled:bg-slate-700 text-white text-xs font-bold px-4 py-2 transition"
-                      >
-                        {full ? 'مكتمل' : 'احجز مكانك الآن'}
-                      </button>
+                      {teacher.commissionSuspended === true ? null : (
+                        <button
+                          type="button"
+                          disabled={full}
+                          onClick={() => openEnroll(off)}
+                          className="shrink-0 whitespace-nowrap rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:bg-slate-300 dark:disabled:bg-slate-700 text-white text-xs font-bold px-4 py-2 transition"
+                        >
+                          {full ? 'مكتمل' : 'احجز مكانك الآن'}
+                        </button>
+                      )}
                     </div>
                   </div>
                 );
@@ -508,80 +534,89 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
                   </div>
                 ) : null}
 
-                {(() => {
-                  const chosenBasePrice =
-                    selectedOffering.deliveryMode === 'HYBRID'
-                      ? selectedMode === 'ONLINE'
-                        ? selectedOffering.onlinePrice ?? selectedOffering.price
-                        : selectedOffering.offlinePrice ?? selectedOffering.price
-                      : selectedOffering.price;
-                  const p = computeDisplayPrice(chosenBasePrice, settings);
-                  const payOnline = paymentMethod === 'ONLINE_GATEWAY' && p.totalAmount > 0;
-                  return (
-                    <div className="rounded-xl bg-slate-50 dark:bg-[#1B253A] p-3 text-xs space-y-1">
-                      <div className="flex justify-between">
-                        <span className="text-slate-500">سعر المدرس</span>
-                        <span className="font-bold">
-                          {chosenBasePrice} {settings.currency}
-                        </span>
-                      </div>
-                      {settings.feeMode === 'ADD_TO_PRICE' && p.platformFee > 0 ? (
-                        <div className="flex justify-between">
-                          <span className="text-slate-500">رسوم خدمة المنصة</span>
-                          <span className="font-bold">
-                            {p.platformFee} {settings.currency}
-                          </span>
+                {ownRecord ? (
+                  <p role="status" className="rounded-xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/30 p-3 text-xs leading-relaxed text-emerald-800 dark:text-emerald-300">
+                    <b>أنت مشترك بالفعل مع {teacher.displayName}.</b> المجموعة دي هتتضاف لاشتراكك الحالي
+                    {ownRecord.monthlyFee > 0 ? ` (${ownRecord.monthlyFee} ${settings.currency} شهرياً)` : ''} من غير أي زيادة، ومش مطلوب منك دفع حاجة هنا.
+                  </p>
+                ) : (
+                  <>
+                    {(() => {
+                      const chosenBasePrice =
+                        selectedOffering.deliveryMode === 'HYBRID'
+                          ? selectedMode === 'ONLINE'
+                            ? selectedOffering.onlinePrice ?? selectedOffering.price
+                            : selectedOffering.offlinePrice ?? selectedOffering.price
+                          : selectedOffering.price;
+                      const p = computeDisplayPrice(chosenBasePrice, settings);
+                      const payOnline = paymentMethod === 'ONLINE_GATEWAY' && p.totalAmount > 0;
+                      return (
+                        <div className="rounded-xl bg-slate-50 dark:bg-[#1B253A] p-3 text-xs space-y-1">
+                          <div className="flex justify-between">
+                            <span className="text-slate-500">سعر المدرس</span>
+                            <span className="font-bold">
+                              {chosenBasePrice} {settings.currency}
+                            </span>
+                          </div>
+                          {settings.feeMode === 'ADD_TO_PRICE' && p.platformFee > 0 ? (
+                            <div className="flex justify-between">
+                              <span className="text-slate-500">رسوم خدمة المنصة</span>
+                              <span className="font-bold">
+                                {p.platformFee} {settings.currency}
+                              </span>
+                            </div>
+                          ) : null}
+                          {payOnline ? (
+                            <div className="flex justify-between">
+                              <span className="text-slate-500">رسوم الدفع الإلكتروني</span>
+                              <span className="font-bold">
+                                {GATEWAY_FEE_EGP} {settings.currency}
+                              </span>
+                            </div>
+                          ) : null}
+                          <div className="flex justify-between pt-1 border-t border-slate-200 dark:border-[#1F2937] text-sm font-black text-[#1D4ED8]">
+                            <span>الإجمالي</span>
+                            <span>
+                              {payOnline ? withGatewayFee(p.totalAmount) : p.totalAmount} {settings.currency}
+                            </span>
+                          </div>
                         </div>
-                      ) : null}
-                      {payOnline ? (
-                        <div className="flex justify-between">
-                          <span className="text-slate-500">رسوم الدفع الإلكتروني</span>
-                          <span className="font-bold">
-                            {GATEWAY_FEE_EGP} {settings.currency}
-                          </span>
-                        </div>
-                      ) : null}
-                      <div className="flex justify-between pt-1 border-t border-slate-200 dark:border-[#1F2937] text-sm font-black text-[#1D4ED8]">
-                        <span>الإجمالي</span>
-                        <span>
-                          {payOnline ? withGatewayFee(p.totalAmount) : p.totalAmount} {settings.currency}
-                        </span>
-                      </div>
+                      );
+                    })()}
+
+                    <div>
+                      <label className="text-xs font-bold text-slate-600 dark:text-slate-300">طريقة الدفع المفضلة</label>
+                      <select
+                        value={paymentMethod}
+                        onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}
+                        className="mt-1 w-full rounded-xl border border-slate-300 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] px-3 py-2 text-sm outline-none focus:border-[#1D4ED8]"
+                      >
+                        <option value="CASH_AT_CENTER">كاش في السنتر / عند التفعيل</option>
+                        <option value="WALLET_TRANSFER">تحويل محفظة (Vodafone Cash وغيرها)</option>
+                        <option value="INSTAPAY">InstaPay</option>
+                        {settings.gatewayEnabled ? <option value="ONLINE_GATEWAY">دفع إلكتروني (بطاقة / محفظة)</option> : null}
+                      </select>
                     </div>
-                  );
-                })()}
 
-                <div>
-                  <label className="text-xs font-bold text-slate-600 dark:text-slate-300">طريقة الدفع المفضلة</label>
-                  <select
-                    value={paymentMethod}
-                    onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}
-                    className="mt-1 w-full rounded-xl border border-slate-300 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] px-3 py-2 text-sm outline-none focus:border-[#1D4ED8]"
-                  >
-                    <option value="CASH_AT_CENTER">كاش في السنتر / عند التفعيل</option>
-                    <option value="WALLET_TRANSFER">تحويل محفظة (Vodafone Cash وغيرها)</option>
-                    <option value="INSTAPAY">InstaPay</option>
-                    {settings.gatewayEnabled ? <option value="ONLINE_GATEWAY">دفع إلكتروني (بطاقة / محفظة)</option> : null}
-                  </select>
-                </div>
-
-                {paymentMethod === 'WALLET_TRANSFER' || paymentMethod === 'INSTAPAY' ? (
-                  <div className="space-y-2">
-                    {(settings.instapay || settings.vodafoneCash || settings.manualPaymentInstructions) && (
-                      <div className="rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 p-3 text-[11px] text-amber-900 dark:text-amber-200 space-y-1">
-                        {settings.vodafoneCash ? <div>محفظة: <strong dir="ltr">{settings.vodafoneCash}</strong></div> : null}
-                        {settings.instapay ? <div>إنستاباي: <strong dir="ltr">{settings.instapay}</strong></div> : null}
-                        {settings.manualPaymentInstructions ? <div>{settings.manualPaymentInstructions}</div> : null}
+                    {paymentMethod === 'WALLET_TRANSFER' || paymentMethod === 'INSTAPAY' ? (
+                      <div className="space-y-2">
+                        {(settings.instapay || settings.vodafoneCash || settings.manualPaymentInstructions) && (
+                          <div className="rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 p-3 text-[11px] text-amber-900 dark:text-amber-200 space-y-1">
+                            {settings.vodafoneCash ? <div>محفظة: <strong dir="ltr">{settings.vodafoneCash}</strong></div> : null}
+                            {settings.instapay ? <div>إنستاباي: <strong dir="ltr">{settings.instapay}</strong></div> : null}
+                            {settings.manualPaymentInstructions ? <div>{settings.manualPaymentInstructions}</div> : null}
+                          </div>
+                        )}
+                        <input
+                          value={paymentRef}
+                          onChange={(e) => setPaymentRef(e.target.value)}
+                          placeholder="رقم العملية أو الرقم المحوّل منه (اختياري)"
+                          className="w-full rounded-xl border border-slate-300 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] px-3 py-2 text-sm outline-none focus:border-[#1D4ED8]"
+                        />
                       </div>
-                    )}
-                    <input
-                      value={paymentRef}
-                      onChange={(e) => setPaymentRef(e.target.value)}
-                      placeholder="رقم العملية أو الرقم المحوّل منه (اختياري)"
-                      className="w-full rounded-xl border border-slate-300 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] px-3 py-2 text-sm outline-none focus:border-[#1D4ED8]"
-                    />
-                  </div>
-                ) : null}
+                    ) : null}
+                  </>
+                )}
 
                 <div>
                   <label className="text-xs font-bold text-slate-600 dark:text-slate-300">ملاحظة للمدرس (اختياري)</label>

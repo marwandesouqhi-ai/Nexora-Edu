@@ -1,6 +1,5 @@
 import { functions } from './firebase';
 import { httpsCallable } from 'firebase/functions';
-import { withVerifiedEmailRetry } from './emailVerificationApi';
 
 /**
  * Student / parent portal read-model.
@@ -15,11 +14,16 @@ import { withVerifiedEmailRetry } from './emailVerificationApi';
 
 export interface PortalSub {
   amount: number;
-  paid: number;
-  status: 'PAID' | 'PARTIAL' | 'UNPAID';
+  original?: number;
+  discount?: number;
+  status: 'PAID' | 'UNPAID';
   paidDate?: string | null;
+  receipt?: string | null;
+  /** Set only on a paid group charge of the earlier design, kept for its receipt. */
+  group?: string | null;
 }
 export interface PortalAttendance {
+  group?: string | null;
   status: string;
   checkIn?: string | null;
   checkOut?: string | null;
@@ -38,6 +42,7 @@ export interface PortalCard {
   teacherName?: string;
   subject?: string;
   groupName?: string;
+  groupNames?: string[];
   gradeLevel?: string;
   /** The student's account id; drives the attendance QR that works with every teacher. */
   studentUid?: string | null;
@@ -63,21 +68,6 @@ export function normalizePhone(raw: string | null | undefined): string | null {
     .replace(/[۰-۹]/g, (d) => String(FA_DIGITS.indexOf(d)))
     .replace(/\D/g, '');
   return digits.length >= 10 ? digits.slice(-10) : null;
-}
-
-export interface RedeemInviteResult {
-  ok: boolean;
-  teacherId: string;
-  teacherName: string;
-  studentId: string;
-  studentName: string;
-  studentCode: string;
-  groupName: string;
-}
-
-export async function redeemStudentInviteLink(token: string): Promise<RedeemInviteResult> {
-  const fn = httpsCallable<{ token: string }, RedeemInviteResult>(functions, 'redeemStudentInviteLink');
-  return (await withVerifiedEmailRetry(() => fn({ token }))).data;
 }
 
 export async function resolveParentMagicLink(token: string): Promise<PortalCard | null> {

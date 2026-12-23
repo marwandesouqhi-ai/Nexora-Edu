@@ -41,6 +41,9 @@ import {
   type PublicTeacher,
 } from '../types/marketplace';
 import { studentOrigin } from '../lib/hosts';
+import { searchStudentsPrefix } from '../lib/firestoreApi';
+import { groupsLabel } from '../lib/groups';
+import type { Student } from '../types/models';
 
 interface MarketplaceTeacherSectionProps {
   teacherId: string;
@@ -308,16 +311,29 @@ export function MarketplaceTeacherSection({
   >(null);
   const [modalText, setModalText] = useState('');
   const [modalPaidNow, setModalPaidNow] = useState(false);
+  const [linkStudentId, setLinkStudentId] = useState('');
+  const [candidates, setCandidates] = useState<Student[]>([]);
 
   async function confirmApprove(r: EnrollmentRequest, reply: string, markPaidNow: boolean) {
     setBusy(true);
     setToast(null);
     try {
-      const res = await approveEnrollmentRequestApi({ requestId: r.id, teacherReply: reply, markPaidNow });
+      const res = await approveEnrollmentRequestApi({ requestId: r.id, teacherReply: reply, markPaidNow, ...(linkStudentId ? { linkStudentId } : {}) });
       setPendingAction(null);
       setToast({
         ok: true,
-        text: `تم قبول الطالب وإضافته تلقائياً لمساحتك! كود الطالب: ${res.joinCode || '—'}`,
+        text: [
+          res.alreadyInGroup
+            ? 'تم القبول. الطالب موجود في المجموعة دي بالفعل، فلم تتم إضافته مرة تانية.'
+            : res.reusedRecord
+              ? 'تم القبول وإضافة المجموعة لسجل الطالب الموجود عندك. اشتراكه الشهري زي ما هو، ومفيش عمولة.'
+              : 'تم قبول الطالب وإضافته تلقائياً لمساحتك!',
+          `كود الطالب: ${res.joinCode || '—'}`,
+          res.receiptNumber ? `إيصال رقم: ${res.receiptNumber}` : '',
+          res.paymentNotRecorded ? 'الدفع لم يُسجَّل: الشهر مدفوع بالفعل أو المطلوب مختلف عن سعر الباقة. راجعه من صفحة الفلوس.' : '',
+        ]
+          .filter(Boolean)
+          .join(' '),
       });
       await loadAll();
     } catch (e: unknown) {
@@ -345,7 +361,13 @@ export function MarketplaceTeacherSection({
   function handleApprove(r: EnrollmentRequest) {
     setModalText('أهلاً بك! تم قبول اشتراكك.');
     setModalPaidNow(r.paymentStatus === 'PAID');
+    setLinkStudentId('');
+    setCandidates([]);
     setPendingAction({ kind: 'approve', request: r });
+    // suggestions only: a similar name never links two records by itself
+    void searchStudentsPrefix(teacherId, r.studentName.trim().split(/\s+/).slice(0, 2).join(' '), null)
+      .then((list) => setCandidates(list.filter((s) => !s.studentUid)))
+      .catch(() => undefined);
   }
 
   function handleReject(r: EnrollmentRequest) {
@@ -634,9 +656,15 @@ export function MarketplaceTeacherSection({
                         {r.guardianPhone ? ` • ولي الأمر: ${r.guardianPhone}` : ''}
                       </div>
                       <div className="text-slate-500 dark:text-slate-400">
-                        سعر المدرس: <strong>{r.teacherPrice} {r.currency}</strong> • عمولة المنصة:{' '}
-                        <strong>{r.platformFee} {r.currency}</strong> • الإجمالي:{' '}
-                        <strong>{r.totalAmount} {r.currency}</strong>
+                        {r.forExistingStudent ? (
+                          <strong>طالب عندك بالفعل: مجموعة إضافية ضمن اشتراكه الحالي، من غير عمولة</strong>
+                        ) : (
+                          <>
+                            سعر المدرس: <strong>{r.teacherPrice} {r.currency}</strong> • عمولة المنصة:{' '}
+                            <strong>{r.platformFee} {r.currency}</strong> • الإجمالي:{' '}
+                            <strong>{r.totalAmount} {r.currency}</strong>
+                          </>
+                        )}
                       </div>
                       {r.paymentRef ? <div className="text-blue-700 dark:text-blue-300">مرجع الدفع: {r.paymentRef}</div> : null}
                       {r.studentNote ? <div className="text-slate-600 dark:text-slate-300">ملاحظة الطالب: {r.studentNote}</div> : null}
@@ -906,7 +934,7 @@ export function MarketplaceTeacherSection({
           let onlineCollected = 0;
           let offlineFeeDue = 0;
           for (const r of approved) {
-            grossSales += Number(r.teacherPrice || 0);
+            if (!r.forExistingStudent) grossSales += Number(r.teacherPrice || 0);
             const isOnline = ['INSTAPAY', 'WALLET_TRANSFER', 'ONLINE_GATEWAY'].includes(r.paymentMethod);
             if (isOnline && r.paymentStatus === 'PAID') {
               onlineCollected += Number(r.teacherNetAmount ?? r.teacherPrice ?? 0);
@@ -1467,6 +1495,26 @@ export function MarketplaceTeacherSection({
                     className="w-full rounded-xl border border-slate-300 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] text-slate-900 dark:text-slate-100 px-3 py-2 outline-none focus:border-[#1D4ED8]"
                   />
                 </div>
+                {candidates.length ? (
+                  <div>
+                    <label htmlFor="approve-link" className="font-bold block mb-1 text-slate-700 dark:text-slate-300">
+                      الطالب ده متسجل عندك قبل كده؟
+                    </label>
+                    <select
+                      id="approve-link"
+                      value={linkStudentId}
+                      onChange={(e) => setLinkStudentId(e.target.value)}
+                      className="w-full rounded-xl border border-slate-300 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] px-3 py-2"
+                    >
+                      <option value="">لا، ده طالب جديد</option>
+                      {candidates.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          أيوه، هو {c.fullName} ({groupsLabel(c)})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ) : null}
                 <label className="flex items-center gap-2 font-bold text-slate-700 dark:text-slate-200">
                   <input
                     type="checkbox"

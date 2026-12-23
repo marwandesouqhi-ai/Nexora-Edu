@@ -5,6 +5,7 @@ import { PRODUCT_NAME } from '../lib/brand';
 import { studentOrigin } from '../lib/hosts';
 import { captureReferralFromUrl } from '../lib/referralsApi';
 import { AmbientBg, ThemeSwitch } from './ThemeSwitch';
+import { EducationBackground } from '../backgrounds/EducationBackground';
 
 interface AuthGateScreenProps {
   loading: boolean;
@@ -138,6 +139,7 @@ export function AuthGateScreen({
 
   return (
     <div className="min-h-dvh w-full flex flex-col items-center py-8 px-4 bg-[var(--bg-base)] text-[var(--text-main)] relative overflow-hidden">
+      <EducationBackground screen="login" />
       <AmbientBg />
       <div className="fixed top-4 end-4 z-20">
         <ThemeSwitch isDark={isDark} onToggle={onToggleDark} compact />
@@ -209,7 +211,7 @@ export function AuthGateScreen({
                     }}
                     className="px-3.5 py-2 rounded-xl accent-btn text-xs font-bold cursor-pointer"
                   >
-                    استكمال كمعلم (حساب مجاني)
+                    استكمال كمعلم (شهر مجاناً)
                   </button>
                 ) : null}
               </div>
@@ -385,11 +387,11 @@ export function AuthGateScreen({
             className="w-full min-h-11 py-3.5 px-5 rounded-full accent-btn font-bold text-sm flex items-center justify-center gap-3 transition disabled:opacity-60 cursor-pointer"
           >
             {loading ? (
-              <span>{mode === 'signup' ? 'جارٍ إنشاء مساحتك المجانية...' : 'جارٍ التحقق من الصلاحيات...'}</span>
+              <span>{mode === 'signup' ? 'جارٍ إنشاء مساحتك...' : 'جارٍ التحقق من الصلاحيات...'}</span>
             ) : mode === 'signup' ? (
               <>
                 <UserPlus className="w-5 h-5" />
-                <span>إنشاء حساب معلم مجاني</span>
+                <span>إنشاء حساب معلم (شهر مجاناً)</span>
               </>
             ) : (
               <>

@@ -461,6 +461,15 @@ export function OnlineLessonsSection({
               </button>
             </div>
 
+            <details className="rounded-xl border border-slate-200 dark:border-[#1F2937] px-3 py-2">
+              <summary className="cursor-pointer font-bold text-[#1D4ED8] dark:text-[#60A5FA]">إزاي تأمّن حصتك في ٣ خطوات؟</summary>
+              <ol className="list-decimal ps-4 mt-2 space-y-1.5 leading-relaxed text-slate-600 dark:text-slate-300">
+                <li>للمجموعات الصغيرة (حتى ٣٠ طالب) اعمل غرفة Jitsi من الزرار تحت. للأعداد الكبيرة أو المسجّل الصق رابط YouTube غير مدرج.</li>
+                <li>في Jitsi فعّل Lobby أو كلمة مرور، علشان يدخل طلاب مجموعتك بس.</li>
+                <li>المنصة بتبعت الإشعار للمشتركين، وتسجّل الحضور، وتحط علامة مائية باسم وكود كل طالب.</li>
+              </ol>
+            </details>
+
             <div>
               <label className="font-bold block mb-1">عنوان الحصة *</label>
               <input

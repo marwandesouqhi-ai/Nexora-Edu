@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { CheckCircle2, X } from 'lucide-react';
-import type { PaymentMethod, Student, Subscription } from '../types/models';
-import { DailyLimitError } from '../lib/dailyLimits';
+import type { Student } from '../types/models';
 import { userMessage } from '../lib/userMessage';
 
 const fieldCls =
@@ -12,10 +11,13 @@ export function StudentFormModal({
   existingGroups = [],
   startNewGroup = false,
   onSave,
+  onCreateGroup,
   onClose,
 }: {
   initialStudent: Student | null;
   existingGroups?: string[];
+  /** Saves the group alone, without a first student. */
+  onCreateGroup?: (name: string) => Promise<void>;
   /** Opened from "new group": the group name starts empty and is typed in. */
   startNewGroup?: boolean;
   onSave: (data: {
@@ -110,6 +112,25 @@ export function StudentFormModal({
       onClose();
     } catch (e) {
       setErr(userMessage(e, 'تعذر حفظ الطالب'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const createGroupOnly = async () => {
+    if (!onCreateGroup) return;
+    if (!groupName.trim()) {
+      setFieldErrors({ groupName: 'اكتب اسم المجموعة الأول.' });
+      document.getElementById('stu-field-groupName')?.focus();
+      return;
+    }
+    setErr(null);
+    setBusy(true);
+    try {
+      await onCreateGroup(groupName.trim());
+      onClose();
+    } catch (e) {
+      setErr(userMessage(e, 'تعذر إنشاء المجموعة'));
     } finally {
       setBusy(false);
     }
@@ -285,23 +306,31 @@ export function StudentFormModal({
             </div>
           </div>
           <div>
-            <label htmlFor="stu-field-monthlyFee" className="block text-xs font-bold mb-1">
-              الاشتراك الشهري (ج.م) <span className="text-red-500">*</span>
-            </label>
-            <input
-              id="stu-field-monthlyFee"
-              required
-              min={0}
-              max={100000}
-              type="number"
-              value={monthlyFee}
-              onChange={(e) => {
-                setMonthlyFee(e.target.value);
-                if (fieldErrors.monthlyFee) setFieldErrors((p) => ({ ...p, monthlyFee: '' }));
-              }}
-              className={`${fieldCls} ${fieldErrors.monthlyFee ? errRing : ''}`}
-            />
-            {fieldErrors.monthlyFee ? <p className="text-[11px] text-red-600 dark:text-red-400 mt-1 font-bold">{fieldErrors.monthlyFee}</p> : null}
+            {initialStudent ? (
+              <p className="text-xs rounded-xl bg-[var(--glass-bg-soft)] px-3 py-2.5">
+                الاشتراك الشهري: <b>{initialStudent.monthlyFee} ج.م</b>. لتغييره افتح تفاصيل الطالب واضغط "تغيير قيمة الاشتراك".
+              </p>
+            ) : (
+              <>
+                <label htmlFor="stu-field-monthlyFee" className="block text-xs font-bold mb-1">
+                  الاشتراك الشهري (ج.م) <span className="text-red-500">*</span>
+                </label>
+                <input
+                  id="stu-field-monthlyFee"
+                  required
+                  min={0}
+                  max={100000}
+                  type="number"
+                  value={monthlyFee}
+                  onChange={(e) => {
+                    setMonthlyFee(e.target.value);
+                    if (fieldErrors.monthlyFee) setFieldErrors((p) => ({ ...p, monthlyFee: '' }));
+                  }}
+                  className={`${fieldCls} ${fieldErrors.monthlyFee ? errRing : ''}`}
+                />
+                {fieldErrors.monthlyFee ? <p className="text-[11px] text-red-600 dark:text-red-400 mt-1 font-bold">{fieldErrors.monthlyFee}</p> : null}
+              </>
+            )}
           </div>
           <div>
             <label className="block text-xs font-bold mb-1">ملاحظات (مشفرة)</label>
@@ -323,124 +352,11 @@ export function StudentFormModal({
             <CheckCircle2 className="w-4 h-4" />
             <span>{busy ? 'جارٍ الحفظ...' : initialStudent ? 'حفظ التعديلات' : 'حفظ وإضافة الطالب'}</span>
           </button>
-        </form>
-      </div>
-    </div>
-  );
-}
-
-export function PaymentModal({
-  student,
-  existing,
-  monthKey,
-  onSave,
-  onClose,
-}: {
-  student: Student;
-  existing: Subscription | null;
-  monthKey: string;
-  onSave: (paidAmount: number, method: PaymentMethod, notes: string) => Promise<void>;
-  onClose: () => void;
-}) {
-  const [amount, setAmount] = useState(String(existing?.paidAmount ?? student.monthlyFee));
-  const [method, setMethod] = useState<PaymentMethod>(existing?.paymentMethod || 'CASH');
-  const [notes, setNotes] = useState(existing?.notes || '');
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState('');
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !busy) onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [busy, onClose]);
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const num = Number(amount);
-    if (Number.isNaN(num) || num < 0) return;
-    setBusy(true);
-    setErr('');
-    try {
-      await onSave(num, method, notes);
-      onClose();
-    } catch (e) {
-      setErr(e instanceof DailyLimitError ? e.message : 'تعذر حفظ الدفع');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <div
-      className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
-      onClick={() => { if (!busy) onClose(); }}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md glass-card rounded-3xl p-6 space-y-4"
-      >
-        <div className="flex items-center justify-between">
-          <div>
-            <h3 className="font-black text-base">تسجيل دفع اشتراك</h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              {student.fullName} • شهر {monthKey}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="إغلاق النافذة"
-            className="min-w-10 min-h-10 flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:bg-[var(--glass-bg-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50 cursor-pointer"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-
-        <form onSubmit={handleSubmit} className="space-y-3">
-          <div>
-            <label className="block text-xs font-bold mb-1">
-              المبلغ المدفوع (المطلوب: {student.monthlyFee} ج.م)
-            </label>
-            <input
-              type="number"
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              className={fieldCls}
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-bold mb-1">طريقة الدفع</label>
-            <select
-              value={method}
-              onChange={(e) => setMethod(e.target.value as PaymentMethod)}
-              className={fieldCls}
-            >
-              <option value="CASH">نقداً (كاش)</option>
-              <option value="WALLET">محفظة إلكترونية</option>
-              <option value="TRANSFER">تحويل بنكي / إنستاباي</option>
-            </select>
-          </div>
-          <div>
-            <label className="block text-xs font-bold mb-1">ملاحظات</label>
-            <input
-              type="text"
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              className={fieldCls}
-            />
-          </div>
-          {err ? <p role="alert" className="text-xs text-red-600 dark:text-red-400 font-bold">{err}</p> : null}
-          <button
-            type="submit"
-            disabled={busy}
-            className="w-full min-h-11 py-3 rounded-xl accent-btn font-bold text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50 cursor-pointer"
-          >
-            {busy ? 'جارٍ الحفظ...' : 'تأكيد وحفظ الدفع'}
-          </button>
+          {startNewGroup && onCreateGroup ? (
+            <button type="button" disabled={busy} onClick={() => void createGroupOnly()} className="w-full min-h-11 text-xs font-bold text-[var(--accent)] cursor-pointer disabled:opacity-60">
+              إنشاء المجموعة فاضية وإضافة الطلاب بعدين
+            </button>
+          ) : null}
         </form>
       </div>
     </div>

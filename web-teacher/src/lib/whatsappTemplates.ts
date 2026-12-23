@@ -21,8 +21,8 @@ export function absenceMessage(p: { studentName: string; dateKey: string; subjec
   return `السلام عليكم ولي أمر الطالب ${p.studentName}، نحيطكم علماً بغياب الطالب اليوم ${dateKeyLabel(p.dateKey)} في مادة ${p.subject || 'الدرس'} مع ${withTitle(p.teacherName)}. لمتابعة التقرير الكامل: ${portalLink(p.code)}`;
 }
 
-export function paymentReceiptMessage(p: { studentName: string; monthKey: string; code: string }): string {
-  return `السلام عليكم، تم تسجيل اشتراك شهر ${monthKeyLabel(p.monthKey)} للطالب ${p.studentName} بنجاح. التفاصيل: ${portalLink(p.code)}`;
+export function paymentReceiptMessage(p: { studentName: string; monthKey: string; code: string; amount?: number; receiptNumber?: string | null }): string {
+  return `السلام عليكم، تم تسجيل اشتراك شهر ${monthKeyLabel(p.monthKey)} للطالب ${p.studentName} بنجاح${p.amount != null ? ` بقيمة ${fmtNum(p.amount)} ج.م` : ''}${p.receiptNumber ? ` (إيصال رقم ${p.receiptNumber})` : ''}. التفاصيل: ${portalLink(p.code)}`;
 }
 
 export function paymentReminderMessage(p: { studentName: string; monthKey: string; amount: number; code: string }): string {
@@ -55,11 +55,11 @@ export function dailyDigestMessage(p: {
   attendance: DigestAttendance;
   exams: { title: string; score: number; maxScore: number }[];
   monthKey: string;
-  subscription: 'PAID' | 'PARTIAL' | 'UNPAID' | null;
+  subscription: 'PAID' | 'UNPAID' | null;
   code: string;
 }): string {
   const subLabel =
-    p.subscription === 'PAID' ? 'مسدّد ✅' : p.subscription === 'PARTIAL' ? 'مسدّد جزئياً' : p.subscription === 'UNPAID' ? 'غير مسدّد' : 'غير مسجَّل';
+    p.subscription === 'PAID' ? 'مسدّد ✅' : p.subscription === 'UNPAID' ? 'غير مسدّد' : 'غير مسجَّل';
   const lines = [
     `السلام عليكم ولي أمر الطالب ${p.studentName}`,
     `ملخص يوم ${dateKeyLabel(p.dateKey)} — ${p.centerName?.trim() || withTitle(p.teacherName)}`,

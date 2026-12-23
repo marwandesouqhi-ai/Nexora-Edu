@@ -27,15 +27,13 @@ import {
   Users,
   Wallet,
 } from 'lucide-react';
-import {
-  fetchAllStudents,
-  fetchAttendanceSession,
-  fetchExams,
-  fetchMonthSubscriptions,
-  tsToDate,
-} from '../lib/firestoreApi';
+import { fetchAttendanceSession, fetchExams, tsToDate } from '../lib/firestoreApi';
+import { SHARED_STALE_MS, monthSubsQuery, rosterQuery } from '../lib/rosterCache';
 import { currentMonthKey, exportXlsx, formatCurrency, todayDateKey, withTitle } from '../lib/utils';
-import type { AttendanceSessionDoc, Student } from '../types/models';
+import type { AttendanceSessionDoc, Student, Subscription } from '../types/models';
+import { attendanceSlot, groupRows, type GroupRow } from '../lib/groups';
+import { chargesOf } from '../lib/enrollmentApi';
+import { groupsLabel } from '../lib/groups';
 
 export type DashboardTarget = 'students' | 'attendance' | 'subscriptions' | 'academics';
 
@@ -63,6 +61,8 @@ const Empty = ({ children }: { children: ReactNode }) => (
 
 export function TeacherDashboard({
   teacherId,
+  cryptoKey,
+  keyReady,
   teacherName,
   todaySession,
   isDark,
@@ -75,6 +75,9 @@ export function TeacherDashboard({
   addonChips,
 }: {
   teacherId: string;
+  /** Same key as the other screens, so the roster is downloaded once and shared with them. */
+  cryptoKey: CryptoKey | null;
+  keyReady: boolean;
   teacherName?: string;
   todaySession: AttendanceSessionDoc;
   isDark: boolean;
@@ -90,13 +93,10 @@ export function TeacherDashboard({
   const today = todayDateKey();
   const monthKey = currentMonthKey();
   const [mode, setMode] = useState<'days' | 'groups'>('days');
-  const fresh = { staleTime: 2 * 60 * 1000 };
+  // past days and exam averages rarely change; today's sheet is live through `todaySession`
+  const fresh = { staleTime: SHARED_STALE_MS, gcTime: 3 * SHARED_STALE_MS };
 
-  const studentsQ = useQuery({
-    queryKey: ['dash-students', teacherId],
-    queryFn: () => fetchAllStudents(teacherId, null),
-    ...fresh,
-  });
+  const studentsQ = useQuery({ ...rosterQuery(teacherId, cryptoKey), enabled: keyReady });
   const keys = useMemo(() => recentKeys(today), [today]);
   const weekQ = useQuery({
     queryKey: ['dash-week', teacherId, today],
@@ -104,12 +104,7 @@ export function TeacherDashboard({
     enabled: canAttendance,
     ...fresh,
   });
-  const subsQ = useQuery({
-    queryKey: ['dash-subs', teacherId, monthKey],
-    queryFn: () => fetchMonthSubscriptions(teacherId, monthKey),
-    enabled: canFinance,
-    ...fresh,
-  });
+  const subsQ = useQuery({ ...monthSubsQuery(teacherId, monthKey), enabled: canFinance });
   const examsQ = useQuery({
     queryKey: ['dash-exams', teacherId],
     queryFn: () => fetchExams(teacherId),
@@ -127,32 +122,34 @@ export function TeacherDashboard({
   );
 
   const attendance = useMemo(() => {
-    const tally = (members: Student[], sessions: (AttendanceSessionDoc | undefined)[]) => {
+    const tally = (members: GroupRow[], sessions: (AttendanceSessionDoc | undefined)[]) => {
       let present = 0;
       let absent = 0;
       for (const session of sessions) {
         for (const s of members) {
-          const st = session?.entries[s.id]?.status;
+          const st = attendanceSlot(session, s).entry?.status;
           if (isPresent(st)) present++;
           else if (st === 'ABSENT') absent++;
         }
       }
       return { present, absent, pct: pctOf(present, present + absent) };
     };
-    const names = Array.from(new Set(students.map((s) => s.groupName).filter(Boolean)));
+    const rows = groupRows(students);
+    const names = Array.from(new Set(rows.map((s) => s.groupName).filter(Boolean)));
     const last7 = week.slice(-7);
     return {
-      todayTotals: tally(students, last7.slice(-1)),
+      todayTotals: tally(rows, last7.slice(-1)),
       groups: names.map((name) => {
-        const members = students.filter((s) => s.groupName === name);
+        const members = rows.filter((s) => s.groupName === name);
         return { name, ...tally(members, last7) };
       }),
       days: keys.slice(-7).map((k, i) => ({
         name: WEEKDAYS[new Date(`${k}T12:00:00Z`).getUTCDay()],
-        ...tally(students, [last7[i]]),
+        ...tally(rows, [last7[i]]),
       })),
+      // three classes in a row, whichever group they were in
       absentStreak: students.filter((s) => {
-        const marks = week.map((w) => w?.entries[s.id]?.status).filter(Boolean);
+        const marks = week.flatMap((w) => groupRows([s]).map((r) => attendanceSlot(w, r).entry?.status)).filter(Boolean);
         return marks.length >= 3 && marks.slice(-3).every((m) => m === 'ABSENT');
       }),
     };
@@ -168,37 +165,32 @@ export function TeacherDashboard({
 
   const money = useMemo(() => {
     const subs = (subsQ.data ?? []).filter((s) => !s.isDeleted);
-    const byStudent = new Map(subs.map((s) => [s.studentId, s]));
+    const byStudent = new Map<string, Subscription[]>();
+    subs.forEach((s) => byStudent.set(s.studentId, [...(byStudent.get(s.studentId) ?? []), s]));
+    // one row per student: one charge a month whatever the groups, paid in full or not at all
     const rows = students
-      .map((s) => {
-        const sub = byStudent.get(s.id);
-        return {
-          name: s.fullName,
-          group: s.groupName,
-          status: sub?.status,
-          due: sub?.amount ?? s.monthlyFee,
-          paid: sub?.paidAmount ?? 0,
-        };
-      })
+      .flatMap((s) =>
+        chargesOf(s, monthKey, byStudent.get(s.id)).map((c) => ({ id: c.id, studentId: s.id, name: s.fullName, group: groupsLabel(s), status: c.status, due: c.amount, paid: c.paidAmount }))
+      )
       .filter((r) => r.due > 0);
-    const listed = new Set(students.map((s) => s.id));
-    const former = subs.filter((s) => !listed.has(s.studentId) && s.paidAmount > 0);
-    const paid = rows.filter((r) => r.status === 'PAID').length;
-    const partial = rows.filter((r) => r.status === 'PARTIAL').length;
-    const remaining = rows.reduce((a, r) => a + (r.status === 'PAID' ? 0 : Math.max(0, r.due - r.paid)), 0);
+    const billable = new Set(rows.map((r) => r.studentId));
+    const owing = new Set(rows.filter((r) => r.status !== 'PAID').map((r) => r.studentId));
+    // money received this month outside the rows: students who left, and group charges paid under the earlier design
+    const shown = new Set(rows.map((r) => r.id));
+    const former = subs.filter((s) => !shown.has(s.id) && s.paidAmount > 0);
+    const remaining = rows.reduce((a, r) => a + (r.status === 'PAID' ? 0 : r.due), 0);
     const collectedListed = rows.reduce((a, r) => a + r.paid, 0);
     return {
       rows,
       former,
-      paid,
-      partial,
-      unpaid: rows.length - paid - partial,
-      billable: rows.length,
+      paid: billable.size - owing.size,
+      unpaid: owing.size,
+      billable: billable.size,
       collected: collectedListed + former.reduce((a, s) => a + s.paidAmount, 0),
       remaining,
       pct: pctOf(collectedListed, collectedListed + remaining),
     };
-  }, [subsQ.data, students]);
+  }, [subsQ.data, students, monthKey]);
   const moneyReady = canFinance && subsQ.isSuccess;
 
   const exams = useMemo(() => {
@@ -222,7 +214,7 @@ export function TeacherDashboard({
   }, [examsQ.data]);
 
   const queries = [studentsQ, weekQ, subsQ, examsQ];
-  if (studentsQ.isLoading) {
+  if (studentsQ.isPending) {
     return (
       <div className="space-y-5 animate-pulse" aria-busy="true">
         <div className="h-12 w-64 rounded-full glass-card" />
@@ -241,7 +233,7 @@ export function TeacherDashboard({
   const chartData = mode === 'groups' ? attendance.groups.filter((g) => g.present + g.absent > 0) : attendance.days;
   const t = attendance.todayTotals;
   const recorded = t.present + t.absent > 0;
-  const overdue = moneyReady ? money.unpaid + money.partial : 0;
+  const overdue = moneyReady ? money.unpaid : 0;
   const chartColor = isDark ? '#3B82F6' : '#1D4ED8';
   const gridColor = isDark ? 'rgba(255,255,255,0.12)' : 'rgba(24,24,27,0.06)';
   const axisTick = { fontSize: 11, fill: isDark ? '#CBD5E1' : '#5C5C62' };
@@ -259,7 +251,7 @@ export function TeacherDashboard({
     alerts.push({
       tone: 'amber',
       icon: <Wallet className="w-4 h-4 shrink-0" />,
-      text: `${num(overdue)} طالب لم يكمل سداد الشهر`,
+      text: `${num(overdue)} طالب لم يسدد اشتراك الشهر`,
       to: 'subscriptions',
     });
   }
@@ -281,7 +273,7 @@ export function TeacherDashboard({
   }
 
   const exportSubs = () => {
-    const state = (status?: string) => (status === 'PAID' ? 'تم السداد' : status === 'PARTIAL' ? 'سداد جزئي' : 'غير مسدد');
+    const state = (status?: string) => (status === 'PAID' ? 'تم السداد' : 'غير مسدد');
     void exportXlsx(
       `subscriptions_${monthKey}.xlsx`,
       ['الطالب', 'المجموعة', 'المطلوب', 'المدفوع', 'الحالة'],
@@ -524,7 +516,7 @@ export function TeacherDashboard({
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] tabular-nums">
                   <span className="text-[var(--mint)] font-semibold">مسدّد: {num(money.paid)}</span>
-                  <span className={muted}>جزئي: {num(money.partial)}</span>
+                  <span className={muted}>غير مسدّد: {num(money.unpaid)}</span>
                   <span className={muted}>متبقي: {moneyReady ? formatCurrency(money.remaining) : '—'}</span>
                 </div>
               </div>

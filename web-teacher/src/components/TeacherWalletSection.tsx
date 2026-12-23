@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { db, functions } from '../lib/firebase';
 import { formatDateTimeAr } from '../lib/hostedPaymentsApi';
+import { STUDENT_ORIGIN } from '../lib/hosts';
 
 interface WalletDoc {
   grossRevenue?: number;
@@ -300,6 +301,25 @@ export function TeacherWalletSection({ teacherId }: { teacherId: string }) {
           <span>طلب تسوية الأرباح</span>
         </button>
       </div>
+
+      {/* Public policy pages live on the main domain only */}
+      <nav aria-label="سياسات المنصة" className="flex flex-wrap gap-x-5 gap-y-1 px-1 text-xs font-bold">
+        {[
+          { path: '/pricing', label: 'الأسعار ورسوم المنصة' },
+          { path: '/terms', label: 'الشروط والأحكام' },
+          { path: '/refund', label: 'سياسة الاسترجاع' },
+        ].map((l) => (
+          <a
+            key={l.path}
+            href={`${STUDENT_ORIGIN}${l.path}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="py-1.5 text-[#1D4ED8] dark:text-[#60A5FA] hover:underline"
+          >
+            {l.label}
+          </a>
+        ))}
+      </nav>
 
       {/* 3. Date Filter Bar */}
       <div className="flex flex-wrap items-center gap-2">

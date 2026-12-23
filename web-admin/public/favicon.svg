@@ -1,12 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#F2F6FF"/><svg x="59" y="65" width="394" height="382" viewBox="120 170 800 700">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#172554"/>
-      <stop offset="100%" stop-color="#0A0F1C"/>
+    <linearGradient id="nexora-blue" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#2447D8"/>
+      <stop offset="1" stop-color="#3882F6"/>
     </linearGradient>
   </defs>
-  <rect width="64" height="64" rx="14" fill="url(#bg)"/>
-  <path d="M20 22l4-8 8 6 8-6 4 8H20z" fill="#FFFFFF"/>
-  <path d="M32 9l2.5 3L32 15l-2.5-3L32 9z" fill="#FBBF24"/>
-  <path d="M21 49V27l22 22V27" stroke="#FFFFFF" stroke-width="6.5" stroke-linecap="square" stroke-linejoin="miter"/>
-</svg>
+  <path fill="url(#nexora-blue)" d="M270 269c0-12 8-21 21-21 62 0 116 24 158 72l151 170V349c0-55 61-101 132-101 13 0 22 9 22 23v357c0 14-9 23-23 26-43 8-83 23-121 44-10 6-19 4-27-5L424 511v177c0 10-7 15-16 10-39-22-79-36-120-43-12-2-18-10-18-23z"/>
+  <path fill="url(#nexora-blue)" d="M223 326 V663 C223 683 234 694 254 697 C345 710 416 749 479 815 Q486 824 475 821 C398 777 317 758 212 758 H200 C174 758 156 741 156 715 V370 C156 344 174 326 200 326 Z M801 326 H826 C852 326 870 344 870 370 V715 C870 741 852 758 826 758 H812 C707 758 626 777 549 821 Q538 824 545 815 C608 749 679 710 770 697 C790 694 801 683 801 663 Z"/>
+  <circle cx="836" cy="243" r="34" fill="#10B981"/>
+</svg></svg>

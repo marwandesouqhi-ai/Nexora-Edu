@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useAuthPortal } from './hooks/useAuthPortal';
 import { AppErrorBoundary } from './components/AppErrorBoundary';
-import { AppShellSkeleton } from './components/AppShellSkeleton';
+import { BootSkeleton, type BootKind } from './components/BootSkeleton';
 import { AuthGateScreen } from './components/AuthGateScreen';
 import { VerifyEmailGate } from './components/VerifyEmailGate';
 import { useDarkMode } from './hooks/useDarkMode';
@@ -29,8 +29,8 @@ const ForcePasswordChangeScreen = lazy(() =>
   }))
 );
 
-function RouteFallback() {
-  return <AppShellSkeleton label="جارٍ تحميل الصفحة..." />;
+function RouteFallback({ kind = 'app' }: { kind?: BootKind }) {
+  return <BootSkeleton kind={kind} />;
 }
 
 const queryClient = new QueryClient({
@@ -125,22 +125,21 @@ function InactiveAssistantScreen({
   );
 }
 
-function SessionLoadingScreen() {
-  return <AppShellSkeleton label="جارٍ تحميل حسابك..." />;
-}
-
 const RETURNING_KEY = 'nexora_returning_teacher';
+
+function isReturningTeacher(): boolean {
+  try {
+    return localStorage.getItem(RETURNING_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
 
 /** True only for the bare root link, for visitors who never signed in on this device and did not ask for login. */
 function showLandingFirst(): boolean {
   if (window.location.pathname.replace(/\/+$/, '') !== '') return false;
   const params = new URLSearchParams(window.location.search);
-  if (params.has('login')) return false;
-  try {
-    return localStorage.getItem(RETURNING_KEY) !== '1';
-  } catch {
-    return true;
-  }
+  return !params.has('login') && !isReturningTeacher();
 }
 
 function PortalRoot() {
@@ -172,7 +171,15 @@ function PortalRoot() {
   }, [user]);
 
   if (initializing) {
-    return <SessionLoadingScreen />;
+    // Nobody signed in on this device before: the services page does not wait for the session check.
+    if (showLandingFirst()) {
+      return (
+        <Suspense fallback={<RouteFallback kind="hero" />}>
+          <ForTeachersPage />
+        </Suspense>
+      );
+    }
+    return <BootSkeleton kind={isReturningTeacher() ? 'app' : 'form'} label="جارٍ تحميل حسابك..." />;
   }
 
   // A teacher who signed up must confirm the email address before the workspace is created.
@@ -194,7 +201,7 @@ function PortalRoot() {
     // First-time visitors opening the root link see the services page; returning teachers go straight to login.
     if (showLandingFirst()) {
       return (
-        <Suspense fallback={<RouteFallback />}>
+        <Suspense fallback={<RouteFallback kind="hero" />}>
           <ForTeachersPage />
         </Suspense>
       );
@@ -225,7 +232,7 @@ function PortalRoot() {
 
   if (profile.mustChangePassword === true) {
     return (
-      <Suspense fallback={<RouteFallback />}>
+      <Suspense fallback={<RouteFallback kind="form" />}>
         <ForcePasswordChangeScreen
           user={user}
           profile={profile}
@@ -304,19 +311,19 @@ export function App() {
   const content = redirectTarget ? (
     <RouteFallback />
   ) : path === '/privacy' ? (
-      <Suspense fallback={<RouteFallback />}>
+      <Suspense fallback={<RouteFallback kind="content" />}>
         <PrivacyPolicy />
       </Suspense>
     ) : path === '/for-teachers' ? (
-      <Suspense fallback={<RouteFallback />}>
+      <Suspense fallback={<RouteFallback kind="hero" />}>
         <ForTeachersPage />
       </Suspense>
     ) : path === '/verify-email' ? (
-      <Suspense fallback={<RouteFallback />}>
+      <Suspense fallback={<RouteFallback kind="form" />}>
         <VerifyEmailScreen />
       </Suspense>
     ) : path === '/reset' || path === '/reset/confirm' ? (
-      <Suspense fallback={<RouteFallback />}>
+      <Suspense fallback={<RouteFallback kind="form" />}>
         <ResetPasswordScreen mode={path === '/reset' ? 'request' : 'confirm'} />
       </Suspense>
     ) : TEACHER_ROUTES.has(path) ? (

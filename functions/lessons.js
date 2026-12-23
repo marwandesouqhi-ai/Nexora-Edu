@@ -12,6 +12,7 @@
  */
 
 const { verifyStudent } = require('./onlineExam');
+const ENR = require('./enrollment');
 
 const LIVE_EARLY_MS = 15 * 60_000; // open 15 min before startsAt
 const LIVE_GRACE_MS = 30 * 60_000; // keep open 30 min after durationMinutes
@@ -23,12 +24,16 @@ function makeErr(code, message) {
 }
 
 function monthKeyOf(ms = Date.now()) {
-  const d = new Date(ms);
-  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+  return dateKeyOf(ms).slice(0, 7);
 }
 
 function dateKeyOf(ms = Date.now()) {
-  return new Date(ms).toISOString().slice(0, 10);
+  // the Cairo day, like the teacher's sheet: a lesson after midnight belongs to the new day
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(new Date(ms));
+}
+
+function timeLabelOf(ms = Date.now()) {
+  return new Date(ms).toLocaleTimeString('ar-EG', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit' });
 }
 
 function toMillis(val) {
@@ -89,10 +94,12 @@ function extractJitsiEmbedUrl(rawUrl) {
   }
 }
 
-function groupMatches(lessonGroupId, studentGroupName) {
-  const lg = String(lessonGroupId || '').trim();
-  if (!lg || lg === 'ALL' || lg === 'الكل') return true;
-  return lg === String(studentGroupName || '').trim();
+const isForAll = (lessonGroupId) => ['', 'ALL', 'الكل'].includes(String(lessonGroupId || '').trim());
+
+/** `studentGroups` is one group name or the list of the student's groups with this teacher. */
+function groupMatches(lessonGroupId, studentGroups) {
+  if (isForAll(lessonGroupId)) return true;
+  return [].concat(studentGroups || []).some((g) => String(g).trim() === String(lessonGroupId).trim());
 }
 
 function computeLessonStatus(lesson, hasActiveSub, nowMs = Date.now()) {
@@ -106,11 +113,9 @@ function computeLessonStatus(lesson, hasActiveSub, nowMs = Date.now()) {
   return 'LIVE_NOW';
 }
 
+/** Is this month paid to this teacher? One answer for all the student's groups. */
 async function hasCurrentSubscription(db, studentId, nowMs = Date.now()) {
-  const mk = monthKeyOf(nowMs);
-  const snap = await db.collection('subscriptions').doc(`${studentId}_${mk}`).get();
-  if (!snap.exists) return false;
-  return snap.data()?.status === 'PAID';
+  return ENR.isPaidFor(db, studentId, monthKeyOf(nowMs));
 }
 
 /**
@@ -121,7 +126,7 @@ async function listStudentLessons(db, data, nowMs = Date.now(), callerUid = null
   const { card, student } = verified;
   const studentId = card.studentId;
   const teacherId = card.teacherId;
-  const studentGroup = student.groupName || '';
+  const groups = ENR.groupNamesOf(student);
 
   const [hasSub, lessonsSnap, logsSnap] = await Promise.all([
     hasCurrentSubscription(db, studentId, nowMs),
@@ -135,7 +140,7 @@ async function listStudentLessons(db, data, nowMs = Date.now(), callerUid = null
   for (const docSnap of lessonsSnap.docs) {
     const l = docSnap.data() || {};
     if (l.isPublished !== true) continue;
-    if (!groupMatches(l.groupId, studentGroup)) continue;
+    if (!groupMatches(l.groupId, groups)) continue;
 
     const status = computeLessonStatus(l, hasSub, nowMs);
     lessons.push({
@@ -163,7 +168,7 @@ async function listStudentLessons(db, data, nowMs = Date.now(), callerUid = null
   return {
     studentName: student.fullName || '',
     joinCode: student.joinCode || '',
-    groupName: studentGroup,
+    groupName: groups.join('، '),
     hasActiveSubscription: hasSub,
     lessons,
   };
@@ -182,7 +187,7 @@ async function getLessonAccess(db, { FieldValue }, data, nowMs = Date.now(), cal
   const { card, student } = verified;
   const studentId = card.studentId;
   const teacherId = card.teacherId;
-  const studentGroup = student.groupName || '';
+  const groups = ENR.groupsOf(student);
 
   const lessonRef = db.collection('online_lessons').doc(lessonId);
   const lessonSnap = await lessonRef.get();
@@ -192,10 +197,13 @@ async function getLessonAccess(db, { FieldValue }, data, nowMs = Date.now(), cal
   if (lesson.teacherId !== teacherId || lesson.isPublished !== true) {
     throw makeErr('permission-denied', 'غير مصرح لك بالوصول لهذه الحصة');
   }
-  if (!groupMatches(lesson.groupId, studentGroup)) {
+  if (!groupMatches(lesson.groupId, groups.map((g) => g.name))) {
     throw makeErr('permission-denied', 'هذه الحصة مخصصة لمجموعة أخرى');
   }
 
+  // attendance belongs to the group the lesson was given to
+  const group = groups.find((g) => g.name === String(lesson.groupId || '').trim()) || groups[0] || { id: null, name: student.groupName || '' };
+  const studentGroup = group.name;
   const hasSub = await hasCurrentSubscription(db, studentId, nowMs);
   const status = computeLessonStatus(lesson, hasSub, nowMs);
 
@@ -214,7 +222,7 @@ async function getLessonAccess(db, { FieldValue }, data, nowMs = Date.now(), cal
 
   const dateKey = dateKeyOf(nowMs);
   const logRef = db.collection('lesson_attendance_logs').doc(`${lessonId}_${studentId}`);
-  const attRef = db.collection('attendance').doc(`${studentId}_${dateKey}`);
+  const attRef = db.collection('attendance').doc(ENR.attendanceId(studentId, dateKey, group.id));
 
   // Idempotent auto-attendance inside a single Firestore transaction
   const attendanceResult = await db.runTransaction(async (tx) => {
@@ -239,21 +247,50 @@ async function getLessonAccess(db, { FieldValue }, data, nowMs = Date.now(), cal
     });
 
     if (!attSnap.exists) {
+      const timeLabel = timeLabelOf(nowMs);
       tx.set(attRef, {
         teacherId,
         studentId,
         studentName: student.fullName || '',
         groupName: studentGroup,
+        groupId: group.id,
         studentUid: student.studentUid || null,
         guardianUid: student.guardianUid || null,
         dateKey,
         status: 'PRESENT',
         source: 'ONLINE_LESSON',
         lessonId,
-        checkInTime: FieldValue.serverTimestamp(),
+        checkInTime: timeLabel,
+        recordedBy: 'STUDENT', // required by firestore.rules when the teacher corrects the status later
         createdAt: FieldValue.serverTimestamp(),
         updatedAt: FieldValue.serverTimestamp(),
       });
+      // the teacher's day sheet reads this document, not the per-student one
+      tx.set(
+        db.collection('attendance_sessions').doc(`${teacherId}_${dateKey}`),
+        {
+          teacherId,
+          dateKey,
+          entries: {
+            [ENR.sessionKey(studentId, group.id)]: {
+              studentId,
+              groupId: group.id,
+              studentName: student.fullName || '',
+              groupName: studentGroup,
+              status: 'PRESENT',
+              checkInMillis: nowMs,
+              checkOutMillis: null,
+              checkInTime: timeLabel,
+              checkOutTime: null,
+              recordedViaQr: false,
+              recordedByUid: student.studentUid || null,
+              recordedByRole: 'STUDENT',
+            },
+          },
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      );
     }
 
     return { newlyLogged: true };
@@ -302,13 +339,14 @@ async function registerStudentPushToken(db, { FieldValue }, data, callerUid = nu
   const { card, student } = verified;
   const studentId = card.studentId;
   const teacherId = card.teacherId;
-  const groupName = String(student.groupName || '').trim();
+  const groupNames = ENR.groupNamesOf(student);
   const docId = `${studentId}_${deviceId}`;
 
   await db.collection('student_push_tokens').doc(docId).set({
     studentId,
     teacherId,
-    groupName,
+    groupName: groupNames[0] || '',
+    groupNames,
     joinCode: student.joinCode || '',
     token,
     updatedAt: FieldValue.serverTimestamp(),
@@ -349,7 +387,7 @@ async function sendLiveLessonNotifications(
     .get();
 
   const matchingDocs = tokensSnap.docs.filter((d) =>
-    groupMatches(lesson.groupId, d.data()?.groupName || '')
+    groupMatches(lesson.groupId, d.data()?.groupNames || d.data()?.groupName)
   );
   if (matchingDocs.length === 0) {
     return { status: 'NO_RECIPIENTS', sent: 0, targeted: 0 };

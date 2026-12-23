@@ -51,7 +51,6 @@ import {
   fetchAnnouncementsPage,
   fetchAssistantsAndInvites,
   fetchExamsPage,
-  fetchMonthSubscriptionsPage,
   fetchSchedules,
   fetchAllStudents,
   countActiveStudents,
@@ -67,7 +66,6 @@ import {
   getOrCreateWorkspaceCryptoKey,
   recordAttendanceEntry,
   recordBulkAttendanceBatch,
-  saveSubscriptionPayment,
   searchStudentsPrefix,
   uploadStudyMaterialFile,
   sendGroupAnnouncement,
@@ -108,7 +106,23 @@ const TeacherPaymentsSection = lazy(() => import('./TeacherPaymentsSection').the
 const TeacherWalletSection = lazy(() => import('./TeacherWalletSection').then((m) => ({ default: m.TeacherWalletSection })));
 const QrScannerModal = lazy(() => import('./QrScannerModal').then((m) => ({ default: m.QrScannerModal })));
 const CollectionPie = lazy(() => import('./CollectionPie'));
-import { ConfirmDialog, PaymentModal, StudentFormModal } from './TeacherModals';
+import { ConfirmDialog, StudentFormModal } from './TeacherModals';
+import { PaymentModal } from './PaymentModal';
+import { StudentGroupsModal } from './StudentGroupsModal';
+import { FeeModal } from './FeeModal';
+import {
+  cancelPayment,
+  chargesOf,
+  createGroup,
+  createGuardianInviteLink,
+  fetchOverdueCharges,
+  fetchStudentCharges,
+  payCharge,
+  setChargeDiscount,
+  unlinkStudentAccount,
+} from '../lib/enrollmentApi';
+import { attendanceSlot, groupIdFor, groupRows, groupsLabel, groupsOf, inGroup, namesOf, rowFor, withGroups, type GroupRef } from '../lib/groups';
+import { printReceipt } from '../lib/receipt';
 import { StudentImportModal } from './StudentImportModal';
 import { StudentReadySheet } from './StudentReadySheet';
 import { BrandingSettingsModal } from './addons/BrandingSettingsModal';
@@ -126,15 +140,17 @@ const OnlineLessonsSection = lazy(() =>
 );
 import type { ImportRow } from '../lib/studentImport';
 import {
+  buildGuardianInviteUrl,
   buildParentMagicUrl,
   buildStudentInviteUrl,
   createParentMagicLink,
   createStudentInviteLink,
   portalLink,
+  revokeParentMagicLink,
   publishPortalCard,
 } from '../lib/portalApi';
 import { absenceMessage, examMessage, welcomeMessage, paymentReceiptMessage, paymentReminderMessage } from '../lib/whatsappTemplates';
-import { safeHttpsUrl } from '../lib/utils';
+import { guardianUidsOf, safeHttpsUrl } from '../lib/utils';
 
 
 import { InstallAndNotifyBanner } from './InstallAndNotifyBanner';
@@ -142,9 +158,19 @@ import { NotificationsInbox } from './NotificationsInbox';
 import { AmbientBg } from './ThemeSwitch';
 import { FEATURE_REGISTRY, type FeatureKey } from '../lib/featureFlags';
 import { usePlanUsage } from '../hooks/usePlanUsage';
+import {
+  SHARED_STALE_MS,
+  monthSubsQuery,
+  removeRosterStudent,
+  replaceStudentSubs,
+  rosterQuery,
+  upsertMonthSub,
+  upsertRosterStudent,
+} from '../lib/rosterCache';
 import type { ThemeMode } from '../hooks/useDarkMode';
 import { userMessage } from '../lib/userMessage';
 import { teacherOrigin } from '../lib/hosts';
+import { EducationBackground, type EducationScreen } from '../backgrounds/EducationBackground';
 
 type PortalTab =
   | 'dashboard'
@@ -225,6 +251,17 @@ const TAB_TO_PATH: Record<PortalTab, string> = {
   settings: '/settings',
 };
 
+const TAB_BACKGROUNDS: Partial<Record<string, EducationScreen>> = {
+  students: 'students',
+  attendance: 'attendance',
+  academics: 'exams',
+  announcements: 'messages',
+  support: 'messages',
+  settings: 'profile',
+};
+
+const backgroundForTab = (tab: string): EducationScreen => TAB_BACKGROUNDS[tab] ?? 'dashboard';
+
 export function TeacherPortal({
   profile,
   userEmail,
@@ -277,7 +314,7 @@ export function TeacherPortal({
   const [sidebarMoreOpen, setSidebarMoreOpen] = useState(true);
   const [dateKey, setDateKey] = useState(todayDateKey());
   const [monthKey, setMonthKey] = useState(currentMonthKey());
-  const [subStatusFilter, setSubStatusFilter] = useState<'ALL' | 'UNPAID' | 'PAID'>(() => {
+  const [subStatusFilter, setSubStatusFilter] = useState<'ALL' | 'UNPAID' | 'PAID' | 'OVERDUE'>(() => {
     try {
       const f = new URLSearchParams(window.location.search).get('filter')?.toLowerCase();
       if (f === 'unpaid' || f === 'overdue') return 'UNPAID';
@@ -307,9 +344,6 @@ export function TeacherPortal({
   const [lastVisibleDoc, setLastVisibleDoc] = useState<DocumentSnapshot | null>(null);
   const [hasMoreStudents, setHasMoreStudents] = useState(false);
 
-  const [extraSubs, setExtraSubs] = useState<Subscription[]>([]);
-  const [subsCursor, setSubsCursor] = useState<DocumentSnapshot | null>(null);
-  const [hasMoreSubs, setHasMoreSubs] = useState(false);
 
   const [extraAnnouncements, setExtraAnnouncements] = useState<GroupAnnouncement[]>([]);
   const [annCursor, setAnnCursor] = useState<DocumentSnapshot | null>(null);
@@ -331,11 +365,19 @@ export function TeacherPortal({
   const [readyStudent, setReadyStudent] = useState<Student | null>(null);
   const [readySent, setReadySent] = useState({ guardian: false, student: false });
   const [deleteStudentTarget, setDeleteStudentTarget] = useState<Student | null>(null);
+  const [revokeLinkTarget, setRevokeLinkTarget] = useState<Student | null>(null);
+  const [revokingLink, setRevokingLink] = useState(false);
   const [deletingStudent, setDeletingStudent] = useState(false);
   const [paymentTarget, setPaymentTarget] = useState<{
     student: Student;
-    sub: Subscription | null;
+    charge: Subscription;
   } | null>(null);
+  const [groupsTarget, setGroupsTarget] = useState<Student | null>(null);
+  const [feeTarget, setFeeTarget] = useState<Student | null>(null);
+  const [unlinkTarget, setUnlinkTarget] = useState<{ student: Student; kind: 'STUDENT' | 'GUARDIAN' } | null>(null);
+  const [unlinking, setUnlinking] = useState(false);
+  // a scanned student of several groups: the teacher says which class this is
+  const [groupPick, setGroupPick] = useState<{ student: Student; groups: GroupRef[]; done: (g: GroupRef | null) => void } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
 
@@ -354,10 +396,18 @@ export function TeacherPortal({
   const canManageStudents = !isAssistant || Boolean(staffAccess?.canManageStudents);
   const canManageSubscriptions = !isAssistant || Boolean(staffAccess?.canManageSubscriptions);
   const canSendGroupMessages = !isAssistant || Boolean(staffAccess?.canSendGroupMessages);
-  const canManageExams = !isAssistant || (staffAccess?.canManageExams ?? true);
+  const canManageExams = !isAssistant || Boolean(staffAccess?.canManageExams);
   const canManageLessons = !isAssistant || (staffAccess?.canManageLessons ?? (canManageStudents || canSendGroupMessages));
   const canManageRequests = !isAssistant || (staffAccess?.canManageRequests ?? canManageStudents);
   const canManageAssistants = !isAssistant;
+  // Opening a closed screen by its address lands on the dashboard, like the hidden menu item.
+  const tabClosed =
+    (tab === 'academics' && !canManageExams) ||
+    (tab === 'lessons' && !canManageLessons) ||
+    (tab === 'marketplace' && !canManageRequests);
+  useEffect(() => {
+    if (tabClosed) setTab('dashboard');
+  }, [tabClosed]);
   const canViewFinance = !isAssistant;
 
   // Live workspace info: centre branding, workspace code and the suspended flag
@@ -454,25 +504,32 @@ export function TeacherPortal({
     }
   };
 
-  const sendStudentInviteViaWhatsApp = async (stu: Student) => {
+  /** Personal links: the page behind them shows the student, teacher and groups, then links the account to this record. */
+  const sendInvite = async (stu: Student, forGuardian: boolean) => {
     try {
-      const { token } = await createStudentInviteLink(stu.id);
-      const url = buildStudentInviteUrl(token);
+      const { token } = forGuardian ? await createGuardianInviteLink(stu.id) : await createStudentInviteLink(stu.id);
+      const url = forGuardian ? buildGuardianInviteUrl(token) : buildStudentInviteUrl(token);
       await copyTextQuietly(url);
-      const msg = [
-        `أهلاً يا ${stu.fullName} 👋`,
-        `معاك ${workspaceTeacherName}.`,
-        `اضغط على الرابط ده وسجّل بحساب Google مرة واحدة عشان تربط حسابك وتابع حصصك ودرجاتك وحضورك تلقائياً:`,
-        url,
-      ].join('\n');
-      if (stu.phone) {
-        openWhatsApp(stu.phone, msg);
-        showToast('تم تجهيز رابط دعوة الطالب ونسخه وفتح واتساب');
-      } else {
-        showToast('تم نسخ رابط دعوة الطالب لمرة واحدة (أضف رقم الهاتف لإرساله مباشرة عبر واتساب)');
-      }
-    } catch {
-      showToast('تعذر إنشاء رابط دعوة الطالب — حاول مرة أخرى');
+      const msg = (
+        forGuardian
+          ? [
+              `أهلاً بحضرتك ولي أمر الطالب/ة ${stu.fullName} 👋`,
+              `معاك ${workspaceTeacherName}.`,
+              'افتح الرابط واعمل حساب بالإيميل أو جوجل (أو ادخل بحسابك لو عندك واحد) عشان تتابع حضور ودرجات واشتراكات أولادك من مكان واحد:',
+              url,
+            ]
+          : [
+              `أهلاً يا ${stu.fullName} 👋`,
+              `معاك ${workspaceTeacherName}.`,
+              'افتح الرابط واعمل حساب بالإيميل أو جوجل، ولو عندك حساب مع مدرس تاني ادخل بنفس الحساب. هتلاقي حصصك ودرجاتك وحضورك كلها فيه:',
+              url,
+            ]
+      ).join('\n');
+      const phone = forGuardian ? stu.guardianPhone || stu.phone : stu.phone;
+      if (phone) openWhatsApp(phone, msg);
+      showToast(phone ? 'تم نسخ رابط الدعوة وفتح واتساب' : 'تم نسخ رابط الدعوة (أضف رقم الهاتف لإرساله على واتساب مباشرة)');
+    } catch (err) {
+      showToast(userMessage(err, 'تعذر إنشاء رابط الدعوة — حاول مرة أخرى'));
     }
   };
 
@@ -595,6 +652,21 @@ export function TeacherPortal({
     staleTime: 2 * 60 * 1000,
   });
 
+  // The roster is shared with the dashboard (lib/rosterCache). While a fresh copy is in memory every
+  // screen uses it and the paged, search, count and group queries below stay off.
+  const needsAllStudents = tab === 'attendance' || tab === 'subscriptions';
+  const keyReady = !canManageStudents || keyFetched;
+  const {
+    data: fullRosterData = null,
+    isFetching: loadingAllStudents,
+    isError: rosterError,
+    dataUpdatedAt: rosterUpdatedAt,
+  } = useQuery({
+    ...rosterQuery(workspaceTeacherId, cryptoKey),
+    enabled: needsAllStudents && keyReady,
+  });
+  const rosterFresh = Boolean(fullRosterData) && Date.now() - rosterUpdatedAt < SHARED_STALE_MS;
+
   // First page of students (limit 25)
   const {
     data: firstPageData,
@@ -610,7 +682,10 @@ export function TeacherPortal({
       setExtraStudents([]);
       return res;
     },
-    enabled: !canManageStudents || keyFetched,
+    enabled:
+      keyReady &&
+      !rosterFresh &&
+      (tab === 'students' || tab === 'announcements' || tab === 'academics' || rosterError),
     staleTime: 2 * 60 * 1000,
   });
 
@@ -618,75 +693,67 @@ export function TeacherPortal({
   const { data: searchedStudents = [] } = useQuery({
     queryKey: ['ws-students-search', workspaceTeacherId, debouncedSearch, Boolean(cryptoKey)],
     queryFn: () => searchStudentsPrefix(workspaceTeacherId, debouncedSearch, cryptoKey),
-    enabled: debouncedSearch.length >= 2 && (!canManageStudents || keyFetched),
+    enabled: debouncedSearch.length >= 2 && keyReady && !rosterFresh,
     staleTime: 60 * 1000,
   });
 
-  // Full roster for Attendance & Subscriptions so teachers never stop at the first 25 students.
-  // Cached for 5 minutes and only loaded when opening Attendance or Subscriptions.
-  const needsAllStudents = tab === 'attendance' || tab === 'subscriptions';
-  const { data: fullRosterData = null, isFetching: loadingAllStudents } = useQuery({
-    queryKey: ['ws-students-all', workspaceTeacherId, Boolean(cryptoKey)],
-    queryFn: () => fetchAllStudents(workspaceTeacherId, cryptoKey),
-    enabled: needsAllStudents && (!canManageStudents || keyFetched),
-    staleTime: 5 * 60 * 1000,
-  });
-
-  // The Students tab never downloads the roster: a count for the header, about one read per group for the
-  // group chips, and only the chosen group's students when filtering.
-  const keyReady = !canManageStudents || keyFetched;
+  // Without a cached roster the Students tab never downloads it: a count for the header, about one read per
+  // group for the group chips, and only the chosen group's students when filtering.
   const { data: studentTotal } = useQuery({
     queryKey: ['ws-count', workspaceTeacherId],
     queryFn: () => countActiveStudents(workspaceTeacherId),
-    enabled: tab === 'students',
+    enabled: tab === 'students' && !rosterFresh,
     staleTime: 5 * 60 * 1000,
   });
   const { data: groupNames } = useQuery({
     queryKey: ['ws-groups', workspaceTeacherId],
     // needs the (teacherId, groupName) index; until it is deployed the chips come from the loaded students
     queryFn: () => fetchStudentGroupNames(workspaceTeacherId).catch(() => []),
-    enabled: tab === 'students',
+    enabled:
+      !rosterFresh &&
+      (['students', 'announcements', 'academics', 'lessons', 'marketplace'].includes(tab) ||
+        studentFormTarget !== undefined),
     staleTime: 10 * 60 * 1000,
   });
   const filteringGroup = tab === 'students' && selectedGroup !== 'الكل';
   const { data: groupRoster } = useQuery({
     queryKey: ['ws-group', workspaceTeacherId, selectedGroup, Boolean(cryptoKey)],
     queryFn: () => fetchStudentsByGroup(workspaceTeacherId, selectedGroup, cryptoKey),
-    enabled: filteringGroup && keyReady,
+    enabled: filteringGroup && keyReady && !rosterFresh,
     staleTime: 5 * 60 * 1000,
   });
 
   const allLoadedStudents = useMemo(() => {
-    const whole = needsAllStudents ? fullRosterData : filteringGroup ? groupRoster : null;
+    const whole = needsAllStudents || rosterFresh ? fullRosterData : filteringGroup ? groupRoster : null;
     const map = new Map<string, Student>();
     (whole ?? firstPageData?.students ?? []).forEach((s) => map.set(s.id, s));
     if (!whole) extraStudents.forEach((s) => map.set(s.id, s));
-    if (debouncedSearch.length >= 2) {
+    if (debouncedSearch.length >= 2 && !rosterFresh) {
       searchedStudents.forEach((s) => map.set(s.id, s));
     }
     return Array.from(map.values());
-  }, [needsAllStudents, fullRosterData, filteringGroup, groupRoster, firstPageData, extraStudents, searchedStudents, debouncedSearch]);
+  }, [needsAllStudents, rosterFresh, fullRosterData, filteringGroup, groupRoster, firstPageData, extraStudents, searchedStudents, debouncedSearch]);
 
   const studentsForExport = async (): Promise<Student[]> => {
     if (debouncedSearch) return filteredStudents;
-    const all = await fetchAllStudents(workspaceTeacherId, null).catch(() => null);
+    const all = await qc.fetchQuery(rosterQuery(workspaceTeacherId, cryptoKey)).catch(() => null);
     if (!all) {
       showToast('تعذر جلب كل الطلاب: تم تصدير الطلاب المعروضين فقط');
       return filteredStudents;
     }
-    return selectedGroup === 'الكل' ? all : all.filter((s) => s.groupName === selectedGroup);
+    return selectedGroup === 'الكل' ? all : all.filter((s) => inGroup(s, selectedGroup));
   };
 
   const groups = useMemo(() => {
     const set = new Set<string>();
-    allLoadedStudents.forEach((s) => s.groupName && set.add(s.groupName));
+    allLoadedStudents.forEach((s) => namesOf(s).forEach((g) => set.add(g)));
     groupNames?.forEach((g) => set.add(g));
     return Array.from(set).sort();
   }, [allLoadedStudents, groupNames]);
 
   const filteredStudents = useMemo(() => {
     return allLoadedStudents.filter((s) => {
-      if (selectedGroup !== 'الكل' && s.groupName !== selectedGroup) return false;
+      if (!inGroup(s, selectedGroup)) return false;
       if (debouncedSearch) {
         const fold = (v: string) => normalizeArabicName(v).toLowerCase();
         const q = fold(debouncedSearch);
@@ -697,13 +764,15 @@ export function TeacherPortal({
         return (
           fold(s.fullName).includes(q) ||
           s.joinCode.toLowerCase().includes(q) ||
-          fold(s.groupName).includes(q) ||
+          fold(groupsLabel(s)).includes(q) ||
           phoneHit
         );
       }
       return true;
     });
   }, [allLoadedStudents, selectedGroup, debouncedSearch]);
+
+  const attendanceRows = useMemo(() => groupRows(filteredStudents, selectedGroup), [filteredStudents, selectedGroup]);
 
   // Single-doc real-time listener on /attendance_sessions/{teacherId}_{dateKey}
   const [attendanceSession, setAttendanceSession] = useState<AttendanceSessionDoc>({
@@ -742,31 +811,86 @@ export function TeacherPortal({
     return () => unsub();
   }, [workspaceTeacherId, dateKey, tab, showQrModal]);
 
-  const { data: monthSubsPage = [], isFetching: loadingSubs } = useQuery({
-    queryKey: ['ws-subs', workspaceTeacherId, monthKey],
-    queryFn: async () => {
-      const page = await fetchMonthSubscriptionsPage(workspaceTeacherId, monthKey, null, 25);
-      setSubsCursor(page.lastVisible);
-      setHasMoreSubs(page.hasMore);
-      setExtraSubs([]);
-      return page.items;
-    },
-    enabled: canManageSubscriptions && (tab === 'subscriptions' || tab === 'attendance'),
-    staleTime: 2 * 60 * 1000,
+  // The whole month, not a first page: a student missing from the list would show as unpaid.
+  const { data: monthSubs = [], isFetching: loadingSubs } = useQuery({
+    ...monthSubsQuery(workspaceTeacherId, monthKey),
+    enabled: canManageSubscriptions && needsAllStudents,
   });
 
-  const monthSubs = useMemo(() => {
-    const map = new Map<string, Subscription>();
-    monthSubsPage.forEach((s) => map.set(s.id, s));
-    extraSubs.forEach((s) => map.set(s.id, s));
-    return Array.from(map.values());
-  }, [monthSubsPage, extraSubs]);
-
   const subsByStudentId = useMemo(() => {
-    const map = new Map<string, Subscription>();
-    monthSubs.forEach((s) => map.set(s.studentId, s));
+    const map = new Map<string, Subscription[]>();
+    monthSubs.forEach((s) => map.set(s.studentId, [...(map.get(s.studentId) ?? []), s]));
     return map;
   }, [monthSubs]);
+  const chargesFor = (stu: Student) => chargesOf(stu, monthKey, subsByStudentId.get(stu.id));
+
+  // Unpaid charges of earlier months, downloaded only when that list is opened.
+  const { data: overdueCharges, isFetching: loadingOverdue, isError: overdueError } = useQuery({
+    queryKey: ['ws-overdue', workspaceTeacherId, currentMonthKey()],
+    queryFn: () => fetchOverdueCharges(workspaceTeacherId, currentMonthKey()),
+    enabled: tab === 'subscriptions' && canManageSubscriptions && subStatusFilter === 'OVERDUE',
+    staleTime: 5 * 60 * 1000,
+  });
+
+  /** Puts a changed charge in every cached list, so no list is downloaded again. */
+  const storeCharge = (c: Subscription) => {
+    upsertMonthSub(qc, workspaceTeacherId, c.monthKey, c);
+    qc.setQueryData<Subscription[]>(['ws-overdue', workspaceTeacherId, currentMonthKey()], (list) => {
+      if (!list) return list;
+      const rest = list.filter((x) => x.id !== c.id);
+      return c.status === 'UNPAID' && c.amount > 0 && c.monthKey < currentMonthKey() ? [c, ...rest] : rest;
+    });
+    setPaymentTarget((t) => (t ? { ...t, charge: c } : t));
+    void qc.invalidateQueries({ queryKey: ['ws-summary'] });
+    void qc.invalidateQueries({ queryKey: ['ws-agg'] });
+    void qc.invalidateQueries({ queryKey: ['student-overview', workspaceTeacherId, c.studentId] });
+  };
+
+  /** One student's charges of a month, read again after the server may have changed them. */
+  const refreshCharges = async (studentId: string, month: string) => {
+    const list = await fetchStudentCharges(workspaceTeacherId, studentId, month);
+    replaceStudentSubs(qc, workspaceTeacherId, month, studentId, list);
+    return list;
+  };
+
+  /** Opens the payment dialog on fresh numbers: the cached month can be minutes old. */
+  const openPayment = async (student: Student, charge: Subscription) => {
+    setPaymentTarget({ student, charge });
+    const list = await refreshCharges(student.id, charge.monthKey).catch(() => null);
+    const now = list?.find((c) => c.id === charge.id);
+    if (now) setPaymentTarget((t) => (t?.charge.id === charge.id ? { ...t, charge: now } : t));
+  };
+
+  /** Shows a changed student everywhere without downloading the lists again. */
+  const storeStudent = (next: Student) => {
+    upsertRosterStudent(qc, workspaceTeacherId, next);
+    setDetailStudent((d) => (d?.id === next.id ? next : d));
+    setGroupsTarget((g) => (g?.id === next.id ? next : g));
+    for (const key of ['ws-groups', 'ws-group', 'ws-students-p1', 'ws-students-search', 'ws-summary']) {
+      void qc.invalidateQueries({ queryKey: [key] });
+    }
+    // the server settles this month's charge a moment after the record changes
+    if (canManageSubscriptions) window.setTimeout(() => void refreshCharges(next.id, currentMonthKey()).catch(() => undefined), 3000);
+  };
+
+  const receiptOf = (stu: Student, c: Subscription) => ({
+    receiptNumber: c.receiptNumber || '-',
+    studentName: stu.fullName,
+    teacherName: workspaceTeacherName,
+    subject: workspaceSubject,
+    groupName: groupsLabel(stu),
+    monthKey: c.monthKey,
+    originalAmount: c.originalAmount ?? c.amount,
+    discount: c.discount ?? 0,
+    amount: c.paidAmount,
+    method: c.paymentMethod ?? null,
+    paidDate: c.paidDateLabel ?? null,
+  });
+  const sendReceipt = (stu: Student, c: Subscription) =>
+    openWhatsApp(
+      stu.guardianPhone || stu.phone,
+      paymentReceiptMessage({ studentName: stu.fullName, monthKey: c.monthKey, code: stu.joinCode, amount: c.paidAmount, receiptNumber: c.receiptNumber })
+    );
 
   const { data: announcementsPage = [] } = useQuery({
     queryKey: ['ws-announcements', workspaceTeacherId],
@@ -804,7 +928,7 @@ export function TeacherPortal({
       setExtraExams([]);
       return page.items;
     },
-    enabled: tab === 'academics',
+    enabled: tab === 'academics' && canManageExams,
     staleTime: 2 * 60 * 1000,
   });
 
@@ -818,14 +942,14 @@ export function TeacherPortal({
   const { data: schedules = [] } = useQuery({
     queryKey: ['ws-schedules', workspaceTeacherId],
     queryFn: () => fetchSchedules(workspaceTeacherId),
-    enabled: tab === 'academics',
+    enabled: tab === 'academics' && canManageExams,
     staleTime: 2 * 60 * 1000,
   });
 
   const { data: materials = [] } = useQuery({
     queryKey: ['ws-materials', workspaceTeacherId],
     queryFn: () => fetchStudyMaterials(workspaceTeacherId),
-    enabled: tab === 'academics',
+    enabled: tab === 'academics' && canManageExams,
     staleTime: 2 * 60 * 1000,
   });
 
@@ -864,17 +988,33 @@ export function TeacherPortal({
     (e) => e.status === 'ABSENT'
   ).length;
 
-  const totalExpected = Math.max(
-    allLoadedStudents.reduce((acc, s) => acc + s.monthlyFee, 0),
-    summary?.totalExpectedMonthlyFee || 0
+  const totalCollected = monthSubs.length
+    ? monthSubs.reduce((acc, s) => acc + s.paidAmount, 0)
+    : summary?.paidByMonth?.[monthKey] ?? aggregates?.monthlyCollectedSum ?? 0;
+  const remainingDue = allLoadedStudents.reduce(
+    (acc, s) => acc + chargesFor(s).reduce((sum, c) => sum + (c.status === 'PAID' ? 0 : c.amount), 0),
+    0
   );
-  const totalCollected = Math.max(
-    monthSubs.reduce((acc, s) => acc + s.paidAmount, 0),
-    aggregates?.monthlyCollectedSum || 0
-  );
-  const remainingDue = Math.max(0, totalExpected - totalCollected);
+  const totalExpected = totalCollected + remainingDue;
   const collectionPct =
     totalExpected > 0 ? Math.min(100, Math.round((totalCollected * 100) / totalExpected)) : 0;
+
+  // One row per student and month, whatever the number of groups.
+  const moneyRows = useMemo(() => {
+    if (tab !== 'subscriptions') return [];
+    if (subStatusFilter === 'OVERDUE') {
+      const byId = new Map(filteredStudents.map((s) => [s.id, s]));
+      return (overdueCharges ?? []).flatMap((charge) => {
+        const stu = byId.get(charge.studentId);
+        return stu ? [{ stu, charge }] : [];
+      });
+    }
+    return filteredStudents.flatMap((stu) =>
+      chargesOf(stu, monthKey, subsByStudentId.get(stu.id))
+        .filter((c) => subStatusFilter === 'ALL' || c.status === subStatusFilter)
+        .map((charge) => ({ stu, charge }))
+    );
+  }, [tab, subStatusFilter, filteredStudents, overdueCharges, monthKey, subsByStudentId]);
 
   const handleLoadMoreStudents = async () => {
     if (!lastVisibleDoc) return;
@@ -892,7 +1032,7 @@ export function TeacherPortal({
       // not in the loaded pages; phone fields stay encrypted, which attendance does not use
       const snap = await getDoc(doc(db, 'students', parsed.studentId));
       const d = snap.data();
-      if (d && d.teacherId === workspaceTeacherId && d.isDeleted !== true) stu = { ...d, id: snap.id } as Student;
+      if (d && d.teacherId === workspaceTeacherId && d.isDeleted !== true) stu = await withGroups({ ...d, id: snap.id } as Student);
     } else if (!stu && parsed.studentUid) {
       stu = await fetchStudentByUid(workspaceTeacherId, parsed.studentUid);
     }
@@ -903,7 +1043,16 @@ export function TeacherPortal({
           : 'هذا الطالب غير مسجّل في مساحتك. أضفه أولاً أو اربط حسابه بكود الانضمام.'
       );
     }
-    const prev = attendanceSession.entries[stu.id];
+    const mine = groupsOf(stu);
+    let group: GroupRef | null = mine.find((g) => g.name === selectedGroup) ?? mine[0] ?? null;
+    if (mine.length > 1 && !inGroup(stu, selectedGroup === 'الكل' ? '' : selectedGroup)) {
+      const scanned = stu;
+      group = await new Promise<GroupRef | null>((done) => setGroupPick({ student: scanned, groups: mine, done }));
+      setGroupPick(null);
+      if (!group) throw new Error('لم يتم اختيار المجموعة، فلم يُسجَّل الحضور');
+    }
+    const row = rowFor(stu, group);
+    const prev = attendanceSlot(attendanceSession, row).entry;
     const isSecondScan = Boolean(prev?.checkInTime && !prev?.checkOutTime);
     // a card left in front of the camera must not check the student straight out
     if (isSecondScan && Date.now() - (prev?.checkInMillis ?? 0) < 5 * 60 * 1000) {
@@ -911,7 +1060,7 @@ export function TeacherPortal({
     }
     await recordAttendanceEntry({
       teacherId: workspaceTeacherId,
-      student: stu,
+      student: row,
       dateKey,
       status: isSecondScan ? prev?.status || 'PRESENT' : 'PRESENT',
       recordedByUid: profile.userId,
@@ -1059,19 +1208,54 @@ export function TeacherPortal({
       <>
         {canManageStudents ? (
           <>
-            <button type="button" onClick={() => void sendStudentInviteViaWhatsApp(stu)} className={`${btn} bg-blue-600/15 text-blue-700 dark:text-blue-300`} title="رابط دعوة لمرة واحدة لربط حساب Google للطالب">
-              <Link2 className="w-3.5 h-3.5" />
-              <span>دعوة الطالب</span>
+            <button type="button" onClick={() => setGroupsTarget(stu)} className={`${btn} accent-btn`}>
+              <Users className="w-3.5 h-3.5" />
+              <span>المجموعات: إضافة أو نقل</span>
             </button>
+            {stu.studentUid ? (
+              <button type="button" onClick={() => setUnlinkTarget({ student: stu, kind: 'STUDENT' })} className={`${btn} border border-[var(--glass-border)]`} title="الحساب مربوط بالفعل. افصله لو اتربط بالشخص الغلط">
+                <span>حساب الطالب مربوط ✓ (فصل)</span>
+              </button>
+            ) : (
+              <button type="button" onClick={() => void sendInvite(stu, false)} className={`${btn} bg-blue-600/15 text-blue-700 dark:text-blue-300`} title="رابط شخصي يعمل منه الطالب حسابه ويربطه ببياناته عندك">
+                <Link2 className="w-3.5 h-3.5" />
+                <span>إرسال دعوة للطالب</span>
+              </button>
+            )}
+            <button type="button" onClick={() => void sendInvite(stu, true)} className={`${btn} bg-amber-500/15 text-amber-700 dark:text-amber-300`} title="رابط يعمل منه ولي الأمر حساب ويتابع كل أولاده">
+              <Link2 className="w-3.5 h-3.5" />
+              <span>دعوة ولي الأمر</span>
+            </button>
+            {guardianUidsOf(stu).length ? (
+              <button type="button" onClick={() => setUnlinkTarget({ student: stu, kind: 'GUARDIAN' })} className={`${btn} border border-[var(--glass-border)]`}>
+                <span>أولياء أمور مربوطين: {guardianUidsOf(stu).length} (فصل)</span>
+              </button>
+            ) : null}
             <button type="button" onClick={() => void sendParentMagicLinkViaWhatsApp(stu)} className={`${btn} bg-amber-500/15 text-amber-700 dark:text-amber-300`} title="رابط متابعة لولي الأمر بدون تسجيل دخول">
               <Link2 className="w-3.5 h-3.5" />
               <span>رابط ولي الأمر</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setDetailStudent(null);
+                setRevokeLinkTarget(stu);
+              }}
+              className={`${btn} bg-red-500/10 text-red-700 dark:text-red-300`}
+              title="الرابط اللي اتبعت لولي الأمر هيبطل يفتح"
+            >
+              <span>إيقاف رابط ولي الأمر</span>
             </button>
             <button type="button" onClick={() => void copyPortalLinkFor(stu)} className={`${btn} bg-[var(--accent)]/15 text-[var(--accent)]`}>
               <Link2 className="w-3.5 h-3.5" />
               <span>رابط البوابة</span>
             </button>
           </>
+        ) : null}
+        {canManageSubscriptions ? (
+          <button type="button" onClick={() => setFeeTarget(stu)} className={`${btn} border border-[var(--accent-border)] text-[var(--accent)]`}>
+            <span>تغيير قيمة الاشتراك</span>
+          </button>
         ) : null}
         <button type="button" onClick={() => sendWelcome(stu, false)} className={`${btn} bg-[#16A34A] text-white`}>
           <span>واتساب الطالب</span>
@@ -1309,6 +1493,7 @@ export function TeacherPortal({
 
       {/* Main Column */}
       <div className="relative z-10 flex-1 flex flex-col min-w-0 overflow-y-auto overflow-x-hidden">
+        <EducationBackground screen={backgroundForTab(tab)} />
         {isOwnerInspecting && onExitInspection ? (
           <div className="no-print bg-[var(--accent-soft)] text-[var(--accent)] border-b border-[var(--accent-border)] px-5 py-2.5 flex items-center justify-between text-xs font-bold backdrop-blur-md">
             <span>وضع الدعم الفني للمالك — تشاهد الآن مساحة: {withTitle(workspaceTeacherName)}</span>
@@ -1478,7 +1663,7 @@ export function TeacherPortal({
                   مرحباً بك في NexoraEDU، {withTitle(workspaceTeacherName)}!
                 </div>
                 <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
-                  تم تفعيل مساحتك بنجاح — مجانية بالكامل وبدون حد للطلاب ولا مدة انتهاء. يمكنك الآن إضافة طلابك وإدارة الحضور والاشتراكات.
+                  تم تفعيل مساحتك بنجاح — أول 30 يوم مجاناً، وبعدها 10 ج.م لكل طالب نشط في الشهر، بدون حد لعدد الطلاب. يمكنك الآن إضافة طلابك وإدارة الحضور والاشتراكات.
                 </p>
               </div>
               <button
@@ -1501,6 +1686,8 @@ export function TeacherPortal({
             <div className="space-y-5">
               <Suspense fallback={null}>
                 <TeacherDashboard
+                  cryptoKey={cryptoKey}
+                  keyReady={keyReady}
                   teacherId={workspaceTeacherId}
                   teacherName={workspaceTeacherName}
                   todaySession={attendanceSession}
@@ -1520,7 +1707,7 @@ export function TeacherPortal({
                   }}
                   addonChips={(() => {
                     const activeAddons = Object.values(FEATURE_REGISTRY).filter(
-                      (f) => f.category === 'addon' && f.status === 'live' && !isOwnerInspecting
+                      (f) => f.category === 'addon' && f.status === 'live' && !isOwnerInspecting && (f.key !== 'aiQuestionBank' || canManageExams)
                     );
                     if (activeAddons.length === 0) return null;
                     const OPENABLE: FeatureKey[] = ['customBranding', 'parentDailyDigest', 'aiQuestionBank'];
@@ -1554,6 +1741,15 @@ export function TeacherPortal({
                   })()}
                 />
               </Suspense>
+              {!isAssistant && !isOwnerInspecting ? (
+                <button
+                  type="button"
+                  onClick={() => setTab('marketplace')}
+                  className="no-print w-full glass-card rounded-2xl px-4 py-3 text-start text-xs font-bold cursor-pointer"
+                >
+                  🎁 ادعُ زميلك المدرس، وانتو الاتنين تاخدوا إعفاء عمولة
+                </button>
+              ) : null}
             </div>
           ) : null}
 
@@ -1564,7 +1760,7 @@ export function TeacherPortal({
                 <div className="flex items-center gap-2">
                   <h2 className="text-lg font-black text-[var(--text-main)]">الطلاب والمجموعات</h2>
                   <span className="px-2.5 py-0.5 rounded-full bg-[var(--accent-soft)] text-[var(--accent)] text-xs font-bold tabular-nums">
-                    {(debouncedSearch
+                    {(debouncedSearch || rosterFresh
                       ? filteredStudents.length
                       : filteringGroup
                         ? groupRoster && filteredStudents.length
@@ -1729,7 +1925,7 @@ export function TeacherPortal({
 
                     <div className="flex flex-wrap items-center gap-2 text-[11px]">
                       <span className="px-2.5 py-1 rounded-lg bg-[var(--glass-bg-soft)] text-slate-700 dark:text-slate-300 font-bold">
-                        {stu.groupName} · {stu.gradeLevel}
+                        {groupsLabel(stu)} · {stu.gradeLevel}
                       </span>
                     </div>
 
@@ -1761,7 +1957,7 @@ export function TeacherPortal({
                           </div>
                         </td>
                         <td className="py-3 px-4">
-                          <div>{stu.groupName}</div>
+                          <div>{groupsLabel(stu)}</div>
                           <div className="text-[11px] text-slate-500 dark:text-slate-400">{stu.gradeLevel}</div>
                         </td>
                         <td className="py-3 px-4 font-bold">{formatCurrency(stu.monthlyFee)}</td>
@@ -1778,7 +1974,7 @@ export function TeacherPortal({
               </>
               )}
 
-              {hasMoreStudents && !filteringGroup ? (
+              {hasMoreStudents && !filteringGroup && !rosterFresh ? (
                 <button
                   onClick={handleLoadMoreStudents}
                   className="w-full py-2.5 rounded-xl glass-card text-xs font-bold text-[var(--accent)]"
@@ -1792,7 +1988,7 @@ export function TeacherPortal({
           {/* TAB: ATTENDANCE */}
           {tab === 'attendance' ? (
             <div className="space-y-4">
-              {loadingAllStudents ? (
+              {loadingAllStudents && !fullRosterData ? (
                 <div className="rounded-xl bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800/50 px-3 py-2 text-xs font-bold text-[#1D4ED8] dark:text-[#60A5FA]">
                   جاري تحميل جميع الطلاب لتسجيل الحضور...
                 </div>
@@ -1829,16 +2025,16 @@ export function TeacherPortal({
                     حاضر: {presentTodayCount}
                   </span>
                   <span className="px-3 py-1.5 rounded-full bg-amber-100 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 text-xs font-bold">
-                    متأخر: {filteredStudents.filter((s) => attendanceSession.entries[s.id]?.status === 'LATE').length}
+                    متأخر: {attendanceRows.filter((s) => attendanceSlot(attendanceSession, s).entry?.status === 'LATE').length}
                   </span>
                   <span className="px-3 py-1.5 rounded-full bg-sky-100 dark:bg-sky-500/15 text-sky-800 dark:text-sky-300 text-xs font-bold">
-                    بعذر: {filteredStudents.filter((s) => attendanceSession.entries[s.id]?.status === 'EXCUSED').length}
+                    بعذر: {attendanceRows.filter((s) => attendanceSlot(attendanceSession, s).entry?.status === 'EXCUSED').length}
                   </span>
                   <span className="px-3 py-1.5 rounded-full bg-red-100 dark:bg-[#3D161E] text-red-700 dark:text-red-300 text-xs font-bold">
                     غائب: {absentTodayCount}
                   </span>
                   <span className="px-3 py-1.5 rounded-full bg-[var(--accent-soft)] dark:bg-[var(--accent)]/15 text-[var(--accent)] text-xs font-bold">
-                    إجمالي: {filteredStudents.length}
+                    إجمالي: {attendanceRows.length}
                   </span>
                 </div>
 
@@ -1859,7 +2055,7 @@ export function TeacherPortal({
                         try {
                           const res = await recordBulkAttendanceBatch({
                             teacherId: workspaceTeacherId,
-                            students: filteredStudents,
+                            students: attendanceRows,
                             dateKey,
                             status: 'PRESENT',
                             recordedByUid: profile.userId,
@@ -1901,8 +2097,8 @@ export function TeacherPortal({
                       exportXlsx(
                         `attendance_${dateKey}.xlsx`,
                         ['الطالب', 'المجموعة', 'الحالة', 'وقت الحضور', 'وقت الانصراف'],
-                        rows.map((s) => {
-                          const e = attendanceSession.entries[s.id];
+                        groupRows(rows, selectedGroup).map((s) => {
+                          const e = attendanceSlot(attendanceSession, s).entry;
                           return [
                             s.fullName,
                             s.groupName,
@@ -1925,8 +2121,8 @@ export function TeacherPortal({
                       printTable(
                         'كشف الحضور والغياب',
                         ['الطالب', 'المجموعة', 'الحالة', 'وقت الحضور', 'وقت الانصراف'],
-                        rows.map((s) => {
-                          const e = attendanceSession.entries[s.id];
+                        groupRows(rows, selectedGroup).map((s) => {
+                          const e = attendanceSlot(attendanceSession, s).entry;
                           return [s.fullName, s.groupName, e ? ar[e.status] || e.status : 'غير مسجل', e?.checkInTime || '-', e?.checkOutTime || '-'];
                         }),
                         `التاريخ: ${dateKey}`
@@ -1941,9 +2137,9 @@ export function TeacherPortal({
               </div>
 
               <div className="space-y-2.5">
-                {filteredStudents.map((stu) => {
-                  const entry = attendanceSession.entries[stu.id];
-                  const sub = subsByStudentId.get(stu.id);
+                {attendanceRows.map((stu) => {
+                  const entry = attendanceSlot(attendanceSession, stu).entry;
+                  const paid = chargesFor(stu).every((c) => c.status === 'PAID');
                   const setStatus = async (status: AttendanceStatus) => {
                     if (!canScanQr) return;
                     try {
@@ -1966,21 +2162,21 @@ export function TeacherPortal({
                   };
                   return (
                     <div
-                      key={stu.id}
+                      key={stu.rowKey}
                       className="p-4 rounded-2xl glass-card flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                     >
                       <div>
                         <div className="flex items-center gap-2">
                           <span className="font-bold text-sm">{stu.fullName}</span>
-                          <span
+                          {canManageSubscriptions ? <span
                             className={`text-[11px] px-2 py-0.5 rounded-full font-bold ${
-                              sub?.status === 'PAID'
+                              paid
                                 ? 'bg-emerald-100 text-emerald-700 dark:bg-[var(--accent-soft)] dark:text-emerald-300'
                                 : 'bg-red-100 text-red-700 dark:bg-[#3D161E] dark:text-red-300'
                             }`}
                           >
-                            {sub?.status === 'PAID' ? 'مدفوع' : 'غير مدفوع'}
-                          </span>
+                            {paid ? 'مدفوع' : 'غير مدفوع'}
+                          </span> : null}
                         </div>
                         <div className="text-xs text-slate-400">
                           {stu.groupName}
@@ -2049,7 +2245,7 @@ export function TeacherPortal({
           {tab === 'subscriptions' && canManageSubscriptions ? (
             <div className="space-y-5">
               {moneyTabsBar}
-              {loadingAllStudents ? (
+              {loadingAllStudents && !fullRosterData ? (
                 <div className="rounded-xl bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800/50 px-3 py-2 text-xs font-bold text-[#1D4ED8] dark:text-[#60A5FA]">
                   جاري تحميل جميع الطلاب لتسجيل المدفوعات...
                 </div>
@@ -2071,8 +2267,9 @@ export function TeacherPortal({
                   <div className="flex flex-wrap gap-1.5 mb-3">
                     {([
                       ['ALL', 'الكل'],
-                      ['UNPAID', 'المتأخرون / غير مدفوع'],
+                      ['UNPAID', 'غير مدفوع'],
                       ['PAID', 'المدفوعون'],
+                      ['OVERDUE', 'متأخرات شهور فاتت'],
                     ] as const).map(([id, label]) => (
                       <button
                         key={id}
@@ -2104,7 +2301,7 @@ export function TeacherPortal({
                       </div>
                     </div>
                     <div className="p-3.5 rounded-xl bg-[var(--glass-bg-soft)]">
-                      <div className="text-xs text-slate-500 dark:text-slate-400">المتأخرات</div>
+                      <div className="text-xs text-slate-500 dark:text-slate-400">لسه ما اتدفعش</div>
                       <div className="text-xl font-black text-red-500 mt-1">
                         {formatCurrency(remainingDue)}
                       </div>
@@ -2116,17 +2313,19 @@ export function TeacherPortal({
                         const rows = await studentsForExport();
                         exportXlsx(
                           `subscriptions_${monthKey}.xlsx`,
-                          ['الطالب', 'المجموعة', 'المطلوب', 'المدفوع', 'الحالة'],
-                          rows.map((s) => {
-                            const sub = subsByStudentId.get(s.id);
-                            return [
+                          ['الطالب', 'المجموعة', 'قيمة الاشتراك', 'الخصم', 'المطلوب', 'الحالة', 'رقم الإيصال', 'تاريخ الدفع'],
+                          rows.flatMap((s) =>
+                            chargesFor(s).map((c) => [
                               s.fullName,
-                              s.groupName,
-                              s.monthlyFee,
-                              sub?.paidAmount || 0,
-                              sub?.status || 'UNPAID',
-                            ];
-                          })
+                              groupsLabel(s),
+                              c.originalAmount ?? c.amount,
+                              c.discount ?? 0,
+                              c.amount,
+                              c.status === 'PAID' ? 'مدفوع' : 'غير مدفوع',
+                              c.receiptNumber || '-',
+                              c.paidDateLabel || '-',
+                            ])
+                          )
                         );
                       }}
                       className="flex-1 py-2 rounded-xl border border-[var(--glass-border)] text-xs font-bold flex items-center justify-center gap-1"
@@ -2136,14 +2335,18 @@ export function TeacherPortal({
                     <button
                       onClick={async () => {
                         const rows = await studentsForExport();
-                        const ar: Record<string, string> = { PAID: 'مدفوع', PARTIAL: 'مدفوع جزئيًا', UNPAID: 'غير مدفوع' };
                         printTable(
                           'تقرير الاشتراكات',
-                          ['الطالب', 'المجموعة', 'المطلوب', 'المدفوع', 'الحالة'],
-                          rows.map((s) => {
-                            const sub = subsByStudentId.get(s.id);
-                            return [s.fullName, s.groupName, s.monthlyFee, sub?.paidAmount || 0, ar[sub?.status || 'UNPAID'] || 'غير مدفوع'];
-                          }),
+                          ['الطالب', 'المجموعة', 'المطلوب', 'الحالة', 'رقم الإيصال'],
+                          rows.flatMap((s) =>
+                            chargesFor(s).map((c) => [
+                              s.fullName,
+                              groupsLabel(s),
+                              c.amount,
+                              c.status === 'PAID' ? 'مدفوع' : 'غير مدفوع',
+                              c.receiptNumber || '-',
+                            ])
+                          ),
                           `الشهر: ${monthKey}`
                         );
                       }}
@@ -2169,7 +2372,7 @@ export function TeacherPortal({
                 </div>
               </div>
 
-              {loadingStudents || loadingSubs ? (
+              {loadingStudents || (loadingSubs && !monthSubs.length) || (loadingAllStudents && !fullRosterData) ? (
                 <div className="space-y-2.5 animate-pulse">
                   {[0, 1, 2].map((i) => (
                     <div
@@ -2206,23 +2409,20 @@ export function TeacherPortal({
                 </div>
               ) : (
               <div className="space-y-2.5">
-                {filteredStudents
-                  .filter((stu) => {
-                    const sub = subsByStudentId.get(stu.id) || null;
-                    const isPaid = sub?.status === 'PAID';
-                    if (subStatusFilter === 'UNPAID') return !isPaid;
-                    if (subStatusFilter === 'PAID') return isPaid;
-                    return true;
-                  })
-                  .map((stu) => {
-                  const sub = subsByStudentId.get(stu.id) || null;
-                  const paid = sub?.paidAmount || 0;
-                  const due = Math.max(0, stu.monthlyFee - paid);
-                  const isPaid = sub?.status === 'PAID';
-
+                {subStatusFilter === 'OVERDUE' && loadingOverdue && !overdueCharges ? (
+                  <p className="text-xs text-slate-500 text-center py-6" aria-busy="true">جارٍ تحميل المتأخرات...</p>
+                ) : overdueError && subStatusFilter === 'OVERDUE' ? (
+                  <p role="alert" className="text-xs font-bold text-red-600 text-center py-6">تعذر تحميل المتأخرات. حاول مرة أخرى.</p>
+                ) : moneyRows.length === 0 ? (
+                  <p className="text-xs text-slate-500 dark:text-slate-400 text-center py-6">
+                    {subStatusFilter === 'OVERDUE' ? 'لا توجد متأخرات من شهور فاتت.' : 'لا توجد اشتراكات في هذه القائمة.'}
+                  </p>
+                ) : null}
+                {moneyRows.map(({ stu, charge }) => {
+                  const isPaid = charge.status === 'PAID';
                   return (
                     <div
-                      key={stu.id}
+                      key={charge.id}
                       className="p-4 rounded-2xl glass-card flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                     >
                       <div>
@@ -2235,66 +2435,41 @@ export function TeacherPortal({
                                 : 'bg-red-100 text-red-700 dark:bg-[#3D161E] dark:text-red-300'
                             }`}
                           >
-                            {isPaid ? 'مدفوع' : due > 0 ? `متبقي ${formatCurrency(due)}` : 'غير مدفوع'}
+                            {isPaid ? 'مدفوع' : 'غير مدفوع'}
                           </span>
                         </div>
                         <div className="text-xs text-slate-500 dark:text-slate-400">
-                          {stu.groupName} • المطلوب: {formatCurrency(stu.monthlyFee)} • المدفوع:{' '}
-                          {formatCurrency(paid)}
+                          {groupsLabel(stu)}
+                          {subStatusFilter === 'OVERDUE' ? ` • ${formatMonthYearAr(charge.monthKey)}` : ''} • المطلوب: {formatCurrency(charge.amount)}
+                          {charge.discount ? ` (بعد خصم ${formatCurrency(charge.discount)})` : ''}
+                          {charge.receiptNumber ? <span dir="ltr"> • {charge.receiptNumber}</span> : null}
                         </div>
                       </div>
 
                       <div className="flex items-center gap-2">
-                        {!isPaid ? (
-                          <button
-                            onClick={() => {
-                              openWhatsApp(
-                                stu.guardianPhone || stu.phone,
-                                paymentReminderMessage({ studentName: stu.fullName, monthKey, amount: due, code: stu.joinCode })
-                              );
-                            }}
-                            className="px-3 py-2 rounded-xl bg-[#22C55E] text-white text-xs font-bold flex items-center gap-1"
-                          >
-                            <span>تذكير واتساب</span>
-                          </button>
-                        ) : (
-                          <button
-                            onClick={() => {
-                              openWhatsApp(
-                                stu.guardianPhone || stu.phone,
-                                paymentReceiptMessage({ studentName: stu.fullName, monthKey, code: stu.joinCode })
-                              );
-                            }}
-                            className="px-3 py-2 rounded-xl bg-[#22C55E] text-white text-xs font-bold flex items-center gap-1"
-                          >
-                            <span>إيصال واتساب</span>
-                          </button>
-                        )}
                         <button
-                          onClick={() => setPaymentTarget({ student: stu, sub })}
+                          onClick={() =>
+                            isPaid
+                              ? sendReceipt(stu, charge)
+                              : openWhatsApp(
+                                  stu.guardianPhone || stu.phone,
+                                  paymentReminderMessage({ studentName: stu.fullName, monthKey: charge.monthKey, amount: charge.amount, code: stu.joinCode })
+                                )
+                          }
+                          className="px-3 py-2 rounded-xl bg-[#22C55E] text-white text-xs font-bold flex items-center gap-1"
+                        >
+                          <span>{isPaid ? 'إيصال واتساب' : 'تذكير واتساب'}</span>
+                        </button>
+                        <button
+                          onClick={() => void openPayment(stu, charge)}
                           className="px-3.5 py-2 rounded-xl accent-btn text-xs font-bold"
                         >
-                          {isPaid ? 'تعديل الدفع' : 'تسجيل الدفع'}
+                          {isPaid ? 'الإيصال' : 'تسجيل الدفع'}
                         </button>
                       </div>
                     </div>
                   );
                 })}
-                {hasMoreSubs ? (
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      if (!subsCursor) return;
-                      const page = await fetchMonthSubscriptionsPage(workspaceTeacherId, monthKey, subsCursor, 25);
-                      setExtraSubs((prev) => [...prev, ...page.items]);
-                      setSubsCursor(page.lastVisible);
-                      setHasMoreSubs(page.hasMore);
-                    }}
-                    className="w-full py-2.5 rounded-xl glass-card text-xs font-bold text-[var(--accent)] cursor-pointer"
-                  >
-                    تحميل المزيد من سجلات الشهر
-                  </button>
-                ) : null}
               </div>
               )}
             </div>
@@ -2325,6 +2500,7 @@ export function TeacherPortal({
               senderRole={isOwnerInspecting ? 'PLATFORM_OWNER' : isAssistant ? 'ASSISTANT' : 'TEACHER'}
               groups={groups}
               students={allLoadedStudents}
+              roster={rosterFresh ? fullRosterData : null}
               announcements={announcements}
               hasMore={hasMoreAnn}
               onLoadMore={async () => {
@@ -2342,7 +2518,7 @@ export function TeacherPortal({
           ) : null}
 
           {/* TAB: ACADEMICS */}
-          {tab === 'academics' && !qbOpen ? (
+          {tab === 'academics' && canManageExams && !qbOpen ? (
             <div className="space-y-5">
             {academicsTabsBar}
             <AcademicsSection
@@ -2352,7 +2528,9 @@ export function TeacherPortal({
               exams={exams}
               schedules={schedules}
               materials={materials}
-              canEdit={canManageStudents}
+              canEdit={canManageExams}
+              canEditMaterials={canManageStudents || canSendGroupMessages}
+              canDelete={!isAssistant}
               hasMoreExams={hasMoreExams}
               onLoadMoreExams={async () => {
                 if (!examsCursor) return;
@@ -2361,7 +2539,10 @@ export function TeacherPortal({
                 setExamsCursor(page.lastVisible);
                 setHasMoreExams(page.hasMore);
               }}
-              onRefresh={() => qc.invalidateQueries({ queryKey: ['ws-exams'] })}
+              onRefresh={() => {
+                void qc.invalidateQueries({ queryKey: ['ws-exams'] });
+                void qc.invalidateQueries({ queryKey: ['dash-exams'] });
+              }}
             />
             </div>
           ) : null}
@@ -2548,7 +2729,7 @@ export function TeacherPortal({
 
 
           {/* Question bank + smart exams (aiQuestionBank add-on) live inside "الامتحانات والأداء" */}
-          {tab === 'academics' && qbOpen ? (
+          {tab === 'academics' && canManageExams && qbOpen ? (
             <div className="space-y-5">
               {academicsTabsBar}
               <Suspense fallback={<div className="py-12 text-center text-xs text-slate-400">جارٍ التحميل...</div>}>
@@ -2559,7 +2740,7 @@ export function TeacherPortal({
                   groups={groups.filter((g) => g !== 'الكل')}
                   centerName={branding?.centerName}
                   centerLogo={branding?.logoDataUrl}
-                  canWrite={!isAssistant || canManageStudents || canSendGroupMessages}
+                  canWrite={canManageExams}
                   onToast={showToast}
                 />
               </Suspense>
@@ -2567,7 +2748,7 @@ export function TeacherPortal({
           ) : null}
 
           {/* TAB: SUPPORT */}
-          {tab === 'lessons' ? (
+          {tab === 'lessons' && canManageLessons ? (
             <Suspense fallback={<div className="py-12 text-center text-xs text-slate-400">جارٍ التحميل...</div>}>
               <OnlineLessonsSection
                 teacherId={workspaceTeacherId}
@@ -2576,7 +2757,7 @@ export function TeacherPortal({
             </Suspense>
           ) : null}
 
-          {tab === 'marketplace' ? (
+          {tab === 'marketplace' && canManageRequests ? (
             <Suspense fallback={<div className="py-12 text-center text-xs text-slate-400">جارٍ التحميل...</div>}>
               <MarketplaceTeacherSection
                 teacherId={workspaceTeacherId}
@@ -2775,9 +2956,16 @@ export function TeacherPortal({
           initialStudent={studentFormTarget}
           startNewGroup={startNewGroup}
           existingGroups={groups}
+          onCreateGroup={async (name) => {
+            await createGroup(workspaceTeacherId, name);
+            await qc.invalidateQueries({ queryKey: ['ws-groups'] });
+            setSelectedGroup('الكل');
+            showToast(`تم إنشاء مجموعة ${name}`);
+          }}
           onSave={async (data) => {
             const nextGroups = new Set(groups);
             if (data.groupName.trim()) nextGroups.add(data.groupName.trim());
+            let added: Student | null = null;
             const saved = await createOrUpdateStudent({
               teacherId: workspaceTeacherId,
               teacherName: workspaceTeacherName,
@@ -2787,6 +2975,7 @@ export function TeacherPortal({
               ...data,
               nextGroupsCount: nextGroups.size,
               onCreated: (s) => {
+                added = { ...s, notes: data.notes?.trim() || null, createdAt: new Date() } as Student;
                 setReadySent({ guardian: false, student: false });
                 setReadyStudent(s);
               },
@@ -2795,16 +2984,27 @@ export function TeacherPortal({
               showToast('لا توجد تغييرات لحفظها');
               return;
             }
+            const changed: Student | null = studentFormTarget
+              ? {
+                  ...studentFormTarget,
+                  fullName: data.fullName.trim(),
+                  gradeLevel: data.gradeLevel.trim(),
+                  groupName: data.groupName.trim(),
+                  phone: data.phone?.trim() || null,
+                  guardianPhone: data.guardianPhone?.trim() || null,
+                  monthlyFee: data.monthlyFee,
+                  notes: data.notes?.trim() || null,
+                }
+              : added;
+            if (changed) {
+              // editing the group in this form moves the student out of the main group; the other groups stay
+              const names = Array.from(new Set([changed.groupName, ...namesOf(changed).slice(studentFormTarget ? 1 : 0)].filter(Boolean)));
+              const groupIds = await Promise.all(names.map((n) => groupIdFor(workspaceTeacherId, n)));
+              storeStudent({ ...changed, groupNames: names, groupIds });
+            }
             await Promise.all([
               qc.invalidateQueries({ queryKey: ['ws-count'] }),
-              qc.invalidateQueries({ queryKey: ['ws-groups'] }),
-              qc.invalidateQueries({ queryKey: ['ws-group'] }),
-              qc.invalidateQueries({ queryKey: ['ws-students-p1'] }),
-              qc.invalidateQueries({ queryKey: ['ws-students-all'] }),
-              qc.invalidateQueries({ queryKey: ['ws-summary'] }),
               qc.invalidateQueries({ queryKey: ['ws-agg'] }),
-              qc.invalidateQueries({ queryKey: ['dash-students'] }),
-              qc.invalidateQueries({ queryKey: ['dash-subs'] }),
               planUsage.invalidate(),
             ]);
             showToast(studentFormTarget ? 'تم تحديث بيانات الطالب' : 'تمت إضافة الطالب وتوليد الأكواد');
@@ -2846,6 +3046,8 @@ export function TeacherPortal({
             void downloadStudentQrCardPng(readyStudent, branding);
           }}
           onCopyLink={() => void copyPortalLinkFor(readyStudent)}
+          onInviteStudent={() => void sendInvite(readyStudent, false)}
+          onInviteGuardian={() => void sendInvite(readyStudent, true)}
           onAddAnother={() => {
             setReadyStudent(null);
             void openAddStudent();
@@ -2857,33 +3059,134 @@ export function TeacherPortal({
 
       {paymentTarget ? (
         <PaymentModal
+          key={`${paymentTarget.charge.id}-${paymentTarget.charge.status}-${paymentTarget.charge.amount}`}
           student={paymentTarget.student}
-          existing={paymentTarget.sub}
-          monthKey={monthKey}
-          onSave={async (paidAmount, method, notes) => {
-            const saved = await saveSubscriptionPayment({
-              teacherId: workspaceTeacherId,
-              student: paymentTarget.student,
-              monthKey,
-              paidAmount,
-              method,
-              notes,
-              existing: paymentTarget.sub,
+          charge={paymentTarget.charge}
+          onPay={async (input) => {
+            const c = paymentTarget.charge;
+            const r = await payCharge(c, input);
+            storeCharge({
+              ...c,
+              id: r.chargeId,
+              status: 'PAID',
+              originalAmount: r.originalAmount,
+              discount: r.discount,
+              discountReason: r.discountReason,
+              amount: r.amount,
+              paidAmount: r.amount + (c.priorPaid ?? 0),
+              paymentMethod: r.method,
+              paidDateLabel: r.paidDate,
+              paymentId: r.paymentId,
+              receiptNumber: r.receiptNumber,
+              notes: input.notes || null,
             });
-            if (!saved) {
-              showToast('لم تتغير بيانات الدفع');
-              return;
-            }
-            await Promise.all([
-              qc.invalidateQueries({ queryKey: ['ws-subs'] }),
-              qc.invalidateQueries({ queryKey: ['ws-summary'] }),
-              qc.invalidateQueries({ queryKey: ['ws-agg'] }),
-              qc.invalidateQueries({ queryKey: ['dash-students'] }),
-              qc.invalidateQueries({ queryKey: ['dash-subs'] }),
-            ]);
-            showToast('تم حفظ الدفع بنجاح');
+            showToast(`تم تسجيل الدفع بالكامل، إيصال رقم ${r.receiptNumber}`);
           }}
+          onSaveDiscount={async (discount, reason) => {
+            const c = paymentTarget.charge;
+            const r = await setChargeDiscount(c, discount, reason);
+            storeCharge({ ...c, id: r.chargeId, originalAmount: r.originalAmount, discount: r.discount, discountReason: r.discountReason, amount: r.amount });
+            showToast('تم حفظ الخصم');
+          }}
+          onCancelPayment={async (reason) => {
+            const c = paymentTarget.charge;
+            await cancelPayment(c.paymentId as string, reason);
+            storeCharge({ ...c, status: 'UNPAID', paidAmount: c.priorPaid ?? 0, paymentMethod: null, paidDateLabel: null, paymentId: null, receiptNumber: null });
+            showToast('تم إلغاء الدفعة ورجع الاشتراك غير مدفوع');
+          }}
+          onPrint={() => printReceipt(receiptOf(paymentTarget.student, paymentTarget.charge))}
+          onWhatsApp={() => sendReceipt(paymentTarget.student, paymentTarget.charge)}
           onClose={() => setPaymentTarget(null)}
+        />
+      ) : null}
+
+      {groupsTarget ? (
+        <StudentGroupsModal
+          student={groupsTarget}
+          groups={groups}
+          onChanged={(next, message) => {
+            storeStudent({ ...groupsTarget, groupName: next.groupName, groupIds: next.groupIds, groupNames: next.groupNames });
+            showToast(message);
+          }}
+          onClose={() => setGroupsTarget(null)}
+        />
+      ) : null}
+
+      {feeTarget ? (
+        <FeeModal
+          student={feeTarget}
+          onChanged={(monthlyFee, message) => {
+            storeStudent({ ...feeTarget, monthlyFee });
+            void refreshCharges(feeTarget.id, currentMonthKey()).catch(() => undefined);
+            setFeeTarget(null);
+            showToast(message);
+          }}
+          onClose={() => setFeeTarget(null)}
+        />
+      ) : null}
+
+      {groupPick ? (
+        <div className="fixed inset-0 z-[70] bg-black/60 flex items-center justify-center p-4">
+          <div role="dialog" aria-modal="true" aria-label="اختيار المجموعة" className="w-full max-w-sm glass-card rounded-3xl p-5 space-y-3">
+            <h3 className="font-black text-base">{groupPick.student.fullName} في أكتر من مجموعة</h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400">سجّل حضور أنهي مجموعة؟</p>
+            {groupPick.groups.map((g) => (
+              <button key={g.id} type="button" onClick={() => groupPick.done(g)} className="w-full min-h-11 rounded-xl accent-btn font-bold text-sm cursor-pointer">
+                {g.name}
+              </button>
+            ))}
+            <button type="button" onClick={() => groupPick.done(null)} className="w-full min-h-11 rounded-xl border border-[var(--glass-border)] font-bold text-sm cursor-pointer">
+              رجوع
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {unlinkTarget ? (
+        <ConfirmDialog
+          title={unlinkTarget.kind === 'STUDENT' ? 'فصل حساب الطالب' : 'فصل حسابات أولياء الأمور'}
+          message={`الحساب المربوط ببيانات "${unlinkTarget.student.fullName}" مش هيشوفها تاني. بيانات الطالب نفسها مش هتتغير، وتقدر تبعت دعوة جديدة.`}
+          confirmLabel="فصل الحساب"
+          tone="danger"
+          busy={unlinking}
+          onConfirm={async () => {
+            const { student, kind } = unlinkTarget;
+            setUnlinking(true);
+            try {
+              await unlinkStudentAccount(student.id, kind);
+              storeStudent(kind === 'STUDENT' ? { ...student, studentUid: null } : { ...student, guardianUid: null, guardianUids: [] });
+              setUnlinkTarget(null);
+              showToast('تم فصل الحساب');
+            } catch (err) {
+              showToast(userMessage(err, 'تعذر فصل الحساب'));
+            } finally {
+              setUnlinking(false);
+            }
+          }}
+          onClose={() => setUnlinkTarget(null)}
+        />
+      ) : null}
+
+      {revokeLinkTarget ? (
+        <ConfirmDialog
+          title="إيقاف رابط ولي الأمر"
+          message={`الرابط اللي اتبعت لولي أمر "${revokeLinkTarget.fullName}" هيبطل يفتح. تقدر تبعت رابط جديد في أي وقت.`}
+          confirmLabel="إيقاف الرابط"
+          tone="danger"
+          busy={revokingLink}
+          onConfirm={async () => {
+            setRevokingLink(true);
+            try {
+              const r = await revokeParentMagicLink(revokeLinkTarget.id);
+              setRevokeLinkTarget(null);
+              showToast(r.revoked ? 'تم إيقاف رابط ولي الأمر' : 'لا يوجد رابط شغال لولي أمر هذا الطالب');
+            } catch (err) {
+              showToast(userMessage(err, 'تعذر إيقاف الرابط'));
+            } finally {
+              setRevokingLink(false);
+            }
+          }}
+          onClose={() => setRevokeLinkTarget(null)}
         />
       ) : null}
 
@@ -2898,16 +3201,15 @@ export function TeacherPortal({
             setDeletingStudent(true);
             try {
               await deleteStudentRecord(deleteStudentTarget);
+              removeRosterStudent(qc, workspaceTeacherId, deleteStudentTarget.id);
               await Promise.all([
                 qc.invalidateQueries({ queryKey: ['ws-count'] }),
                 qc.invalidateQueries({ queryKey: ['ws-groups'] }),
                 qc.invalidateQueries({ queryKey: ['ws-group'] }),
                 qc.invalidateQueries({ queryKey: ['ws-students-p1'] }),
-              qc.invalidateQueries({ queryKey: ['ws-students-all'] }),
+                qc.invalidateQueries({ queryKey: ['ws-students-search'] }),
                 qc.invalidateQueries({ queryKey: ['ws-summary'] }),
                 qc.invalidateQueries({ queryKey: ['ws-agg'] }),
-                qc.invalidateQueries({ queryKey: ['dash-students'] }),
-                qc.invalidateQueries({ queryKey: ['dash-subs'] }),
               ]);
               void planUsage.invalidate();
               setDeleteStudentTarget(null);
@@ -3085,7 +3387,7 @@ function AssistantsSection({
       st.canManageStudents ? 'إدارة الطلاب' : null,
       st.canManageSubscriptions ? 'تحصيل الاشتراكات' : null,
       st.canSendGroupMessages ? 'رسائل المجموعات' : null,
-      (st.canManageExams ?? true) ? 'الامتحانات والجدول والدرجات' : null,
+      st.canManageExams ? 'الامتحانات والجدول والدرجات' : null,
       (st.canManageLessons ?? (st.canManageStudents || st.canSendGroupMessages)) ? 'الحصص الأونلاين' : null,
       (st.canManageRequests ?? st.canManageStudents) ? 'طلبات الاشتراك' : null,
     ].filter((x): x is string => Boolean(x));
@@ -3388,15 +3690,13 @@ function AssistantsSection({
                     ['canManageStudents', 'إدارة الطلاب'],
                     ['canManageSubscriptions', 'تحصيل الاشتراكات'],
                     ['canSendGroupMessages', 'رسائل المجموعات'],
-                    ['canManageExams', 'الامتحانات والجدول'],
+                    ['canManageExams', 'الامتحانات والجدول والدرجات'],
                     ['canManageLessons', 'الحصص الأونلاين'],
                     ['canManageRequests', 'طلبات الاشتراك'],
                   ] as const
                 ).map(([field, label]) => {
                   const isOn =
-                    field === 'canManageExams'
-                      ? st.canManageExams ?? true
-                      : field === 'canManageLessons'
+                    field === 'canManageLessons'
                       ? st.canManageLessons ?? (st.canManageStudents || st.canSendGroupMessages)
                       : field === 'canManageRequests'
                       ? st.canManageRequests ?? st.canManageStudents
@@ -3471,6 +3771,7 @@ function AnnouncementsSection({
   senderRole,
   groups,
   students,
+  roster,
   announcements,
   hasMore,
   onLoadMore,
@@ -3482,6 +3783,7 @@ function AnnouncementsSection({
   senderRole: 'TEACHER' | 'ASSISTANT' | 'PLATFORM_OWNER';
   groups: string[];
   students: Student[];
+  roster: Student[] | null;
   announcements: { id: string; groupName: string; title: string; body: string; senderName: string }[];
   hasMore?: boolean;
   onLoadMore?: () => void;
@@ -3505,7 +3807,7 @@ function AnnouncementsSection({
         groupName,
         title,
         body,
-        students,
+        roster,
       });
     } catch (err) {
       setSendError(userMessage(err, 'تعذر إرسال الإشعار. لم يصل لأي طالب، حاول مرة أخرى.'));
@@ -3536,7 +3838,7 @@ function AnnouncementsSection({
             <option value="الكل">جميع الطلاب ({students.length})</option>
             {groups.map((g) => (
               <option key={g} value={g}>
-                {g} ({students.filter((s) => s.groupName === g).length})
+                {g} ({students.filter((s) => inGroup(s, g)).length})
               </option>
             ))}
           </select>
@@ -3564,7 +3866,7 @@ function AnnouncementsSection({
         {title.trim() && body.trim() ? (
           <div className="p-2.5 rounded-xl bg-[var(--accent-soft)] border border-[var(--accent-border)] text-[11px] text-[var(--accent)] font-semibold">
             معاينة الإرسال: ستصل إلى{' '}
-            <strong>{groupName === 'الكل' ? `جميع الطلاب (${students.length})` : `${groupName} (${students.filter((s) => s.groupName === groupName).length})`}</strong>{' '}
+            <strong>{groupName === 'الكل' ? `جميع الطلاب (${students.length})` : `${groupName} (${students.filter((s) => inGroup(s, groupName)).length})`}</strong>{' '}
             داخل البوابة.
           </div>
         ) : null}
@@ -3612,6 +3914,8 @@ function AcademicsSection({
   schedules,
   materials,
   canEdit,
+  canEditMaterials,
+  canDelete,
   hasMoreExams,
   onLoadMoreExams,
   onRefresh,
@@ -3622,7 +3926,11 @@ function AcademicsSection({
   exams: { id: string; studentId?: string; studentName: string; examTitle: string; score: number; maxScore: number; examDateLabel: string }[];
   schedules: { id: string; groupName: string; dayOfWeek: string; startTime: string; endTime?: string | null; location?: string | null }[];
   materials: { id: string; title: string; groupName: string; materialType: string; description?: string | null; resourceUrl?: string | null; dueDateLabel?: string | null }[];
+  /** Grades and weekly schedule. */
   canEdit: boolean;
+  canEditMaterials: boolean;
+  /** Deleting is the teacher's alone (firestore.rules). */
+  canDelete: boolean;
   hasMoreExams?: boolean;
   onLoadMoreExams?: () => void;
   onRefresh: () => void;
@@ -3645,7 +3953,7 @@ function AcademicsSection({
   };
   const groupNames = useMemo(() => {
     const set = new Set<string>();
-    students.forEach((s) => s.groupName && set.add(s.groupName));
+    students.forEach((s) => namesOf(s).forEach((g) => set.add(g)));
     schedules.forEach((sc) => sc.groupName && set.add(sc.groupName));
     return Array.from(set);
   }, [students, schedules]);
@@ -3653,15 +3961,17 @@ function AcademicsSection({
   const recipientUidsForGroup = (grp: string) => {
     const out: string[] = [];
     for (const s of students) {
-      if (s.groupName === grp) {
+      if (inGroup(s, grp)) {
         if (s.studentUid) out.push(s.studentUid);
-        if (s.guardianUid) out.push(s.guardianUid);
+        out.push(...guardianUidsOf(s));
       }
     }
     return Array.from(new Set(out)).slice(0, 500);
   };
 
   const [studentId, setStudentId] = useState(students[0]?.id || '');
+  const [examGroup, setExamGroup] = useState('');
+  const examGroups = groupsOf(students.find((s) => s.id === studentId) ?? {});
   const [examTitle, setExamTitle] = useState('');
   const [score, setScore] = useState('');
   const [maxScore, setMaxScore] = useState('100');
@@ -3725,7 +4035,7 @@ function AcademicsSection({
       setSchedLoc('');
       onRefresh();
       // Best-effort sync portal cards for students in that group
-      students.filter((s) => s.groupName === grp).slice(0, 20).forEach((s) => void publishPortalCard(s).catch(() => undefined));
+      students.filter((s) => inGroup(s, grp)).slice(0, 20).forEach((s) => void publishPortalCard(s).catch(() => undefined));
     } catch (err) {
       setSchedError(userMessage(err, 'تعذر حفظ الموعد.'));
     } finally {
@@ -3795,7 +4105,7 @@ function AcademicsSection({
     try {
       await createExamResult({
         teacherId,
-        student: stu,
+        student: rowFor(stu, examGroups.find((g) => g.name === examGroup) ?? examGroups[0] ?? null),
         examTitle,
         score: value,
         maxScore: max,
@@ -3852,6 +4162,18 @@ function AcademicsSection({
                 </option>
               ))}
             </select>
+            {examGroups.length > 1 ? (
+              <select
+                aria-label="مجموعة الامتحان"
+                value={examGroups.some((g) => g.name === examGroup) ? examGroup : examGroups[0].name}
+                onChange={(e) => setExamGroup(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-base sm:text-xs outline-none focus:border-[var(--accent-border)]"
+              >
+                {examGroups.map((g) => (
+                  <option key={g.id} value={g.name}>{g.name}</option>
+                ))}
+              </select>
+            ) : null}
             <input
               type="text"
               value={examTitle}
@@ -4032,7 +4354,7 @@ function AcademicsSection({
                 {sc.location ? ` • ${sc.location}` : ''}
               </div>
             </div>
-            {canEdit ? (
+            {canDelete ? (
               <button
                 type="button"
                 aria-label="حذف الموعد"
@@ -4059,7 +4381,7 @@ function AcademicsSection({
             <BookOpen className="w-4 h-4 text-[var(--accent)]" />
             <span>المذكرات والواجبات ({materials.length})</span>
           </h3>
-          {canEdit ? (
+          {canEditMaterials ? (
             <button
               type="button"
               onClick={() => {
@@ -4075,7 +4397,7 @@ function AcademicsSection({
           ) : null}
         </div>
 
-        {showAddMat && canEdit ? (
+        {showAddMat && canEditMaterials ? (
           <form onSubmit={handleAddMaterial} className="p-3 rounded-xl bg-[var(--glass-bg-soft)] border border-[var(--glass-border)] space-y-2 text-xs">
             <input
               value={matTitle}
@@ -4169,7 +4491,7 @@ function AcademicsSection({
                   </a>
                 ) : null}
               </div>
-              {canEdit ? (
+              {canDelete ? (
                 <button
                   type="button"
                   aria-label="حذف المذكرة أو الواجب"
@@ -4393,7 +4715,7 @@ function SupportSection({
       >
         <h3 className="font-bold text-sm">إرسال تذكرة دعم فني</h3>
         <a
-          href="https://wa.me/201060723106"
+          href="https://wa.me/201006836041"
           target="_blank"
           rel="noopener noreferrer"
           className="w-full py-2 rounded-xl bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-xs font-bold flex items-center justify-center gap-2 hover:bg-emerald-500/20 transition"

@@ -1,6 +1,7 @@
 'use strict';
 
 const crypto = require('node:crypto');
+const ENR = require('./enrollment');
 const { createPaymentIntent } = require('./payments/provider');
 
 const DEFAULT_MARKETPLACE_SETTINGS = {
@@ -34,12 +35,6 @@ function generateCode(prefix) {
     out += CODE_ALPHABET[bytes[i] % CODE_ALPHABET.length];
   }
   return `${prefix}-${out}`;
-}
-
-function currentMonthKey(date = new Date()) {
-  const y = date.getUTCFullYear();
-  const m = String(date.getUTCMonth() + 1).padStart(2, '0');
-  return `${y}-${m}`;
 }
 
 function normalizeArabicName(name) {
@@ -219,6 +214,11 @@ async function submitEnrollmentRequest(db, { FieldValue }, uid, payload = {}, en
     if (!offering.teacherPublished || !offering.isOpenForEnrollment) {
       throw makeError('failed-precondition', 'هذا العرض غير مفتوح للاشتراك حالياً');
     }
+    // Commission limit reached: the directory hides the teacher, and a saved link must not get around that.
+    const teacherSnap = await tx.get(db.collection('public_teachers').doc(String(offering.teacherId)));
+    if (teacherSnap.exists && teacherSnap.data()?.commissionSuspended === true) {
+      throw makeError('failed-precondition', 'المدرس لا يستقبل طلبات اشتراك جديدة حالياً');
+    }
     const seatsTotal = Number(offering.seatsTotal || 0);
     const seatsTaken = Number(offering.seatsTaken || 0);
     if (seatsTotal > 0 && seatsTaken >= seatsTotal) {
@@ -249,9 +249,13 @@ async function submitEnrollmentRequest(db, { FieldValue }, uid, payload = {}, en
       }
     }
 
+    // One more group for a student this teacher already has: it joins the current subscription, so nothing is paid and no commission is due.
+    const mine = await tx.get(db.collection('students').where('teacherId', '==', offering.teacherId).where('studentUid', '==', uid));
+    const forExistingStudent = mine.docs.some((d) => d.data().isDeleted !== true);
     const fee = calculateFee(unitPrice, settings);
+    if (forExistingStudent) Object.assign(fee, { platformFee: 0, totalAmount: 0, teacherNetAmount: 0 });
     const chosenProvider =
-      settings.gatewayEnabled && paymentMethod === 'ONLINE_GATEWAY' ? settings.gatewayProvider : 'MANUAL';
+      !forExistingStudent && settings.gatewayEnabled && paymentMethod === 'ONLINE_GATEWAY' ? settings.gatewayProvider : 'MANUAL';
     const intent = await createPaymentIntent({
       providerName: chosenProvider,
       requestId: reqId,
@@ -282,8 +286,9 @@ async function submitEnrollmentRequest(db, { FieldValue }, uid, payload = {}, en
       teacherNetAmount: fee.teacherNetAmount,
       feeMode: fee.feeMode,
       currency: fee.currency,
-      paymentMethod,
-      paymentRef,
+      forExistingStudent,
+      paymentMethod: forExistingStudent ? 'NONE' : paymentMethod,
+      paymentRef: forExistingStudent ? '' : paymentRef,
       paymentProvider: intent.paymentProvider,
       paymentStatus: intent.paymentStatus,
       externalPaymentRef: intent.externalRef,
@@ -307,6 +312,7 @@ async function submitEnrollmentRequest(db, { FieldValue }, uid, payload = {}, en
       currency: fee.currency,
       paymentStatus: intent.paymentStatus,
       checkoutUrl: intent.checkoutUrl,
+      forExistingStudent,
     };
   });
 }
@@ -391,7 +397,9 @@ async function approveEnrollmentRequest(db, { FieldValue }, actorUid, requestId,
     );
   }
 
-  const monthKey = options.monthKey || currentMonthKey();
+  const monthKey = ENR.isMonthKey(options.monthKey) ? options.monthKey : ENR.currentMonthKey();
+  // the teacher's own choice of an existing record for this student; names and phones are never matched automatically
+  const linkStudentId = ENR.isId(options.linkStudentId) ? options.linkStudentId : null;
   const reply = sanitizeStr(options.teacherReply, 500);
   const markPaidNow = options.markPaidNow === true || peekData.paymentStatus === 'PAID';
 
@@ -407,9 +415,32 @@ async function approveEnrollmentRequest(db, { FieldValue }, actorUid, requestId,
       throw makeError('failed-precondition', 'لا يمكن قبول طلب غير معلق');
     }
 
+    // The same workflow as a manual invitation: one record per teacher and account, reused when it already exists.
+    const mine = await tx.get(db.collection('students').where('teacherId', '==', r.teacherId).where('studentUid', '==', r.studentUid));
+    let record = mine.docs.find((d) => d.data().isDeleted !== true) || null;
+    if (linkStudentId && record?.id !== linkStudentId) {
+      if (record) throw makeError('failed-precondition', 'حساب الطالب مربوط بالفعل بسجل آخر عندك');
+      record = await tx.get(db.collection('students').doc(linkStudentId));
+      const d = record.exists ? record.data() : null;
+      if (!d || d.isDeleted === true || d.teacherId !== r.teacherId) throw makeError('not-found', 'سجل الطالب المختار غير موجود');
+      if (d.studentUid) throw makeError('failed-precondition', 'السجل المختار مربوط بحساب طالب آخر');
+    }
+    const existing = record ? record.data() : null;
+    const studentRef = existing ? record.ref : db.collection('students').doc();
+    const studentId = studentRef.id;
+    const name = ENR.cleanGroupName(r.linkedGroupName || r.offeringTitle) || 'عام';
+    const group = { id: ENR.groupIdFor(r.teacherId, name), name };
+    const groups = existing ? ENR.groupsOf(existing) : [];
+    const isMember = groups.some((g) => g.id === group.id);
+
     const offRef = db.collection('public_offerings').doc(r.offeringId);
-    const offSnap = await tx.get(offRef);
-    if (offSnap.exists) {
+    const [offSnap, groupSnap, memberSnap, base, counter] = await ENR.getMany(tx, [
+      offRef, ENR.groupRef(db, group.id), ENR.memberRef(db, studentId, group.id),
+      ENR.chargeRef(db, studentId, monthKey), ENR.counterRef(db, r.teacherId),
+    ]);
+    // ---- every read is above this line ----
+
+    if (offSnap.exists && !isMember) {
       const off = offSnap.data();
       const total = Number(off.seatsTotal || 0);
       const taken = Number(off.seatsTaken || 0);
@@ -422,104 +453,126 @@ async function approveEnrollmentRequest(db, { FieldValue }, actorUid, requestId,
       });
     }
 
-    const studentRef = db.collection('students').doc();
-    const studentId = studentRef.id;
-    const joinCode = generateCode('STU');
-    const guardianCode = generateCode('PAR');
-    const encPhone = encryptWorkspaceField(keyMaterial, r.studentPhone);
-    const encGuardianPhone = encryptWorkspaceField(keyMaterial, r.guardianPhone);
-    const encNotes = encryptWorkspaceField(
-      keyMaterial,
-      `انضم عبر دليل المنصة (${r.deliveryMode === 'ONLINE' ? 'أونلاين' : 'أوفلاين'})${r.studentNote ? ` — ${r.studentNote}` : ''}`
-    );
+    const price = ENR.round2(r.teacherPrice);
+    const joinCode = existing?.joinCode || generateCode('STU');
+    const guardianCode = existing?.guardianCode || generateCode('PAR');
+    let student;
 
-    const groupName = sanitizeStr(r.linkedGroupName || r.offeringTitle || 'عام', 120);
-    const monthlyFee = Number(r.teacherPrice || 0);
-
-    tx.set(studentRef, {
-      teacherId: r.teacherId,
-      teacherName: r.teacherName || '',
-      fullName: r.studentName,
-      normalizedFullName: normalizeArabicName(r.studentName),
-      gradeLevel: r.gradeLevel || '',
-      groupName,
-      phone: encPhone,
-      guardianPhone: encGuardianPhone,
-      notes: encNotes,
-      monthlyFee,
-      currency: r.currency || 'EGP',
-      joinCode,
-      guardianCode,
-      status: 'ACTIVE',
-      encrypted: true,
-      studentUid: r.studentUid,
-      guardianUid: null,
-      deliveryMode: r.deliveryMode || 'OFFLINE',
-      enrollmentRequestId: id,
-      offeringId: r.offeringId,
-      createdAt: FieldValue.serverTimestamp(),
-      updatedAt: FieldValue.serverTimestamp(),
-    });
-
-    tx.set(db.collection('student_codes').doc(joinCode), {
-      code: joinCode,
-      studentId,
-      teacherId: r.teacherId,
-      teacherName: r.teacherName || '',
-      studentName: r.studentName,
-      claimedByUid: r.studentUid,
-      createdAt: FieldValue.serverTimestamp(),
-      updatedAt: FieldValue.serverTimestamp(),
-    });
-
-    tx.set(db.collection('guardian_codes').doc(guardianCode), {
-      code: guardianCode,
-      studentId,
-      teacherId: r.teacherId,
-      teacherName: r.teacherName || '',
-      studentName: r.studentName,
-      claimedByUid: null,
-      createdAt: FieldValue.serverTimestamp(),
-      updatedAt: FieldValue.serverTimestamp(),
-    });
-
-    const subRef = db.collection('subscriptions').doc(`${studentId}_${monthKey}`);
-    tx.set(subRef, {
-      teacherId: r.teacherId,
-      studentId,
-      studentName: r.studentName,
-      groupName,
-      studentUid: r.studentUid,
-      monthKey,
-      amountDue: monthlyFee,
-      amountPaid: markPaidNow ? monthlyFee : 0,
-      currency: r.currency || 'EGP',
-      status: markPaidNow ? 'PAID' : 'UNPAID',
-      paymentMethod: r.paymentMethod === 'INSTAPAY' || r.paymentMethod === 'WALLET_TRANSFER' ? 'TRANSFER' : 'CASH',
-      notes: `طلب اشتراك #${id}`,
-      createdAt: FieldValue.serverTimestamp(),
-      updatedAt: FieldValue.serverTimestamp(),
-    });
-
-    tx.set(
-      db.collection('workspace_summaries').doc(r.teacherId),
-      {
-        teacherId: r.teacherId,
-        totalStudents: FieldValue.increment(1),
-        activeStudents: FieldValue.increment(1),
-        totalExpectedMonthlyFee: FieldValue.increment(monthlyFee),
-        monthlyCollectedRevenue: markPaidNow ? FieldValue.increment(monthlyFee) : FieldValue.increment(0),
+    if (existing) {
+      // the fee agreed with this teacher already covers every group: only the membership is new
+      const fields = isMember ? {} : ENR.groupFields([...groups, group]);
+      student = { ...existing, ...fields, studentUid: r.studentUid };
+      tx.update(studentRef, {
+        studentUid: r.studentUid,
+        ...fields,
+        enrollmentRequestId: id,
+        offeringId: r.offeringId,
         updatedAt: FieldValue.serverTimestamp(),
-      },
-      { merge: true }
-    );
+      });
+    } else {
+      student = {
+        teacherId: r.teacherId,
+        teacherName: r.teacherName || '',
+        subject: r.subject || '',
+        fullName: r.studentName,
+        normalizedFullName: normalizeArabicName(r.studentName),
+        gradeLevel: r.gradeLevel || '',
+        ...ENR.groupFields([group]),
+        phone: encryptWorkspaceField(keyMaterial, r.studentPhone),
+        guardianPhone: encryptWorkspaceField(keyMaterial, r.guardianPhone),
+        notes: encryptWorkspaceField(
+          keyMaterial,
+          `انضم عبر دليل المنصة (${r.deliveryMode === 'ONLINE' ? 'أونلاين' : 'أوفلاين'})${r.studentNote ? ` — ${r.studentNote}` : ''}`
+        ),
+        monthlyFee: price,
+        currency: r.currency || 'EGP',
+        joinCode,
+        guardianCode,
+        status: 'ACTIVE',
+        encrypted: true,
+        studentUid: r.studentUid,
+        guardianUid: null,
+        deliveryMode: r.deliveryMode || 'OFFLINE',
+        enrollmentRequestId: id,
+        offeringId: r.offeringId,
+        createdAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+      };
+      tx.set(studentRef, student);
+      const codeDoc = {
+        studentId,
+        teacherId: r.teacherId,
+        teacherName: r.teacherName || '',
+        studentName: r.studentName,
+        createdAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+      };
+      tx.set(db.collection('student_codes').doc(joinCode), { ...codeDoc, code: joinCode, claimedByUid: r.studentUid });
+      tx.set(db.collection('guardian_codes').doc(guardianCode), { ...codeDoc, code: guardianCode, claimedByUid: null });
+      tx.set(
+        db.collection('workspace_summaries').doc(r.teacherId),
+        {
+          teacherId: r.teacherId,
+          totalStudents: FieldValue.increment(1),
+          activeStudents: FieldValue.increment(1),
+          totalExpectedMonthlyFee: FieldValue.increment(price),
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      );
+    }
+
+    ENR.writeGroup(tx, groupSnap.ref, groupSnap, r.teacherId, group.name);
+    ENR.writeJoin(tx, memberSnap.ref, memberSnap, {
+      teacherId: r.teacherId, studentId, studentName: student.fullName, group, source: 'MARKETPLACE',
+    });
+
+    // The one charge of this month for this student and teacher.
+    let due = null;
+    if (base.exists) {
+      due = { ref: base.ref, charge: base.data() };
+    } else if (Number(student.monthlyFee) > 0) {
+      due = { ref: base.ref, charge: ENR.chargeDoc(studentId, student, monthKey) };
+      tx.set(due.ref, due.charge);
+    }
+    // "Paid now" means the price of this request was received: it closes the charge only when it covers it in full.
+    let receiptNumber = null;
+    let paymentNotRecorded = false;
+    if (markPaidNow) {
+      if (due && due.charge.status !== 'PAID' && ENR.round2(due.charge.amount) === price) {
+        receiptNumber = ENR.writePayment(tx, db, {
+          ref: due.ref, chargeId: due.ref.id, charge: due.charge, student, counter,
+          method: ['INSTAPAY', 'WALLET_TRANSFER', 'ONLINE_GATEWAY'].includes(r.paymentMethod) ? 'TRANSFER' : 'CASH',
+          paidDate: ENR.cairoDateKey(), uid: actorUid, role: actorUid === r.teacherId ? 'TEACHER' : 'STAFF', notes: `طلب اشتراك #${id}`,
+        }).receiptNumber;
+      } else {
+        paymentNotRecorded = true;
+      }
+    }
+
+    // The commission is for bringing the teacher a new student. The record decides at approval, not at sending:
+    // the teacher may link the request to a record, or the old record may be gone. Money already received is left as it is.
+    let commission = Number(r.platformFee || 0);
+    let terms = {};
+    if (existing && r.paymentStatus !== 'PAID') {
+      commission = 0;
+      terms = { forExistingStudent: true, platformFee: 0, totalAmount: 0, teacherNetAmount: 0, commissionStatus: 'WAIVED' };
+    } else if (!existing && r.forExistingStudent) {
+      const fee = calculateFee(price, settings);
+      commission = fee.platformFee;
+      terms = {
+        forExistingStudent: false, platformFee: fee.platformFee, totalAmount: fee.totalAmount, teacherNetAmount: fee.teacherNetAmount,
+        commissionStatus: fee.platformFee > 0 ? 'UNPAID' : 'WAIVED',
+      };
+    }
 
     tx.update(reqRef, {
+      ...terms,
       status: 'APPROVED',
       // A teacher's manual "mark paid" must never flip an online-method request to PAID:
       // that status feeds onlineCollectedByPlatform (withdrawable balance) and is only
       // set by a verified gateway callback.
-      paymentStatus: markPaidNow && !['INSTAPAY', 'WALLET_TRANSFER', 'ONLINE_GATEWAY'].includes(String(r.paymentMethod || '').toUpperCase())
+      paymentStatus: markPaidNow && !paymentNotRecorded && !['INSTAPAY', 'WALLET_TRANSFER', 'ONLINE_GATEWAY'].includes(String(r.paymentMethod || '').toUpperCase())
         ? 'PAID'
         : r.paymentStatus,
       teacherReply: reply,
@@ -531,11 +584,11 @@ async function approveEnrollmentRequest(db, { FieldValue }, actorUid, requestId,
       updatedAt: FieldValue.serverTimestamp(),
     });
 
-    return { ok: true, alreadyApproved: false, studentId, joinCode, guardianCode };
+    return { ok: true, alreadyApproved: false, studentId, joinCode, guardianCode, reusedRecord: Boolean(existing), alreadyInGroup: isMember, receiptNumber, paymentNotRecorded, commission };
   });
 
   if (debtLimit > 0 && !ONLINE_METHODS.has(String(peekData.paymentMethod || '').toUpperCase())) {
-    const nextDue = currentOfflineDue + Number(peekData.platformFee || 0);
+    const nextDue = currentOfflineDue + Number(result.commission || 0);
     if (nextDue >= debtLimit) {
       const tRef = db.collection('public_teachers').doc(peekData.teacherId);
       const tSnap = await tRef.get();
@@ -635,7 +688,7 @@ function summarizeTeacherSettlement(enrollments = [], payouts = []) {
   for (const r of enrollments) {
     if (r.status !== 'APPROVED') continue;
     approvedCount += 1;
-    const teacherPrice = Number(r.teacherPrice || 0);
+    const teacherPrice = r.forExistingStudent ? 0 : Number(r.teacherPrice || 0); // another group sells nothing
     const platformFee = Number(r.platformFee || 0);
     const teacherNet = Number(r.teacherNetAmount ?? (r.feeMode === 'DEDUCT_FROM_TEACHER' ? Math.max(0, teacherPrice - platformFee) : teacherPrice));
     grossTeacherSales += teacherPrice;

@@ -10,6 +10,7 @@
  */
 const { FieldValue, Timestamp } = require('firebase-admin/firestore');
 const P = require('./portal');
+const { groupNamesOf } = require('./enrollment');
 
 const GRACE_MS = 30_000;
 const MAX_VIOLATION_LOG = 50;
@@ -85,11 +86,14 @@ function submitTiming(attempt, nowMs) {
   return nowMs <= exp + GRACE_MS ? 'grace' : 'late';
 }
 
+/** Every group of the student with this teacher; older cards know only one. */
+const cardGroups = (card) => (Array.isArray(card.groupNames) && card.groupNames.length ? card.groupNames : [card.groupName]);
+
 /** Group/exam availability for a student. */
 function examAvailable(exam, card, nowMs) {
   if (!exam || exam.published !== true) return false;
   if (exam.teacherId !== card.teacherId) return false;
-  if (exam.group && exam.group !== card.groupName) return false;
+  if (exam.group && !cardGroups(card).includes(exam.group)) return false;
   return windowState(exam, nowMs) === 'open';
 }
 
@@ -260,6 +264,7 @@ function studentToCard(studentId, s) {
     studentCode: String(s.joinCode || '').toUpperCase(),
     studentName: s.fullName || '',
     groupName: s.groupName || '',
+    groupNames: groupNamesOf(s),
   };
 }
 
@@ -336,7 +341,8 @@ async function verifyStudent(db, data, callerUid = null) {
   if (!s || s.isDeleted === true || s.teacherId !== card.teacherId || s.status === 'INACTIVE') {
     throw new ExamError('permission-denied', 'حساب الطالب غير نشط');
   }
-  return { proofId: pid, card, student: s };
+  // the record is newer than the card, and it is what decides the student's groups
+  return { proofId: pid, card: { ...card, groupName: s.groupName || '', groupNames: groupNamesOf(s) }, student: s };
 }
 
 async function teacherFeatureOn(db, teacherId) {
@@ -400,7 +406,7 @@ async function listStudentExams(db, data, now = Date.now(), callerUid = null) {
   if (!(await teacherFeatureOn(db, card.teacherId))) return { serverNow: now, exams: [], featureDisabled: true };
   // single-field filter only (no composite index); `published` and the group are filtered in memory
   const snap = await db.collection('generated_exams').where('teacherId', '==', card.teacherId).limit(200).get();
-  const exams = snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((e) => e.published === true && (!e.group || e.group === card.groupName));
+  const exams = snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((e) => e.published === true && (!e.group || cardGroups(card).includes(e.group)));
   const refs = exams.map((e) => db.collection('exam_attempts').doc(attemptId(e.id, card.studentId)));
   const attempts = refs.length ? await db.getAll(...refs) : [];
   return {
@@ -484,7 +490,7 @@ async function startExamAttempt(db, data, now = Date.now(), callerUid = null) {
     studentId: card.studentId,
     studentName: card.studentName,
     studentCode: card.studentCode,
-    groupName: card.groupName || '',
+    groupName: exam.group || card.groupName || '',
     status: 'in_progress',
     startedAt: Timestamp.fromMillis(now),
     expiresAt: Timestamp.fromMillis(computeExpiresAtMs(exam, now)),
@@ -516,11 +522,15 @@ async function finalizeAttempt(db, ref, reason, answers, now = Date.now(), exam 
     if (!snap.exists) throw new ExamError('not-found', 'المحاولة غير موجودة');
     const a = snap.data();
     if (a.status === 'submitted') return a;
+    // decided on the fresh record: the last violation may have been stored after the caller read it
+    if (reason === 'manual' && a.flagged) reason = 'auto_violations';
+    const byViolations = reason === 'auto_violations';
     const clean = cleanAnswers(a.questions, reason === 'auto_timeout' && submitTiming(a, now) === 'late' ? a.answers || {} : answers);
     const g = gradeAnswers(a.questions, clean);
     const patch = {
       status: 'submitted',
       submitReason: reason,
+      ...(byViolations ? { flagged: true, violationsCount: Math.max(a.violationsCount || 0, a.maxViolations || 0) } : {}),
       submittedAt: Timestamp.fromMillis(now),
       answers: clean,
       graded: g.graded,
@@ -567,7 +577,9 @@ async function submitExamAttempt(db, data, now = Date.now(), callerUid = null) {
   const a = snap.data();
   if (a.status === 'submitted') return { serverNow: now, ...resultView(a, exam, now) };
   const timing = submitTiming(a, now);
-  const reason = timing === 'late' ? 'auto_timeout' : a.flagged ? 'auto_violations' : data?.reason === 'timeout' ? 'auto_timeout' : 'manual';
+  // the page reports the limit itself: its log of the last violation can arrive after this call
+  const limitReached = a.flagged || (data?.reason === 'violations' && a.antiCheatEnabled !== false);
+  const reason = timing === 'late' ? 'auto_timeout' : limitReached ? 'auto_violations' : data?.reason === 'timeout' ? 'auto_timeout' : 'manual';
   const done = await finalizeAttempt(db, ref, reason, data?.answers, now, exam);
   return { serverNow: now, ...resultView(done, exam, now) };
 }
@@ -614,6 +626,15 @@ async function logExamViolation(db, data, now = Date.now(), callerUid = null) {
   };
 }
 
+/** Grading and publishing: the teacher, or an active assistant holding the exams permission. */
+async function assertCanManageExams(db, uid, teacherId) {
+  if (teacherId === uid) return;
+  const snap = await db.collection('staff_access').doc(uid).get();
+  const staff = snap.exists ? snap.data() : null;
+  if (staff?.active === true && staff.teacherId === teacherId && staff.canManageExams === true) return;
+  throw new ExamError('permission-denied', 'غير مسموح');
+}
+
 /** Teacher/assistant approves an attempt that had essay questions: adds the manual essay score and publishes the grade. */
 async function approveExamAttempt(db, uid, data, now = Date.now()) {
   const id = String(data?.attemptId ?? '');
@@ -622,12 +643,7 @@ async function approveExamAttempt(db, uid, data, now = Date.now()) {
   const snap = await ref.get();
   if (!snap.exists) throw new ExamError('not-found', 'المحاولة غير موجودة');
   const a = snap.data();
-  let allowed = a.teacherId === uid;
-  if (!allowed) {
-    const staff = await db.collection('staff_access').doc(uid).get();
-    allowed = staff.exists && staff.data().active === true && staff.data().teacherId === a.teacherId;
-  }
-  if (!allowed) throw new ExamError('permission-denied', 'غير مسموح');
+  await assertCanManageExams(db, uid, a.teacherId);
   if (a.status !== 'submitted' || !a.pendingManualGrading) throw new ExamError('failed-precondition', 'لا تحتاج هذه المحاولة إلى اعتماد');
   const essay = Number(data?.essayScore);
   if (!Number.isFinite(essay) || essay < 0 || essay > (a.essayMax || 0)) throw new ExamError('invalid-argument', `درجة المقالي بين 0 و ${a.essayMax}`);
@@ -653,12 +669,7 @@ async function publishExamResults(db, uid, data, now = Date.now()) {
   const examSnap = await db.collection('generated_exams').doc(examId).get();
   if (!examSnap.exists) throw new ExamError('not-found', 'الامتحان غير موجود');
   const exam = examSnap.data();
-  let allowed = exam.teacherId === uid;
-  if (!allowed) {
-    const staff = await db.collection('staff_access').doc(uid).get();
-    allowed = staff.exists && staff.data().active === true && staff.data().teacherId === exam.teacherId;
-  }
-  if (!allowed) throw new ExamError('permission-denied', 'غير مسموح');
+  await assertCanManageExams(db, uid, exam.teacherId);
   if (resultsMode(exam) === 'after_close' && !resultsVisible(exam, now)) {
     throw new ExamError('failed-precondition', 'لم ينتهِ وقت الامتحان بعد');
   }

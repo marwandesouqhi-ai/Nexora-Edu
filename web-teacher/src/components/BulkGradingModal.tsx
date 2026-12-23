@@ -4,6 +4,7 @@ import type { Student } from '../types/models';
 import { createExamResult } from '../lib/firestoreApi';
 import { DailyLimitError } from '../lib/dailyLimits';
 import { todayDateKey } from '../lib/utils';
+import { groupRows } from '../lib/groups';
 
 /** Grade a whole group at once: pick group + exam, type a score per student, save in one go. */
 export function BulkGradingModal({
@@ -27,7 +28,7 @@ export function BulkGradingModal({
   const [err, setErr] = useState('');
 
   const rows = useMemo(
-    () => students.filter((s) => s.groupName === group && !s.isDeleted && s.status !== 'INACTIVE'),
+    () => groupRows(students, group).filter((s) => !s.isDeleted && s.status !== 'INACTIVE'),
     [students, group]
   );
 

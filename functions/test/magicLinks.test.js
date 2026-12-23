@@ -17,6 +17,7 @@ function makeFakeDb(seed = {}) {
     }
   }
   const makeSnap = (path) => ({
+    ref: { _path: path },
     exists: store.has(path),
     id: path.split('/').pop(),
     data: () => (store.has(path) ? clone(store.get(path)) : undefined),
@@ -52,7 +53,7 @@ function makeFakeDb(seed = {}) {
     }),
     runTransaction: async (fn) => {
       const tx = {
-        get: async (ref) => makeSnap(ref._path),
+        get: async (ref) => (ref._path ? makeSnap(ref._path) : ref.get()),
         set: (ref, data, opts) => {
           const p = ref._path;
           store.set(p, opts?.merge ? { ...(store.get(p) || {}), ...clone(data) } : clone(data));

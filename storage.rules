@@ -13,14 +13,20 @@ service firebase.storage {
               firestore.exists(/databases/(default)/documents/admin_team/$(request.auth.uid)));
     }
 
-    // Active assistant of a teacher with exam permission (staff_access/{uid}).
+    // Assistants carry their permissions in the sign-in token (functions/staffClaims.js), because these
+    // rules can only read the project's (default) Firestore database and the platform uses a named one.
     function isExamAssistantOf(teacherId) {
       return request.auth != null &&
-             firestore.exists(/databases/(default)/documents/staff_access/$(request.auth.uid)) &&
-             firestore.get(/databases/(default)/documents/staff_access/$(request.auth.uid)).data.active == true &&
-             firestore.get(/databases/(default)/documents/staff_access/$(request.auth.uid)).data.teacherId == teacherId &&
-             (firestore.get(/databases/(default)/documents/staff_access/$(request.auth.uid)).data.get('canManageExams', false) == true ||
-              firestore.get(/databases/(default)/documents/staff_access/$(request.auth.uid)).data.get('canManageStudents', false) == true);
+             request.auth.token.get('staffOf', '') == teacherId &&
+             request.auth.token.get('staffExams', false) == true;
+    }
+
+    // Question pictures (exams) and study materials (students / group messages) share one folder.
+    function isMaterialsAssistantOf(teacherId) {
+      return isExamAssistantOf(teacherId) ||
+             (request.auth != null &&
+              request.auth.token.get('staffOf', '') == teacherId &&
+              request.auth.token.get('staffMaterials', false) == true);
     }
 
     // File extension must match the declared image type (client contentType alone is not trusted).
@@ -60,9 +66,9 @@ service firebase.storage {
 
     // Exam question images & compressed study attachments: strictly owner teacher or admin only
     match /materials/{teacherId}/{fileName} {
-      allow read: if request.auth != null && (request.auth.uid == teacherId || isAdmin() || isExamAssistantOf(teacherId));
+      allow read: if request.auth != null && (request.auth.uid == teacherId || isAdmin() || isMaterialsAssistantOf(teacherId));
       allow delete: if request.auth != null && (request.auth.uid == teacherId || isAdmin());
-      allow create, update: if request.auth != null && (request.auth.uid == teacherId || isExamAssistantOf(teacherId)) && (isCompressedImage() || isSafePdf(10 * 1024 * 1024));
+      allow create, update: if request.auth != null && (request.auth.uid == teacherId || isMaterialsAssistantOf(teacherId)) && (isCompressedImage() || isSafePdf(10 * 1024 * 1024));
     }
 
     function isExamSheetFile() {

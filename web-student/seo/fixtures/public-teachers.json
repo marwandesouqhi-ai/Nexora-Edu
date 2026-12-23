@@ -1,0 +1,25 @@
+[
+  {
+    "teacherId": "example-math",
+    "displayName": "مدرس تجريبي",
+    "bio": "شرح الرياضيات للمرحلة الثانوية",
+    "subjects": ["رياضة"],
+    "gradeLevels": ["تالتة ثانوي"],
+    "governorate": "القاهرة",
+    "serviceModes": ["OFFLINE"],
+    "approvalStatus": "approved",
+    "isPubliclyVisible": true,
+    "listingStatus": "PUBLISHED"
+  },
+  {
+    "teacherId": "example-draft",
+    "displayName": "ملف غير منشور",
+    "subjects": ["رياضيات"],
+    "gradeLevels": ["تالتة ثانوي"],
+    "governorate": "الجيزة",
+    "serviceModes": ["OFFLINE"],
+    "approvalStatus": "pending",
+    "isPubliclyVisible": false,
+    "listingStatus": "DRAFT"
+  }
+]

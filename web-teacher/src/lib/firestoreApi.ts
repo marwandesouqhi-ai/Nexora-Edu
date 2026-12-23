@@ -1,4 +1,7 @@
 import { dropStalePortalCards, patchPortalCard, publishPortalCard, removePortalCards } from './portalApi';
+import { attendanceDocId, attendanceSlot, inGroup, withGroups, type GroupRow } from './groups';
+import { toCharge } from './enrollmentApi';
+import { guardianUidsOf } from './utils';
 import { deleteApp, initializeApp } from 'firebase/app';
 import {
   connectAuthEmulator,
@@ -35,9 +38,10 @@ import {
   type DocumentSnapshot,
 } from 'firebase/firestore';
 import { db, storage, firebaseConfig, FIRESTORE_DATABASE_ID, attachAppCheck } from './firebase';
-import { getDownloadURL, ref as storageRef, uploadBytes } from 'firebase/storage';
+import { getDownloadURL, ref as storageRef } from 'firebase/storage';
 import { compressImage } from './imageCompressor';
 import { sanitizeFileName, validateSafePdf } from './fileSecurity';
+import { uploadToWorkspace } from './staffUpload';
 import { addDailyUsage } from './dailyLimits';
 import { sendAssistantInviteEmail } from '../services/emailService';
 import { logFirestoreFailure, withAudit } from './securityLog';
@@ -112,6 +116,16 @@ async function findTeacherWorkspaceDoc(teacherId: string): Promise<{
   };
 }
 
+const planIdCache = new Map<string, { at: number; planId: string | null }>();
+
+async function workspacePlanId(teacherId: string): Promise<string | null> {
+  const hit = planIdCache.get(teacherId);
+  if (hit && Date.now() - hit.at < 5 * 60 * 1000) return hit.planId;
+  const planId = (await findTeacherWorkspaceDoc(teacherId))?.planId ?? null;
+  planIdCache.set(teacherId, { at: Date.now(), planId });
+  return planId;
+}
+
 export async function fetchWorkspaceSummary(teacherId: string): Promise<WorkspaceSummary | null> {
   const snap = await getDoc(doc(db, 'workspace_summaries', teacherId));
   if (!snap.exists()) return null;
@@ -180,7 +194,7 @@ export async function fetchStudentsPage(
           decryptIfEncrypted(data.notes, cryptoKey),
         ]);
         return {
-          ...data,
+          ...(await withGroups(data)),
           id: d.id,
           phone,
           guardianPhone,
@@ -209,7 +223,7 @@ export async function fetchStudentByUid(teacherId: string, studentUid: string): 
   );
   trackWorkspaceReads(teacherId, Math.max(1, snap.size));
   const live = snap.docs.find((d) => d.data().isDeleted !== true);
-  return live ? ({ ...(live.data() as Omit<Student, 'id'>), id: live.id } as Student) : null;
+  return live ? ({ ...(await withGroups(live.data() as Omit<Student, 'id'>)), id: live.id } as Student) : null;
 }
 
 /** Every active student, for actions that must not stop at the first page. */
@@ -224,34 +238,11 @@ export async function fetchAllStudents(teacherId: string, cryptoKey: CryptoKey |
   }
 }
 
-/**
- * The names of a workspace's groups, at about one read per group: each query returns the first student of the
- * next group, so the roster itself is never downloaded.
- */
+/** The names of a workspace's groups, one read per group; the roster itself is never downloaded. */
 export async function fetchStudentGroupNames(teacherId: string): Promise<string[]> {
-  const names: string[] = [];
-  const mine = where('teacherId', '==', teacherId);
-  let after = '';
-  let reads = 0;
-  while (names.length < 100) {
-    const snap = await getDocs(
-      query(collection(db, 'students'), mine, orderBy('groupName'), startAfter(after), limit(1))
-    );
-    reads += 1;
-    if (snap.empty) break;
-    const data = snap.docs[0].data();
-    after = String(data.groupName || '');
-    if (!after) break;
-    let live = data.isDeleted !== true;
-    if (!live) {
-      const rest = await getDocs(query(collection(db, 'students'), mine, where('groupName', '==', after), limit(20)));
-      reads += rest.size;
-      live = rest.docs.some((d) => d.data().isDeleted !== true);
-    }
-    if (live) names.push(after);
-  }
-  trackWorkspaceReads(teacherId, Math.max(1, reads));
-  return names;
+  const snap = await getDocs(query(collection(db, 'groups'), where('teacherId', '==', teacherId), limit(200)));
+  trackWorkspaceReads(teacherId, Math.max(1, snap.size));
+  return snap.docs.filter((d) => d.data().status === 'ACTIVE').map((d) => String(d.data().name));
 }
 
 /** The students of one group only, so filtering by a group does not download the whole roster. */
@@ -260,16 +251,17 @@ export async function fetchStudentsByGroup(
   groupName: string,
   cryptoKey: CryptoKey | null
 ): Promise<Student[]> {
-  const snap = await getDocs(
-    query(collection(db, 'students'), where('teacherId', '==', teacherId), where('groupName', '==', groupName))
-  );
+  const mine = where('teacherId', '==', teacherId);
+  let snap = await getDocs(query(collection(db, 'students'), mine, where('groupNames', 'array-contains', groupName)));
+  // records saved before groups had their own list
+  if (snap.empty) snap = await getDocs(query(collection(db, 'students'), mine, where('groupName', '==', groupName)));
   trackWorkspaceReads(teacherId, Math.max(1, snap.size));
   const students = await Promise.all(
     snap.docs.map(async (d) => {
       const data = d.data() as Omit<Student, 'id'>;
       if (data.isDeleted === true) return null;
       return {
-        ...data,
+        ...(await withGroups(data)),
         id: d.id,
         phone: await decryptIfEncrypted(data.phone, cryptoKey),
         guardianPhone: await decryptIfEncrypted(data.guardianPhone, cryptoKey),
@@ -312,7 +304,7 @@ export async function searchStudentsPrefix(
         const data = d.data() as Omit<Student, 'id'>;
         if (data.isDeleted === true) return null;
         return {
-          ...data,
+          ...(await withGroups(data)),
           id: d.id,
           phone: await decryptIfEncrypted(data.phone, cryptoKey),
           guardianPhone: await decryptIfEncrypted(data.guardianPhone, cryptoKey),
@@ -365,7 +357,6 @@ export async function createOrUpdateStudent(params: {
       groupName.trim() === existing.groupName &&
       (phone?.trim() || '') === (existing.phone || '') &&
       (guardianPhone?.trim() || '') === (existing.guardianPhone || '') &&
-      monthlyFee === existing.monthlyFee &&
       (notes?.trim() || '') === (existing.notes || '');
     if (unchanged) return false;
   }
@@ -395,18 +386,15 @@ export async function createOrUpdateStudent(params: {
       groupName: groupName.trim(),
       phone: encPhone,
       guardianPhone: encGuardianPhone,
-      monthlyFee,
       notes: encNotes,
       encrypted: Boolean(effectiveKey),
       updatedAt: serverTimestamp(),
-    });
-    const feeDelta = monthlyFee - existing.monthlyFee;
+    }); // the fee is not here: setMonthlyFee() is the only way to change it
     batch.set(
       doc(db, 'workspace_summaries', teacherId),
       {
         teacherId,
         writesCount: increment(2),
-        ...(feeDelta !== 0 ? { totalExpectedMonthlyFee: increment(feeDelta) } : {}),
         ...(typeof nextGroupsCount === 'number' ? { groupsCount: nextGroupsCount } : {}),
         updatedAt: serverTimestamp(),
       },
@@ -484,7 +472,7 @@ export async function createOrUpdateStudent(params: {
       });
     }
 
-    createdStudent = {
+    createdStudent = await withGroups({
       id: stuRef.id,
       teacherId,
       teacherName,
@@ -498,8 +486,8 @@ export async function createOrUpdateStudent(params: {
       currency: 'ج.م',
       joinCode,
       guardianCode,
-      status: 'ACTIVE',
-    };
+      status: 'ACTIVE' as const,
+    });
   }
 
   await withAudit(
@@ -588,7 +576,8 @@ export async function fetchAttendanceSession(
 
 export async function recordAttendanceEntry(params: {
   teacherId: string;
-  student: Student;
+  /** The record, with the `groupId` / `groupName` of the class being recorded. */
+  student: Student & { groupId?: string | null };
   dateKey: string;
   status: AttendanceStatus;
   recordedByUid: string;
@@ -611,7 +600,7 @@ export async function recordAttendanceEntry(params: {
 
   const now = new Date();
   const timeLabel = now.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
-  const prevEntry = existingSession.entries[student.id];
+  const { key: entryKey, groupId, entry: prevEntry } = attendanceSlot(existingSession, student);
 
   // Dirty check: skip redundant write if status already matches and not checking out
   if (!isCheckOut && prevEntry && prevEntry.status === status) {
@@ -621,6 +610,7 @@ export async function recordAttendanceEntry(params: {
   const nextEntry = {
     studentId: student.id,
     studentName: student.fullName,
+    ...(groupId ? { groupId } : {}),
     groupName: student.groupName,
     status: isCheckOut ? prevEntry?.status || 'PRESENT' : status,
     checkInMillis: prevEntry?.checkInMillis ?? (status === 'PRESENT' || status === 'LATE' ? now.getTime() : null),
@@ -639,7 +629,7 @@ export async function recordAttendanceEntry(params: {
       teacherId,
       dateKey,
       entries: {
-        [student.id]: nextEntry,
+        [entryKey]: nextEntry,
       },
       updatedAt: serverTimestamp(),
     },
@@ -648,20 +638,21 @@ export async function recordAttendanceEntry(params: {
 
   // Per-student attendance doc for linked student/guardian apps.
   // firestore.rules: on CREATE `recordedBy` + `createdAt` are required; on UPDATE they must not change.
-  const attRef = doc(db, 'attendance', `${student.id}_${dateKey}`);
+  const attRef = doc(db, 'attendance', attendanceDocId(student.id, dateKey, groupId));
   let attExists = Boolean(prevEntry);
-  try {
-    attExists = (await getDoc(attRef)).exists();
-  } catch {
-    /* fallback to existingSession entry */
+  if (!prevEntry) {
+    try {
+      attExists = (await getDoc(attRef)).exists();
+    } catch {
+      /* treat as new */
+    }
   }
   if (!attExists || !prevEntry) {
-    const ws = await findTeacherWorkspaceDoc(teacherId);
     await addDailyUsage(batch, {
       teacherId,
-      planId: ws?.planId,
+      planId: await workspacePlanId(teacherId),
       kind: 'attendance',
-      id: student.id,
+      id: entryKey,
       dateKey,
     });
   }
@@ -671,6 +662,7 @@ export async function recordAttendanceEntry(params: {
       teacherId,
       studentId: student.id,
       studentName: student.fullName,
+      ...(groupId ? { groupId } : {}),
       groupName: student.groupName,
       dateKey,
       status: nextEntry.status,
@@ -714,7 +706,8 @@ export async function recordAttendanceEntry(params: {
   );
 
   await patchPortalCard(student, {
-    [`attendance.${dateKey}`]: {
+    [`attendance.${dateKey}${groupId ? `_${groupId}` : ''}`]: {
+      group: student.groupName,
       status: nextEntry.status,
       checkIn: nextEntry.checkInTime ?? null,
       checkOut: nextEntry.checkOutTime ?? null,
@@ -726,7 +719,7 @@ export async function recordAttendanceEntry(params: {
 /** Bulk attendance in writeBatch chunks: skips unchanged rows, bundles session + student docs + telemetry. */
 export async function recordBulkAttendanceBatch(params: {
   teacherId: string;
-  students: Student[];
+  students: GroupRow[];
   dateKey: string;
   status: AttendanceStatus;
   recordedByUid: string;
@@ -734,7 +727,9 @@ export async function recordBulkAttendanceBatch(params: {
   existingSession: AttendanceSessionDoc;
 }): Promise<{ updated: number; skipped: number }> {
   const { teacherId, students, dateKey, status, recordedByUid, recordedByRole, existingSession } = params;
-  const targets = students.filter((s) => existingSession.entries[s.id]?.status !== status);
+  const slots = new Map(students.map((s) => [s.rowKey, attendanceSlot(existingSession, s)]));
+  const slotOf = (s: GroupRow) => slots.get(s.rowKey)!;
+  const targets = students.filter((s) => slotOf(s).entry?.status !== status);
   if (targets.length === 0) return { updated: 0, skipped: students.length };
 
   const now = new Date();
@@ -743,11 +738,12 @@ export async function recordBulkAttendanceBatch(params: {
   let newStorageBytes = 0;
 
   targets.forEach((stu) => {
-    const prevEntry = existingSession.entries[stu.id];
+    const { key, groupId, entry: prevEntry } = slotOf(stu);
     if (!prevEntry) newStorageBytes += 600;
-    entriesPatch[stu.id] = {
+    entriesPatch[key] = {
       studentId: stu.id,
       studentName: stu.fullName,
+      ...(groupId ? { groupId } : {}),
       groupName: stu.groupName,
       status,
       checkInMillis: prevEntry?.checkInMillis ?? (status === 'PRESENT' || status === 'LATE' ? now.getTime() : null),
@@ -762,9 +758,9 @@ export async function recordBulkAttendanceBatch(params: {
 
   // Security rules read each student doc, and one batch allows only 20 such reads.
   const CHUNK = 10;
-  const planId = (await findTeacherWorkspaceDoc(teacherId))?.planId;
+  const planId = await workspacePlanId(teacherId);
   // All or nothing for the trial quota: check the whole class before the first chunk is saved.
-  const unrecorded = targets.filter((s) => !existingSession.entries[s.id]).map((s) => s.id);
+  const unrecorded = targets.filter((s) => !slotOf(s).entry).map((s) => slotOf(s).key);
   await addDailyUsage(writeBatch(db), { teacherId, planId, kind: 'attendance', id: unrecorded, dateKey });
   for (let i = 0; i < targets.length; i += CHUNK) {
     const slice = targets.slice(i, i + CHUNK);
@@ -773,7 +769,7 @@ export async function recordBulkAttendanceBatch(params: {
       teacherId,
       planId,
       kind: 'attendance',
-      id: slice.filter((stu) => !existingSession.entries[stu.id]).map((stu) => stu.id),
+      id: slice.filter((stu) => !slotOf(stu).entry).map((stu) => slotOf(stu).key),
       dateKey,
     });
     batch.set(
@@ -781,7 +777,7 @@ export async function recordBulkAttendanceBatch(params: {
       {
         teacherId,
         dateKey,
-        entries: Object.fromEntries(slice.map((stu) => [stu.id, entriesPatch[stu.id]])),
+        entries: Object.fromEntries(slice.map((stu) => [slotOf(stu).key, entriesPatch[slotOf(stu).key]])),
         updatedAt: serverTimestamp(),
       },
       { merge: true }
@@ -801,14 +797,15 @@ export async function recordBulkAttendanceBatch(params: {
       }
     }
     slice.forEach((stu) => {
-      const prevEntry = existingSession.entries[stu.id];
-      const next = entriesPatch[stu.id];
+      const { key, groupId, entry: prevEntry } = slotOf(stu);
+      const next = entriesPatch[key];
       batch.set(
-        doc(db, 'attendance', `${stu.id}_${dateKey}`),
+        doc(db, 'attendance', attendanceDocId(stu.id, dateKey, groupId)),
         {
           teacherId,
           studentId: stu.id,
           studentName: stu.fullName,
+          ...(groupId ? { groupId } : {}),
           groupName: stu.groupName,
           dateKey,
           status,
@@ -840,9 +837,11 @@ export async function recordBulkAttendanceBatch(params: {
 
   void Promise.allSettled(
     targets.slice(0, 50).map((stu) => {
-      const next = entriesPatch[stu.id];
+      const { key, groupId } = slotOf(stu);
+      const next = entriesPatch[key];
       return patchPortalCard(stu, {
-        [`attendance.${dateKey}`]: {
+        [`attendance.${dateKey}${groupId ? `_${groupId}` : ''}`]: {
+          group: stu.groupName,
           status,
           checkIn: (next.checkInTime as string | null) ?? null,
           checkOut: (next.checkOutTime as string | null) ?? null,
@@ -873,7 +872,7 @@ export async function fetchMonthSubscriptionsPage(
   const snap = await getDocs(makeQ(true)).catch(() => getDocs(makeQ(false)));
   trackWorkspaceReads(teacherId, Math.max(1, snap.size));
   return {
-    items: snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Subscription, 'id'>) })),
+    items: snap.docs.map((d) => toCharge(d.id, d.data())),
     lastVisible: snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null,
     hasMore: snap.docs.length === pageSize,
   };
@@ -889,107 +888,8 @@ export async function fetchMonthSubscriptions(
     where('monthKey', '==', monthKey)
   );
   const snap = await getDocs(q);
-  return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Subscription, 'id'>) }));
-}
-
-const AR_MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
-function arabicMonthLabel(monthKey: string): string {
-  const [y, m] = monthKey.split('-');
-  return `${AR_MONTHS[Number(m) - 1] ?? m} ${y}`;
-}
-
-export async function saveSubscriptionPayment(params: {
-  teacherId: string;
-  student: Student;
-  monthKey: string;
-  paidAmount: number;
-  method: PaymentMethod;
-  notes?: string;
-  existing?: Subscription | null;
-}): Promise<boolean> {
-  const { teacherId, student, monthKey, paidAmount, method, notes, existing } = params;
-  // Dirty check: skip write when values match existing record
-  if (
-    existing &&
-    existing.paidAmount === paidAmount &&
-    existing.paymentMethod === method &&
-    (existing.notes ?? '') === (notes?.trim() ?? '')
-  ) {
-    return false;
-  }
-
-  const subId = `${student.id}_${monthKey}`;
-  const amount = existing?.amount ?? student.monthlyFee;
-  const status =
-    paidAmount >= amount ? 'PAID' : paidAmount > 0 ? 'PARTIAL' : 'UNPAID';
-  const prevPaid = existing?.paidAmount ?? 0;
-  const delta = paidAmount - prevPaid;
-
-  const batch = writeBatch(db);
-  if (!existing || delta > 0) {
-    const ws = await findTeacherWorkspaceDoc(teacherId);
-    await addDailyUsage(batch, { teacherId, planId: ws?.planId, kind: 'payments', id: subId });
-  }
-  batch.set(
-    doc(db, 'subscriptions', subId),
-    {
-      teacherId,
-      studentId: student.id,
-      studentName: student.fullName,
-      groupName: student.groupName,
-      monthKey,
-      monthLabel: arabicMonthLabel(monthKey),
-      amount,
-      paidAmount,
-      currency: student.currency || 'ج.م',
-      status,
-      paymentMethod: method,
-      paidDateLabel: todayDateKey(),
-      notes: notes?.trim() || null,
-      studentUid: student.studentUid || null,
-      guardianUid: student.guardianUid || null,
-      updatedAt: serverTimestamp(),
-      ...(existing ? {} : { createdAt: serverTimestamp() }),
-    },
-    { merge: true }
-  );
-
-  batch.set(
-    doc(db, 'workspace_summaries', teacherId),
-    {
-      teacherId,
-      writesCount: increment(2),
-      ...(existing ? {} : { storageBytes: increment(700) }),
-      ...(delta !== 0
-        ? {
-            currentMonthKey: monthKey,
-            monthlyCollectedRevenue: increment(delta),
-            paidByMonth: { [monthKey]: increment(delta) },
-          }
-        : {}),
-      updatedAt: serverTimestamp(),
-    },
-    { merge: true }
-  );
-
-  await withAudit(
-    {
-      action: 'تسجيل دفع اشتراك طالب',
-      targetResource: 'subscriptions',
-      extraDetails: `الطالب: ${student.fullName} — الشهر: ${monthKey}`,
-    },
-    () => batch.commit()
-  );
-
-  await patchPortalCard(student, {
-    [`subs.${monthKey}`]: {
-      amount,
-      paid: paidAmount,
-      status,
-      paidDate: todayDateKey(),
-    },
-  });
-  return true;
+  trackWorkspaceReads(teacherId, Math.max(1, snap.size));
+  return snap.docs.map((d) => toCharge(d.id, d.data()));
 }
 
 export async function fetchAnnouncementsPage(
@@ -1022,21 +922,22 @@ export async function sendGroupAnnouncement(params: {
   groupName: string;
   title: string;
   body: string;
-  students: Student[];
+  /** The whole roster when it is already cached, otherwise null. */
+  roster: Student[] | null;
 }): Promise<void> {
-  const { teacherId, senderUid, senderName, senderRole, groupName, title, body, students } = params;
-  // Use already-loaded students when targeting a group to avoid scanning the full collection on every message;
-  // fall back to full list only for broadcast to 'الكل' when more than 1 page may exist.
+  const { teacherId, senderUid, senderName, senderRole, groupName, title, body, roster } = params;
+  // Recipients must be complete: the cached roster, or else only the targeted group (the whole roster for 'الكل').
   const everyone =
-    students.length >= 25
+    roster ??
+    (groupName === 'الكل'
       ? await fetchAllStudents(teacherId, null)
-      : students;
+      : await fetchStudentsByGroup(teacherId, groupName, null));
   const targetStudents =
-    groupName === 'الكل' ? everyone : everyone.filter((s) => s.groupName === groupName);
+    groupName === 'الكل' ? everyone : everyone.filter((s) => inGroup(s, groupName));
   const recipientSet = new Set<string>();
   targetStudents.forEach((s) => {
     if (s.studentUid) recipientSet.add(s.studentUid);
-    if (s.guardianUid) recipientSet.add(s.guardianUid);
+    guardianUidsOf(s).forEach((uid) => recipientSet.add(uid));
   });
 
   const batch = writeBatch(db);
@@ -1394,7 +1295,8 @@ export async function fetchExams(teacherId: string): Promise<ExamResult[]> {
 
 export async function createExamResult(params: {
   teacherId: string;
-  student: Student;
+  /** The record, with the `groupId` / `groupName` of the group the exam was given to. */
+  student: Student & { groupId?: string | null };
   examTitle: string;
   score: number;
   maxScore: number;
@@ -1414,6 +1316,7 @@ export async function createExamResult(params: {
     teacherId: params.teacherId,
     studentId: params.student.id,
     studentName: params.student.fullName,
+    ...(params.student.groupId ? { groupId: params.student.groupId } : {}),
     groupName: params.student.groupName,
     studentUid: params.student.studentUid || null,
     guardianUid: params.student.guardianUid || null,
@@ -1512,7 +1415,7 @@ export async function uploadStudyMaterialFile(teacherId: string, file: File): Pr
     const base = sanitizeFileName(file.name.replace(/\.pdf$/i, ''), 72);
     const safeName = `${base}.pdf`;
     const fileRef = storageRef(storage, `materials/${teacherId}/${Date.now()}_${safeName}`);
-    await uploadBytes(fileRef, file, {
+    await uploadToWorkspace(fileRef, file, {
       contentType: 'application/pdf',
       contentDisposition: `inline; filename="${safeName}"`,
     });
@@ -1525,7 +1428,7 @@ export async function uploadStudyMaterialFile(teacherId: string, file: File): Pr
     const base = sanitizeFileName(file.name.replace(/\.[^.]+$/, ''), 72);
     const safeName = `${base}.${ext}`;
     const fileRef = storageRef(storage, `materials/${teacherId}/${Date.now()}_${safeName}`);
-    await uploadBytes(fileRef, compressed.blob, {
+    await uploadToWorkspace(fileRef, compressed.blob, {
       contentType: compressed.mime,
       contentDisposition: `inline; filename="${safeName}"`,
     });

@@ -188,7 +188,7 @@ export const HOUSE_AD_FALLBACK: PlatformAd = {
   accentTheme: 'gradient',
   imageUrl: null,
   targetUrl:
-    'https://wa.me/201060723106?text=' +
+    'https://wa.me/201006836041?text=' +
     encodeURIComponent('مرحباً، أرغب في حجز مساحة إعلانية على منصة NexoraEDU.'),
   placement: 'both',
   isActive: true,

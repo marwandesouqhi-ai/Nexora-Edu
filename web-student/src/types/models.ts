@@ -22,7 +22,8 @@ export interface Student {
   deletedAt?: unknown;
 }
 
-export type SubscriptionStatus = 'PAID' | 'PARTIAL' | 'UNPAID';
+/** A charge is paid in full or not at all. */
+export type SubscriptionStatus = 'PAID' | 'UNPAID';
 export type PaymentMethod = 'CASH' | 'WALLET' | 'TRANSFER';
 
 export interface Subscription {

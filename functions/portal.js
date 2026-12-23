@@ -8,6 +8,7 @@
  */
 const nodeCrypto = require('node:crypto');
 const { FieldValue } = require('firebase-admin/firestore');
+const { groupNamesOf, countsForStudent, settlePartPaid } = require('./enrollment');
 
 const ENC_PREFIX = 'enc:v1:';
 const AR_DIGITS = '٠١٢٣٤٥٦٧٨٩';
@@ -117,15 +118,16 @@ async function buildCard(db, studentId, student) {
   ]);
 
   const subs = {};
-  subsSnap.forEach((d) => { const s = d.data(); subs[s.monthKey] = subEntry(s); });
+  subsSnap.forEach((d) => { const s = d.data(); if (countsForStudent(s)) subs[subKey(s)] = subEntry(s); });
   const attendance = {};
-  attSnap.forEach((d) => { const a = d.data(); attendance[a.dateKey] = attEntry(a); });
+  attSnap.forEach((d) => { const a = d.data(); attendance[attKey(a)] = attEntry(a); });
   const exams = {};
   examsSnap.forEach((d) => { exams[d.id] = examEntry(d.data()); });
+  const groupNames = groupNamesOf(student);
   const schedule = schedSnap.docs
     .map((d) => d.data())
-    .filter((s) => s.groupName === student.groupName)
-    .map((s) => `${DAY_AR[s.dayOfWeek] || s.dayOfWeek} ${s.startTime}${s.location ? ` — ${s.location}` : ''}`);
+    .filter((s) => groupNames.includes(s.groupName))
+    .map((s) => `${groupNames.length > 1 ? `${s.groupName}: ` : ''}${DAY_AR[s.dayOfWeek] || s.dayOfWeek} ${s.startTime}${s.location ? ` — ${s.location}` : ''}`);
 
   return {
     teacherId: tid,
@@ -135,6 +137,7 @@ async function buildCard(db, studentId, student) {
     teacherName: student.teacherName || '',
     subject: student.subject || '',
     groupName: student.groupName || '',
+    groupNames,
     gradeLevel: student.gradeLevel || '',
     // the student's account id: the attendance QR on the card works with every teacher they study with
     studentUid: student.studentUid || null,
@@ -148,14 +151,25 @@ async function buildCard(db, studentId, student) {
   };
 }
 
-const subEntry = (s) => ({ amount: Number(s.amount) || 0, paid: Number(s.paidAmount) || 0, status: s.status, paidDate: s.paidDateLabel ?? null });
-const attEntry = (a) => ({ status: a.status, checkIn: a.checkInTime ?? null, checkOut: a.checkOutTime ?? null });
+// one subscription a month; a paid group charge of the earlier design keeps its own key so its receipt stays visible.
+// a student can have two classes in one day
+const subKey = (s) => (s.kind === 'EXTRA_GROUP' && s.groupId ? `${s.monthKey}_${s.groupId}` : s.monthKey);
+const attKey = (a) => (a.groupId ? `${a.dateKey}_${a.groupId}` : a.dateKey);
+const subEntry = (stored) => {
+  const s = settlePartPaid(stored);
+  return {
+  amount: Number(s.amount) || 0, original: Number(s.originalAmount ?? s.amount) || 0, discount: Number(s.discount) || 0,
+  status: s.status === 'PAID' ? 'PAID' : 'UNPAID', paidDate: s.paidDateLabel ?? null, receipt: s.receiptNumber ?? null, group: s.kind === 'EXTRA_GROUP' ? s.groupName : null,
+  };
+};
+const attEntry = (a) => ({ status: a.status, group: a.groupName ?? null, checkIn: a.checkInTime ?? null, checkOut: a.checkOutTime ?? null });
 const examEntry = (e) => ({ title: e.examTitle, score: Number(e.score) || 0, max: Number(e.maxScore) || 100, date: e.examDateLabel ?? '' });
 
 const STUDENT_FIELDS = ['fullName', 'groupName', 'gradeLevel', 'phone', 'guardianPhone', 'monthlyFee', 'teacherName', 'subject', 'joinCode', 'guardianCode', 'currency', 'studentUid', 'portalVersion'];
 // `portalVersion` is a marker an operator can bump on student docs to force a re-sync of their cards
 // (e.g. when the set of codes a card is issued under changes).
-const sameStudent =(a, b) => STUDENT_FIELDS.every((f) => (a?.[f] ?? null) === (b?.[f] ?? null));
+const sameStudent = (a, b) =>
+  STUDENT_FIELDS.every((f) => (a?.[f] ?? null) === (b?.[f] ?? null)) && JSON.stringify(a?.groupNames ?? null) === JSON.stringify(b?.groupNames ?? null);
 
 /** Student created / edited / deleted → (re)build its cards, drop cards of removed phone numbers. */
 async function syncStudent(db, studentId, before, after) {
@@ -175,7 +189,7 @@ async function syncStudent(db, studentId, before, after) {
 /** A child record (attendance / payment / exam) changed → patch (or lazily create) the student's cards. */
 async function patchStudentCards(db, studentId, patch) {
   const snap = await db.collection('students').doc(studentId).get();
-  if (!snap.exists || snap.data().isDeleted === true) return { written: 0 };
+  if (!snap.exists || snap.data().isDeleted === true) return { written: 0, student: null };
   const student = snap.data();
   const ids = await proofIdsFor(db, student);
   let full = null;
@@ -192,9 +206,9 @@ async function patchStudentCards(db, studentId, patch) {
       }
     }
   }
-  return { written: ids.length };
+  return { written: ids.length, student };
 }
 
 module.exports = {
-  normalizePhone, proofId, safeEqual, lookupStudentPortal, decrypt, proofIdsFor, buildCard, syncStudent, patchStudentCards, subEntry, attEntry, examEntry, sameStudent,
+  normalizePhone, proofId, safeEqual, lookupStudentPortal, decrypt, proofIdsFor, buildCard, syncStudent, patchStudentCards, subKey, attKey, subEntry, attEntry, examEntry, sameStudent,
 };

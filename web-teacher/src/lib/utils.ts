@@ -330,3 +330,8 @@ export async function downloadStudentQrCardPng(student: StudentCardData, brand?:
   link.href = await renderStudentCardPng(student, brand);
   link.click();
 }
+
+/** Every parent account linked to a student. */
+export function guardianUidsOf(s: { guardianUid?: string | null; guardianUids?: string[] }): string[] {
+  return Array.from(new Set([...(s.guardianUids ?? []), s.guardianUid].filter((u): u is string => Boolean(u))));
+}

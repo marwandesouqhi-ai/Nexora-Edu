@@ -8,6 +8,8 @@ export function StudentReadySheet({
   onSend,
   onDownloadQr,
   onCopyLink,
+  onInviteStudent,
+  onInviteGuardian,
   onAddAnother,
   onClose,
 }: {
@@ -16,6 +18,8 @@ export function StudentReadySheet({
   onSend: (forGuardian: boolean) => void;
   onDownloadQr: () => void;
   onCopyLink: () => void;
+  onInviteStudent: () => void;
+  onInviteGuardian: () => void;
   onAddAnother: () => void;
   onClose: () => void;
 }) {
@@ -80,6 +84,18 @@ export function StudentReadySheet({
             <button type="button" onClick={onCopyLink} className={`${btn} bg-[var(--accent)]/15 text-[var(--accent)]`}>
               <Link2 className="w-4 h-4" />
               <span>نسخ الرابط</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="space-y-2 pt-3 border-t border-[var(--glass-border)]">
+          <p className="text-xs font-bold">حساب على المنصة يتابع منه كل مدرسينه (اختياري)</p>
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" onClick={onInviteStudent} className={`${btn} bg-blue-600/15 text-blue-700 dark:text-blue-300`}>
+              إرسال دعوة للطالب
+            </button>
+            <button type="button" onClick={onInviteGuardian} className={`${btn} bg-amber-500/15 text-amber-700 dark:text-amber-300`}>
+              دعوة ولي الأمر
             </button>
           </div>
         </div>

@@ -35,7 +35,10 @@ function statusText(e: StudentExamItem): { text: string; cls: string } {
  * in the current portal login, so registered students are NOT asked to re-enter their phone number.
  * Falls back to code + phone only when neither is available or the session is not linked yet.
  */
-export function StudentExams({ card, phone: sessionPhone }: { card: PortalCard; phone?: string }) {
+export function StudentExams({ card, phone: sessionPhone }: {
+  card: Pick<PortalCard, 'studentId' | 'teacherId' | 'studentCode' | 'studentName' | 'readOnly' | 'role'>;
+  phone?: string;
+}) {
   const isParentView = Boolean(card.readOnly && card.role === 'PARENT');
   const [stage, setStage] = useState<'closed' | 'gate' | 'list'>('closed');
   const [code, setCode] = useState(card.studentCode);

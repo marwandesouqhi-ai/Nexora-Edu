@@ -64,6 +64,7 @@ export function OnlineExamRunner({
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [error, setError] = useState('');
   const finishedRef = useRef(false);
+  const limitRef = useRef(false); // stays true if the automatic submit fails and the student presses submit again
 
   const persist = (next: Record<string, string>) => {
     try {
@@ -84,7 +85,7 @@ export function OnlineExamRunner({
       setBusy(true);
       setError('');
       try {
-        const r = await submitExamAttempt(identity, exam.examId, answersRef.current, reason);
+        const r = await submitExamAttempt(identity, exam.examId, answersRef.current, limitRef.current ? 'violations' : reason);
         finishedRef.current = true;
         setResult(r);
         try {
@@ -138,7 +139,10 @@ export function OnlineExamRunner({
           })
           .catch(() => undefined); // offline: the server still enforces time; the limit fallback below submits
       },
-      onLimitExceeded: () => void finish(),
+      onLimitExceeded: () => {
+        limitRef.current = true;
+        void finish();
+      },
     });
     const beforeUnload = (ev: BeforeUnloadEvent) => {
       ev.preventDefault();

@@ -231,6 +231,8 @@ export async function approveEnrollmentRequestApi(input: {
   requestId: string;
   teacherReply?: string;
   markPaidNow?: boolean;
+  /** A record the teacher says is this same student. */
+  linkStudentId?: string;
 }) {
   const fn = httpsCallable<typeof input, {
     ok: boolean;
@@ -238,6 +240,10 @@ export async function approveEnrollmentRequestApi(input: {
     studentId?: string;
     joinCode?: string | null;
     guardianCode?: string | null;
+    reusedRecord?: boolean;
+    alreadyInGroup?: boolean;
+    receiptNumber?: string | null;
+    paymentNotRecorded?: boolean;
   }>(functions, 'approveEnrollmentRequest');
   const res = await fn(input);
   return res.data;

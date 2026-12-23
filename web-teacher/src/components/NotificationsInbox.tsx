@@ -79,7 +79,8 @@ export function NotificationsInbox({
   const { data: messages = [], isFetching } = useQuery<BroadcastMessage[]>({
     queryKey: ['ws-inbox', uid, audienceKeys],
     enabled: Boolean(uid && ownerUid),
-    staleTime: 60 * 1000,
+    // a foreground push invalidates it, so polling-like short staleness only costs reads
+    staleTime: 5 * 60 * 1000,
     queryFn: async () => {
       const col = collection(db, 'broadcast_messages');
       try {

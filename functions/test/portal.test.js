@@ -58,12 +58,18 @@ test('student create builds cards for student + guardian; phone change swaps has
   const s1 = student();
   await db.collection('students').doc('S1').set(s1);
   await db.collection('subscriptions').add({ teacherId: 'T1', studentId: 'S1', monthKey: '2026-12', amount: 100, paidAmount: 100, status: 'PAID', paidDateLabel: '2026-12-01' });
+  // per-group charges of the earlier design: an unpaid one is not owed, a paid one keeps its receipt
+  const extra = { teacherId: 'T1', studentId: 'S1', monthKey: '2026-12', kind: 'EXTRA_GROUP', amount: 50 };
+  await db.collection('subscriptions').add({ ...extra, groupId: 'g1', groupName: 'ب', status: 'UNPAID' });
+  await db.collection('subscriptions').add({ ...extra, groupId: 'g2', groupName: 'ج', status: 'PAID', receiptNumber: 'R-1' });
   await db.collection('class_schedules').add({ teacherId: 'T1', groupName: 'أ', dayOfWeek: 'SAT', startTime: '16:00', location: 'قاعة 1' });
   await P.syncStudent(db, 'S1', null, s1);
   const hStu = P.proofId('STU-ABCDE', s1.phone), hPar = P.proofId('STU-ABCDE', s1.guardianPhone);
   const c = (await db.collection('portal_cards').doc(hStu).get()).data();
   assert.equal(c.studentName, 'علي');
-  assert.equal(c.subs['2026-12'].paid, 100);
+  assert.deepEqual([c.subs['2026-12'].status, c.subs['2026-12'].amount], ['PAID', 100]);
+  assert.deepEqual(Object.keys(c.subs).sort(), ['2026-12', '2026-12_g2']);
+  assert.equal(c.subs['2026-12_g2'].receipt, 'R-1');
   assert.deepEqual(c.schedule, ['السبت 16:00 — قاعة 1']);
   assert.ok((await db.collection('portal_cards').doc(hPar).get()).exists);
 

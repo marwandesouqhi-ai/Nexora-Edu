@@ -63,6 +63,8 @@ export function PublicFooter() {
         <nav aria-label="تصفّح" className="flex flex-col">
           <div className={headingCls}>تصفّح</div>
           <a href="/explore" className={linkCls}>دليل المدرسين</a>
+          <a href="/subjects/" className={linkCls}>دليل المواد الدراسية</a>
+          <a href="/stages/" className={linkCls}>المراحل الدراسية</a>
           <a href="/portal" className={linkCls}>بوابة الطالب</a>
           <a href={`${teacherOrigin()}/for-teachers`} className={linkCls}>أنت مدرس؟ ادخل من هنا</a>
         </nav>

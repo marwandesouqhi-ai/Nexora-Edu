@@ -8,8 +8,9 @@ import {
   TrendingUp, Users, Wallet,
 } from 'lucide-react';
 import {
-  fetchAllStudents, fetchAttendanceSession, fetchExams, fetchMonthSubscriptions, fetchWorkspaceSummary, tsToDate,
+  fetchAttendanceSession, fetchExams, fetchWorkspaceSummary, tsToDate,
 } from '../lib/firestoreApi';
+import { SHARED_STALE_MS, monthSubsQuery, rosterQuery } from '../lib/rosterCache';
 import { currentMonthKey, exportXlsx, formatCurrency, todayDateKey } from '../lib/utils';
 import type { AttendanceSessionDoc, Student } from '../types/models';
 
@@ -97,9 +98,12 @@ const Empty = ({ children }: { children: ReactNode }) => (
 );
 
 export function TeacherDashboard({
-  teacherId, todaySession, isDark, canAttendance, canFinance, showRevenueHistory, onNavigate,
+  teacherId, cryptoKey, keyReady, todaySession, isDark, canAttendance, canFinance, showRevenueHistory, onNavigate,
 }: {
   teacherId: string;
+  /** Same key as the other screens, so the roster is downloaded once and shared with them. */
+  cryptoKey: CryptoKey | null;
+  keyReady: boolean;
   todaySession: AttendanceSessionDoc;
   isDark: boolean;
   canAttendance: boolean;
@@ -111,30 +115,23 @@ export function TeacherDashboard({
   const today = todayDateKey();
   const monthKey = currentMonthKey();
   const [mode, setMode] = useState<'groups' | 'days'>('groups');
-  const fresh = { staleTime: 60 * 1000 };
-  const studentsQ = useQuery({ queryKey: ['dash-students', teacherId], queryFn: () => fetchAllStudents(teacherId, null), ...fresh });
+  const fresh = { staleTime: SHARED_STALE_MS, gcTime: 3 * SHARED_STALE_MS };
+  const studentsQ = useQuery({ ...rosterQuery(teacherId, cryptoKey), enabled: keyReady });
   const keys = useMemo(() => recentKeys(today), [today]);
   const weekQ = useQuery({
     queryKey: ['dash-week', teacherId, today],
     queryFn: () => Promise.all(keys.map((k) => fetchAttendanceSession(teacherId, k))),
     enabled: canAttendance,
     ...fresh,
-    refetchOnMount: 'always',
   });
-  const subsQ = useQuery({
-    queryKey: ['dash-subs', teacherId, monthKey],
-    queryFn: () => fetchMonthSubscriptions(teacherId, monthKey),
-    enabled: canFinance,
-    ...fresh,
-    refetchOnMount: 'always',
-  });
+  const subsQ = useQuery({ ...monthSubsQuery(teacherId, monthKey), enabled: canFinance });
   const summaryQ = useQuery({
     queryKey: ['ws-summary', teacherId],
     queryFn: () => fetchWorkspaceSummary(teacherId),
     enabled: canFinance && showRevenueHistory,
     ...fresh,
   });
-  const examsQ = useQuery({ queryKey: ['dash-exams', teacherId], queryFn: () => fetchExams(teacherId), ...fresh, refetchOnMount: 'always' });
+  const examsQ = useQuery({ queryKey: ['dash-exams', teacherId], queryFn: () => fetchExams(teacherId), ...fresh });
 
   const students = useMemo(
     () => (studentsQ.data ?? []).filter((s) => !s.isDeleted && s.status !== 'INACTIVE'),
@@ -243,7 +240,7 @@ export function TeacherDashboard({
   }, [examsQ.data]);
 
   const queries = [studentsQ, weekQ, subsQ, summaryQ, examsQ];
-  if (studentsQ.isLoading || weekQ.isLoading || subsQ.isLoading) {
+  if (studentsQ.isPending || weekQ.isLoading || subsQ.isLoading) {
     return (
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 animate-pulse" aria-busy="true">
         {[0, 1, 2, 3].map((i) => <div key={i} className={`${card} h-40`} />)}

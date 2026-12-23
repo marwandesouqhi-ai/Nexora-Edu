@@ -266,3 +266,47 @@
 .theme-switching *::after {
   transition: none !important;
 }
+
+/* Decorative education marks (backgrounds/EducationBackground.tsx) */
+:has(> .edu-bg) {
+  position: relative;
+  isolation: isolate;
+}
+.edu-bg {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+.edu-bg__art {
+  display: block;
+  width: 100%;
+  height: 844px;
+}
+.edu-bg__mark {
+  stroke: #1d4ed8;
+  stroke-opacity: var(--edu-light);
+}
+.edu-bg__mark--neutral {
+  stroke: #475569;
+}
+.dark .edu-bg__mark {
+  stroke: #3b82f6;
+  stroke-opacity: var(--edu-dark);
+}
+.dark .edu-bg__mark--neutral {
+  stroke: #9ca3af;
+}
+/* A soft page-coloured halo keeps loose headings and notes readable where a mark passes behind them. */
+:has(> .edu-bg) :is(h1, h2, h3, p, span):not(:where(a, button, label, [class*='glass'], [class*='bg-']:not(:has(> .edu-bg))) *, [class*='bg-']) {
+  text-shadow:
+    0 0 4px var(--bg-base),
+    0 0 8px var(--bg-base),
+    0 0 12px var(--bg-base);
+}
+@media print {
+  .edu-bg {
+    display: none;
+  }
+}

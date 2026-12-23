@@ -47,9 +47,7 @@ import {
   fetchAnnouncements,
   fetchAssistantsAndInvites,
   fetchExams,
-  fetchMonthSubscriptions,
   fetchSchedules,
-  fetchAllStudents,
   fetchStudentGroupNames,
   fetchStudentsByGroup,
   fetchStudentsPage,
@@ -66,6 +64,7 @@ import {
   sendGroupAnnouncement,
   updateStaffPermissions,
 } from '../lib/firestoreApi';
+import { monthSubsQuery, rosterQuery } from '../lib/rosterCache';
 import {
   normalizeArabicName,
   withTitle,
@@ -297,13 +296,11 @@ export function TeacherPortal({
   });
 
   // Full roster for Attendance & Subscriptions so teachers never stop at the first 25 students.
-  // Cached for 5 minutes and only loaded when opening Attendance or Subscriptions.
+  // Shared with the dashboard and the exports (lib/rosterCache).
   const needsAllStudents = tab === 'attendance' || tab === 'subscriptions';
   const { data: fullRosterData = null } = useQuery({
-    queryKey: ['ws-students-all', workspaceTeacherId, Boolean(cryptoKey)],
-    queryFn: () => fetchAllStudents(workspaceTeacherId, cryptoKey),
+    ...rosterQuery(workspaceTeacherId, cryptoKey),
     enabled: needsAllStudents && (!canManageStudents || keyFetched),
-    staleTime: 5 * 60 * 1000,
   });
 
   // The Students tab never downloads the roster: about one read per group for the group chips, and only the chosen group's students when filtering.
@@ -336,7 +333,7 @@ export function TeacherPortal({
 
   const studentsForExport = async (): Promise<Student[]> => {
     if (debouncedSearch) return filteredStudents;
-    const all = await fetchAllStudents(workspaceTeacherId, null).catch(() => null);
+    const all = await qc.fetchQuery(rosterQuery(workspaceTeacherId, cryptoKey)).catch(() => null);
     if (!all) {
       showToast('تعذر جلب كل الطلاب: تم تصدير الطلاب المعروضين فقط');
       return filteredStudents;
@@ -403,10 +400,8 @@ export function TeacherPortal({
   }, [workspaceTeacherId, dateKey]);
 
   const { data: monthSubs = [], isFetching: loadingSubs } = useQuery({
-    queryKey: ['ws-subs', workspaceTeacherId, monthKey],
-    queryFn: () => fetchMonthSubscriptions(workspaceTeacherId, monthKey),
+    ...monthSubsQuery(workspaceTeacherId, monthKey),
     enabled: canManageSubscriptions,
-    staleTime: 2 * 60 * 1000,
   });
 
   const subsByStudentId = useMemo(() => {
@@ -774,6 +769,8 @@ export function TeacherPortal({
               <Suspense fallback={null}>
               <TeacherDashboard
                 teacherId={workspaceTeacherId}
+                cryptoKey={cryptoKey}
+                keyReady={!canManageStudents || keyFetched}
                 todaySession={attendanceSession}
                 isDark={isDark}
                 canAttendance={canScanQr}
@@ -1476,8 +1473,7 @@ export function TeacherPortal({
               qc.invalidateQueries({ queryKey: ['ws-students-p1'] }),
               qc.invalidateQueries({ queryKey: ['ws-summary'] }),
               qc.invalidateQueries({ queryKey: ['ws-agg'] }),
-              qc.invalidateQueries({ queryKey: ['dash-students'] }),
-              qc.invalidateQueries({ queryKey: ['dash-subs'] }),
+              qc.invalidateQueries({ queryKey: ['ws-students-all'] }),
             ]);
             showToast(studentFormTarget ? 'تم تحديث بيانات الطالب' : 'تمت إضافة الطالب وتوليد الأكواد');
           }}
@@ -1505,8 +1501,7 @@ export function TeacherPortal({
               qc.invalidateQueries({ queryKey: ['ws-subs'] }),
               qc.invalidateQueries({ queryKey: ['ws-summary'] }),
               qc.invalidateQueries({ queryKey: ['ws-agg'] }),
-              qc.invalidateQueries({ queryKey: ['dash-students'] }),
-              qc.invalidateQueries({ queryKey: ['dash-subs'] }),
+              qc.invalidateQueries({ queryKey: ['ws-students-all'] }),
             ]);
             showToast('تم حفظ الدفع بنجاح');
           }}
@@ -1531,8 +1526,7 @@ export function TeacherPortal({
                 qc.invalidateQueries({ queryKey: ['ws-students-p1'] }),
                 qc.invalidateQueries({ queryKey: ['ws-summary'] }),
                 qc.invalidateQueries({ queryKey: ['ws-agg'] }),
-                qc.invalidateQueries({ queryKey: ['dash-students'] }),
-                qc.invalidateQueries({ queryKey: ['dash-subs'] }),
+                qc.invalidateQueries({ queryKey: ['ws-students-all'] }),
               ]);
               setDeleteStudentTarget(null);
               showToast('تم حذف الطالب');

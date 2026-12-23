@@ -3,31 +3,21 @@ import { doc, getDoc } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import {
   ArrowLeft,
-  BadgeCheck,
-  BookOpenCheck,
   CheckCircle2,
   ChevronDown,
   CreditCard,
   GraduationCap,
-  MapPin,
   MessageCircle,
   Moon,
   Play,
   QrCode,
   Radio,
-  Share2,
-  ShieldCheck,
   Sparkles,
-  Star,
   Sun,
-  Users,
-  Wallet,
-  XCircle,
-  Gift,
-  Link2,
 } from 'lucide-react';
 import { useDarkMode } from '../hooks/useDarkMode';
 import { studentOrigin } from '../lib/hosts';
+import { EducationBackground } from '../backgrounds/EducationBackground';
 
 /**
  * Add real success partners (centers, payment gateways, etc.) here later.
@@ -172,8 +162,8 @@ const FEATURE_GROUPS: { title: string; blurb: string; items: string[] }[] = [
 
 const FAQS = [
   {
-    q: 'هل التسجيل وتجربة المنصة مجاني للمدرسين؟',
-    a: 'نعم! سجّل حسابك مجاناً، أضف طلابك ومجموعاتك ومساعديك، وكل الميزات متاحة بالكامل — عمولة المنصة تُحسب فقط على الاشتراكات المدفوعة من طلاب الدليل.',
+    q: 'الاشتراك بكام؟',
+    a: '10 ج.م في الشهر لكل طالب نشط (حضر أو دفع في الشهر)، من غير باقات ثابتة. أول 30 يوم مجاناً، وكل المميزات متاحة.',
   },
   {
     q: 'هل المنصة تنفع للمدرسين الأونلاين والحضوري (السنتر) معاً؟',
@@ -181,7 +171,7 @@ const FAQS = [
   },
   {
     q: 'هل بيانات طلابي وأرقام أولياء الأمور محمية؟',
-    a: 'كل مدرس له مساحة عمل معزولة تماماً (teacherId) ومفتاح تشفير AES-256-GCM مستقل لتشفير الهواتف والملاحظات. ولا يظهر حسابك للطلاب إلا بعد مراجعة الإدارة.',
+    a: 'أيوه. كل مدرس له مساحة منفصلة، وأرقام التليفونات والملاحظات مشفّرة. ولا يظهر حسابك للطلاب إلا بعد مراجعة الإدارة.',
   },
   {
     q: 'لو الطالب مشترك عند أكثر من مدرس، هل يحتاج كارت QR جديد لكل مدرس؟',
@@ -191,7 +181,7 @@ const FAQS = [
 
 export function ForTeachersPage() {
   const [isDark, toggleDark] = useDarkMode();
-  const [openFaq, setOpenFaq] = useState<number | null>(0);
+  const [openFaq, setOpenFaq] = useState<number | null>(null);
   const [tutorialVideos, setTutorialVideos] = useState<TutorialVideo[]>(DEFAULT_TUTORIAL_VIDEOS);
   const [successPartners, setSuccessPartners] = useState<SuccessPartner[]>(DEFAULT_SUCCESS_PARTNERS);
 
@@ -218,6 +208,7 @@ export function ForTeachersPage() {
 
   return (
     <div dir="rtl" className="min-h-screen bg-[#F8FAFC] dark:bg-[#0A0F1C] text-slate-900 dark:text-slate-100">
+      <EducationBackground screen="home" />
       {/* Sticky Navbar */}
       <header className="sticky top-0 z-30 bg-white/90 dark:bg-[#0A0F1C]/90 backdrop-blur-xl border-b border-slate-200 dark:border-[#1F2937]">
         <div className="max-w-6xl mx-auto px-4 h-16 flex items-center gap-3">
@@ -225,17 +216,10 @@ export function ForTeachersPage() {
             <img src="/icon-192.png" alt="NexoraEDU" className="w-9 h-9 rounded-xl shadow-sm" />
             <div>
               <div className="font-black text-base text-[#1D4ED8] dark:text-[#60A5FA] leading-tight">NexoraEDU</div>
-              <div className="text-[11px] text-slate-500 dark:text-slate-400">منصة المدرسين والسناتر الذكية</div>
+              <div className="hidden sm:block text-[11px] text-slate-500 dark:text-slate-400">منصة المدرسين والسناتر الذكية</div>
             </div>
           </a>
 
-          <nav className="hidden md:flex items-center gap-5 me-6 text-xs font-bold text-slate-600 dark:text-slate-300">
-            <a href="#features" className="hover:text-[#1D4ED8] transition">المميزات</a>
-            <a href="#all-features" className="hover:text-[#1D4ED8] transition">كل الخدمات</a>
-            <a href="#compare" className="hover:text-[#1D4ED8] transition">قبل وبعد</a>
-            <a href="#guide" className="hover:text-[#1D4ED8] transition">دليل البث السريع</a>
-            <a href="#faq" className="hover:text-[#1D4ED8] transition">أسئلة شائعة</a>
-          </nav>
 
           <div className="flex-1" />
 
@@ -255,6 +239,14 @@ export function ForTeachersPage() {
           </a>
 
 
+          <a
+            href="/signup"
+            className="inline-flex items-center whitespace-nowrap rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white px-3 py-2 text-xs font-black transition"
+          >
+            <span className="sm:hidden">جرّب مجاناً</span>
+            <span className="hidden sm:inline">جرّب شهر مجاناً</span>
+          </a>
+
           <button
             type="button"
             onClick={toggleDark}
@@ -267,113 +259,24 @@ export function ForTeachersPage() {
         </div>
       </header>
 
-      <main className="max-w-6xl mx-auto px-4 py-12 sm:py-16 space-y-20">
+      <main className="max-w-6xl mx-auto px-4 py-12 sm:py-16 space-y-14">
         {/* Hero Section */}
-        <section className="relative grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
-          <div className="lg:col-span-7 space-y-6 text-center lg:text-start">
-            <div className="inline-flex items-center gap-2 rounded-full bg-amber-100 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 px-4 py-1.5 text-xs font-black">
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>في 10 ثواني — هتكسب إيه مع NexoraEDU؟</span>
-            </div>
-
-            <h1 className="text-3xl sm:text-5xl font-black leading-[1.2] text-slate-900 dark:text-white">
-              نظّم حصتك، تابع فلوسك، وطمّن ولي الأمر —{' '}
-              <span className="text-[#1D4ED8] dark:text-[#3B82F6]">كل ده في منصة واحدة</span>
-            </h1>
-
-            <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed max-w-2xl mx-auto lg:mx-0">
-              منصة تعليمية متكاملة للمدرس والسنتر: كروت حضور <strong>QR موحّدة</strong>، إدارة اشتراكات ومحفظة واضحة،
-              حصص أونلاين محمية بعلامة مائية، وتقارير جاهزة لولي الأمر على واتساب.
-            </p>
-
-            <div className="flex flex-wrap items-center justify-center lg:justify-start gap-3 pt-1">
-              <a
-                href="/signup"
-                className="inline-flex items-center gap-2 rounded-2xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white px-7 py-3.5 text-sm font-black shadow-lg shadow-blue-500/25 transition"
-              >
-                <span>سجّل كمدرس مجاناً الآن</span>
-                <ArrowLeft className="w-4 h-4" />
-              </a>
-              <a
-                href="/?login=1"
-                className="inline-flex items-center gap-2 rounded-2xl border border-slate-300 dark:border-[#1F2937] bg-white dark:bg-[#111827] px-6 py-3.5 text-sm font-bold hover:border-[#1D4ED8] transition"
-              >
-                <span>عندي حساب بالفعل</span>
-              </a>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-center lg:justify-start gap-x-5 gap-y-2 text-xs font-bold text-slate-500 dark:text-slate-400 pt-2">
-              <span className="inline-flex items-center gap-1.5">
-                <ShieldCheck className="w-4 h-4 text-emerald-500" />
-                تشفير معزول AES-256-GCM
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <BadgeCheck className="w-4 h-4 text-[#1D4ED8]" />
-                اعتماد ومراجعة قبل النشر
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <CheckCircle2 className="w-4 h-4 text-[#D97706]" />
-                أونلاين وحضوري معاً
-              </span>
-            </div>
-          </div>
-
-          {/* Illustrative Live Dashboard Preview Card */}
-          <div className="lg:col-span-5">
-            <div className="rounded-3xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] shadow-2xl shadow-blue-900/10 p-5 space-y-4">
-              <div className="flex items-center justify-between border-b border-slate-100 dark:border-[#1F2937] pb-3">
-                <div className="flex items-center gap-2">
-                  <div className="w-8 h-8 rounded-xl bg-[#1D4ED8] text-white flex items-center justify-center">
-                    <Sparkles className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <div className="text-xs font-black">لمحة من لوحة تحكمك</div>
-                    <div className="text-[10px] text-slate-400">معاينة توضيحية</div>
-                  </div>
-                </div>
-                <span className="rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 px-2.5 py-0.5 text-[10px] font-bold">
-                  متصل الآن
-                </span>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3 text-xs">
-                <div className="rounded-2xl bg-[#F8FAFC] dark:bg-[#0A0F1C] border border-slate-200 dark:border-[#1F2937] p-3.5">
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400">حضور QR اليوم</div>
-                  <div className="text-2xl font-black text-[#1D4ED8] dark:text-[#60A5FA] mt-1">94%</div>
-                  <div className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold mt-0.5">تسجيل فوري تلقائي</div>
-                </div>
-                <div className="rounded-2xl bg-[#F8FAFC] dark:bg-[#0A0F1C] border border-slate-200 dark:border-[#1F2937] p-3.5">
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400">متابعة الاشتراكات</div>
-                  <div className="text-2xl font-black text-[#D97706] dark:text-[#FBBF24] mt-1">واضحة</div>
-                  <div className="text-[10px] text-slate-500 dark:text-slate-400 font-bold mt-0.5">مدفوع / جزئي / متأخر</div>
-                </div>
-              </div>
-
-              <div className="space-y-2 text-xs">
-                <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/20 px-3.5 py-2.5 flex items-center justify-between">
-                  <span className="inline-flex items-center gap-2 font-bold text-emerald-800 dark:text-emerald-200">
-                    <QrCode className="w-4 h-4" />
-                    <span>تم تسجيل حضور الطالب بالـ QR</span>
-                  </span>
-                  <span className="text-[10px] opacity-75">ثانية واحدة</span>
-                </div>
-                <div className="rounded-xl bg-blue-500/10 border border-blue-500/20 px-3.5 py-2.5 flex items-center justify-between">
-                  <span className="inline-flex items-center gap-2 font-bold text-[#1D4ED8] dark:text-[#93C5FD]">
-                    <MessageCircle className="w-4 h-4" />
-                    <span>تقرير واتساب جاهز لولي الأمر</span>
-                  </span>
-                  <span className="text-[10px] opacity-75">ضغطة واحدة</span>
-                </div>
-                <div className="rounded-xl bg-amber-500/10 border border-amber-500/20 px-3.5 py-2.5 flex items-center justify-between">
-                  <span className="inline-flex items-center gap-2 font-bold text-amber-800 dark:text-amber-200">
-                    <Radio className="w-4 h-4" />
-                    <span>تنبيه بث مباشر للمشتركين فقط</span>
-                  </span>
-                  <span className="text-[10px] opacity-75">معزول 100%</span>
-                </div>
-              </div>
-            </div>
-          </div>
+        <section className="max-w-3xl mx-auto text-center space-y-6">
+          <h1 className="text-3xl sm:text-5xl font-black leading-[1.2] text-slate-900 dark:text-white">
+            نظّم حصتك، تابع فلوسك، وطمّن ولي الأمر —{' '}
+            <span className="text-[#1D4ED8] dark:text-[#3B82F6]">كل ده في منصة واحدة</span>
+          </h1>
+          <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed">
+            حضور بالـ QR، اشتراكات واضحة، وتقرير لولي الأمر على واتساب.
+            <span className="block mt-2 font-bold">10 ج.م للطالب النشط في الشهر، من غير باقات ثابتة.</span>
+          </p>
+          <a
+            href="/signup"
+            className="inline-flex items-center gap-2 rounded-2xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white px-7 py-3.5 text-sm font-black shadow-lg shadow-blue-500/25 transition"
+          >
+            <span>جرّب شهر مجاناً</span>
+            <ArrowLeft className="w-4 h-4" />
+          </a>
         </section>
 
         {/* 3 Core Gains Strip */}
@@ -421,51 +324,83 @@ export function ForTeachersPage() {
           </article>
         </section>
 
-        {/* Full Feature Suite */}
-        <section id="features" className="space-y-6">
-          <div className="text-center max-w-2xl mx-auto space-y-2">
-            <h2 className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white">
-              كل أدوات المدرس المحترف في مكان واحد
-            </h2>
-            <p className="text-sm text-slate-500 dark:text-slate-400">
-              مصمّمة مخصوص للمدرسين والسناتر في مصر علشان تركز في الشرح وتسيب التنظيم علينا
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {[
-              { icon: MapPin, title: 'ظهور في دليل المدرسين', desc: 'طلاب منطقتك يلاقوك عبر ميزة «الأقرب ليا» باللوكيشن مع ظهور كل مدرسين الأونلاين دائماً.' },
-              { icon: Radio, title: 'حصص لايف ومسجلة محمية', desc: 'بث مدمج (Jitsi / YouTube) مع علامة مائية باسم وكود كل طالب، حضور تلقائي، وإشعارات للمشتركين فقط.' },
-              { icon: BookOpenCheck, title: 'امتحانات وبنك أسئلة ذكي', desc: 'امتحانات أونلاين بتصحيح تلقائي، رصد درجات، وإرسال النتائج لولي الأمر بسهولة.' },
-              { icon: Users, title: 'مساعدين بصلاحيات محددة', desc: 'أضف فريقك وحدد لكل مساعد صلاحياته بدقة (مسح QR، طلاب، اشتراكات) مع حجب المصروفات عنهم.' },
-              { icon: Star, title: 'تقييمات موثّقة من طلابك', desc: 'فقط الطالب المشترك فعلياً يقدر يقيّمك — مصداقية كاملة تجذب طلاب جدد لمجموعاتك.' },
-              { icon: Wallet, title: 'محفظة وتسويات شفافة', desc: 'لوحة مالية دقيقة تعرض إجمالي المبيعات، عمولة المنصة، وصافي رصيدك القابل للتسوية.' },
-            ].map(({ icon: Icon, title, desc }) => (
-              <div
-                key={title}
-                className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-5 space-y-2 hover:border-[#1D4ED8]/60 transition"
-              >
-                <div className="w-10 h-10 rounded-xl bg-[#1D4ED8]/10 text-[#1D4ED8] dark:text-[#60A5FA] flex items-center justify-center">
-                  <Icon className="w-5 h-5" />
+        {/* Illustrative dashboard preview */}
+        <section className="max-w-md mx-auto">
+          <div className="rounded-3xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] shadow-2xl shadow-blue-900/10 p-5 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-[#1F2937] pb-3">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-xl bg-[#1D4ED8] text-white flex items-center justify-center">
+                  <Sparkles className="w-4 h-4" />
                 </div>
-                <h3 className="font-black text-sm text-slate-900 dark:text-white">{title}</h3>
-                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">{desc}</p>
+                <div>
+                  <div className="text-xs font-black">لمحة من لوحة تحكمك</div>
+                  <div className="text-[10px] text-slate-400">معاينة توضيحية</div>
+                </div>
               </div>
-            ))}
+              <span className="rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 px-2.5 py-0.5 text-[10px] font-bold">
+                متصل الآن
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 text-xs">
+              <div className="rounded-2xl bg-[#F8FAFC] dark:bg-[#0A0F1C] border border-slate-200 dark:border-[#1F2937] p-3.5">
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">حضور QR اليوم</div>
+                <div className="text-2xl font-black text-[#1D4ED8] dark:text-[#60A5FA] mt-1">94%</div>
+                <div className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold mt-0.5">تسجيل فوري تلقائي</div>
+              </div>
+              <div className="rounded-2xl bg-[#F8FAFC] dark:bg-[#0A0F1C] border border-slate-200 dark:border-[#1F2937] p-3.5">
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">متابعة الاشتراكات</div>
+                <div className="text-2xl font-black text-[#D97706] dark:text-[#FBBF24] mt-1">واضحة</div>
+                <div className="text-[10px] text-slate-500 dark:text-slate-400 font-bold mt-0.5">مدفوع / غير مدفوع / متأخر</div>
+              </div>
+            </div>
+
+            <div className="space-y-2 text-xs">
+              <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/20 px-3.5 py-2.5 flex items-center justify-between">
+                <span className="inline-flex items-center gap-2 font-bold text-emerald-800 dark:text-emerald-200">
+                  <QrCode className="w-4 h-4" />
+                  <span>تم تسجيل حضور الطالب بالـ QR</span>
+                </span>
+                <span className="text-[10px] opacity-75">ثانية واحدة</span>
+              </div>
+              <div className="rounded-xl bg-blue-500/10 border border-blue-500/20 px-3.5 py-2.5 flex items-center justify-between">
+                <span className="inline-flex items-center gap-2 font-bold text-[#1D4ED8] dark:text-[#93C5FD]">
+                  <MessageCircle className="w-4 h-4" />
+                  <span>تقرير واتساب جاهز لولي الأمر</span>
+                </span>
+                <span className="text-[10px] opacity-75">ضغطة واحدة</span>
+              </div>
+              <div className="rounded-xl bg-amber-500/10 border border-amber-500/20 px-3.5 py-2.5 flex items-center justify-between">
+                <span className="inline-flex items-center gap-2 font-bold text-amber-800 dark:text-amber-200">
+                  <Radio className="w-4 h-4" />
+                  <span>تنبيه بث مباشر للمشتركين فقط</span>
+                </span>
+                <span className="text-[10px] opacity-75">معزول 100%</span>
+              </div>
+            </div>
           </div>
         </section>
 
-        {/* Every service, grouped */}
-        <section id="all-features" className="space-y-6">
-          <div className="text-center max-w-2xl mx-auto space-y-2">
-            <h2 className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white">
-              كل الخدمات اللي هتلاقيها في NexoraEDU
-            </h2>
-            <p className="text-sm text-slate-500 dark:text-slate-400">
-              من أول إضافة الطالب لحد تسوية أرباحك — كل خطوة ليها أداة جاهزة
+        {/* Excel onboarding */}
+        <section className="rounded-3xl bg-gradient-to-l from-[#1D4ED8] to-[#0EA5E9] text-white p-6 sm:p-8 flex flex-wrap items-center justify-between gap-4 shadow-lg">
+          <div className="space-y-1.5 max-w-2xl">
+            <h2 className="text-xl sm:text-2xl font-black">عندك شيت Excel بطلابك؟</h2>
+            <p className="text-sm text-blue-50 leading-relaxed">
+              ارفعه وطلابك ومجموعاتهم يدخلوا في ثوانٍ، أو ابعته لفريقنا ونجهّز حسابك <b>مجاناً</b>.
             </p>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          <a href="/signup" className="rounded-2xl bg-white text-[#1D4ED8] px-6 py-3 text-sm font-black">
+            ابدأ دلوقتي
+          </a>
+        </section>
+
+        {/* Every service, closed until asked for */}
+        <details id="features" className="group scroll-mt-20">
+          <summary className="mx-auto w-fit list-none [&::-webkit-details-marker]:hidden inline-flex items-center gap-2 rounded-2xl border border-slate-300 dark:border-[#1F2937] bg-white dark:bg-[#111827] px-6 py-3 text-sm font-bold cursor-pointer hover:border-[#1D4ED8] transition !flex">
+            <span>شوف كل المميزات</span>
+            <ChevronDown className="w-4 h-4 text-[#1D4ED8] transition-transform group-open:rotate-180" />
+          </summary>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 mt-6">
             {FEATURE_GROUPS.map((g) => (
               <article
                 key={g.title}
@@ -486,138 +421,7 @@ export function ForTeachersPage() {
               </article>
             ))}
           </div>
-        </section>
-
-        {/* Before vs After Comparison */}
-        <section id="compare" className="rounded-3xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-6 sm:p-8 space-y-5">
-          <div className="text-center space-y-1">
-            <h2 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white">الفرق اللي هتحسه من أول أسبوع</h2>
-            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">الإدارة بالورق والدفاتر مقارنةً بـ NexoraEDU</p>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs sm:text-sm">
-            <div className="rounded-2xl bg-red-50/70 dark:bg-red-500/5 border border-red-200/70 dark:border-red-500/20 p-5 space-y-2.5">
-              <div className="font-black text-red-700 dark:text-red-300">الطريقة التقليدية (دفاتر ورسايل يدوية)</div>
-              {[
-                'تضييع وقت أول الحصة في النداء على الأسماء',
-                'لخبطة في مين دفع الشهر ومين متأخر',
-                'إرسال روابط الحصص على جروبات مفتوحة وسهلة التسريب',
-                'مجهود يومي للرد على أسئلة أولياء الأمور',
-              ].map((txt) => (
-                <div key={txt} className="flex items-start gap-2 text-slate-700 dark:text-slate-300">
-                  <XCircle className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
-                  <span>{txt}</span>
-                </div>
-              ))}
-            </div>
-            <div className="rounded-2xl bg-emerald-50/70 dark:bg-emerald-500/5 border border-emerald-200/70 dark:border-emerald-500/20 p-5 space-y-2.5">
-              <div className="font-black text-emerald-700 dark:text-emerald-300">مع منصة NexoraEDU</div>
-              {[
-                'مسح QR في ثانية أو حضور تلقائي من الحصة الأونلاين',
-                'كشف متأخرات فوري ومحفظة وصافي ربح تلقائي',
-                'بوابة دخول محمية + علامة مائية باسم وكود كل طالب',
-                'بوابة جاهزة للطالب وولي الأمر وتقرير واتساب بضغطة زر',
-              ].map((txt) => (
-                <div key={txt} className="flex items-start gap-2 text-slate-700 dark:text-slate-300">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                  <span>{txt}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        {/* Simple 3-Step Live & Security Guide for Teachers */}
-        <section id="guide" className="rounded-3xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-6 sm:p-8 space-y-5">
-          <div className="space-y-1">
-            <h2 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white">
-              إزاي تشغّل وتأمّن حصتك الأونلاين في 3 خطوات بسيطة؟
-            </h2>
-            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-              بدون أي خبرة تقنية — كل طالب بيشوف حصتك جوه المنصة بعلامة مائية باسمه وكوده
-            </p>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs sm:text-sm">
-            <div className="rounded-2xl bg-[#F8FAFC] dark:bg-[#0A0F1C] border border-slate-200 dark:border-[#1F2937] p-5 space-y-1.5">
-              <div className="font-black text-[#1D4ED8] dark:text-[#60A5FA]">1. أضف الحصة بضغطة واحدة</div>
-              <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
-                للمجموعات الصغيرة (حتى 30 طالب): اضغط <strong>«+ إنشاء غرفة بث مجانية فورية (Jitsi)»</strong>. للأعداد الكبيرة أو المسجل: الصق رابط <strong>YouTube (غير مدرج / Unlisted)</strong>.
-              </p>
-            </div>
-            <div className="rounded-2xl bg-[#F8FAFC] dark:bg-[#0A0F1C] border border-slate-200 dark:border-[#1F2937] p-5 space-y-1.5">
-              <div className="font-black text-[#D97706] dark:text-[#FBBF24]">2. امنع دخول الغرباء</div>
-              <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
-                لو استخدمت <strong>Jitsi</strong>: افتح زر الأمان جوه الغرفة وفعّل <strong>Lobby</strong> (أو كلمة مرور) علشان مايدخلش غير طلاب مجموعتك اللي توافق عليهم.
-              </p>
-            </div>
-            <div className="rounded-2xl bg-[#F8FAFC] dark:bg-[#0A0F1C] border border-slate-200 dark:border-[#1F2937] p-5 space-y-1.5">
-              <div className="font-black text-emerald-600 dark:text-emerald-400">3. المنصة بتعمل الباقي</div>
-              <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
-                تبعت إشعار البث للمشتركين فقط، تمنع غير المشتركين من الدخول، تسجّل الحضور تلقائياً، وتحط <strong>علامة مائية</strong> باسم وكود كل طالب على الفيديو.
-              </p>
-            </div>
-          </div>
-        </section>
-
-        {/* Growth & Zero-Friction Access Section */}
-        <section className="space-y-5">
-          <div className="text-center space-y-1.5">
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/50 px-3 py-1 text-[11px] font-bold text-amber-800 dark:text-amber-300">
-              <Sparkles className="w-3.5 h-3.5" /> جديد — سهولة قصوى للطالب وولي الأمر ونمو أسرع للمدرس
-            </div>
-            <h2 className="text-2xl font-black text-slate-900 dark:text-white">
-              زوّد طلابك وسهّل دخولهم بضغطة واحدة
-            </h2>
-            <p className="text-sm text-slate-600 dark:text-slate-300 max-w-2xl mx-auto">
-              بدون تعقيد الأكواد أو كلمات المرور — أدوات عملية مصممة للسوق المصري عشان طلابك وأولياء أمورهم يستخدموا المنصة فوراً.
-            </p>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-5 flex items-start gap-3">
-              <div className="w-10 h-10 rounded-xl bg-blue-100 dark:bg-blue-500/15 text-[#1D4ED8] dark:text-[#60A5FA] flex items-center justify-center shrink-0">
-                <Link2 className="w-5 h-5" />
-              </div>
-              <div className="space-y-1">
-                <h3 className="font-black text-sm text-slate-900 dark:text-white">رابط دعوة لمرة واحدة للطالب</h3>
-                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                  ابعت للطالب رابط تفعيل على الواتساب من صفه — يفتحه ويسجّل بحساب <b>Google</b> مرة واحدة فقط فيتربط بملفه وحضوره ودرجاته واشتراكه القديم تلقائياً.
-                </p>
-              </div>
-            </div>
-            <div className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-5 flex items-start gap-3">
-              <div className="w-10 h-10 rounded-xl bg-amber-100 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
-                <MessageCircle className="w-5 h-5" />
-              </div>
-              <div className="space-y-1">
-                <h3 className="font-black text-sm text-slate-900 dark:text-white">رابط متابعة ولي الأمر (بدون تسجيل دخول)</h3>
-                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                  بضغطة واحدة ابعت رابط <b>للقراءة فقط</b> على رقم ولي الأمر بالواتساب — يتابع حضور وغياب ودرجات واشتراك ابنه مباشرة بدون باسورد أو كود، وتقدر توقفه أو تجدده أي وقت.
-                </p>
-              </div>
-            </div>
-            <div className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-5 flex items-start gap-3">
-              <div className="w-10 h-10 rounded-xl bg-emerald-100 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
-                <Share2 className="w-5 h-5" />
-              </div>
-              <div className="space-y-1">
-                <h3 className="font-black text-sm text-slate-900 dark:text-white">صفحة حجز عامة + اقتراحك لطلاب نفس الصف</h3>
-                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                  شارك رابط صفحتك العامة على فيسبوك وتليجرام وواتساب عشان الطلاب تشوف مواعيدك وتقييماتك وتحجز فوراً — وكمان المنصة تقترحك تلقائياً لطلاب نفس الصف المشتركين في مواد تانية.
-                </p>
-              </div>
-            </div>
-            <div className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-5 flex items-start gap-3">
-              <div className="w-10 h-10 rounded-xl bg-purple-100 dark:bg-purple-500/15 text-purple-700 dark:text-purple-300 flex items-center justify-center shrink-0">
-                <Gift className="w-5 h-5" />
-              </div>
-              <div className="space-y-1">
-                <h3 className="font-black text-sm text-slate-900 dark:text-white">ادعُ زميلك المدرس واكسبوا الاتنين</h3>
-                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                  كل مدرس له رابط دعوة خاص داخل لوحة التحكم. لما زميلك يسجّل من رابطك، تاخدوا الاتنين <b>إعفاء من عمولة المنصة لأول 10 طلاب</b>!
-                </p>
-              </div>
-            </div>
-          </div>
-        </section>
+        </details>
 
         {/* Future Facebook Tutorial Videos Slot — auto-renders once videos are added in Admin Web */}
         {tutorialVideos.length > 0 ? (
@@ -686,21 +490,6 @@ export function ForTeachersPage() {
           </section>
         ) : null}
 
-        {/* Free 10-Min Excel Onboarding Banner */}
-        <section className="rounded-3xl bg-gradient-to-l from-[#1D4ED8] to-[#0EA5E9] text-white p-6 sm:p-8 flex flex-wrap items-center justify-between gap-4 shadow-lg">
-          <div className="space-y-1.5 max-w-2xl">
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-white/20 px-3 py-1 text-[11px] font-bold">
-              ⚡ تفعيل مجاني وسريع للمدرسين والسناتر
-            </div>
-            <h2 className="text-xl sm:text-2xl font-black">
-              عندك شيت Excel بطلابك؟ ارفعه بضغطة واحدة!
-            </h2>
-            <p className="text-sm text-blue-50 leading-relaxed">
-              تقدر تستورد جميع طلابك ومجموعاتهم وأرقام أولياء الأمور من ملف Excel في ثوانٍ — أو ابعت الشيت لفريقنا وهنجهّز حسابك بالكامل <b>مجاناً في 10 دقايق</b>، وتكسب كمان إعفاء عمولة على أول 10 طلاب لما تدعو زميلك.
-            </p>
-          </div>
-        </section>
-
         {/* FAQ Accordion */}
         <section id="faq" className="max-w-3xl mx-auto space-y-4">
           <h2 className="text-2xl font-black text-center text-slate-900 dark:text-white">أسئلة شائعة</h2>
@@ -734,14 +523,32 @@ export function ForTeachersPage() {
       </main>
 
       {/* Footer */}
-      <footer className="border-t border-slate-200 dark:border-[#1F2937] py-8 mt-10">
-        <div className="max-w-6xl mx-auto px-4 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-500 dark:text-slate-400">
-          <div className="font-bold text-slate-700 dark:text-slate-300">NexoraEDU — منصة إدارة التعليم الذكي</div>
-          <div className="flex flex-wrap items-center gap-4">
-            <a href={`${studentOrigin()}/explore`} className="hover:text-[#1D4ED8]">دليل المدرسين</a>
-            <a href={`${studentOrigin()}/portal`} className="hover:text-[#1D4ED8]">بوابة الطالب</a>
-            <a href="/privacy" className="hover:text-[#1D4ED8]">سياسة الخصوصية</a>
+      <footer className="relative mt-10 bg-[#0B1220] text-slate-300 border-t-4 border-[#1D4ED8]">
+        <div className="max-w-6xl mx-auto px-4 py-10 grid grid-cols-2 md:grid-cols-4 gap-8 text-sm">
+          <div className="col-span-2 space-y-3">
+            <div className="flex items-center gap-2.5">
+              <img src="/icon-192.png" alt="" className="w-10 h-10 rounded-xl" />
+              <span className="font-black text-lg text-white">NexoraEDU</span>
+            </div>
+            <p className="max-w-sm text-xs leading-relaxed text-slate-400">
+              منصة للمدرسين والسناتر: حضور بالـ QR، متابعة الاشتراكات، وتقارير لولي الأمر.
+            </p>
           </div>
+          <nav aria-label="تصفّح" className="flex flex-col gap-3">
+            <h2 className="font-black text-base text-[#60A5FA]">تصفّح</h2>
+            <a href="#features" className="w-fit hover:text-white transition">المميزات</a>
+            <a href={`${studentOrigin()}/explore`} className="w-fit hover:text-white transition">دليل المدرسين</a>
+            <a href="#faq" className="w-fit hover:text-white transition">الأسئلة الشائعة</a>
+          </nav>
+          <nav aria-label="حسابك وتواصل معنا" className="flex flex-col gap-3">
+            <h2 className="font-black text-base text-[#60A5FA]">حسابك</h2>
+            <a href="/?login=1" className="w-fit hover:text-white transition">تسجيل الدخول</a>
+            <a href="/signup" className="w-fit hover:text-white transition">إنشاء حساب</a>
+            <a href="https://wa.me/201006836041" target="_blank" rel="noopener noreferrer" className="w-fit hover:text-white transition">تواصل معنا واتساب</a>
+            <a href="mailto:support@nexoraedu.app" className="w-fit hover:text-white transition">راسلنا بالإيميل</a>
+            <a href={`${studentOrigin()}/portal`} className="w-fit hover:text-white transition">بوابة الطالب</a>
+            <a href="/privacy" className="w-fit hover:text-white transition">سياسة الخصوصية</a>
+          </nav>
         </div>
       </footer>
     </div>

@@ -96,6 +96,9 @@
       "description": "Student record isolated to teacherId, linked studentUid, linked guardianUid, authorized teacher assistants, and Platform Owner support.",
       "type": "object",
       "properties": {
+        "groupIds": {"type": "array", "items": {"type": "string"}, "description": "Active groups; the first one is the main group. Written by the server."},
+        "groupNames": {"type": "array", "items": {"type": "string"}, "description": "Names of groupIds, same order."},
+        "guardianUids": {"type": "array", "items": {"type": "string"}, "description": "Linked parent accounts, at most 4."},
         "teacherId": { "type": "string" },
         "teacherName": { "type": "string" },
         "fullName": { "type": "string" },
@@ -294,6 +297,121 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["teacherId", "dateKey", "entries", "updatedAt"]
+    },
+    "Subscription": {
+      "title": "Subscription",
+      "description": "The one monthly charge of a student with a teacher, whatever the number of groups. Server-written. Paid in full or not at all.",
+      "type": "object",
+      "properties": {
+        "teacherId": {"type": "string"},
+        "studentId": {"type": "string"},
+        "studentName": {"type": "string"},
+        "groupName": {"type": "string", "description": "Printed label only"},
+        "kind": {"type": "string", "enum": ["MONTHLY", "EXTRA_GROUP"], "description": "EXTRA_GROUP: retired, never issued any more"},
+        "monthKey": {"type": "string", "description": "YYYY-MM"},
+        "originalAmount": {"type": "number"},
+        "discount": {"type": "number"},
+        "discountReason": {"type": "string"},
+        "amount": {"type": "number", "description": "originalAmount - discount"},
+        "paidAmount": {"type": "number", "description": "0 or amount"},
+        "currency": {"type": "string"},
+        "status": {"type": "string", "enum": ["UNPAID", "PAID"]},
+        "paymentMethod": {"type": "string", "enum": ["CASH", "WALLET", "TRANSFER"]},
+        "paidDateLabel": {"type": "string"},
+        "paymentId": {"type": "string"},
+        "receiptNumber": {"type": "string"}
+      },
+      "required": ["teacherId", "studentId", "monthKey", "originalAmount", "discount", "amount", "paidAmount", "status"]
+    },
+    "Group": {
+      "title": "Group",
+      "description": "A teaching group of one teacher.",
+      "type": "object",
+      "properties": {
+        "teacherId": {"type": "string"},
+        "name": {"type": "string"},
+        "createdAt": {"type": "string", "format": "date-time"}
+      },
+      "required": ["teacherId", "name"]
+    },
+    "GroupMembership": {
+      "title": "GroupMembership",
+      "description": "One student record in one group. Ended memberships stay on file.",
+      "type": "object",
+      "properties": {
+        "teacherId": {"type": "string"},
+        "studentId": {"type": "string"},
+        "groupId": {"type": "string"},
+        "groupName": {"type": "string"},
+        "status": {"type": "string", "enum": ["ACTIVE", "ENDED"]},
+        "joinedAt": {"type": "string", "format": "date-time"},
+        "endedAt": {"type": "string", "format": "date-time"}
+      },
+      "required": ["teacherId", "studentId", "groupId", "status"]
+    },
+    "GuardianStudent": {
+      "title": "GuardianStudent",
+      "description": "A parent account linked to one student record. Records of the same child share childId.",
+      "type": "object",
+      "properties": {
+        "guardianUid": {"type": "string"},
+        "studentId": {"type": "string"},
+        "studentUid": {"type": "string"},
+        "childId": {"type": "string"},
+        "teacherId": {"type": "string"},
+        "teacherName": {"type": "string"},
+        "studentName": {"type": "string"},
+        "status": {"type": "string", "enum": ["ACTIVE", "ENDED"]},
+        "linkedAt": {"type": "string", "format": "date-time"}
+      },
+      "required": ["guardianUid", "studentId", "childId", "teacherId", "status"]
+    },
+    "TuitionPayment": {
+      "title": "TuitionPayment",
+      "description": "One full payment of one charge. A cancelled payment keeps its reason.",
+      "type": "object",
+      "properties": {
+        "teacherId": {"type": "string"},
+        "studentId": {"type": "string"},
+        "chargeId": {"type": "string"},
+        "amount": {"type": "number"},
+        "method": {"type": "string", "enum": ["CASH", "WALLET", "TRANSFER"]},
+        "paidDateLabel": {"type": "string"},
+        "receiptNumber": {"type": "string"},
+        "status": {"type": "string", "enum": ["PAID", "CANCELLED"]},
+        "cancelReason": {"type": "string"}
+      },
+      "required": ["teacherId", "studentId", "chargeId", "amount", "method", "receiptNumber", "status"]
+    },
+    "TuitionReceipt": {
+      "title": "TuitionReceipt",
+      "description": "Receipt of a payment; the document id is the unique receipt number.",
+      "type": "object",
+      "properties": {
+        "teacherId": {"type": "string"},
+        "studentId": {"type": "string"},
+        "paymentId": {"type": "string"},
+        "originalAmount": {"type": "number"},
+        "discount": {"type": "number"},
+        "amount": {"type": "number"}
+      },
+      "required": ["teacherId", "studentId", "paymentId", "amount"]
+    },
+    "StudentDashboard": {
+      "title": "StudentDashboard",
+      "description": "What the linked student and parents see of one teacher record. Server-written.",
+      "type": "object",
+      "properties": {
+        "studentId": {"type": "string"},
+        "teacherId": {"type": "string"},
+        "studentUid": {"type": "string"},
+        "guardianUids": {"type": "array", "items": {"type": "string"}},
+        "groups": {"type": "array", "items": {"type": "object"}},
+        "charges": {"type": "object", "description": "By month, or month and group."},
+        "attendance": {"type": "object", "description": "By date and group."},
+        "exams": {"type": "object", "description": "By result id."}
+      },
+      "required": ["studentId", "teacherId"]
     }
   },
   "firestore": {
@@ -305,7 +423,7 @@
     "/students/{studentId}": { "schema": "Student", "description": "Student roster isolated by teacherId." },
     "/student_codes/{joinCode}": { "schema": "InviteCode", "description": "Student one-time join codes." },
     "/guardian_codes/{guardianCode}": { "schema": "InviteCode", "description": "Guardian one-time join codes." },
-    "/subscriptions/{subscriptionId}": { "schema": "Subscription", "description": "Monthly subscription payments." },
+    "/subscriptions/{subscriptionId}": { "schema": "Subscription", "description": "Monthly charges (UNPAID or PAID). Written by the server only." },
     "/attendance/{attendanceId}": { "schema": "AttendanceRecord", "description": "Individual student attendance records for student/guardian portal self-queries." },
     "/attendance_sessions/{sessionId}": { "schema": "AttendanceSession", "description": "Grouped daily class attendance map (1 read per class day for teacher & QR assistants)." },
     "/workspace_summaries/{teacherId}": { "schema": "WorkspaceSummary", "description": "Denormalized KPI counters per teacher workspace (1 read dashboard)." },
@@ -316,6 +434,30 @@
     "/class_schedules/{scheduleId}": { "schema": "ClassSchedule", "description": "Weekly study schedule per group." },
     "/study_materials/{materialId}": { "schema": "StudyMaterial", "description": "Group-isolated study notes, homework, and validated links." },
     "/homework_submissions/{submissionId}": { "schema": "HomeworkSubmission", "description": "Student homework submissions and teacher/assistant grading." },
-    "/teacher_expenses/{expenseId}": { "schema": "TeacherExpense", "description": "Private teacher operating expenses (strictly teacher + owner only)." }
+    "/teacher_expenses/{expenseId}": { "schema": "TeacherExpense", "description": "Private teacher operating expenses (strictly teacher + owner only)." },
+    "/groups/{groupId}": {
+      "schema": "Group",
+      "description": "Groups of each teacher."
+    },
+    "/group_memberships/{membershipId}": {
+      "schema": "GroupMembership",
+      "description": "Which student record is or was in which group."
+    },
+    "/guardian_students/{linkId}": {
+      "schema": "GuardianStudent",
+      "description": "Parent accounts and the children they follow."
+    },
+    "/tuition_payments/{paymentId}": {
+      "schema": "TuitionPayment",
+      "description": "Full payments, including cancelled ones."
+    },
+    "/tuition_receipts/{receiptNumber}": {
+      "schema": "TuitionReceipt",
+      "description": "Payment receipts."
+    },
+    "/student_dashboards/{studentId}": {
+      "schema": "StudentDashboard",
+      "description": "Read model of the student and parent portal."
+    }
   }
 }

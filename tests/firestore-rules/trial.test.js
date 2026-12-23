@@ -185,22 +185,9 @@ test('a new day starts from zero', async () => {
   await assertSucceeds(setDoc(usageRef(d), usage({ students: ['c'] })));
 });
 
-test('payments and exam grades are limited per day', async () => {
+test('exam grades are limited per day', async () => {
   await limits();
   await workspaceWith({});
-  await students('S2');
-  const pay = (sid, paid, { counted = true } = {}) => {
-    const d = as('T1');
-    const b = writeBatch(d);
-    const id = `${sid}_2026-12`;
-    if (counted) b.set(usageRef(d), usage({ payments: arrayUnion(id) }), { merge: true });
-    b.set(doc(d, 'subscriptions', id), { teacherId: 'T1', studentId: sid, studentName: sid, groupName: 'g', monthKey: '2026-12', monthLabel: 'm', amount: 100, paidAmount: paid, currency: 'EGP', status: 'PARTIAL', paymentMethod: 'CASH', createdAt: t, updatedAt: now() });
-    return b.commit();
-  };
-  await assertFails(pay('S1', 10, { counted: false }));
-  await assertSucceeds(pay('S1', 10));
-  await assertFails(pay('S2', 10));
-  await assertSucceeds(pay('S1', 20));
   const exam = (id) => {
     const d = as('T1');
     const b = writeBatch(d);
@@ -267,14 +254,16 @@ for (const who of ['T1', 'A1']) {
       await f.doc('student_codes/STU-AAAAA').set({ teacherId: 'T1', studentId: 'S1' });
       await f.doc('attendance/S1_2026-12-16').set({ ...attendance(), ...made });
       await f.doc('attendance_sessions/T1_2026-12-16').set({ teacherId: 'T1', dateKey: '2026-12-16', entries: { S1: { status: 'PRESENT' } }, updatedAt: t });
-      await f.doc('subscriptions/S1_2026-12').set({ teacherId: 'T1', studentId: 'S1', studentName: 'S1', groupName: 'g', monthKey: '2026-12', monthLabel: 'm', amount: 100, paidAmount: 50, currency: 'EGP', status: 'PARTIAL', ...made });
+      await f.doc('subscriptions/S1_2026-12').set({ teacherId: 'T1', studentId: 'S1', studentName: 'S1', groupName: 'g', monthKey: '2026-12', monthLabel: 'm', amount: 100, paidAmount: 0, currency: 'EGP', status: 'UNPAID', ...made });
       await f.doc(`portal_cards/${card}`).set({ teacherId: 'T1', studentId: 'S1', studentCode: 'STU-AAAAA', studentName: 'S1', attendance: {}, subs: {}, updatedAt: t });
     });
     const d = as(who);
     await assertSucceeds(updateDoc(doc(d, 'students', 'S1'), { fullName: 'n', updatedAt: now() }));
     await assertSucceeds(updateDoc(doc(d, 'attendance', 'S1_2026-12-16'), { status: 'LATE', updatedAt: now() }));
     await assertSucceeds(setDoc(doc(d, 'attendance_sessions', 'T1_2026-12-16'), { entries: { S1: { status: 'LATE' } }, updatedAt: now() }, { merge: true }));
-    await assertSucceeds(updateDoc(doc(d, 'subscriptions', 'S1_2026-12'), { paidAmount: 40, updatedAt: now() }));
+    // charges change only through the payment functions, even for the teacher
+    await assertFails(updateDoc(doc(d, 'subscriptions', 'S1_2026-12'), { status: 'PAID', paidAmount: 100, updatedAt: now() }));
+    await assertFails(deleteDoc(doc(d, 'subscriptions', 'S1_2026-12')));
     await assertSucceeds(updateDoc(doc(d, 'portal_cards', card), { 'attendance.2026-12-16': { status: 'LATE' }, updatedAt: now() }));
     await assertSucceeds(updateDoc(doc(d, 'portal_cards', card), { studentName: 'n', updatedAt: now() }));
     const del = writeBatch(d);

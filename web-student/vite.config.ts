@@ -3,6 +3,7 @@ import path from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+import { seoPlugin } from './seo/site.mjs';
 
 function nexoraPwaPrecachePlugin(): Plugin {
   return {
@@ -187,7 +188,7 @@ self.addEventListener('notificationclick', (event) => {
 
 // Student web app (nexoraedu.app): landing, teacher directory, student/parent portal, checkout — standalone app, builds to dist/.
 export default defineConfig({
-  plugins: [react(), tailwindcss(), nexoraPwaPrecachePlugin()],
+  plugins: [react(), tailwindcss(), nexoraPwaPrecachePlugin(), seoPlugin(__dirname)],
   build: {
     outDir: 'dist',
     sourcemap: false,

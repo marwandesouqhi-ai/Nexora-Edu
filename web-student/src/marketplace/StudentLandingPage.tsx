@@ -139,6 +139,9 @@ export function StudentLandingPage() {
             >
               معايا كود انضمام
             </a>
+            <a href="/subjects/" className="inline-flex items-center rounded-2xl border border-slate-300 dark:border-[#1F2937] px-6 py-3.5 text-sm font-bold hover:border-[#1D4ED8] transition">
+              دليل المواد والمراحل
+            </a>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-xs font-bold text-slate-500 dark:text-slate-400 pt-1">
             <span className="inline-flex items-center gap-1.5">

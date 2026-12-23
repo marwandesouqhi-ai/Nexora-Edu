@@ -257,16 +257,21 @@ service cloud.firestore {
              (ws.get('planId', null) != 'starter' || studentId in usageAfter(tId).get('students', []));
     }
 
-    function canRecordAttendance(tId, studentId, dateKey) {
-      return !hasTeacherWorkspace(tId) || workspaceAllowsAttendance(teacherWs(tId), tId, studentId, dateKey);
+    // One entry per student and group: a student of two groups can attend both on the same day.
+    function attendanceEntryKey(data) {
+      return data.get('groupId', null) == null ? data.studentId : data.studentId + '_' + data.groupId;
     }
 
-    function workspaceAllowsAttendance(ws, tId, studentId, dateKey) {
+    function canRecordAttendance(tId, entryKey, dateKey) {
+      return !hasTeacherWorkspace(tId) || workspaceAllowsAttendance(teacherWs(tId), tId, entryKey, dateKey);
+    }
+
+    function workspaceAllowsAttendance(ws, tId, entryKey, dateKey) {
       let trial = ws.get('planId', null) == 'starter';
       return ws.status != 'SUSPENDED' &&
              (!trial ||
               ((ws.get('planExpiresAt', null) == null || ws.planExpiresAt > request.time) &&
-               studentId in usageAfter(tId).get('attendance', {}).get(dateKey, [])));
+               entryKey in usageAfter(tId).get('attendance', {}).get(dateKey, [])));
     }
 
     function workspaceHasFeature(ws, featureKey) {
@@ -433,31 +438,12 @@ service cloud.firestore {
              isValidTimestamp(data.updatedAt);
     }
 
-    function isValidSubscription(data) {
-      return data.teacherId is string && data.teacherId.size() >= 1 && data.teacherId.size() <= 128 &&
-             data.studentId is string && isValidId(data.studentId) &&
-             data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 100 &&
-             data.groupName is string && data.groupName.size() >= 1 && data.groupName.size() <= 60 &&
-             (!('studentUid' in data) || data.studentUid == null || (data.studentUid is string && data.studentUid.size() >= 1 && data.studentUid.size() <= 128)) &&
-             (!('guardianUid' in data) || data.guardianUid == null || (data.guardianUid is string && data.guardianUid.size() >= 1 && data.guardianUid.size() <= 128)) &&
-             data.monthKey is string && data.monthKey.size() == 7 && data.monthKey.matches('^[0-9]{4}-[0-9]{2}$') &&
-             data.monthLabel is string && data.monthLabel.size() >= 1 && data.monthLabel.size() <= 40 &&
-             data.amount is number && data.amount >= 0 && data.amount <= 1000000 &&
-             data.paidAmount is number && data.paidAmount >= 0 && data.paidAmount <= 1000000 &&
-             data.currency is string && data.currency.size() >= 1 && data.currency.size() <= 10 &&
-             data.status in ['PAID', 'PARTIAL', 'UNPAID'] &&
-             (!('paymentMethod' in data) || data.paymentMethod == null || data.paymentMethod in ['CASH', 'WALLET', 'TRANSFER']) &&
-             (!('paidDateLabel' in data) || data.paidDateLabel == null || (data.paidDateLabel is string && data.paidDateLabel.size() <= 30)) &&
-             (!('notes' in data) || data.notes == null || (data.notes is string && data.notes.size() <= 300)) &&
-             isValidTimestamp(data.createdAt) &&
-             isValidTimestamp(data.updatedAt);
-    }
-
     function isValidAttendance(data) {
       return data.teacherId is string && data.teacherId.size() >= 1 && data.teacherId.size() <= 128 &&
              data.studentId is string && isValidId(data.studentId) &&
              data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 100 &&
              data.groupName is string && data.groupName.size() >= 1 && data.groupName.size() <= 60 &&
+             (!('groupId' in data) || data.groupId == null || (data.groupId is string && data.groupId.matches('^g[0-9a-f]{20}$'))) &&
              (!('studentUid' in data) || data.studentUid == null || (data.studentUid is string && data.studentUid.size() >= 1 && data.studentUid.size() <= 128)) &&
              (!('guardianUid' in data) || data.guardianUid == null || (data.guardianUid is string && data.guardianUid.size() >= 1 && data.guardianUid.size() <= 128)) &&
              data.dateKey is string && data.dateKey.size() == 10 && data.dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
@@ -507,6 +493,7 @@ service cloud.firestore {
              data.studentId is string && data.studentId.size() >= 1 && data.studentId.size() <= 128 &&
              data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 100 &&
              data.groupName is string && data.groupName.size() >= 1 && data.groupName.size() <= 60 &&
+             (!('groupId' in data) || data.groupId == null || (data.groupId is string && data.groupId.matches('^g[0-9a-f]{20}$'))) &&
              (!('studentUid' in data) || data.studentUid == null || (data.studentUid is string && data.studentUid.size() <= 128)) &&
              (!('guardianUid' in data) || data.guardianUid == null || (data.guardianUid is string && data.guardianUid.size() <= 128)) &&
              data.examTitle is string && data.examTitle.size() >= 1 && data.examTitle.size() <= 120 &&
@@ -760,8 +747,9 @@ service cloud.firestore {
              next is int && next >= 0 && next <= maxVal &&
              (owner == request.auth.uid || (isStu && assistantCanManageStudents(owner))) &&
              ((next == prev + 1 && inc.get('lastCounterEventId', null) is string) ||
-              ('lastCounterEventId' in changed &&
-               'lastCounterEventId' in inc &&
+              // The id may already be there (releasing what was just added), so it need not change.
+              // "Once per release" comes from the event check: the record must flip in this batch.
+              ('lastCounterEventId' in inc &&
                'updatedAt' in changed &&
                next == prev - 1 &&
                isValidId(inc.lastCounterEventId) &&
@@ -1044,6 +1032,9 @@ service cloud.firestore {
                            ((existing().teacherId == request.auth.uid || assistantCanManageStudents(existing().teacherId)) &&
                             isTeacherNotSuspended(existing().teacherId))) &&
                           trialAllowsWrite(existing().teacherId) &&
+                          // what a student pays is a money decision: an assistant needs the subscriptions permission too
+                          (incoming().monthlyFee == existing().monthlyFee || existing().teacherId == request.auth.uid ||
+                           isPlatformOwner() || assistantCanManageSubscriptions(existing().teacherId)) &&
                           incoming().diff(existing()).affectedKeys().hasOnly(['teacherName', 'subject', 'fullName', 'normalizedFullName', 'gradeLevel', 'groupName', 'phone', 'guardianPhone', 'monthlyFee', 'currency', 'guardianCode', 'status', 'notes', 'encrypted', 'isDeleted', 'deletedAt', 'updatedAt'])) ||
                          (!('studentUid' in existing()) &&
                           'studentUid' in incoming() &&
@@ -1166,36 +1157,8 @@ service cloud.firestore {
                       ('studentUid' in existing() && existing().studentUid == request.auth.uid) ||
                       ('guardianUid' in existing() && existing().guardianUid == request.auth.uid));
 
-      allow create: if isSignedIn() &&
-                       isValidId(subscriptionId) &&
-                       trialAllowsWrite(incoming().teacherId) &&
-                       (incoming().teacherId == request.auth.uid ||
-                        assistantCanManageSubscriptions(incoming().teacherId) ||
-                        isPlatformOwner()) &&
-                       incoming().keys().hasAll(['teacherId', 'studentId', 'studentName', 'groupName', 'monthKey', 'monthLabel', 'amount', 'paidAmount', 'currency', 'status', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['teacherId', 'studentId', 'studentName', 'groupName', 'studentUid', 'guardianUid', 'monthKey', 'monthLabel', 'amount', 'paidAmount', 'currency', 'status', 'paymentMethod', 'paidDateLabel', 'notes', 'createdAt', 'updatedAt']) &&
-                       isValidSubscription(incoming()) &&
-                       isCounted(incoming().teacherId, 'payments', subscriptionId) &&
-                       isLiveStudentOf(incoming().studentId, incoming().teacherId) &&
-                       (isPlatformOwner() || isTeacherNotSuspended(incoming().teacherId));
-
-      allow update: if isSignedIn() &&
-                       isValidId(subscriptionId) &&
-                       trialAllowsWrite(existing().teacherId) &&
-                       isValidSubscription(incoming()) &&
-                       (existing().teacherId == request.auth.uid ||
-                        assistantCanManageSubscriptions(existing().teacherId) ||
-                        isPlatformOwner()) &&
-                       incoming().teacherId == existing().teacherId &&
-                       incoming().studentId == existing().studentId &&
-                       incoming().monthKey == existing().monthKey &&
-                       (isPlatformOwner() || isTeacherNotSuspended(existing().teacherId)) &&
-                       incoming().createdAt == existing().createdAt &&
-                       (incoming().paidAmount <= existing().paidAmount ||
-                        isCounted(existing().teacherId, 'payments', subscriptionId)) &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['studentName', 'groupName', 'studentUid', 'guardianUid', 'monthLabel', 'amount', 'paidAmount', 'currency', 'status', 'paymentMethod', 'paidDateLabel', 'notes', 'updatedAt']);
-
-      allow delete: if isSignedIn() && isValidId(subscriptionId) && (existing().teacherId == request.auth.uid || isPlatformOwner()) && trialAllowsWrite(existing().teacherId);
+      // A monthly charge is UNPAID or PAID and changes only with its payment and receipt: server functions only.
+      allow create, update, delete: if false;
     }
 
     // --- 8. ATTENDANCE & QR DEPARTURE COLLECTION ---
@@ -1204,7 +1167,7 @@ service cloud.firestore {
                     isValidId(attendanceId) &&
                     (canInspectWs() ||
                      (resource == null &&
-                      attendanceId.matches('^[^_]+_[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+                      attendanceId.matches('^[^_]+_[0-9]{4}-[0-9]{2}-[0-9]{2}(_g[0-9a-f]{20})?$') &&
                       exists(/databases/$(database)/documents/students/$(attendanceId.split('_')[0])) &&
                       (get(/databases/$(database)/documents/students/$(attendanceId.split('_')[0])).data.teacherId == request.auth.uid ||
                        assistantCanScanQr(get(/databases/$(database)/documents/students/$(attendanceId.split('_')[0])).data.teacherId))) ||
@@ -1224,10 +1187,11 @@ service cloud.firestore {
       allow create: if isSignedIn() &&
                        isValidId(attendanceId) &&
                        incoming().keys().hasAll(['teacherId', 'studentId', 'studentName', 'groupName', 'dateKey', 'status', 'recordedBy', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['teacherId', 'studentId', 'studentName', 'groupName', 'studentUid', 'guardianUid', 'dateKey', 'status', 'checkInTime', 'checkOutTime', 'recordedBy', 'notes', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['teacherId', 'studentId', 'studentName', 'groupId', 'groupName', 'studentUid', 'guardianUid', 'dateKey', 'status', 'checkInTime', 'checkOutTime', 'recordedBy', 'notes', 'createdAt', 'updatedAt']) &&
                        isValidAttendance(incoming()) &&
                        isLiveStudentOf(incoming().studentId, incoming().teacherId) &&
-                       (canRecordAttendance(incoming().teacherId, incoming().studentId, incoming().dateKey) || isPlatformOwner()) &&
+                       (incoming().get('groupId', null) == null || attendanceId == incoming().studentId + '_' + incoming().dateKey + '_' + incoming().groupId) &&
+                       (canRecordAttendance(incoming().teacherId, attendanceEntryKey(incoming()), incoming().dateKey) || isPlatformOwner()) &&
                        (
                          ((incoming().teacherId == request.auth.uid || isPlatformOwner()) &&
                           incoming().recordedBy == 'TEACHER') ||
@@ -1354,9 +1318,10 @@ service cloud.firestore {
                        trialAllowsWrite(incoming().teacherId) &&
                        (incoming().teacherId == request.auth.uid ||
                         assistantCanManageStudents(incoming().teacherId) ||
+                        assistantCanManageExams(incoming().teacherId) ||
                         isPlatformOwner()) &&
                        incoming().keys().hasAll(['teacherId', 'studentId', 'studentName', 'groupName', 'examTitle', 'score', 'maxScore', 'examDateLabel', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['teacherId', 'studentId', 'studentName', 'groupName', 'studentUid', 'guardianUid', 'examTitle', 'score', 'maxScore', 'examDateLabel', 'notes', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['teacherId', 'studentId', 'studentName', 'groupId', 'groupName', 'studentUid', 'guardianUid', 'examTitle', 'score', 'maxScore', 'examDateLabel', 'notes', 'createdAt', 'updatedAt']) &&
                        isValidExamResult(incoming()) &&
                        isCounted(incoming().teacherId, 'exams', resultId) &&
                        isLiveStudentOf(incoming().studentId, incoming().teacherId) &&
@@ -1370,6 +1335,7 @@ service cloud.firestore {
                        isValidExamResult(incoming()) &&
                        (existing().teacherId == request.auth.uid ||
                         assistantCanManageStudents(existing().teacherId) ||
+                        assistantCanManageExams(existing().teacherId) ||
                         isPlatformOwner()) &&
                        incoming().teacherId == existing().teacherId &&
                        incoming().studentId == existing().studentId &&
@@ -1402,6 +1368,7 @@ service cloud.firestore {
                        trialAllowsWrite(incoming().teacherId) &&
                        (incoming().teacherId == request.auth.uid ||
                         assistantCanManageStudents(incoming().teacherId) ||
+                        assistantCanManageExams(incoming().teacherId) ||
                         isPlatformOwner()) &&
                        incoming().keys().hasAll(['teacherId', 'teacherName', 'groupName', 'dayOfWeek', 'startTime', 'recipientUids', 'createdAt', 'updatedAt']) &&
                        incoming().keys().hasOnly(['teacherId', 'teacherName', 'groupName', 'dayOfWeek', 'startTime', 'endTime', 'location', 'notes', 'recipientUids', 'createdAt', 'updatedAt']) &&
@@ -1414,6 +1381,7 @@ service cloud.firestore {
                        isValidClassSchedule(incoming()) &&
                        (existing().teacherId == request.auth.uid ||
                         assistantCanManageStudents(existing().teacherId) ||
+                        assistantCanManageExams(existing().teacherId) ||
                         isPlatformOwner()) &&
                        (isPlatformOwner() || isTeacherNotSuspended(existing().teacherId)) &&
                        incoming().teacherId == existing().teacherId &&
@@ -1454,6 +1422,16 @@ service cloud.firestore {
       allow delete: if addonWritable(existing().teacherId, 'parentDailyDigest');
     }
 
+    // Questions, answer keys, exams and submissions: the teacher, or an assistant with the exams permission only.
+    function examsReadable(tId) {
+      return addonReadable(tId, 'aiQuestionBank') &&
+             (tId == request.auth.uid || assistantCanManageExams(tId));
+    }
+
+    function examsWritable(tId) {
+      return examsReadable(tId) && isTeacherNotSuspended(tId) && trialAllowsWrite(tId);
+    }
+
     function isValidQuestionItem(q) {
       return q.teacherId is string &&
              q.subject is string && q.subject.size() <= 80 &&
@@ -1473,17 +1451,17 @@ service cloud.firestore {
     }
 
     match /question_bank/{questionId} {
-      allow get: if isValidId(questionId) && addonReadable(existing().teacherId, 'aiQuestionBank');
-      allow list: if isSignedIn() && addonReadable(existing().teacherId, 'aiQuestionBank');
-      allow create: if isValidId(questionId) && addonWritable(incoming().teacherId, 'aiQuestionBank') &&
+      allow get: if isValidId(questionId) && examsReadable(existing().teacherId);
+      allow list: if isSignedIn() && examsReadable(existing().teacherId);
+      allow create: if isValidId(questionId) && examsWritable(incoming().teacherId) &&
                        incoming().keys().hasOnly(['teacherId', 'subject', 'topic', 'group', 'type', 'difficulty', 'prompt', 'options', 'correctAnswer', 'explanation', 'acceptedAnswers', 'imageUrl', 'imagePath', 'points', 'createdAt', 'updatedAt']) &&
                        isValidQuestionItem(incoming());
-      allow update: if isValidId(questionId) && addonWritable(existing().teacherId, 'aiQuestionBank') &&
+      allow update: if isValidId(questionId) && examsWritable(existing().teacherId) &&
                        incoming().teacherId == existing().teacherId &&
                        incoming().createdAt == existing().createdAt &&
                        incoming().keys().hasOnly(['teacherId', 'subject', 'topic', 'group', 'type', 'difficulty', 'prompt', 'options', 'correctAnswer', 'explanation', 'acceptedAnswers', 'imageUrl', 'imagePath', 'points', 'createdAt', 'updatedAt']) &&
                        isValidQuestionItem(incoming());
-      allow delete: if isValidId(questionId) && addonWritable(existing().teacherId, 'aiQuestionBank');
+      allow delete: if isValidId(questionId) && examsWritable(existing().teacherId);
     }
 
     function isValidExamSettings(e) {
@@ -1513,15 +1491,15 @@ service cloud.firestore {
 
     // Online exam attempts are written only by Cloud Functions (Admin SDK); teachers read them.
     match /exam_attempts/{attemptKey} {
-      allow get: if isValidId(attemptKey) && addonReadable(existing().teacherId, 'aiQuestionBank');
-      allow list: if isSignedIn() && addonReadable(existing().teacherId, 'aiQuestionBank');
+      allow get: if isValidId(attemptKey) && examsReadable(existing().teacherId);
+      allow list: if isSignedIn() && examsReadable(existing().teacherId);
       allow create, update, delete: if false;
     }
 
     match /generated_exams/{examId} {
-      allow get: if isValidId(examId) && addonReadable(existing().teacherId, 'aiQuestionBank');
-      allow list: if isSignedIn() && addonReadable(existing().teacherId, 'aiQuestionBank');
-      allow create: if isValidId(examId) && addonWritable(incoming().teacherId, 'aiQuestionBank') &&
+      allow get: if isValidId(examId) && examsReadable(existing().teacherId);
+      allow list: if isSignedIn() && examsReadable(existing().teacherId);
+      allow create: if isValidId(examId) && examsWritable(incoming().teacherId) &&
                        incoming().keys().hasOnly(['teacherId', 'title', 'subject', 'group', 'questionIds', 'totalPoints', 'durationMinutes', 'createdAt', 'published', 'startsAt', 'endsAt', 'maxViolations', 'antiCheatEnabled', 'shuffleQuestions', 'shuffleOptions', 'showResultsMode', 'showCorrectAnswers', 'mode', 'sheetFiles', 'sheetItems']) &&
                        isValidExamSettings(incoming()) &&
                        (!isSheetExam(incoming()) || isValidSheetExam(incoming())) &&
@@ -1534,10 +1512,10 @@ service cloud.firestore {
                        (!('durationMinutes' in incoming()) || incoming().durationMinutes == null || (incoming().durationMinutes is int && incoming().durationMinutes >= 1 && incoming().durationMinutes <= 600)) &&
                        isValidTimestamp(incoming().createdAt);
       // only the online-exam settings can change after generation (publish / stop, window, anti-cheat options)
-      allow update: if isValidId(examId) && addonWritable(existing().teacherId, 'aiQuestionBank') &&
+      allow update: if isValidId(examId) && examsWritable(existing().teacherId) &&
                        incoming().diff(existing()).affectedKeys().hasOnly(['published', 'startsAt', 'endsAt', 'maxViolations', 'antiCheatEnabled', 'shuffleQuestions', 'shuffleOptions', 'showResultsMode', 'showCorrectAnswers']) &&
                        isValidExamSettings(incoming());
-      allow delete: if isValidId(examId) && addonWritable(existing().teacherId, 'aiQuestionBank');
+      allow delete: if isValidId(examId) && examsWritable(existing().teacherId);
     }
 
     match /study_materials/{materialId} {
@@ -1698,7 +1676,9 @@ service cloud.firestore {
                         teacherId == request.auth.uid ||
                         assistantCanManageSubscriptions(teacherId) ||
                         (assistantCanManageStudents(teacherId) &&
-                         incoming().keys().hasOnly(['teacherId', 'totalStudents', 'activeStudents', 'activeStudentsCount', 'totalExpectedMonthlyFee', 'groupsCount', 'examsCount', 'storageBytes', 'writesCount', 'createdAt', 'updatedAt']))) &&
+                         incoming().keys().hasOnly(['teacherId', 'totalStudents', 'activeStudents', 'activeStudentsCount', 'totalExpectedMonthlyFee', 'groupsCount', 'examsCount', 'storageBytes', 'writesCount', 'createdAt', 'updatedAt'])) ||
+                        (assistantCanManageExams(teacherId) &&
+                         incoming().keys().hasOnly(['teacherId', 'examsCount', 'storageBytes', 'writesCount', 'updatedAt']))) &&
                        incoming().teacherId == teacherId &&
                        incoming().keys().hasAll(['teacherId', 'updatedAt']) &&
                        incoming().keys().hasOnly(['teacherId', 'totalStudents', 'activeStudents', 'totalExpectedMonthlyFee', 'currentMonthKey', 'monthlyCollectedRevenue', 'lastAttendanceDateKey', 'todayPresentCount', 'todayAbsentCount', 'activeStudentsCount', 'paidByMonth', 'attendancePresentByDate', 'groupsCount', 'examsCount', 'materialsCount', 'filesCount', 'storageBytes', 'readsCount', 'writesCount', 'functionsCount', 'createdAt', 'updatedAt']) &&
@@ -1711,7 +1691,9 @@ service cloud.firestore {
                         teacherId == request.auth.uid ||
                         assistantCanManageSubscriptions(teacherId) ||
                         (assistantCanManageStudents(teacherId) &&
-                         incoming().diff(existing()).affectedKeys().hasOnly(['teacherId', 'totalStudents', 'activeStudents', 'activeStudentsCount', 'totalExpectedMonthlyFee', 'groupsCount', 'examsCount', 'storageBytes', 'writesCount', 'updatedAt']))) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['teacherId', 'totalStudents', 'activeStudents', 'activeStudentsCount', 'totalExpectedMonthlyFee', 'groupsCount', 'examsCount', 'storageBytes', 'writesCount', 'updatedAt'])) ||
+                        (assistantCanManageExams(teacherId) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['examsCount', 'storageBytes', 'writesCount', 'updatedAt']))) &&
                        incoming().teacherId == existing().teacherId &&
                        incoming().teacherId == teacherId &&
                        incoming().keys().hasOnly(['teacherId', 'totalStudents', 'activeStudents', 'totalExpectedMonthlyFee', 'currentMonthKey', 'monthlyCollectedRevenue', 'lastAttendanceDateKey', 'todayPresentCount', 'todayAbsentCount', 'activeStudentsCount', 'paidByMonth', 'attendancePresentByDate', 'groupsCount', 'examsCount', 'materialsCount', 'filesCount', 'storageBytes', 'readsCount', 'writesCount', 'functionsCount', 'createdAt', 'updatedAt']) &&
@@ -1821,11 +1803,12 @@ service cloud.firestore {
                (isActiveAssistantOf(tId) &&
                 (!keys.hasAny(['attendance']) || staffData().canScanQr == true) &&
                 (!keys.hasAny(['subs']) || staffData().canManageSubscriptions == true) &&
-                (keys.hasOnly(['attendance', 'subs', 'updatedAt']) || staffData().canManageStudents == true));
+                (!keys.hasAny(['exams', 'schedule']) || staffData().get('canManageStudents', false) == true || staffData().get('canManageExams', false) == true) &&
+                (keys.hasOnly(['attendance', 'subs', 'exams', 'schedule', 'updatedAt']) || staffData().get('canManageStudents', false) == true));
       }
       function isValidPortalCard(d) {
         return d.keys().hasAll(['teacherId', 'studentId', 'studentCode', 'studentName', 'updatedAt']) &&
-               d.keys().hasOnly(['teacherId', 'studentId', 'studentCode', 'studentName', 'teacherName', 'subject', 'groupName', 'gradeLevel', 'monthlyFee', 'currency', 'schedule', 'subs', 'attendance', 'exams', 'studentUid', 'updatedAt']) &&
+               d.keys().hasOnly(['teacherId', 'studentId', 'studentCode', 'studentName', 'teacherName', 'subject', 'groupName', 'groupNames', 'gradeLevel', 'monthlyFee', 'currency', 'schedule', 'subs', 'attendance', 'exams', 'studentUid', 'updatedAt']) &&
                d.teacherId is string && d.teacherId.size() >= 1 && d.teacherId.size() <= 128 &&
                d.studentId is string && isValidId(d.studentId) &&
                (!('studentUid' in d) || d.studentUid == null || (d.studentUid is string && d.studentUid.size() >= 1 && d.studentUid.size() <= 128)) &&
@@ -2636,6 +2619,52 @@ service cloud.firestore {
                      (existing().studentId == request.auth.uid ||
                       isOwnerOrPerm('canManageBilling'));
       allow create, update, delete: if false;
+    }
+
+    // --- GROUPS, MEMBERSHIPS, TUITION PAYMENTS AND LINKED ACCOUNTS ---
+    // All written by Cloud Functions only (functions/enrollment.js, magicLinks.js, dashboards.js).
+    match /groups/{groupId} {
+      allow read: if isSignedIn() &&
+                     (existing().teacherId == request.auth.uid || isActiveAssistantOf(existing().teacherId) || canInspectWs());
+      allow write: if false;
+    }
+
+    match /group_memberships/{membershipId} {
+      allow read: if isSignedIn() &&
+                     (existing().teacherId == request.auth.uid || isActiveAssistantOf(existing().teacherId) || canInspectWs());
+      allow write: if false;
+    }
+
+    match /tuition_payments/{paymentId} {
+      allow read: if isSignedIn() &&
+                     (existing().teacherId == request.auth.uid || assistantCanManageSubscriptions(existing().teacherId) || canInspectWs());
+      allow write: if false;
+    }
+
+    match /tuition_receipts/{receiptNumber} {
+      allow read: if isSignedIn() &&
+                     (existing().teacherId == request.auth.uid || assistantCanManageSubscriptions(existing().teacherId) || canInspectWs());
+      allow write: if false;
+    }
+
+    match /receipt_counters/{teacherId} {
+      allow read, write: if false;
+    }
+
+    // A parent's confirmed relationship to one teacher record.
+    match /guardian_students/{linkId} {
+      allow read: if isSignedIn() &&
+                     (existing().guardianUid == request.auth.uid || existing().teacherId == request.auth.uid);
+      allow write: if false;
+    }
+
+    // What the linked student and parents see. Read-only for them, one document per teacher record.
+    match /student_dashboards/{studentId} {
+      allow get: if isSignedIn() &&
+                    (existing().studentUid == request.auth.uid || request.auth.uid in existing().guardianUids);
+      allow list: if isSignedIn() &&
+                     (existing().studentUid == request.auth.uid || request.auth.uid in existing().guardianUids);
+      allow write: if false;
     }
 
     match /student_push_tokens/{tokenId} {

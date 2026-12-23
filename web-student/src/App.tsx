@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect } from 'react';
 import { AppErrorBoundary } from './components/AppErrorBoundary';
-import { AppShellSkeleton } from './components/AppShellSkeleton';
+import { BootSkeleton, type BootKind } from './components/BootSkeleton';
 import { ThemeSwitch } from './components/ThemeSwitch';
 import { useDarkMode } from './hooks/useDarkMode';
 import { PRODUCT_NAME } from './lib/brand';
@@ -9,6 +9,8 @@ import { logSecurityEvent } from './lib/securityLog';
 
 // Route-level code splitting: each page is its own chunk, so opening one never downloads the others.
 const StudentPortal = lazy(() => import('./portal/StudentPortal').then((m) => ({ default: m.StudentPortal })));
+const InviteOnboarding = lazy(() => import('./portal/InviteOnboarding').then((m) => ({ default: m.InviteOnboarding })));
+const AccountDashboard = lazy(() => import('./portal/AccountDashboard').then((m) => ({ default: m.AccountDashboard })));
 const CheckoutPage = lazy(() => import('./portal/CheckoutPage').then((m) => ({ default: m.CheckoutPage })));
 const PaymentStatusPage = lazy(() =>
   import('./portal/PaymentStatusPage').then((m) => ({ default: m.PaymentStatusPage }))
@@ -32,8 +34,8 @@ const VerifyEmailScreen = lazy(() =>
   import('./components/VerifyEmailScreen').then((m) => ({ default: m.VerifyEmailScreen }))
 );
 
-function RouteFallback() {
-  return <AppShellSkeleton label="جارٍ تحميل الصفحة..." />;
+function RouteFallback({ kind = 'content' }: { kind?: BootKind }) {
+  return <BootSkeleton kind={kind} />;
 }
 
 const SUSPICIOUS_PATH_PARTS = ['/admin', '/superadmin', '/owner', '/wp-admin', '/api/', '/.env', '/debug', '/config'];
@@ -84,7 +86,9 @@ export function App() {
   const isTeacherPage = Boolean(teacherMatch);
 
   // Teacher-only pages (and the old *.web.app address) are forwarded to the right host.
-  const redirectTarget = crossHostRedirect(path);
+  // Invitations sent before the onboarding page existed open it too.
+  const oldInvite = path === '/portal' ? new URLSearchParams(window.location.search).get('invite') : null;
+  const redirectTarget = crossHostRedirect(path) ?? (oldInvite ? `/invite?token=${encodeURIComponent(oldInvite)}` : null);
   useEffect(() => {
     if (redirectTarget) window.location.replace(redirectTarget);
   }, [redirectTarget]);
@@ -94,6 +98,8 @@ export function App() {
     const appPage =
       path === '/explore' ||
       path === '/portal' ||
+      path === '/account' ||
+      path === '/invite' ||
       path === '/checkout' ||
       path === '/payment-status' ||
       path === '/payments-history' ||
@@ -105,7 +111,7 @@ export function App() {
   const content = redirectTarget ? (
     <RouteFallback />
   ) : path === '/' ? (
-    <Suspense fallback={<RouteFallback />}>
+    <Suspense fallback={<RouteFallback kind="hero" />}>
       <StudentLandingPage />
     </Suspense>
   ) : path === '/privacy' ? (
@@ -128,6 +134,14 @@ export function App() {
     <Suspense fallback={<RouteFallback />}>
       <StudentPortal />
     </Suspense>
+  ) : path === '/account' ? (
+    <Suspense fallback={<RouteFallback />}>
+      <AccountDashboard />
+    </Suspense>
+  ) : path === '/invite' ? (
+    <Suspense fallback={<RouteFallback kind="form" />}>
+      <InviteOnboarding />
+    </Suspense>
   ) : path === '/checkout' ? (
     <Suspense fallback={<RouteFallback />}>
       <CheckoutPage />
@@ -141,11 +155,11 @@ export function App() {
       <PaymentsHistoryPage />
     </Suspense>
   ) : path === '/verify-email' ? (
-    <Suspense fallback={<RouteFallback />}>
+    <Suspense fallback={<RouteFallback kind="form" />}>
       <VerifyEmailScreen />
     </Suspense>
   ) : path === '/reset' || path === '/reset/confirm' ? (
-    <Suspense fallback={<RouteFallback />}>
+    <Suspense fallback={<RouteFallback kind="form" />}>
       <ResetPasswordScreen mode={path === '/reset' ? 'request' : 'confirm'} />
     </Suspense>
   ) : (

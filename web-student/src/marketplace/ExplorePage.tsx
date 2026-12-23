@@ -35,6 +35,7 @@ import {
 import { StudentAuthModal } from './StudentAuthModal';
 import { EducationBackground } from '../backgrounds/EducationBackground';
 import { PublicFooter } from '../components/PublicFooter';
+import { matchesStage, matchesSubject, stages, subjects } from '../../seo/arabic-catalog.mjs';
 
 export function ExplorePage() {
   const [isDark, toggleDark] = useDarkMode();
@@ -46,10 +47,21 @@ export function ExplorePage() {
   const [authOpen, setAuthOpen] = useState(false);
 
   const [search, setSearch] = useState('');
+  const [catalogFilter, setCatalogFilter] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    return {
+      topic: subjects.find(s => s.id === params.get('topic'))?.id || '',
+      stage: stages.find(s => s.id === params.get('stage'))?.id || '',
+    };
+  });
   const [subjectFilter, setSubjectFilter] = useState('ALL');
   const [gradeFilter, setGradeFilter] = useState('ALL');
-  const [modeFilter, setModeFilter] = useState<'ALL' | 'ONLINE' | 'OFFLINE'>('ALL');
-  const [govFilter, setGovFilter] = useState('ALL');
+  const [modeFilter, setModeFilter] = useState<'ALL' | 'ONLINE' | 'OFFLINE'>(() =>
+    EGYPT_GOVERNORATES.some(g => g === new URLSearchParams(window.location.search).get('gov')) ? 'OFFLINE' : 'ALL');
+  const [govFilter, setGovFilter] = useState(() => {
+    const gov = new URLSearchParams(window.location.search).get('gov') || '';
+    return EGYPT_GOVERNORATES.some(g => g === gov) ? gov : 'ALL';
+  });
   const [userLoc, setUserLoc] = useState<GeoPoint | null>(() => {
     try {
       const raw = sessionStorage.getItem('nexora_student_geo');
@@ -143,6 +155,8 @@ export function ExplorePage() {
       })
       .filter(({ teacher: t, distanceKm }) => {
         if (t.commissionSuspended === true) return false;
+        if (catalogFilter.topic && !t.subjects?.some(s => matchesSubject(s, catalogFilter.topic))) return false;
+        if (catalogFilter.stage && !t.gradeLevels?.some(g => matchesStage(g, catalogFilter.stage))) return false;
         if (subjectFilter !== 'ALL' && !t.subjects?.includes(subjectFilter)) return false;
         if (gradeFilter !== 'ALL' && !t.gradeLevels?.includes(gradeFilter)) return false;
         if (modeFilter !== 'ALL' && !t.serviceModes?.includes(modeFilter)) return false;
@@ -174,7 +188,7 @@ export function ExplorePage() {
       return Number(Boolean(b.teacher.featured)) - Number(Boolean(a.teacher.featured));
     });
     return rows;
-  }, [teachers, search, subjectFilter, gradeFilter, modeFilter, govFilter, userLoc, radiusKm]);
+  }, [teachers, search, subjectFilter, gradeFilter, modeFilter, govFilter, userLoc, radiusKm, catalogFilter]);
 
   return (
     <div dir="rtl" className="min-h-screen bg-[#F8FAFC] dark:bg-[#0A0F1C] text-slate-900 dark:text-slate-100">
@@ -248,6 +262,20 @@ export function ExplorePage() {
         </section>
 
         <section className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-4 space-y-3">
+          {(catalogFilter.topic || catalogFilter.stage) && (
+            <div className="flex flex-wrap items-center gap-3 text-sm font-bold">
+              <span>من دليل المواد</span>
+              {catalogFilter.topic && <span>{subjects.find(s => s.id === catalogFilter.topic)?.name}</span>}
+              {catalogFilter.stage && <span>{stages.find(s => s.id === catalogFilter.stage)?.name}</span>}
+              <button type="button" className="underline text-blue-600" onClick={() => {
+                setCatalogFilter({ topic: '', stage: '' });
+                const params = new URLSearchParams(window.location.search);
+                params.delete('topic');
+                params.delete('stage');
+                window.history.replaceState(null, '', '/explore' + (params.size ? '?' + params : ''));
+              }}>إزالة فلتر الدليل</button>
+            </div>
+          )}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
             <div className="relative lg:col-span-2">
               <Search className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3 pointer-events-none" />

@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>تقرير بنية NexoraEDU</title>
+<meta name="claude:search" content="Arabic technical report on the NexoraEDU tutoring platform: system architecture, code structure, data model, security, user workflows, payment paths, CI and open issues. A long right-to-left page with a blue architecture diagram at the top, step-by-step flows, tables and a prioritised issue list. Also: system overview, architecture document, workflow report.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0c1220);--ink:light-dark(#111a2e,#e8edf7);--soft:light-dark(#53607a,#a5b1c8);--line:light-dark(#d5dcea,#2a3550);--field:light-dark(#1d4ed8,#1a3fae);--tint:light-dark(#edf2ff,#141f3a);--blue:light-dark(#1d4ed8,#8fb0ff);--hot:light-dark(#b93815,#ff9a73);--hotbg:light-dark(#fff0ea,#33190f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.7 "IBM Plex Sans Arabic",Tahoma,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(32px,4.5vw,64px);padding-inline:max(16px,calc((100vw - 1180px)/2))}
+.tint{background:var(--tint)}
+.hero{background:var(--field);color:#fff;padding-bottom:36px}
+h1{font-size:clamp(32px,5vw,50px);line-height:1.2;margin:0 0 14px;font-weight:700;max-width:30ch}
+h2{font-size:clamp(25px,3vw,33px);line-height:1.3;margin:0 0 10px;font-weight:700;text-wrap:balance}
+h3{font-size:19px;line-height:1.5;margin:0 0 6px;font-weight:600}
+p{margin:0 0 14px;max-width:70ch}
+.hero p{font-size:18px}
+.sub{color:var(--soft)}
+.scroll{overflow-x:auto}
+svg{display:block;width:100%;min-width:760px;height:auto}
+figure{margin:26px 0 0}figcaption{font-size:14px;margin-top:10px;max-width:80ch}
+nav{border-bottom:1px solid var(--line);background:var(--bg);z-index:2}
+nav div{display:flex;gap:6px;padding-inline:max(16px,calc((100vw - 1180px)/2))}
+nav a{flex:none;padding:12px 10px;color:var(--ink);text-decoration:none;font-weight:500;font-size:15px}
+nav a:hover{color:var(--blue)}a:focus-visible{outline:3px solid var(--blue);outline-offset:-3px}
+@media(min-width:900px){nav{position:sticky;top:0}}
+code{direction:ltr;unicode-bidi:isolate-override;font:500 .88em/1.4 ui-monospace,Consolas,monospace;overflow-wrap:anywhere;color:var(--blue)}
+table{width:100%;border-collapse:collapse;margin-top:18px;font-size:15px}
+th{text-align:start;color:var(--soft);font-weight:500;font-size:14px}
+th,td{padding:11px 0;padding-inline-end:18px;border-bottom:1px solid var(--line);vertical-align:top}
+td:first-child{font-weight:600}
+.nums{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:22px;margin:22px 0 0;padding:0;list-style:none}
+.nums b{display:block;font-size:38px;line-height:1.2;color:var(--blue);font-variant-numeric:tabular-nums}
+.nums span{font-size:14px;color:var(--soft)}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:28px 44px;margin-top:20px}
+.two p,.two ul{margin:0}ul{padding-inline-start:20px}
+.flow{margin-top:34px}
+.flow ol{list-style:none;margin:12px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:14px}
+.flow li{border-top:3px solid var(--blue);padding-top:10px;font-size:15px;line-height:1.6}
+.flow li b{display:block;color:var(--blue);font-size:14px}
+.flow small{display:block;font-size:13px;margin-top:4px;color:var(--soft)}
+.flow .off{border-top-style:dashed;border-color:var(--hot)}.flow .off b{color:var(--hot)}
+.note{margin-top:12px;font-size:15px}
+.iss{list-style:none;margin:20px 0 0;padding:0}
+.iss li{display:grid;grid-template-columns:90px minmax(0,1fr);gap:4px 20px;padding:18px 0;border-top:1px solid var(--line)}
+.iss p{margin:0}.iss .ev{font-size:14px;color:var(--soft);margin-top:6px}
+.tag{font-weight:600;font-size:14px;align-self:start;padding:3px 10px;border-radius:6px;text-align:center;background:var(--tint);color:var(--blue)}
+.tag.hot{background:var(--hotbg);color:var(--hot)}
+.gap{margin-top:36px}
+@media(min-width:601px){#functions th:first-child{width:46%}}
+.steps{margin:14px 0 0;padding-inline-start:24px}.steps li{margin-bottom:10px;max-width:75ch}
+@media(max-width:600px){.iss li{grid-template-columns:1fr}.tag{justify-self:start}.stack thead{display:none}.stack tr{display:block;padding-block:12px;border-bottom:1px solid var(--line)}.stack td{display:block;border:0;padding:2px 0}.stack td::before{content:attr(data-l) ": ";color:var(--soft);font-weight:400}.stack td:first-child{font-size:17px}.stack td:first-child::before{content:none}}
+@page{size:A4;margin:14mm 12mm}
+@media print{:root,:root[data-theme]{color-scheme:light}*{print-color-adjust:exact;-webkit-print-color-adjust:exact}body{font-size:11.5px;line-height:1.6}nav{display:none}.band{padding:11px 0}p{max-width:none;margin-bottom:8px}table{margin-top:8px}.tint{background:none}.hero{padding:22px 18px;border-radius:8px}.hero p{font-size:14px}h1{font-size:27px}h2{font-size:20px}h3{font-size:14px}h2,h3{break-after:avoid}svg{min-width:0}.scroll{overflow:visible}table,.flow li,.note{font-size:11px}th,.flow small,.iss .ev,.tag,.nums span,figcaption{font-size:10px}th,td{padding-block:6px}thead{display:table-header-group}tr,.flow,.iss li,.two>*,figure,.steps li{break-inside:avoid}.flow{margin-top:18px}.flow ol{grid-template-columns:repeat(4,1fr)}.two{grid-template-columns:1fr 1fr;gap:14px 28px}.gap{margin-top:18px}.nums b{font-size:26px}.nums{grid-template-columns:repeat(4,1fr)}.iss li{padding:10px 0}}
+</style>
+</head>
+<body>
+<header class="band hero">
+<h1>منصة الويب شغالة بالدفع اليدوي، والدفع الأونلاين لسه مش مكتمل</h1>
+<p>ثلاث مواقع على قاعدة بيانات واحدة في Firebase: المدرس، والطالب، والإدارة. المسار اليومي (طلاب، حضور، تحصيل، امتحانات، حصص) متوصل من أوله لآخره. اللي محتاج قرار قبل ما تكبر: توحيد مسارات الدفع، وإصلاح الاختبارات التلقائية اللي بتفشل دلوقتي.</p>
+<figure>
+<div class="scroll">
+<svg viewBox="0 0 1100 500" role="img" aria-label="رسم الأركيتكتشر: المدرس والإدارة يتعاملون مع قاعدة البيانات مباشرة من خلال قواعد الحماية، والطالب يمر على السيرفر" fill="#fff" font-size="15" text-anchor="middle" direction="rtl">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z"/></marker></defs>
+<g stroke="#fff" stroke-width="2" fill="none" marker-end="url(#a)">
+<path d="M960 98V204"/><path d="M755 98V204"/><path d="M595 98V204"/><path d="M285 98V204"/>
+<path d="M475 296V392"/><path d="M150 296V392"/><path d="M960 296V392"/><path d="M735 296V392" marker-start="url(#a)"/>
+</g>
+<g fill="#fff"><rect x="840" y="14" width="240" height="84" rx="10"/><rect x="570" y="14" width="240" height="84" rx="10"/><rect x="165" y="14" width="240" height="84" rx="10"/></g>
+<g fill="#0f2f8f"><rect x="690" y="208" width="390" height="88" rx="10"/><rect x="30" y="208" width="610" height="88" rx="10"/></g>
+<g fill="#ffd9a8"><rect x="330" y="396" width="450" height="88" rx="10"/><rect x="30" y="396" width="240" height="88" rx="10"/></g>
+<rect x="840" y="396" width="240" height="88" rx="10" fill="none" stroke="#fff" stroke-width="2" stroke-dasharray="7 5"/>
+<g fill="#111a2e"><g font-size="18" font-weight="600"><text x="960" y="50">الطالب وولي الأمر</text><text x="690" y="50">المدرس والمساعد</text><text x="285" y="50">إدارة المنصة</text><text x="555" y="434">Firestore</text><text x="150" y="434">Storage</text></g>
+<text x="960" y="78">nexoraedu.app</text><text x="690" y="78">teachers.nexoraedu.app</text><text x="285" y="78">platform-admin.nexoraedu.app</text><text x="555" y="464">قاعدة البيانات الواحدة للمواقع التلاتة</text><text x="150" y="464">صور وملفات PDF</text></g>
+<g font-size="18" font-weight="600"><text x="885" y="246">Cloud Functions</text><text x="335" y="246">Security Rules</text><text x="960" y="434">خدمات خارجية</text></g>
+<text x="885" y="274">الدخول بالكود، الامتحانات، القبول، الدفع</text><text x="335" y="274">مين يقرا ومين يكتب، على مستوى كل مستند</text><text x="960" y="464">إشعارات، بريد، تليجرام، دفع</text>
+<text x="857" y="157">طلبات للسيرفر</text><text x="440" y="157">قراءة وكتابة مباشرة</text><text x="605" y="350">كتابة وتشغيل تلقائي</text><text x="315" y="350">بعد فحص الصلاحية</text>
+</svg>
+</div>
+<figcaption>المدرس والإدارة بيكلموا قاعدة البيانات مباشرة، والحارس هو قواعد الحماية. ملف الطالب وامتحاناته وحصصه بتعدي على السيرفر، وبيقرا الدليل العام وطلباته ومدفوعاته مباشرة.</figcaption>
+</figure>
+</header>
+
+<nav aria-label="أقسام التقرير"><div class="scroll"><a href="#structure">الستراكشر</a><a href="#teacher">المدرس</a><a href="#student">الطالب</a><a href="#admin">الإدارة</a><a href="#arch">الأركيتكتشر</a><a href="#functions">الدوال</a><a href="#data">الجداول</a><a href="#security">الحماية</a><a href="#flows">الورك فلو</a><a href="#money">الفلوس</a><a href="#limits">الحدود</a><a href="#ops">النشر</a><a href="#issues">المشاكل</a><a href="#next">الترتيب</a></div></div></nav>
+
+<main>
+<section class="band" id="structure">
+<h2>مشروع واحد فيه ثلاث مواقع وباك إند مشترك</h2>
+<p class="sub">الأرقام من الكود الموجود على الجهاز يوم 23 ديسمبر 2026، بما فيه تعديلات لسه ما اتعملهاش commit.</p>
+<ul class="nums"><li><b>3</b><span>مواقع ويب منفصلة</span></li><li><b>58</b><span>Cloud Function معرّفة في الكود</span></li><li><b>62</b><span>مجموعة بيانات ليها قواعد حماية</span></li><li><b>2,660</b><span>سطر قواعد حماية</span></li></ul>
+<table class="stack"><thead><tr><th>الفولدر</th><th>بيعمل إيه</th><th>التقنية</th><th>الحجم التقريبي</th></tr></thead><tbody>
+<tr><td><code>web-teacher/</code></td><td>لوحة المدرس والمساعد، وصفحة التعريف للمدرسين</td><td>React 19، Vite 6، Tailwind 4، TanStack Query</td><td>23,100 سطر</td></tr>
+<tr><td><code>web-student/</code></td><td>الصفحة الرئيسية، دليل المدرسين، بوابة الطالب وولي الأمر، الدفع، صفحات السياسات</td><td>React 19، Vite 6، Tailwind 4</td><td>9,700 سطر</td></tr>
+<tr><td><code>web-admin/</code></td><td>لوحة المالك وفريق الإدارة، ومعاينة مساحة أي مدرس للقراءة فقط</td><td>React 19، Vite 6، Tailwind 4، TanStack Query</td><td>17,500 سطر</td></tr>
+<tr><td><code>functions/</code></td><td>الباك إند، والدفع في <code>payments/</code></td><td>Node 22، Functions v2، منطقة <code>europe-west2</code></td><td>7,800 سطر</td></tr>
+<tr><td><code>firestore.rules</code></td><td>صلاحيات القراءة والكتابة، ومعاه <code>storage.rules</code> للملفات</td><td>Firebase Rules</td><td>2,750 سطر</td></tr>
+<tr><td><code>tests/</code></td><td>اختبارات قواعد الحماية واختبارات المتصفح الكاملة</td><td>Node test، Playwright</td><td>12 ملف قواعد، 8 ملفات متصفح</td></tr>
+<tr><td><code>extensions/</code> و <code>bigquery/</code></td><td>نسخ 9 مجموعات بيانات لـ BigQuery للتحليل</td><td>Firestore BigQuery Export</td><td>9 إعدادات</td></tr>
+</tbody></table>
+<div class="two">
+<div><h3>ليه كل موقع لوحده</h3><p>تحديث موقع الطلاب ما بيأثرش على المدرسين أو الإدارة، وكل موقع ليه جلسة دخول منفصلة. المقابل إن الكود المشترك (الاتصال بـ Firebase، الأنواع، البوابة) متكرر في التلاتة، فأي إصلاح فيه لازم يتعمل كذا مرة.</p></div>
+<div><h3>أكبر ملفات محتاجة تقسيم</h3><p><code>TeacherPortal.tsx</code> في موقع المدرس 4,483 سطر، ونسخته في الإدارة 2,510. أي تعديل فيهم خطره أعلى من غيرهم.</p></div>
+</div>
+</section>
+
+<section class="band tint" id="teacher">
+<h2>موقع المدرس: 15 قسم، والمساعد بيشوف اللي مسموح له بس</h2>
+<p class="sub"><code>teachers.nexoraedu.app</code>. كل الأقسام جوه صفحة واحدة، والصفحات اللي ليها رابط مستقل تحت الجدول.</p>
+<table class="stack"><thead><tr><th>القسم</th><th>المدرس بيعمل فيه إيه</th><th>مين يشوفه</th></tr></thead><tbody>
+<tr><td>الرئيسية</td><td>عدد الطلاب، حضور اليوم والأسبوع، التحصيل والمتأخرات، مؤشر الامتحانات، خطوات البداية للمدرس الجديد</td><td>الكل</td></tr>
+<tr><td>الطلاب والمجموعات</td><td>إضافة وتعديل وحذف، بحث وفلتر بالمجموعة، استيراد Excel، تصدير Excel وطباعة، كارت QR، رسالة ترحيب، رابط دعوة الطالب ورابط ولي الأمر. وصفحة لكل طالب فيها حضور 30 يوم ودرجاته ومدفوعات 6 شهور</td><td>الكل يشوف، والتعديل بصلاحية الطلاب</td></tr>
+<tr><td>الحضور</td><td>مسح QR بالكاميرا أو كشف سريع: حاضر، متأخر، غائب، بعذر. وتنبيه غياب واتساب، وملخص يومي لولي الأمر</td><td>الكل يشوف، والتسجيل بصلاحية الحضور</td></tr>
+<tr><td>التحصيل من الطلاب</td><td>تسجيل مدفوع أو جزئي أو غير مسدد لكل شهر، إيصال وتذكير واتساب، كشف المتأخرات</td><td>صلاحية التحصيل</td></tr>
+<tr><td>المصروفات والربح</td><td>مصروفات سرية وصافي الربح</td><td>المدرس بس</td></tr>
+<tr><td>المحفظة والسحب</td><td>المبيعات، خصم المنصة، الرصيد المتاح، وطلب تسوية (InstaPay أو محفظة أو بنك)</td><td>المدرس بس</td></tr>
+<tr><td>أرباح الدليل والتسويات</td><td>أرباح الطلاب الجايين من الدليل وطلب سحبها</td><td>المدرس بس</td></tr>
+<tr><td>مدفوعات ومشتركو الدليل</td><td>قائمة اشتراكات الدليل وحالة دفعها</td><td>المدرس بس</td></tr>
+<tr><td>الامتحانات والجدول</td><td>رصد درجات فردي أو جماعي، جدول الحصص، مذكرات وواجبات</td><td>صلاحية الامتحانات</td></tr>
+<tr><td>بنك الأسئلة والامتحان الذكي</td><td>أسئلة يدوي أو من Excel أو Google Forms، امتحان PDF أو صور مع بابل شيت، طباعة نسخة الطالب ونموذج الإجابة، نشر بميعاد وحد مخالفات، ومراجعة المحاولات</td><td>صلاحية الامتحانات</td></tr>
+<tr><td>الحصص الأونلاين</td><td>حصة مباشرة أو مسجلة، شرط دفع الشهر، حضور تلقائي، إشعار للمجموعة</td><td>صلاحية الحصص</td></tr>
+<tr><td>صفحتي العامة وطلبات الاشتراك</td><td>بيانات الصفحة والموقع على الخريطة، المجموعات والأسعار، رابط وQR للمشاركة، قبول أو رفض الطلبات</td><td>صلاحية الطلبات</td></tr>
+<tr><td>الرسائل</td><td>إعلان لمجموعة أو للكل</td><td>صلاحية الرسائل</td></tr>
+<tr><td>المساعدون</td><td>إنشاء حساب مساعد وتحديد صلاحياته السبعة أو إيقافه</td><td>المدرس بس</td></tr>
+<tr><td>الإعدادات والدعم</td><td>بيانات الحساب، المظهر، شعار واسم السنتر، تثبيت التطبيق، دعوة مدرسين، وتذاكر الدعم</td><td>الكل، والهوية للمدرس</td></tr>
+</tbody></table>
+<p class="note"><b>روابط مستقلة:</b> <code>/for-teachers</code> صفحة التعريف، <code>/signup</code> التسجيل، <code>/verify-email</code> تأكيد الإيميل، <code>/reset</code> و <code>/reset/confirm</code> كلمة المرور، <code>/privacy</code> الخصوصية. وروابط الطالب القديمة بتتحول لموقع الطلاب.</p>
+<p class="note"><b>رسائل واتساب الجاهزة:</b> ترحيب بالكود، غياب، إيصال دفع، تذكير دفع، نتيجة امتحان، وملخص اليوم. بتفتح واتساب والمدرس هو اللي يضغط إرسال.</p>
+</section>
+
+<section class="band" id="student">
+<h2>موقع الطالب: من البحث عن مدرس لحد متابعة المستوى</h2>
+<p class="sub"><code>nexoraedu.app</code></p>
+<table class="stack"><thead><tr><th>الصفحة</th><th>فيها إيه</th><th>محتاجة دخول؟</th></tr></thead><tbody>
+<tr><td>الرئيسية <code>/</code></td><td>تعريف، خطوات البداية، مميزات، أسئلة شائعة</td><td>لا</td></tr>
+<tr><td>دليل المدرسين <code>/explore</code></td><td>بحث بالاسم والمادة والمنطقة، فلتر المحافظة والمرحلة وأونلاين أو حضوري، والأقرب ليك 5 أو 10 أو 25 كم</td><td>لا</td></tr>
+<tr><td>صفحة المدرس</td><td>المجموعات والأسعار، المكان، آراء الطلاب، وطلب الاشتراك مع تفصيل سعر المدرس ورسوم المنصة</td><td>عند إرسال الطلب</td></tr>
+<tr><td>بوابة الطالب <code>/portal</code></td><td>الحضور والدرجات والمدفوعات، طلباتي، الاشتراكات الشهرية، الامتحانات، الحصص، ربط الحساب بمدرس</td><td>حساب، أو كود + تليفون، أو رابط ولي الأمر</td></tr>
+<tr><td>شاشة الامتحان</td><td>عداد وقت، ورقة PDF مع بابل شيت أو أسئلة، مراجعة قبل التسليم، ومراقبة الخروج من الصفحة</td><td>الطالب بس</td></tr>
+<tr><td>الدفع <code>/checkout</code></td><td>كارت أو فوري أو محفظة عن طريق EasyKash. مقفول لحد ما المفاتيح تتحط</td><td>نعم</td></tr>
+<tr><td>حالة الدفع <code>/payment-status</code></td><td>متابعة تأكيد العملية</td><td>نعم</td></tr>
+<tr><td>سجل المدفوعات <code>/payments-history</code></td><td>العمليات والإيصالات وطباعتها</td><td>نعم</td></tr>
+<tr><td>صفحات عامة</td><td><code>/pricing</code> <code>/terms</code> <code>/refund</code> <code>/contact</code> <code>/privacy</code></td><td>لا</td></tr>
+</tbody></table>
+<p class="note"><b>تطبيق على الموبايل من غير متجر:</b> موقعي الطالب والمدرس بيتثبتوا على الشاشة الرئيسية (PWA)، وبيستقبلوا إشعارات بعد موافقة المستخدم.</p>
+</section>
+
+<section class="band tint" id="admin">
+<h2>لوحة الإدارة: 18 صفحة، وكل صفحة وراها صلاحية</h2>
+<p class="sub"><code>platform-admin.nexoraedu.app</code>، ومقفولة عن محركات البحث.</p>
+<table class="stack"><thead><tr><th>المجموعة</th><th>الصفحات</th><th>بتعمل إيه</th></tr></thead><tbody>
+<tr><td>المتابعة</td><td>لوحة التحكم الرئيسية، التقارير</td><td>أعداد المدرسين والطلاب، عمولات الشهر، آخر 12 شهر، أعلى المدرسين، واستهلاك كل مدرس</td></tr>
+<tr><td>المدرسون</td><td>إدارة المدرسين، المساعدون، قاعدة الطلاب</td><td>تفعيل وإيقاف، معاينة مساحة المدرس للقراءة فقط، وتصدير</td></tr>
+<tr><td>الدليل</td><td>الدليل والعمولات</td><td>مراجعة صفحات المدرسين، عمولة ثابتة أو نسبة، على مين تتحمل، وتعليمات الدفع اليدوي</td></tr>
+<tr><td>الماليات</td><td>المعاملات، التسويات، مستحقات المدرسين</td><td>سجل العمليات، أرصدة المحافظ، تأكيد تحويل، وحساب مستحقات كل شهر (الأخيرة للمالك بس)</td></tr>
+<tr><td>التواصل</td><td>إرسال الإشعارات، إدارة الإعلانات، محتوى صفحة الشرح</td><td>إشعار للكل أو للمدرسين أو المساعدين أو مدرس واحد، حملات إعلانية بميعاد ومكان ظهور، فيديوهات وشركاء</td></tr>
+<tr><td>الدعم</td><td>تذاكر الدعم، البريد</td><td>رد على التذاكر، وصندوق إيميل الدعم كامل جوه اللوحة</td></tr>
+<tr><td>التشغيل</td><td>سجل الأمان، حالة النظام، الأوتوميشن</td><td>مراجعة المحاولات المشبوهة، قراءات وكتابات اليوم والتكلفة، ومفاتيح المهام التلقائية</td></tr>
+<tr><td>الفريق</td><td>فريق الإدارة والصلاحيات</td><td>إضافة عضو بصلاحيات جاهزة: دعم فني، محاسب، مراقب أمان، مشرف عمليات، أو كامل</td></tr>
+</tbody></table>
+<h3 class="gap">الأوتوميشن</h3>
+<p>كلها مقفولة في الإعداد الافتراضي للكود، والمالك بيشغلها من اللوحة. ما راجعتش حالتها الفعلية على المنصة.</p>
+<table class="stack"><thead><tr><th>المهمة</th><th>الموعد الافتراضي</th><th>بتعمل إيه</th></tr></thead><tbody>
+<tr><td>فحص الأمان</td><td>كل 24 ساعة</td><td>تنبيه لو محاولات الدخول الفاشلة عدّت 30 في اليوم</td></tr>
+<tr><td>نسخ احتياطي</td><td>يومي</td><td>نسخة من قاعدة البيانات واحتفاظ 7 أيام</td></tr>
+<tr><td>مراقبة الاستهلاك</td><td>كل 6 ساعات</td><td>تنبيه عند 40,000 قراءة أو 16,000 كتابة في اليوم</td></tr>
+<tr><td>الملخص الدوري</td><td>كل 24 ساعة</td><td>ملخص آخر 7 أيام على تليجرام</td></tr>
+<tr><td>إغلاق ونشر الامتحانات</td><td>كل ساعة</td><td>يقفل المحاولات اللي وقتها خلص، وينشر النتيجة لو مفيش مقالي</td></tr>
+</tbody></table>
+<p class="note"><b>بوت تليجرام للإدارة:</b> <code>/stats</code> ملخص، <code>/tickets</code> التذاكر المفتوحة، <code>/security</code> التنبيهات الحرجة. وبيرد على محادثات محددة بس.</p>
+</section>
+
+<section class="band" id="arch">
+<h2>السيرفر بيتدخل بس لما الثقة في المتصفح ما تنفعش</h2>
+<p>مفيش سيرفر تقليدي شغال طول الوقت. العمليات العادية بتروح لقاعدة البيانات مباشرة، والعمليات الحساسة بتروح لـ Cloud Functions.</p>
+<div class="two">
+<div><h3>مباشر على قاعدة البيانات</h3><p>إضافة طالب، حضور، تسجيل تحصيل، درجات، جدول، مصروفات، رسائل مجموعات، تذاكر دعم. أسرع وأرخص، والحماية كلها على القواعد.</p></div>
+<div><h3>عن طريق السيرفر (37 عملية)</h3><p>دخول الطالب بالكود، حل الامتحان وتصحيحه، فتح رابط الحصة، قبول طلبات الدليل، روابط الدعوة، التقييمات، الدفع والسحب، ورسائل التأكيد.</p></div>
+<div><h3>تشغيل تلقائي عند تغيير البيانات (14)</h3><p>تحديث كارت الطالب، إشعارات البث والحصص، إخفاء عروض المدرس لو صفحته اتقفلت، متوسط التقييم، وتنبيهات تليجرام للإدارة.</p></div>
+<div><h3>مواعيد ثابتة (3) وروابط خارجية (4)</h3><p>سحب بريد الدعم كل دقيقتين، الأوتوميشن كل ساعة، وانتهاء الاشتراكات يوميًا 12 بالليل بتوقيت القاهرة. والروابط الخارجية: 3 للدفع وواحد لبوت تليجرام.</p></div>
+</div>
+<h3 style="margin-top:32px">قرارات تصميم مهمة</h3>
+<div class="two">
+<p><b>كارت الطالب الجاهز.</b> بدل ما البوابة تقرا عشرات المستندات، السيرفر بيجهز نسخة واحدة في <code>portal_cards</code> فيها الحضور والدرجات والمدفوعات، ويحدّثها مع كل تغيير.</p>
+<p><b>كاش لتقليل القراءات.</b> قائمة الطلاب ومدفوعات الشهر بتتحمل مرة وتفضل 10 دقايق. المقابل: تعديل من جهاز تاني ممكن يتأخر ظهوره لحد 10 دقايق.</p>
+<p><b>ملخص لكل مدرس.</b> <code>workspace_summaries</code> شايل العدادات الجاهزة عشان لوحة التحكم ما تعدّش الطلاب كل مرة.</p>
+<p><b>معرّفات ثابتة تمنع التكرار.</b> الحضور معرّفه الطالب + اليوم، والاشتراك الطالب + الشهر، والمحاولة الامتحان + الطالب. إعادة نفس العملية ما بتعملش سجل تاني.</p>
+</div>
+</section>
+
+<section class="band tint" id="functions">
+<h2>كل دوال السيرفر الـ 58</h2>
+<p>37 بيناديها الموقع، و14 بتشتغل لوحدها لما بيانات تتغير، و3 بمواعيد، و4 روابط لخدمات خارجية.</p>
+<h3 class="gap">الدخول والحسابات والروابط</h3>
+<table class="stack"><thead><tr><th>الدالة</th><th>بتعمل إيه</th></tr></thead><tbody>
+<tr><td><code>sendVerificationEmail</code></td><td>إيميل تأكيد الحساب</td></tr>
+<tr><td><code>requestPasswordReset</code></td><td>إيميل تغيير كلمة المرور بشكل المنصة</td></tr>
+<tr><td><code>lookupStudentPortal</code></td><td>فتح البوابة بالكود والتليفون</td></tr>
+<tr><td><code>createStudentInviteLink</code> <code>redeemStudentInviteLink</code></td><td>رابط دعوة الطالب لمرة واحدة، واستخدامه</td></tr>
+<tr><td><code>createParentMagicLink</code> <code>resolveParentMagicLink</code> <code>revokeParentMagicLink</code></td><td>رابط ولي الأمر: إنشاء، فتح، إلغاء</td></tr>
+<tr><td><code>getMyReferralSummary</code> <code>claimTeacherReferral</code></td><td>كود دعوة مدرس لمدرس ورصيده</td></tr>
+</tbody></table>
+<h3 class="gap">الامتحانات</h3>
+<table class="stack"><thead><tr><th>الدالة</th><th>بتعمل إيه</th></tr></thead><tbody>
+<tr><td><code>listStudentExams</code> <code>startExamAttempt</code> <code>submitExamAttempt</code></td><td>امتحانات الطالب، البدء، والتسليم مع التصحيح</td></tr>
+<tr><td><code>logExamViolation</code></td><td>تسجيل مخالفة، والتسليم الإجباري بعد الحد</td></tr>
+<tr><td><code>approveExamAttempt</code> <code>publishExamResults</code></td><td>اعتماد المحاولة ونشر النتائج</td></tr>
+<tr><td><code>listGoogleForms</code> <code>importGoogleFormQuestions</code></td><td>استيراد أسئلة من Google Forms</td></tr>
+</tbody></table>
+<h3 class="gap">الحصص والإشعارات</h3>
+<table class="stack"><thead><tr><th>الدالة</th><th>بتعمل إيه</th></tr></thead><tbody>
+<tr><td><code>listStudentLessons</code> <code>getLessonAccess</code></td><td>حصص الطالب، وفتح الرابط بعد التأكد من الاشتراك</td></tr>
+<tr><td><code>notifyLessonLive</code> <code>lessonOnWritten</code></td><td>إشعار الحصة: بزرار من المدرس، أو تلقائي عند النشر</td></tr>
+<tr><td><code>registerStudentPushToken</code></td><td>تسجيل جهاز الطالب للإشعارات</td></tr>
+<tr><td><code>broadcastOnMessageCreated</code></td><td>إرسال إشعار الإدارة الجماعي</td></tr>
+</tbody></table>
+<h3 class="gap">الدليل والاشتراكات والتقييمات</h3>
+<table class="stack"><thead><tr><th>الدالة</th><th>بتعمل إيه</th></tr></thead><tbody>
+<tr><td><code>submitEnrollmentRequest</code> <code>cancelEnrollmentRequest</code></td><td>الطالب يبعت طلب أو يلغيه</td></tr>
+<tr><td><code>approveEnrollmentRequest</code> <code>rejectEnrollmentRequest</code></td><td>المدرس يقبل أو يرفض</td></tr>
+<tr><td><code>updateEnrollmentCommission</code></td><td>الإدارة تحدّث حالة عمولة الطلب</td></tr>
+<tr><td><code>marketplaceOnTeacherWritten</code></td><td>إظهار أو إخفاء عروض المدرس مع حالة صفحته</td></tr>
+<tr><td><code>submitTeacherReview</code> <code>onReviewWritten</code></td><td>تقييم المدرس، وتحديث المتوسط</td></tr>
+<tr><td><code>checkExpiredSubscriptions</code></td><td>إنهاء الاشتراكات المنتهية، يوميًا</td></tr>
+</tbody></table>
+<h3 class="gap">الدفع والسحب</h3>
+<table class="stack"><thead><tr><th>الدالة</th><th>بتعمل إيه</th></tr></thead><tbody>
+<tr><td><code>createEasyKashPayment</code> <code>easyKashWebhook</code></td><td>إنشاء دفعة EasyKash واستقبال تأكيدها</td></tr>
+<tr><td><code>createPaymentSession</code> <code>paymentWebhook</code></td><td>الدفع المستضاف (EasyKash أو Kashier)، مش مكتمل ومستبعد من النشر</td></tr>
+<tr><td><code>marketplacePaymentWebhook</code></td><td>تأكيد دفع طلبات الدليل من بوابة خارجية</td></tr>
+<tr><td><code>requestTeacherPayout</code> <code>processTeacherPayout</code></td><td>سحب أرباح الدليل، وتنفيذه من الإدارة</td></tr>
+<tr><td><code>requestWalletPayout</code> <code>settleTeacherPayout</code></td><td>سحب رصيد المحفظة، وتسويته من الإدارة</td></tr>
+</tbody></table>
+<h3 class="gap">كارت الطالب والإدارة</h3>
+<table class="stack"><thead><tr><th>الدالة</th><th>بتعمل إيه</th></tr></thead><tbody>
+<tr><td><code>portalOnStudentWritten</code> <code>portalOnAttendanceWritten</code> <code>portalOnSubscriptionWritten</code> <code>portalOnExamWritten</code></td><td>تحديث كارت البوابة مع أي تغيير في الطالب أو حضوره أو دفعه أو درجاته</td></tr>
+<tr><td><code>adminAlertOnNewTeacher</code> <code>adminAlertOnSupportTicket</code> <code>adminAlertOnSecurityLog</code> <code>adminAlertOnPayoutRequest</code> <code>adminAlertOnCommissionCap</code></td><td>تنبيهات تليجرام: مدرس جديد، تذكرة، حدث أمني، طلب سحب، ووصول حد العمولة</td></tr>
+<tr><td><code>adminTelegramWebhook</code></td><td>استقبال أوامر البوت</td></tr>
+<tr><td><code>inboxSync</code> <code>inboxReply</code> <code>inboxMailDelivery</code></td><td>سحب بريد الدعم، الرد عليه، ومتابعة وصول الرد</td></tr>
+<tr><td><code>automationsTick</code> <code>runAutomation</code></td><td>تشغيل الأوتوميشن بالميعاد أو يدوي</td></tr>
+<tr><td><code>platformUsage</code></td><td>أرقام استهلاك Firebase والتكلفة</td></tr>
+</tbody></table>
+</section>
+
+<section class="band" id="data">
+<h2>كل البيانات متعلقة بالمدرس عن طريق <code>teacherId</code></h2>
+<p>مساحة المدرس هي وحدة العزل. أي سجل فيه رقم المدرس، والقواعد بترفض أي حد من مساحة تانية.</p>
+<table class="stack"><thead><tr><th>الجدول</th><th>فيه إيه</th><th>ملاحظات</th></tr></thead><tbody>
+<tr><td><code>users</code></td><td>الحساب ودوره وبياناته الأساسية</td><td></td></tr>
+<tr><td><code>pending_teacher_signups</code></td><td>بيانات مدرس مستني تأكيد الإيميل</td><td>مؤقت</td></tr>
+<tr><td><code>teacher_workspaces</code></td><td>مساحة المدرس: المادة، المرحلة، الحالة، الأعداد، الهوية</td><td>أساس العزل</td></tr>
+<tr><td><code>workspace_summaries</code></td><td>عدادات جاهزة: نشطين، محصّل الشهر، حضور اليوم، الاستهلاك</td><td>بتوفر القراءات</td></tr>
+<tr><td><code>workspace_keys</code></td><td>مفتاح تشفير كل مدرس</td><td>حساس</td></tr>
+<tr><td><code>staff_access</code> <code>assistant_codes</code></td><td>حساب المساعد وصلاحياته السبعة وكود الدعوة</td><td></td></tr>
+<tr><td><code>platform_owners</code> <code>admin_team</code></td><td>المالك وأعضاء الإدارة وصلاحياتهم</td><td></td></tr>
+<tr><td><code>web_portal_sessions</code></td><td>منع حساب الطالب من دخول لوحة المدرس</td><td></td></tr>
+<tr><td><code>students</code></td><td>الاسم، الصف، المجموعة، المصروفات، الكودين، الحالة. التليفونات والملاحظات مشفرة</td><td>الحذف إخفاء مش مسح</td></tr>
+<tr><td><code>student_codes</code> <code>guardian_codes</code></td><td>كود الطالب وكود ولي الأمر من غير بيانات شخصية</td><td></td></tr>
+<tr><td><code>portal_cards</code></td><td>كارت البوابة الجاهز</td><td>السيرفر بيحدّثه</td></tr>
+<tr><td><code>portal_magic_links</code></td><td>روابط الدعوة وولي الأمر مشفرة</td><td>السيرفر بس</td></tr>
+<tr><td><code>attendance</code></td><td>حضور كل طالب كل يوم: الحالة ووقت الدخول والخروج</td><td>طالب + يوم</td></tr>
+<tr><td><code>attendance_sessions</code></td><td>كشف اليوم كامل في مستند واحد</td><td>قراءة واحدة للكشف</td></tr>
+<tr><td><code>subscriptions</code></td><td>اشتراك الشهر: المبلغ، المدفوع، الحالة، الطريقة</td><td>طالب + شهر</td></tr>
+<tr><td><code>teacher_expenses</code></td><td>مصروفات المدرس</td><td>سري للمدرس</td></tr>
+<tr><td><code>class_schedules</code> <code>study_materials</code></td><td>مواعيد الحصص، والمذكرات والواجبات</td><td></td></tr>
+<tr><td><code>homework_submissions</code></td><td>تسليم الواجب وتصحيحه</td><td>مش مستخدم على الويب</td></tr>
+<tr><td><code>group_announcements</code> <code>digest_logs</code></td><td>إعلانات المجموعات، وسجل ملخصات اليوم</td><td></td></tr>
+<tr><td><code>question_bank</code> <code>generated_exams</code></td><td>الأسئلة بإجاباتها، والامتحانات وإعدادات نشرها</td><td></td></tr>
+<tr><td><code>exam_attempts</code> <code>exam_results</code></td><td>محاولات الطلاب ومخالفاتهم، والدرجات النهائية</td><td>المحاولات من السيرفر بس</td></tr>
+<tr><td><code>online_lessons</code> <code>lesson_attendance_logs</code></td><td>الحصص، وسجل الدخول ليها</td><td></td></tr>
+<tr><td><code>public_teachers</code> <code>public_offerings</code></td><td>صفحة المدرس العامة ومجموعاته المعروضة</td><td>بعد موافقة الإدارة</td></tr>
+<tr><td><code>enrollment_requests</code> <code>enrollments</code></td><td>طلبات الدليل، واشتراكات الدفع الأونلاين</td><td>السيرفر بس</td></tr>
+<tr><td><code>teachers</code></td><td>تقييمات المدرس ومتوسطها</td><td></td></tr>
+<tr><td><code>payments</code> <code>receipts</code> <code>transactions</code> <code>payment_transactions</code></td><td>عمليات الدفع والإيصالات وتوزيع المبلغ</td><td>السيرفر بس</td></tr>
+<tr><td><code>teacher_wallets</code> <code>payout_requests</code></td><td>رصيد المدرس وطلبات السحب</td><td>السيرفر بس</td></tr>
+<tr><td><code>platform_payments</code> <code>platform_plans</code> <code>plan_requests</code></td><td>فواتير وباقات من النظام القديم</td><td>الباقات اتلغت</td></tr>
+<tr><td><code>daily_usage</code></td><td>حدود الاستخدام اليومي للتجربة القديمة</td><td>قديم</td></tr>
+<tr><td><code>teacher_referrals</code> <code>referral_claims</code> <code>referral_codes</code></td><td>دعوة المدرسين وأكوادها</td><td>السيرفر بس</td></tr>
+<tr><td><code>platform_settings</code> <code>platform_automations</code></td><td>إعدادات العمولة والدفع والمحتوى، ومفاتيح الأوتوميشن</td><td></td></tr>
+<tr><td><code>platform_ads</code></td><td>الحملات الإعلانية</td><td></td></tr>
+<tr><td><code>broadcast_messages</code> <code>push_tokens</code> <code>student_push_tokens</code></td><td>الإشعارات الجماعية وأجهزة المستخدمين</td><td></td></tr>
+<tr><td><code>support_tickets</code> <code>inbox_threads</code> <code>inbox_state</code> <code>inbox_message_ids</code></td><td>التذاكر وبريد الدعم</td><td></td></tr>
+<tr><td><code>mail</code> <code>email_templates</code></td><td>الإيميلات الخارجة وقوالبها</td><td></td></tr>
+<tr><td><code>security_logs</code></td><td>سجل الأحداث الأمنية</td><td>إضافة بس من المواقع</td></tr>
+<tr><td><code>telegram_links</code></td><td>ربط قديم لطلاب على تليجرام</td><td>مقفول على السيرفر</td></tr>
+</tbody></table>
+<p class="note"><b>Storage:</b> صور الأسئلة، وأوراق الامتحانات PDF، وشعار السنتر. وفي القاعدة 39 فهرس مركب للبحث السريع.</p>
+</section>
+
+<section class="band tint" id="security">
+<h2>ست أدوار، وكل دور ليه حدود على مستوى قاعدة البيانات</h2>
+<table class="stack"><thead><tr><th>الدور</th><th>بيدخل إزاي</th><th>حدوده</th></tr></thead><tbody>
+<tr><td>المالك</td><td>إيميل وكلمة مرور في لوحة الإدارة</td><td>كل المنصة، ومساحات المدرسين معاينة للقراءة فقط من اللوحة</td></tr>
+<tr><td>فريق الإدارة</td><td>حساب بيعمله المالك</td><td>صلاحيات منفصلة لكل قسم. صفحات الفريق ومستحقات المدرسين ومحتوى صفحة الشرح للمالك بس</td></tr>
+<tr><td>المدرس</td><td>إيميل وكلمة مرور، ولازم يأكد الإيميل قبل ما المساحة تتعمل</td><td>مساحته بس</td></tr>
+<tr><td>المساعد</td><td>حساب بيعمله المدرس، ويغيّر كلمة المرور في أول دخول</td><td>7 صلاحيات: الحضور، الطلاب، التحصيل، الرسائل، الامتحانات، الحصص، الطلبات</td></tr>
+<tr><td>الطالب</td><td>حساب Google أو إيميل، أو كود <code>STU</code> مع رقم التليفون</td><td>بياناته بس</td></tr>
+<tr><td>ولي الأمر</td><td>رابط متابعة صالح 180 يوم، أو كود <code>PAR</code> مع رقم التليفون</td><td>عرض بس، وما يقدرش يبدأ امتحان</td></tr>
+</tbody></table>
+<div class="two">
+<div><h3>موجود وشغال</h3><ul><li>تشفير AES-256-GCM لأرقام التليفونات والملاحظات بمفتاح لكل مدرس</li><li>البيانات المالية ومحاولات الامتحان مقفولة على السيرفر</li><li>روابط الدعوة بتتخزن مشفرة (hash) وليها مدة وبتتلغي</li><li>سجل أمان، وتنبيه تليجرام للإدارة مع حد أقصى للتكرار</li><li>رفع الملفات بنوع وحجم محددين</li></ul></div>
+<div><h3>حدوده</h3><ul><li>App Check مقفول في المواقع والسيرفر، يعني أي برنامج يقدر ينادي السيرفر من غير المواقع</li><li>حد المحاولات متخزن في ذاكرة كل نسخة من السيرفر، فمش حد عام حقيقي</li><li>مفتاح تشفير المدرس محفوظ في نفس قاعدة البيانات، فالتشفير بيحمي من تسريب جدول الطلاب، مش من اختراق القاعدة كلها</li></ul></div>
+</div>
+</section>
+
+<section class="band" id="flows">
+<h2>الورك فلو من التسجيل لحد المتابعة</h2>
+<p class="sub">تحت كل خطوة اسم الدالة أو الجدول اللي بيتسجل فيه. الخط المتقطع معناه خطوة فيها مشكلة أو مش شغالة.</p>
+
+<div class="flow"><h3>تسجيل مدرس جديد</h3><ol>
+<li><b>المدرس</b>يملا البيانات ويعمل حساب<small><code>pending_teacher_signups</code></small></li>
+<li><b>السيرفر</b>يبعت رابط تأكيد الإيميل<small><code>sendVerificationEmail</code></small></li>
+<li><b>المدرس</b>يأكد، فتتعمل مساحة مجانية من غير حد للطلاب<small><code>users</code> + <code>teacher_workspaces</code></small></li>
+<li><b>الإدارة</b>يوصلها تنبيه تليجرام<small><code>adminAlertOnNewTeacher</code></small></li></ol></div>
+
+<div class="flow"><h3>طالب سنتر بيضيفه المدرس</h3><ol>
+<li><b>المدرس أو المساعد</b>يضيف طالب أو يستورد من Excel، والتليفون يتشفر<small><code>students</code> + الأكواد</small></li>
+<li><b>السيرفر</b>يجهز كارت البوابة تلقائيًا<small><code>portalOnStudentWritten</code></small></li>
+<li><b>المدرس</b>يبعت رابط دعوة للطالب صالح 7 أيام، ورابط لولي الأمر<small><code>createStudentInviteLink</code></small></li>
+<li><b>الطالب</b>يفتح الرابط فيتربط بحسابه<small><code>redeemStudentInviteLink</code></small></li></ol></div>
+
+<div class="flow"><h3>طالب جاي من دليل المدرسين</h3><ol>
+<li><b>المدرس</b>يجهز صفحته ومجموعاته ويبعتها للمراجعة<small><code>public_teachers</code></small></li>
+<li><b>الإدارة</b>توافق أو تطلب تعديل، والعروض تظهر مع الموافقة<small><code>marketplaceOnTeacherWritten</code></small></li>
+<li><b>الطالب</b>يبعت طلب، والسيرفر يحسب السعر والعمولة ويتأكد من المقاعد<small><code>submitEnrollmentRequest</code></small></li>
+<li><b>المدرس أو المساعد</b>يقبل، فيتعمل الطالب والأكواد واشتراك الشهر مرة واحدة<small><code>approveEnrollmentRequest</code></small></li>
+<li class="off"><b>بوابة الطالب</b>المبلغ والمدفوع بيظهروا صفر<small>شوف المشكلة رقم 2</small></li></ol>
+<p class="note">لو عمولات الكاش المتأخرة على المدرس وصلت الحد (300 جنيه افتراضيًا)، بيختفي من الدليل وما يقدرش يقبل طلبات جديدة لحد ما يسدد.</p></div>
+
+<div class="flow"><h3>الحضور بالـ QR</h3><ol>
+<li><b>المدرس أو المساعد</b>يمسح كارت الطالب<small><code>handleQrScan</code></small></li>
+<li><b>أول مسح</b>حضور، وتاني مسح بعد 5 دقايق انصراف<small><code>attendance</code> + <code>attendance_sessions</code></small></li>
+<li><b>السيرفر</b>يحدّث كارت الطالب<small><code>portalOnAttendanceWritten</code></small></li>
+<li><b>ولي الأمر</b>يشوف الحضور، والمدرس يقدر يبعت ملخص اليوم على واتساب<small><code>digest_logs</code></small></li></ol></div>
+
+<div class="flow"><h3>الامتحان الأونلاين</h3><ol>
+<li><b>المدرس</b>يعمل امتحان من بنك الأسئلة أو Excel أو Google Forms أو PDF مع بابل شيت<small><code>generated_exams</code></small></li>
+<li><b>الطالب</b>يبدأ، والسيرفر يبعت ورقة بترتيب مختلف من غير الإجابات<small><code>startExamAttempt</code></small></li>
+<li><b>مراقبة الغش</b>كل مخالفة تتسجل، وبعد الحد الورقة تتسلم لوحدها<small><code>logExamViolation</code></small></li>
+<li><b>السيرفر</b>يصحح، والمقالي يستنى المدرس<small><code>submitExamAttempt</code></small></li>
+<li><b>المدرس</b>يعتمد وينشر النتيجة<small><code>publishExamResults</code></small></li></ol></div>
+
+<div class="flow"><h3>الحصة الأونلاين</h3><ol>
+<li><b>المدرس</b>يضيف حصة مباشرة أو مسجلة (YouTube أو Jitsi أو Zoom أو Meet)<small><code>online_lessons</code></small></li>
+<li><b>السيرفر</b>يبعت إشعار لطلاب المجموعة المناسبة<small><code>lessonOnWritten</code> و <code>notifyLessonLive</code></small></li>
+<li><b>الطالب</b>يطلب الدخول، والسيرفر يتأكد من المجموعة ودفع الشهر والميعاد<small><code>getLessonAccess</code></small></li>
+<li class="off"><b>الحضور</b>يتسجل في سجل الطالب، لكن مش في كشف المدرس اليومي<small>شوف المشكلة رقم 4</small></li></ol></div>
+
+<div class="flow"><h3>الدعم والتواصل</h3><ol>
+<li><b>المدرس</b>يفتح تذكرة من اللوحة، أو أي حد يبعت على إيميل الدعم<small><code>support_tickets</code></small></li>
+<li><b>السيرفر</b>يسحب البريد كل دقيقتين وينبه الإدارة على التذاكر<small><code>inboxSync</code></small></li>
+<li><b>الإدارة</b>ترد من اللوحة، والرد يطلع إيميل<small><code>inboxReply</code></small></li>
+<li><b>الإدارة</b>تقدر تبعت إشعار جماعي للمدرسين والمساعدين<small><code>broadcastOnMessageCreated</code></small></li></ol></div>
+</section>
+
+<section class="band tint" id="money">
+<h2>الدفع ليه أربع مسارات، واليدوي بس اللي شغال كامل</h2>
+<table class="stack"><thead><tr><th>المسار</th><th>بيتسجل فين</th><th>الحالة</th><th>اللي ناقص</th></tr></thead><tbody>
+<tr><td>المدرس بيسجل كاش أو تحويل</td><td><code>subscriptions</code></td><td>شغال، وبيفتح الحصص للطالب</td><td>مفيش</td></tr>
+<tr><td>طلب من الدليل</td><td><code>enrollment_requests</code> ثم <code>subscriptions</code></td><td>شغال بالدفع اليدوي</td><td>أسماء حقول المبلغ مختلفة</td></tr>
+<tr><td>صفحة <code>/checkout</code> عن طريق EasyKash</td><td><code>payments</code> و <code>receipts</code> و <code>enrollments</code></td><td>مقفول لحد ما المفاتيح تتحط</td><td>ما بيفتحش الحصص، ولا بيضيف لمحفظة المدرس</td></tr>
+<tr><td>الدفع المستضاف (EasyKash أو Kashier)</td><td><code>enrollments</code> و <code>transactions</code> و <code>teacher_wallets</code></td><td>مش مكتمل في الكود</td><td>الاتصال الفعلي بالبوابة مش مكتوب، ومفيش شاشة بتبدأ المسار</td></tr>
+</tbody></table>
+<h3 style="margin-top:32px">سعر المنصة ليه أكتر من تعريف</h3>
+<div class="two">
+<p><b>المنشور للناس:</b> 10 جنيه لكل طالب نشط في الشهر، من غير رسوم ثابتة. وصفحة «مستحقات المدرسين» في الإدارة بتحسبها كده، مع أول 30 يوم مجانًا، بس لسه ما اتعملهاش commit.</p>
+<p><b>اللي السيرفر بيحسبه:</b> عمولة على كل طلب مقبول من الدليل، بتتحدد من لوحة الإدارة، والافتراضي 15 جنيه. نظام تاني غير المنشور.</p>
+</div>
+</section>
+
+<section class="band" id="limits">
+<h2>الحدود والأرقام المكتوبة في الكود</h2>
+<table class="stack"><thead><tr><th>الموضوع</th><th>الحد</th></tr></thead><tbody>
+<tr><td>فتح البوابة بالكود</td><td>12 محاولة في الدقيقة لكل كود، و60 لكل عنوان إنترنت</td></tr>
+<tr><td>عمليات الامتحان</td><td>60 في الدقيقة لكل طالب</td></tr>
+<tr><td>إيميل تأكيد الحساب</td><td>دقيقة بين كل إيميل والتاني، و6 في اليوم</td></tr>
+<tr><td>إيميل كلمة المرور</td><td>دقيقة بين كل إيميل والتاني، و5 في اليوم. الرابط صالح ساعة</td></tr>
+<tr><td>روابط الدعوة</td><td>7 أيام للطالب، و180 يوم لولي الأمر</td></tr>
+<tr><td>الامتحان</td><td>60 دقيقة افتراضي، و30 ثانية سماح بعد الوقت. بيتحسب عليه: ترك الصفحة، فقد التركيز، والخروج من ملء الشاشة</td></tr>
+<tr><td>الحصة المباشرة</td><td>تفتح قبلها بـ 15 دقيقة، وتفضل 30 دقيقة بعد ميعاد النهاية</td></tr>
+<tr><td>طلبات الدليل</td><td>5 طلبات معلقة لكل طالب</td></tr>
+<tr><td>عمولة الدليل</td><td>15 جنيه ثابتة أو 10% افتراضيًا، وإيقاف عند 300 جنيه متأخرات. كلها بتتغير من الإدارة</td></tr>
+<tr><td>EasyKash</td><td>5 عمليات معلقة كل 15 دقيقة، ورسوم 10 جنيه افتراضيًا</td></tr>
+<tr><td>استيراد الطلاب</td><td>300 صف، وملف لحد 1 ميجا</td></tr>
+<tr><td>التقييم</td><td>تعليق لحد 400 حرف</td></tr>
+<tr><td>إشعار الإدارة</td><td>عنوان 80 حرف، ونص 300 حرف</td></tr>
+<tr><td>تنبيهات تليجرام</td><td>3 في الساعة لكل شخص، و20 لكل نوع</td></tr>
+</tbody></table>
+<h3 class="gap">الخدمات الخارجية</h3>
+<table class="stack"><thead><tr><th>الخدمة</th><th>بنستخدمها في إيه</th><th>المفاتيح المطلوبة</th></tr></thead><tbody>
+<tr><td>Firebase</td><td>الدخول، القاعدة، الملفات، الاستضافة، الإشعارات</td><td>إعداد المشروع</td></tr>
+<tr><td>Resend + Trigger Email</td><td>إيميلات التأكيد وكلمة المرور والترحيب ودعوة المساعد</td><td>إعداد الإضافة</td></tr>
+<tr><td>Gmail (IMAP)</td><td>سحب بريد الدعم</td><td><code>SUPPORT_IMAP_PASSWORD</code></td></tr>
+<tr><td>تليجرام</td><td>تنبيهات وبوت الإدارة</td><td><code>ADMIN_TELEGRAM_BOT_TOKEN</code> <code>ADMIN_TELEGRAM_CHAT_ID</code> <code>ADMIN_TELEGRAM_WEBHOOK_SECRET</code></td></tr>
+<tr><td>EasyKash</td><td>الدفع الأونلاين، لسه متوقف</td><td><code>EASYKASH_API_KEY</code> <code>EASYKASH_SECRET_KEY</code> <code>EASYKASH_HMAC_SECRET</code> <code>DATA_ENCRYPTION_KEY</code></td></tr>
+<tr><td>Kashier</td><td>بديل للدفع، لسه متوقف</td><td><code>KASHIER_MERCHANT_ID</code> <code>KASHIER_API_KEY</code></td></tr>
+<tr><td>YouTube وJitsi وZoom وMeet</td><td>الحصص الأونلاين</td><td>مفيش</td></tr>
+<tr><td>واتساب</td><td>رسايل جاهزة بتفتح عند المدرس</td><td>مفيش</td></tr>
+<tr><td>BigQuery</td><td>نسخ البيانات للتحليل</td><td>إعداد الإضافة</td></tr>
+</tbody></table>
+</section>
+
+<section class="band tint" id="ops">
+<h2>النشر يدوي، والاختبارات التلقائية فاشلة حاليًا</h2>
+<div class="two">
+<div><h3>النشر</h3><p>كل موقع بيتبني ويتنشر لوحده على Firebase Hosting، مع الاحتفاظ بآخر 3 نسخ للرجوع. دالتين الدفع المستضاف متسابين برا النشر لحد ما مفاتيحهم تتحط.</p></div>
+<div><h3>التشغيل المحلي</h3><p>محاكي Firebase كامل على الجهاز أو Docker، والمواقع على 5173 للمدرس و5174 للإدارة و5175 للطالب.</p></div>
+<div><h3>GitHub Actions</h3><p>فحص وبناء مع كل push، واختبار متصفح كل ليلة، وفحص مكتبات أسبوعي. آخر 3 عمليات push فشل فيها الفحص، واختبار الليلة فشل في 7 خطوات أولها تسجيل المدرس.</p></div>
+<div><h3>اللي مش متغطي</h3><p>الفحص التلقائي بيشغل ملف واحد من 12 ملف لقواعد الحماية، وما بيشغلش اختبارات الـ Functions خالص (22 ملف موجودين).</p></div>
+</div>
+</section>
+
+<section class="band" id="issues">
+<h2>المشاكل المفتوحة، بالأولوية</h2>
+<p class="sub">كلها من قراءة الكود، والبند رقم 1 كمان من نتائج GitHub. ما جربتهاش على الموقع الحقيقي.</p>
+<ol class="iss">
+<li><span class="tag hot">1. عاجل</span><div><h3>الفحص التلقائي فاشل، فمفيش حاجة بتوقف خطأ قبل النشر</h3><p>سبب مؤكد في الكود: فيه <code>window.confirm</code> مرتين، والفحص بيمنعها. ما قريتش سجل التشغيل نفسه، فممكن يكون فيه أسباب تانية.</p><p class="ev"><code>web-teacher/src/components/addons/QuestionBankSection.tsx</code></p></div></li>
+<li><span class="tag hot">2. عاجل</span><div><h3>اشتراك طالب الدليل بيظهر بصفر</h3><p>القبول بيكتب <code>amountDue</code> و <code>amountPaid</code>، وباقي المنصة بتقرا <code>amount</code> و <code>paidAmount</code>.</p><p class="ev"><code>approveEnrollmentRequest</code> في <code>functions/marketplace.js</code>، و <code>subEntry</code> في <code>functions/portal.js</code></p></div></li>
+<li><span class="tag hot">3. قبل الدفع</span><div><h3>لو EasyKash اتفعل دلوقتي، الطالب هيدفع والحصص هتفضل مقفولة</h3><p>الدفع بيكتب في <code>enrollments</code> بحالة <code>active</code>. الحصص بتتأكد من <code>subscriptions</code>، والمحفظة ما بيتضافش لها، والانتهاء اليومي بيدور على <code>paid</code> فالاشتراك مش هينتهي.</p><p class="ev"><code>processEasyKashWebhook</code> و <code>hasCurrentSubscription</code> و <code>expireDueSubscriptions</code></p></div></li>
+<li><span class="tag">4. مهم</span><div><h3>حضور الحصة الأونلاين ناقص عند المدرس</h3><p>بيتسجل في سجل الطالب بس، وكشف المدرس بيقرا <code>attendance_sessions</code>. وكمان وقت الدخول بيتحفظ بنوع مختلف فبيظهر غلط في البوابة.</p><p class="ev"><code>getLessonAccess</code> في <code>functions/lessons.js</code></p></div></li>
+<li><span class="tag">5. مهم</span><div><h3>أي مساعد نشط يقدر يقرا الأسئلة بإجاباتها ويعتمد الدرجات</h3><p>القراءة والاعتماد والنشر بيتأكدوا إنه مساعد نشط، من غير ما يبصوا على صلاحية الامتحانات.</p><p class="ev"><code>addonReadable</code> في <code>firestore.rules</code>، و <code>approveExamAttempt</code> و <code>publishExamResults</code></p></div></li>
+<li><span class="tag">6. مهم</span><div><h3>التقييمات مقفولة عمليًا</h3><p>التقييم محتاج اشتراك <code>paid</code> أو <code>expired</code> في <code>enrollments</code>، وقبول طلب الدليل ما بيكتبش هناك.</p><p class="ev"><code>hasEligibleEnrollment</code> في <code>functions/reviews.js</code></p></div></li>
+<li><span class="tag">7. مهم</span><div><h3>نظامين مختلفين لسحب أرباح المدرس</h3><p>واحد بحالات <code>PENDING</code> و <code>PAID</code>، والتاني <code>requested</code> و <code>settled</code>، والاتنين في <code>payout_requests</code> وكل واحد مش شايف التاني. خطر صرف مرتين لما الدفع الأونلاين يشتغل.</p><p class="ev"><code>requestTeacherPayout</code> و <code>requestWalletPayout</code></p></div></li>
+<li><span class="tag">8. مهم</span><div><h3>العمولة بالنسبة المئوية مش هتتطبق في الدفع المستضاف</h3><p>الإدارة بتحفظ <code>platformFeePercent</code>، ومسار الدفع بيقرا <code>feePercent</code>، فهيرجع للمبلغ الثابت.</p><p class="ev"><code>readPlatformFeeForSubscription</code> في <code>functions/payments/hostedCheckout.js</code></p></div></li>
+<li><span class="tag">9. مهم</span><div><h3>رصيد دعوة المدرسين بيتسجل وما بيتخصمش</h3><p>كل دعوة بتدي المدرسين الاتنين رصيد 10 طلاب من غير عمولة، بس مفيش كود بيستخدم الرصيد ده وقت حساب العمولة. يعني وعد ظاهر للمدرس ومش بيتنفذ.</p><p class="ev"><code>freeStudentCredits</code> في <code>functions/referrals.js</code></p></div></li>
+<li><span class="tag">10. تحسين</span><div><h3>تسليم الواجبات مالوش شاشة على الويب</h3><p>المدرس بينشر الواجب، وجدول التسليم والتصحيح موجود بقواعده، لكن ولا موقع من التلاتة بيستخدمه.</p><p class="ev"><code>homework_submissions</code></p></div></li>
+<li><span class="tag">11. تحسين</span><div><h3>تفاصيل تشغيل صغيرة</h3><p>المدرس الموقوف بسبب العمولات لسه بيستقبل طلبات من الرابط المباشر، لكن ما يقدرش يقبلها. وإلغاء رابط ولي الأمر جاهز في السيرفر ومالوش زرار. وApp Check محتاج يتفعل قبل الإطلاق الواسع.</p></div></li>
+</ol>
+</section>
+
+<section class="band tint" id="next">
+<h2>الترتيب المقترح</h2>
+<ol class="steps">
+<li><b>صلّح الفحص التلقائي</b>، وضيف له كل اختبارات القواعد والـ Functions.</li>
+<li><b>صلّح البنود 2 و4 و5.</b> إصلاحات محدودة وبتمس الاستخدام اليومي والخصوصية.</li>
+<li><b>ثبّت السعر:</b> المنشور (10 جنيه لكل طالب نشط) ولا عمولة الطلبات. القرار ده بيحدد شكل كود الدفع كله.</li>
+<li><b>اختار مسار دفع أونلاين واحد</b> يكتب في <code>subscriptions</code> وفي المحفظة، واحذف التاني، ووحّد نظام السحب. بعدها حط المفاتيح.</li>
+<li><b>بعد كده</b> فعّل App Check، واجمع الكود المشترك بين المواقع، وقسّم <code>TeacherPortal.tsx</code>.</li>
+</ol>
+<p class="sub">حالة المستودع وقت التقرير: 3 commits على الجهاز لسه ما اترفعوش، ومعاهم تعديلات كتير من غير commit.</p>
+</section>
+</main>
+<script>{for(const t of document.querySelectorAll('.stack')){const h=[...t.rows[0].cells].map(c=>c.textContent);for(const r of t.tBodies[0].rows)[...r.cells].forEach((c,i)=>c.dataset.l=h[i])}}</script>
+</body>
+</html>

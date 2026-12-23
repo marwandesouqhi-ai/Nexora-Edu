@@ -2,11 +2,13 @@ import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Copy, Eye, EyeOff, MessageCircle } from 'lucide-react';
 import type { Student, Subscription } from '../../types/models';
-import { fetchAllStudents, fetchAttendanceSession, fetchExams, fetchMonthSubscriptions } from '../../lib/firestoreApi';
+import { fetchAttendanceSession, fetchExams } from '../../lib/firestoreApi';
+import { monthSubsQuery, rosterQuery } from '../../lib/rosterCache';
 import { fetchDailyDigestLog, markDigestSent } from '../../lib/addonsApi';
 import { dailyDigestMessage, digestAttendanceLabel, type DigestAttendance } from '../../lib/whatsappTemplates';
 import { openWhatsApp, todayDateKey } from '../../lib/utils';
 import { userMessage } from '../../lib/userMessage';
+import { attendanceSlot, groupRows, inGroup, namesOf } from '../../lib/groups';
 import { AddonModal, addonGhostBtn, addonInput } from './AddonModal';
 
 type SentFilter = 'all' | 'unsent' | 'sent';
@@ -37,23 +39,15 @@ export function ParentDailyDigestModal({
   const [filter, setFilter] = useState<SentFilter>('all');
   const [preview, setPreview] = useState<string | null>(null);
 
-  const studentsQ = useQuery({
-    queryKey: ['digest-students', teacherId, Boolean(cryptoKey)],
-    queryFn: () => fetchAllStudents(teacherId, cryptoKey),
-    staleTime: 2 * 60 * 1000,
-  });
+  const studentsQ = useQuery(rosterQuery(teacherId, cryptoKey));
   const sessionQ = useQuery({
     queryKey: ['digest-attendance', teacherId, dateKey],
     queryFn: () => fetchAttendanceSession(teacherId, dateKey),
     staleTime: 60 * 1000,
   });
-  const subsQ = useQuery({
-    queryKey: ['digest-subs', teacherId, monthKey],
-    queryFn: () => fetchMonthSubscriptions(teacherId, monthKey),
-    staleTime: 60 * 1000,
-  });
+  const subsQ = useQuery(monthSubsQuery(teacherId, monthKey));
   const examsQ = useQuery({
-    queryKey: ['digest-exams', teacherId],
+    queryKey: ['dash-exams', teacherId],
     queryFn: () => fetchExams(teacherId),
     staleTime: 60 * 1000,
   });
@@ -64,19 +58,22 @@ export function ParentDailyDigestModal({
   });
 
   const students = useMemo(() => (studentsQ.data ?? []).filter((s) => !s.isDeleted && s.status !== 'INACTIVE'), [studentsQ.data]);
-  const groups = useMemo(() => ['الكل', ...Array.from(new Set(students.map((s) => s.groupName).filter(Boolean))).sort()], [students]);
+  const groups = useMemo(() => ['الكل', ...Array.from(new Set(students.flatMap(namesOf))).sort()], [students]);
   const sentSet = useMemo(() => new Set(sentQ.data ?? []), [sentQ.data]);
   const subByStudent = useMemo(() => {
     const m = new Map<string, Subscription>();
-    (subsQ.data ?? []).forEach((s) => m.set(s.studentId, s));
+    // one unpaid charge is enough to say the month is not settled
+    (subsQ.data ?? []).forEach((s) => (s.status === 'UNPAID' || !m.has(s.studentId)) && m.set(s.studentId, s));
     return m;
   }, [subsQ.data]);
 
   const rows = useMemo(() => {
     return students
-      .filter((s) => group === 'الكل' || s.groupName === group)
+      .filter((s) => inGroup(s, group))
       .map((s) => {
-        const attendance = (sessionQ.data?.entries[s.id]?.status ?? null) as DigestAttendance;
+        const marks = groupRows([s], group).map((r) => attendanceSlot(sessionQ.data, r).entry?.status);
+        // of two classes in one day the parent is told about the missed one
+        const attendance = (['ABSENT', 'LATE', 'PRESENT', 'EXCUSED'].find((m) => marks.includes(m as never)) ?? null) as DigestAttendance;
         const exams = (examsQ.data ?? [])
           .filter((e) => e.studentId === s.id && e.examDateLabel === dateKey)
           .map((e) => ({ title: e.examTitle, score: e.score, maxScore: e.maxScore }));
@@ -121,7 +118,7 @@ export function ParentDailyDigestModal({
   };
 
   const subLabel = (v: Subscription['status'] | null) =>
-    v === 'PAID' ? 'مسدّد' : v === 'PARTIAL' ? 'جزئي' : v === 'UNPAID' ? 'غير مسدّد' : 'غير مسجّل';
+    v === 'PAID' ? 'مسدّد' : v === 'UNPAID' ? 'غير مسدّد' : 'غير مسجّل';
 
   return (
     <AddonModal title="ملخص واتساب يومي لولي الأمر" onClose={onClose} wide>

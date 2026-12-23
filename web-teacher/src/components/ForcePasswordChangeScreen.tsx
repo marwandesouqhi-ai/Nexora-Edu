@@ -11,6 +11,7 @@ import { db } from '../lib/firebase';
 import { PRODUCT_NAME } from '../lib/brand';
 import type { UserProfile } from '../types/models';
 import { userMessage } from '../lib/userMessage';
+import { EducationBackground } from '../backgrounds/EducationBackground';
 
 interface ForcePasswordChangeScreenProps {
   user: User;
@@ -93,6 +94,7 @@ export function ForcePasswordChangeScreen({
 
   return (
     <div dir="rtl" className="min-h-dvh w-full flex flex-col items-center py-8 px-4 bg-[var(--bg-base)] relative">
+      <EducationBackground screen="login" />
       <button
         type="button"
         onClick={onToggleDark}

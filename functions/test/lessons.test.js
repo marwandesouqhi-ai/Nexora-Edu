@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const LESSONS = require('../lessons');
+const { groupIdFor } = require('../enrollment');
 
 function makePortalHash(code, phone) {
   const digits = String(phone).replace(/\D/g, '').slice(-10);
@@ -189,6 +190,14 @@ test('getLessonAccess records attendance idempotently (once only) and returns sa
   assert.equal(first.youtubeVideoId, 'dQw4w9WgXcQ');
   assert.equal(first.newlyLogged, true);
   assert.equal(db.store.get('online_lessons/les_ok').attendanceCount, 1);
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(now);
+  const group = groupIdFor('t1', 'جروب 1');
+  const own = db.store.get(`attendance/stu1_${day}_${group}`);
+  const sheet = db.store.get(`attendance_sessions/t1_${day}`).entries[`stu1_${group}`];
+  assert.equal(own.groupId, group);
+  assert.equal(typeof own.checkInTime, 'string');
+  assert.equal(sheet.status, 'PRESENT');
+  assert.equal(sheet.checkInTime, own.checkInTime);
 
   const second = await LESSONS.getLessonAccess(db, { FieldValue: fv }, { code: 'STU-1001', phone: '01000001001', lessonId: 'les_ok' }, now);
   assert.equal(second.newlyLogged, false);

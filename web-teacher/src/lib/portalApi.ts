@@ -1,3 +1,4 @@
+import { toCharge } from './enrollmentApi';
 import {
   collection,
   deleteDoc,
@@ -16,6 +17,7 @@ import { httpsCallable } from 'firebase/functions';
 import { withVerifiedEmailRetry } from './emailVerificationApi';
 import type { Student } from '../types/models';
 import { studentOrigin } from './hosts';
+import { inGroup, namesOf } from './groups';
 
 /**
  * Student / parent portal read-model.
@@ -30,11 +32,15 @@ import { studentOrigin } from './hosts';
 
 export interface PortalSub {
   amount: number;
-  paid: number;
-  status: 'PAID' | 'PARTIAL' | 'UNPAID';
+  original?: number;
+  discount?: number;
+  status: 'PAID' | 'UNPAID';
   paidDate?: string | null;
+  receipt?: string | null;
+  group?: string | null;
 }
 export interface PortalAttendance {
+  group?: string | null;
   status: string;
   checkIn?: string | null;
   checkOut?: string | null;
@@ -112,8 +118,11 @@ function appOrigin(): string {
 }
 
 export function buildStudentInviteUrl(token: string): string {
-  return `${appOrigin()}/portal?invite=${encodeURIComponent(token)}`;
+  return `${appOrigin()}/invite?token=${encodeURIComponent(token)}`;
 }
+
+/** The same page serves students and parents; the invitation itself says which one it is. */
+export const buildGuardianInviteUrl = buildStudentInviteUrl;
 
 export function buildParentMagicUrl(token: string): string {
   return `${appOrigin()}/portal?parent=${encodeURIComponent(token)}`;
@@ -201,6 +210,7 @@ export async function publishPortalCard(student: Student): Promise<number> {
     teacherName: student.teacherName,
     subject: student.subject ?? '',
     groupName: student.groupName,
+    groupNames: namesOf(student),
     gradeLevel: student.gradeLevel,
     studentUid: student.studentUid || null,
     monthlyFee: student.monthlyFee,
@@ -211,18 +221,23 @@ export async function publishPortalCard(student: Student): Promise<number> {
   if (schedSnap) {
     data.schedule = schedSnap.docs
       .map((d) => d.data())
-      .filter((s) => s.groupName === student.groupName)
-      .map((s) => `${DAY_AR[s.dayOfWeek as string] ?? s.dayOfWeek} ${s.startTime}${s.location ? ` — ${s.location}` : ''}`);
+      .filter((s) => inGroup(student, String(s.groupName)))
+      .map((s) => `${namesOf(student).length > 1 ? `${s.groupName}: ` : ''}${DAY_AR[s.dayOfWeek as string] ?? s.dayOfWeek} ${s.startTime}${s.location ? ` — ${s.location}` : ''}`);
   }
   if (subsSnap) {
     const subs: Record<string, PortalSub> = {};
     subsSnap.docs.forEach((d) => {
-      const s = d.data();
-      subs[s.monthKey as string] = {
+      const s = toCharge(d.id, d.data());
+      const extra = s.kind === 'EXTRA_GROUP' && s.groupId; // retired: only the paid ones stay, for their receipts
+      if (extra && s.status !== 'PAID') return;
+      subs[extra ? `${s.monthKey}_${s.groupId}` : (s.monthKey as string)] = {
         amount: Number(s.amount) || 0,
-        paid: Number(s.paidAmount) || 0,
-        status: s.status,
+        original: Number(s.originalAmount ?? s.amount) || 0,
+        discount: Number(s.discount) || 0,
+        status: s.status === 'PAID' ? 'PAID' : 'UNPAID',
         paidDate: s.paidDateLabel ?? null,
+        receipt: s.receiptNumber ?? null,
+        group: extra ? s.groupName : null,
       };
     });
     data.subs = subs;
@@ -231,7 +246,8 @@ export async function publishPortalCard(student: Student): Promise<number> {
     const attendance: Record<string, PortalAttendance> = {};
     attSnap.docs.forEach((d) => {
       const a = d.data();
-      attendance[a.dateKey as string] = {
+      attendance[a.groupId ? `${a.dateKey}_${a.groupId}` : (a.dateKey as string)] = {
+        group: a.groupName ?? null,
         status: a.status,
         checkIn: a.checkInTime ?? null,
         checkOut: a.checkOutTime ?? null,

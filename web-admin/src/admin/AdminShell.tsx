@@ -39,6 +39,7 @@ const MarketplacePage = lazy(() => import('./MarketplacePage').then((m) => ({ de
 const TransactionsLedgerPage = lazy(() => import('./TransactionsLedgerPage').then((m) => ({ default: m.TransactionsLedgerPage })));
 const AdminPayoutsPage = lazy(() => import('./AdminPayoutsPage').then((m) => ({ default: m.AdminPayoutsPage })));
 import { AssistantsPanel, ReportsPage, StudentsPage, SupportPage } from './InsightPages';
+import { BillingPage } from './BillingPage';
 import { AdsPage } from './AdsPage';
 import { BroadcastsPage } from './BroadcastsPage';
 import { SecurityLogsPage } from './SecurityLogsPage';
@@ -58,6 +59,7 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
     items: [
       { id: 'overview', label: 'لوحة التحكم الرئيسية', icon: Home },
       { id: 'transactions', label: 'الماليات', icon: Receipt },
+      { id: 'billing', label: 'مستحقات المدرسين', icon: Receipt },
     ],
   },
   {
@@ -136,6 +138,8 @@ function canAccessPage(
     case 'inbox':
       return Boolean(permissions.canViewInbox || permissions.canReplyInbox);
     case 'team':
+    // Reads every workspace's attendance, which the rules allow the owner only.
+    case 'billing':
       return false;
     case 'automations':
       return Boolean(permissions.canManageAutomations);
@@ -563,6 +567,8 @@ export function AdminShell({
             </div>
           ) : page === 'status' ? (
             <StatusPage {...props} />
+          ) : page === 'billing' ? (
+            <BillingPage {...props} />
           ) : page === 'students' ? (
             <StudentsPage {...props} />
           ) : page === 'ads' ? (

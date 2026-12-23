@@ -71,6 +71,12 @@ export async function fetchMyEnrollmentRequests(studentUid: string): Promise<Enr
   return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<EnrollmentRequest, 'id'>) }));
 }
 
+/** This account's record with one teacher (one read), or null for a new student. */
+export async function fetchOwnRecord(uid: string, teacherId: string): Promise<{ monthlyFee: number } | null> {
+  const snap = await getDocs(query(collection(db, 'student_dashboards'), where('studentUid', '==', uid), where('teacherId', '==', teacherId), limit(1)));
+  return snap.empty ? null : { monthlyFee: Number(snap.docs[0].data().monthlyFee) || 0 };
+}
+
 export async function submitEnrollmentRequestApi(input: {
   offeringId: string;
   studentName: string;
@@ -91,6 +97,7 @@ export async function submitEnrollmentRequestApi(input: {
     currency: string;
     paymentStatus: string;
     checkoutUrl: string | null;
+    forExistingStudent: boolean;
   }>(functions, 'submitEnrollmentRequest');
   const res = await withVerifiedEmailRetry(() => fn(input));
   return res.data;

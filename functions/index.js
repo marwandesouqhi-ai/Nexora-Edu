@@ -10,6 +10,8 @@ const { defineString, defineSecret } = require('firebase-functions/params');
 const INBOX = require('./inbox');
 const U = require('./usage');
 const P = require('./portal');
+const ENR = require('./enrollment');
+const DASH = require('./dashboards');
 const B = require('./broadcast');
 const T = require('./telegramApi');
 const A = require('./adminTelegramBot');
@@ -62,7 +64,10 @@ exports.broadcastOnMessageCreated = onDocumentCreated(
 exports.portalOnStudentWritten = onDocumentWritten(opts('students/{studentId}'), async (event) => {
   const before = event.data?.before?.exists ? event.data.before.data() : null;
   const after = event.data?.after?.exists ? event.data.after.data() : null;
-  await P.syncStudent(db, event.params.studentId, before, after);
+  const studentId = event.params.studentId;
+  // groups, memberships and this month's charge first: the cards below read them
+  await ENR.reconcileStudent(db, studentId, before, after);
+  await Promise.all([P.syncStudent(db, studentId, before, after), DASH.syncDashboard(db, studentId, before, after)]);
   await bumpTelemetry((after || before)?.teacherId);
 });
 
@@ -72,8 +77,9 @@ exports.portalOnAttendanceWritten = onDocumentWritten(opts('attendance/{id}'), a
   const after = event.data?.after?.exists ? event.data.after.data() : null;
   const ref = after || before;
   if (!ref) return;
-  const key = `attendance.${ref.dateKey}`;
-  await P.patchStudentCards(db, ref.studentId, { [key]: after ? P.attEntry(after) : FieldValue.delete() });
+  const key = `attendance.${P.attKey(ref)}`;
+  const { student } = await P.patchStudentCards(db, ref.studentId, { [key]: after ? P.attEntry(after) : FieldValue.delete() });
+  await DASH.patchDashboard(db, ref.studentId, student, 'attendance', event.params.id, after && DASH.attendanceEntry(after));
   await bumpTelemetry(ref.teacherId);
 });
 
@@ -83,8 +89,10 @@ exports.portalOnSubscriptionWritten = onDocumentWritten(opts('subscriptions/{id}
   const after = event.data?.after?.exists ? event.data.after.data() : null;
   const ref = after || before;
   if (!ref) return;
-  const key = `subs.${ref.monthKey}`;
-  await P.patchStudentCards(db, ref.studentId, { [key]: after ? P.subEntry(after) : FieldValue.delete() });
+  const counts = after && ENR.countsForStudent(after);
+  const key = `subs.${P.subKey(ref)}`;
+  const { student } = await P.patchStudentCards(db, ref.studentId, { [key]: counts ? P.subEntry(after) : FieldValue.delete() });
+  await DASH.patchDashboard(db, ref.studentId, student, 'charges', event.params.id, counts && DASH.chargeEntry(after));
   await bumpTelemetry(ref.teacherId);
 });
 
@@ -95,7 +103,8 @@ exports.portalOnExamWritten = onDocumentWritten(opts('exam_results/{id}'), async
   const ref = after || before;
   if (!ref) return;
   const key = `exams.${event.params.id}`;
-  await P.patchStudentCards(db, ref.studentId, { [key]: after ? P.examEntry(after) : FieldValue.delete() });
+  const { student } = await P.patchStudentCards(db, ref.studentId, { [key]: after ? P.examEntry(after) : FieldValue.delete() });
+  await DASH.patchDashboard(db, ref.studentId, student, 'exams', event.params.id, after && DASH.examEntry(after));
   await bumpTelemetry(ref.teacherId);
 });
 
@@ -207,6 +216,20 @@ exports.publishExamResults = onCall({ region: REGION, timeoutSeconds: 60, cors: 
     if (e instanceof EXAM.ExamError) throw new HttpsError(e.code, e.message);
     throw e;
   }
+});
+
+const STAFF = require('./staffClaims');
+/** Assistant permissions changed: keep the file permissions in their sign-in token in step (used by storage.rules). */
+exports.staffClaimsOnWritten = onDocumentWritten(opts('staff_access/{uid}'), async (event) => {
+  const after = event.data?.after?.exists ? event.data.after.data() : null;
+  await STAFF.applyStaffClaims(getAuth(), event.params.uid, after);
+});
+/** Called by the app only after an upload was refused: covers accounts older than the trigger above. */
+exports.refreshStaffClaims = onCall({ region: REGION, timeoutSeconds: 30, cors: PORTAL_ORIGINS }, async (request) => {
+  const uid = request.auth?.uid;
+  if (!uid) throw new HttpsError('unauthenticated', 'سجّل الدخول أولاً.');
+  const snap = await db.collection('staff_access').doc(uid).get();
+  return STAFF.applyStaffClaims(getAuth(), uid, snap.exists ? snap.data() : null);
 });
 
 const GFORMS = require('./googleForms');
@@ -668,6 +691,7 @@ exports.approveEnrollmentRequest = onCall(
         teacherReply: request.data?.teacherReply,
         markPaidNow: request.data?.markPaidNow === true,
         monthKey: request.data?.monthKey,
+        linkStudentId: request.data?.linkStudentId,
       });
     } catch (e) {
       throw mapMktError(e);
@@ -1121,6 +1145,19 @@ exports.onReviewWritten = onDocumentWritten(opts('teachers/{teacherId}/reviews/{
 // ---- Student One-Time Invite Links & Parent View-Only Magic Links ----
 const MAGIC = require('./magicLinks');
 
+/** A callable that maps module errors to their Arabic message. */
+function accountCall(handler) {
+  return onCall({ region: REGION, timeoutSeconds: 30, cors: PORTAL_ORIGINS }, async (request) => {
+    if (request.auth?.uid) examRateLimit(`account_${request.auth.uid}`);
+    try {
+      return await handler(request.auth?.uid, request.data || {}, request);
+    } catch (e) {
+      if (e instanceof HttpsError) throw e;
+      throw mapMktError(e);
+    }
+  });
+}
+
 exports.createStudentInviteLink = onCall(
   { region: REGION, timeoutSeconds: 30, cors: PORTAL_ORIGINS },
   async (request) => {
@@ -1137,10 +1174,42 @@ exports.redeemStudentInviteLink = onCall(
   async (request) => {
     if (request.auth?.uid) requireVerifiedEmail(request);
     try {
-      return await MAGIC.redeemStudentInviteLink(db, { Timestamp }, request.auth?.uid, request.data || {});
+      return await MAGIC.redeemStudentInviteLink(db, { Timestamp }, request.auth?.uid, request.data || {}, request.auth?.token);
     } catch (e) {
       throw mapMktError(e);
     }
+  }
+);
+
+/** Parent invitation: the same one-time link, redeemed by a parent account. */
+exports.createGuardianInviteLink = accountCall((uid, data) => MAGIC.createGuardianInviteLink(db, { Timestamp }, uid, data));
+exports.redeemGuardianInviteLink = accountCall((uid, data, request) => {
+  if (uid) requireVerifiedEmail(request);
+  return MAGIC.redeemGuardianInviteLink(db, { Timestamp }, uid, data, request.auth?.token);
+});
+exports.unlinkStudentAccount = accountCall((uid, data) => MAGIC.unlinkAccount(db, { Timestamp }, uid, data));
+/** Public: the holder of an invitation sees who invited whom before signing in. */
+exports.previewInvite = accountCall((uid, data, request) => {
+  portalLookupRateLimit([[`invite-ip:${String(request.rawRequest?.ip || 'unknown').slice(0, 64)}`, 40]]);
+  return MAGIC.previewInvite(db, uid, data);
+});
+
+// ---- Groups, monthly charges, full payments and the linked-account portal ----
+exports.createGroup = accountCall((uid, data) => ENR.createGroup(db, uid, data));
+exports.addStudentToGroup = accountCall((uid, data) => ENR.addStudentToGroup(db, uid, data));
+exports.removeStudentFromGroup = accountCall((uid, data) => ENR.removeStudentFromGroup(db, uid, data));
+exports.transferStudentGroup = accountCall((uid, data) => ENR.transferStudentGroup(db, uid, data));
+exports.setMonthlyFee = accountCall((uid, data) => ENR.setMonthlyFee(db, uid, data));
+exports.setChargeDiscount = accountCall((uid, data) => ENR.setChargeDiscount(db, uid, data));
+exports.payCharge = accountCall((uid, data) => ENR.payCharge(db, uid, data));
+exports.cancelPayment = accountCall((uid, data) => ENR.cancelPayment(db, uid, data));
+exports.getStudentAgenda = accountCall((uid, data) => DASH.getStudentAgenda(db, uid, data));
+
+/** 00:15 Cairo on the 1st: one unpaid charge per active student of each teacher, whatever the number of groups. */
+exports.issueMonthlyCharges = onSchedule(
+  { schedule: '15 0 1 * *', timeZone: 'Africa/Cairo', region: REGION, timeoutSeconds: 540, memory: '512MiB', retryCount: 3 },
+  async () => {
+    console.log('issueMonthlyCharges', JSON.stringify(await ENR.issueMonthlyCharges(db)));
   }
 );
 

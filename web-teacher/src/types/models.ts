@@ -111,7 +111,10 @@ export interface Student {
   fullName: string;
   normalizedFullName?: string;
   gradeLevel: string;
+  /** The main group; every group of the student is in `groupNames` (see lib/groups.ts). */
   groupName: string;
+  groupIds?: string[];
+  groupNames?: string[];
   phone?: string | null;
   guardianPhone?: string | null;
   monthlyFee: number;
@@ -123,6 +126,8 @@ export interface Student {
   encrypted?: boolean;
   studentUid?: string | null;
   guardianUid?: string | null;
+  /** Every linked parent account; `guardianUid` is the first one. */
+  guardianUids?: string[];
   isDeleted?: boolean;
   deletedAt?: unknown;
 }
@@ -132,6 +137,7 @@ export type AttendanceStatus = 'PRESENT' | 'LATE' | 'ABSENT' | 'EXCUSED';
 export interface AttendanceSessionEntry {
   studentId: string;
   studentName: string;
+  groupId?: string | null;
   groupName: string;
   status: AttendanceStatus;
   checkInMillis?: number | null;
@@ -146,30 +152,59 @@ export interface AttendanceSessionEntry {
 export interface AttendanceSessionDoc {
   teacherId: string;
   dateKey: string;
+  /** Keyed by `{studentId}_{groupId}`; days recorded by older versions by `{studentId}`. */
   entries: Record<string, AttendanceSessionEntry>;
 }
 
-export type SubscriptionStatus = 'PAID' | 'PARTIAL' | 'UNPAID';
+/** A charge is paid in full or not at all. */
+export type SubscriptionStatus = 'PAID' | 'UNPAID';
 export type PaymentMethod = 'CASH' | 'WALLET' | 'TRANSFER';
 
+/** The one charge of a student for a month with this teacher, whatever the groups. Written by the server only (functions/enrollment.js). */
 export interface Subscription {
   id: string;
+  /** EXTRA_GROUP: retired per-group charge of an earlier design. Never issued any more. */
+  kind?: 'MONTHLY' | 'EXTRA_GROUP';
+  groupId?: string | null;
+  /** Before the discount; `amount` is what must be paid. */
+  originalAmount?: number;
+  discount?: number;
+  discountReason?: string | null;
+  paymentId?: string | null;
+  receiptNumber?: string | null;
   teacherId: string;
   studentId: string;
   studentName: string;
   groupName: string;
   monthKey: string;
   amount: number;
+  /** `priorPaid` (usually 0), plus `amount` once paid. */
   paidAmount: number;
+  /** Taken in part before full payment became the rule; already off `amount` as a discount. */
+  priorPaid?: number;
   currency: string;
   status: SubscriptionStatus;
-  paymentMethod?: PaymentMethod;
+  paymentMethod?: PaymentMethod | null;
   paidDateLabel?: string | null;
   notes?: string | null;
   studentUid?: string | null;
   guardianUid?: string | null;
   isDeleted?: boolean;
   deletedAt?: unknown;
+}
+
+export interface TuitionPayment {
+  id: string;
+  studentId: string;
+  chargeId: string;
+  monthKey: string;
+  groupName: string;
+  amount: number;
+  method: PaymentMethod;
+  paidDate: string;
+  receiptNumber: string;
+  status: 'ACTIVE' | 'CANCELLED';
+  cancelReason?: string | null;
 }
 
 export interface WorkspaceSummary {

@@ -4,6 +4,7 @@ import { getMessaging, getToken, isSupported } from 'firebase/messaging';
 import { Bell, BellRing, CalendarClock, ExternalLink, Loader2, Lock, PlayCircle, Radio, X } from 'lucide-react';
 import { app, functions } from '../lib/firebase';
 import { VAPID_KEY } from '../lib/pushNotifications';
+import type { ExamIdentity } from '../lib/examApi';
 
 interface StudentLessonItem {
   id: string;
@@ -31,7 +32,8 @@ interface LessonAccessResult {
   attendanceRecorded: boolean;
 }
 
-export function StudentLessons({ code, phone }: { code: string; phone: string }) {
+/** `identity`: code + phone from the portal login, or the signed-in account with one teacher record. */
+export function StudentLessons({ identity }: { identity: ExamIdentity }) {
   const [lessons, setLessons] = useState<StudentLessonItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -86,10 +88,10 @@ export function StudentLessons({ code, phone }: { code: string; phone: string })
         deviceId = `d${Date.now()}`;
       }
       const fn = httpsCallable<
-        { code: string; phone: string; token: string; deviceId: string },
+        ExamIdentity & { token: string; deviceId: string },
         { ok: boolean }
       >(functions, 'registerStudentPushToken');
-      await fn({ code, phone, token, deviceId });
+      await fn({ ...identity, token, deviceId });
       setPushState('enabled');
     } catch {
       setPushState('idle');
@@ -101,11 +103,11 @@ export function StudentLessons({ code, phone }: { code: string; phone: string })
     setLoading(true);
     setError('');
     try {
-      const fn = httpsCallable<{ code: string; phone: string }, { lessons: StudentLessonItem[] }>(
+      const fn = httpsCallable<ExamIdentity, { lessons: StudentLessonItem[] }>(
         functions,
         'listStudentLessons'
       );
-      const res = await fn({ code, phone });
+      const res = await fn(identity);
       setLessons(res.data.lessons || []);
     } catch {
       setError('تعذر تحميل الحصص حالياً، حاول مرة أخرى.');
@@ -115,19 +117,19 @@ export function StudentLessons({ code, phone }: { code: string; phone: string })
   }
 
   useEffect(() => {
-    if (code && phone) void load();
+    void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [code, phone]);
+  }, [identity.code, identity.phone, identity.studentId]);
 
   async function openLesson(lesson: StudentLessonItem) {
     setBusyId(lesson.id);
     setError('');
     try {
       const fn = httpsCallable<
-        { code: string; phone: string; lessonId: string },
+        ExamIdentity & { lessonId: string },
         LessonAccessResult
       >(functions, 'getLessonAccess');
-      const res = await fn({ code, phone, lessonId: lesson.id });
+      const res = await fn({ ...identity, lessonId: lesson.id });
       const data = res.data;
       if (data.youtubeVideoId || data.jitsiEmbedUrl) {
         setActive(data);

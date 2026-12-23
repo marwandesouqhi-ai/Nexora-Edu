@@ -131,7 +131,7 @@ export async function submitExamAttempt(
   id: ExamIdentity,
   examId: string,
   answers: Record<string, string>,
-  reason?: 'timeout'
+  reason?: 'timeout' | 'violations'
 ) {
   const r = await call<
     ExamIdentity & { examId: string; answers: Record<string, string>; reason?: string },

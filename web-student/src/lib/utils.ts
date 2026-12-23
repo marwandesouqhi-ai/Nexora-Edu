@@ -139,3 +139,12 @@ export async function renderStudentCardPng(student: StudentCardData, brand?: Car
   text('اعرض الرمز للمدرس أو المساعد في الحصة', 965, 26, '#64748B');
   return canvas.toDataURL('image/png');
 }
+
+export const formatCurrency = (n: number) => `${Number(n || 0).toLocaleString('en-US')} ج.م`;
+
+const MONTHS_AR = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+/** "2026-12" → "ديسمبر 2026". */
+export function formatMonthYearAr(monthKey: string): string {
+  const [y, m] = monthKey.split('-');
+  return `${MONTHS_AR[Number(m) - 1] ?? m} ${y}`;
+}

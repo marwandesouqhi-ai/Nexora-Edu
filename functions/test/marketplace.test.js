@@ -103,6 +103,23 @@ test('SEC-02: approveEnrollmentRequest fails closed if workspace key is missing'
   );
 });
 
+test('a teacher suspended for commission gets no new request, even through a direct link', async () => {
+  const docs = {
+    'public_offerings/off_1': { teacherId: 't1', teacherPublished: true, isOpenForEnrollment: true, price: 200 },
+    'public_teachers/t1': { commissionSuspended: true },
+    'users/s1': { displayName: 'طالب تجريبي', phone: '01012345678' },
+  };
+  const snap = (path) => ({ exists: Boolean(docs[path]), data: () => docs[path] });
+  const fakeDb = {
+    collection: (col) => ({ doc: (id) => ({ path: `${col}/${id}`, get: async () => snap(`${col}/${id}`) }), where: () => ({ query: true }) }),
+    runTransaction: (fn) => fn({ get: async (ref) => (ref.query ? { docs: [] } : snap(ref.path)), set: () => { throw new Error('must not write'); } }),
+  };
+  await assert.rejects(
+    () => MKT.submitEnrollmentRequest(fakeDb, { FieldValue: { serverTimestamp: () => 'TS' } }, 's1', { offeringId: 'off_1' }),
+    (err) => err.code === 'failed-precondition'
+  );
+});
+
 test('SEC-03: submitEnrollmentRequest enforces duplicate and pending quota inside a transaction', async () => {
   let txUsed = false;
   const pendingDocs = Array.from({ length: MKT.MAX_PENDING_PER_STUDENT }, (_, i) => ({
@@ -268,9 +285,10 @@ test('submitEnrollmentRequest charges separate onlinePrice vs offlinePrice for H
         path: `${col}/${id}`,
         get: async () => ({ exists: store.has(`${col}/${id}`), data: () => store.get(`${col}/${id}`) }),
       }),
-      where: (field, _op, val) => ({
-        __query: { col, field, val },
-      }),
+      where: (field, _op, val) => {
+        const query = (all) => ({ __query: { col, all }, where: (f, _o, v) => query([...all, [f, v]]) });
+        return query([[field, val]]);
+      },
     }),
     runTransaction: async (fn) => {
       const tx = {
@@ -278,7 +296,7 @@ test('submitEnrollmentRequest charges separate onlinePrice vs offlinePrice for H
           if (ref.__query) {
             const docs = [];
             for (const [k, v] of store.entries()) {
-              if (k.startsWith(`${ref.__query.col}/`) && v[ref.__query.field] === ref.__query.val) {
+              if (k.startsWith(`${ref.__query.col}/`) && ref.__query.all.every(([f, x]) => v[f] === x)) {
                 docs.push({ data: () => v });
               }
             }
@@ -409,4 +427,71 @@ test('approveEnrollmentRequest blocks new approvals when offlineCommissionDue >=
     (err) => err.code === 'failed-precondition'
   );
   assert.equal(store.get('public_teachers/t1').commissionSuspended, true);
+});
+
+test('H. approving a request for one more group reuses the record: same fee, one charge, paid at most once', async () => {
+  process.env.FIRESTORE_EMULATOR_HOST ||= '127.0.0.1:8086';
+  const { initializeApp, getApps } = require('firebase-admin/app');
+  const { getFirestore, FieldValue } = require('firebase-admin/firestore');
+  const E = require('../enrollment');
+  const db = getFirestore(getApps()[0] || initializeApp({ projectId: 'demo-nexora' }), 'marketplace-unit');
+  const t = `mkt${process.pid}x${Date.now()}`;
+  const kid = `kid${t}`;
+  const month = E.currentMonthKey();
+  await db.doc(`users/${t}`).set({ accountMode: 'TEACHER' });
+  await db.doc(`workspace_keys/${t}`).set({ keyMaterial: crypto.randomBytes(32).toString('base64') });
+  let n = 0;
+  const approve = async (group, { uid = kid, price = 300, ...options } = {}) => {
+    const id = `req${t}x${++n}`;
+    await db.doc(`public_offerings/off${id}`).set({ teacherId: t, seatsTotal: 10, seatsTaken: 0 });
+    await db.doc(`enrollment_requests/${id}`).set({ teacherId: t, studentUid: uid, studentName: 'علي', studentPhone: '01011112222', offeringId: `off${id}`, linkedGroupName: group, teacherPrice: price, platformFee: 15, totalAmount: price + 15, commissionStatus: 'UNPAID', paymentMethod: 'CASH_AT_CENTER', paymentStatus: 'UNPAID', status: 'PENDING' });
+    const r = await MKT.approveEnrollmentRequest(db, { FieldValue }, t, id, options);
+    const saved = (await db.doc(`enrollment_requests/${id}`).get()).data();
+    return { ...r, paymentStatus: saved.paymentStatus, saved };
+  };
+  const state = async (id) => {
+    const s = (await db.doc(`students/${id}`).get()).data();
+    const charges = (await db.collection('subscriptions').where('studentId', '==', id).get()).docs.map((d) => [d.data().kind, d.data().amount, d.data().status]);
+    return { groups: s.groupNames, fee: s.monthlyFee, charges };
+  };
+
+  const first = await approve('السبت', { price: 500 });
+  assert.equal(first.reusedRecord, false);
+  const second = await approve('مراجعة');
+  // commission for the new student only, even when the request was sent with one
+  assert.deepEqual([first.commission, first.saved.commissionStatus, first.saved.platformFee], [15, 'UNPAID', 15]);
+  assert.deepEqual([second.commission, second.saved.commissionStatus, second.saved.platformFee, second.saved.totalAmount], [0, 'WAIVED', 0, 0]);
+  assert.deepEqual([second.studentId, second.reusedRecord, second.alreadyInGroup], [first.studentId, true, false]);
+  assert.deepEqual(await state(first.studentId), { groups: ['السبت', 'مراجعة'], fee: 500, charges: [['MONTHLY', 500, 'UNPAID']] });
+  assert.equal((await db.doc(`workspace_summaries/${t}`).get()).data().totalExpectedMonthlyFee, 500);
+  assert.equal((await db.collection('students').where('teacherId', '==', t).get()).size, 1);
+
+  // "paid now" for another amount is not a part payment of the 500, and a month already paid is not paid twice
+  const partial = await approve('الخميس', { markPaidNow: true });
+  assert.deepEqual([partial.receiptNumber, partial.paymentNotRecorded, partial.paymentStatus], [null, true, 'UNPAID']);
+  const paid = await E.payCharge(db, t, { studentId: first.studentId, monthKey: month, amount: 500, method: 'CASH' });
+  const later = await approve('الجمعة', { price: 500, markPaidNow: true });
+  assert.deepEqual([later.receiptNumber, later.paymentNotRecorded], [null, true]);
+  assert.equal((await db.collection('tuition_receipts').where('teacherId', '==', t).get()).size, 1);
+  assert.deepEqual((await state(first.studentId)).charges, [['MONTHLY', 500, 'PAID']]);
+  assert.equal((await db.doc(`subscriptions/${first.studentId}_${month}`).get()).data().receiptNumber, paid.receiptNumber);
+
+  // sending: the student of this teacher is told it is free; a stranger gets the price; a record deleted before approval pays again
+  await db.doc(`public_offerings/send${t}`).set({ teacherId: t, title: 'سبت', linkedGroupName: 'مراجعة', price: 300, teacherPublished: true, isOpenForEnrollment: true });
+  const send = (uid, method = 'INSTAPAY') => MKT.submitEnrollmentRequest(db, { FieldValue }, uid, { offeringId: `send${t}`, studentName: 'علي', studentPhone: '01011112222', paymentMethod: method }, {});
+  const free = await send(kid);
+  assert.deepEqual([free.forExistingStudent, free.totalAmount, free.platformFee], [true, 0, 0]);
+  assert.equal((await db.doc(`enrollment_requests/${free.requestId}`).get()).data().paymentMethod, 'NONE');
+  const stranger = await send(`stranger${t}`);
+  assert.equal(stranger.forExistingStudent, false);
+  assert.ok(stranger.platformFee > 0 && stranger.totalAmount >= 300);
+  await db.doc(`students/${first.studentId}`).update({ isDeleted: true });
+  const back = await MKT.approveEnrollmentRequest(db, { FieldValue }, t, free.requestId, {});
+  assert.deepEqual([back.reusedRecord, back.commission], [false, stranger.platformFee]);
+  assert.equal((await db.doc(`enrollment_requests/${free.requestId}`).get()).data().commissionStatus, 'UNPAID');
+
+  // a new student who paid the whole price gets one receipt
+  const fresh = await approve('السبت', { uid: `new${t}`, markPaidNow: true });
+  assert.match(fresh.receiptNumber, /^R-/);
+  assert.deepEqual((await state(fresh.studentId)).charges, [['MONTHLY', 300, 'PAID']]);
 });

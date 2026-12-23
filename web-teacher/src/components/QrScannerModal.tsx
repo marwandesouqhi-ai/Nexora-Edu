@@ -86,10 +86,8 @@ export function QrScannerModal({
       })
       .catch(() => {
         if (!cancelled) {
-          setStatusMsg({
-            type: 'err',
-            text: 'تعذر فتح الكاميرا — يمكنك لصق كود QR يدوياً بالأسفل.',
-          });
+          // the camera can be refused after a pasted code was already handled: keep that result on screen
+          setStatusMsg((shown) => shown ?? { type: 'err', text: 'تعذر فتح الكاميرا — يمكنك لصق كود QR يدوياً بالأسفل.' });
         }
       });
 

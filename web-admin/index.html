@@ -3,10 +3,11 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#0E0B0B" />
+    <meta name="theme-color" content="#0A0F1C" />
     <meta name="description" content="لوحة إدارة منصة NexoraEDU لمالك المنصة" />
     <title>NexoraEDU Control - لوحة تحكم المالك</title>
-    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+    <link rel="icon" type="image/png" sizes="96x96" href="/favicon-96.png" />
+    <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png" />
     <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest-admin.webmanifest" />
@@ -22,17 +23,31 @@
       href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&display=swap"
       rel="stylesheet"
     />
+    <script>
+      /* Theme before the first paint: same keys and default as src/hooks/useDarkMode.ts */
+      (function () {
+        var dark = true;
+        try {
+          var m = localStorage.getItem('nexora_web_theme_mode') || (localStorage.getItem('nexora_web_dark') === '0' ? 'light' : 'dark');
+          dark = m === 'system' ? matchMedia('(prefers-color-scheme: dark)').matches : m !== 'light';
+        } catch (e) {}
+        document.documentElement.classList.toggle('dark', dark);
+        document.querySelector('meta[name="theme-color"]').content = dark ? '#0A0F1C' : '#F8FAFC';
+      })();
+    </script>
   </head>
   <body class="bg-[var(--bg-base)] text-[var(--text-main)] antialiased">
     <div id="root">
       <!-- Instant admin-shaped boot skeleton before React hydrates -->
       <style>
-        html, body { margin: 0; background: #0E0B0B; color: #F4F4F5; font-family: system-ui, sans-serif; }
-        .nx-boot { position: fixed; inset: 0; display: flex; gap: 16px; padding: 12px; background: radial-gradient(circle at 90% 10%, rgba(251,146,60,.14), transparent 40%), radial-gradient(circle at 10% 45%, rgba(244,63,94,.11), transparent 38%), #0E0B0B; direction: rtl; overflow: hidden; box-sizing: border-box; }
-        .nx-boot-sb { display: none; width: 272px; flex-shrink: 0; border-radius: 28px; background: rgba(28,25,25,.82); border: 1px solid rgba(255,255,255,.09); padding: 16px; box-sizing: border-box; flex-direction: column; gap: 10px; }
+        html { --bt-bg: #F8FAFC; --bt-card: #FFFFFF; --bt-line: rgba(15,23,42,.10); --bt-b: rgba(15,23,42,.06); --bt-hi: rgba(29,78,216,.12); }
+        html.dark { --bt-bg: #0A0F1C; --bt-card: #111827; --bt-line: rgba(148,163,184,.14); --bt-b: rgba(255,255,255,.05); --bt-hi: rgba(59,130,246,.16); }
+        html, body { margin: 0; background: var(--bt-bg); font-family: system-ui, sans-serif; }
+        .nx-boot { position: fixed; inset: 0; display: flex; gap: 16px; padding: 12px; background: var(--bt-bg); direction: rtl; overflow: hidden; box-sizing: border-box; }
+        .nx-boot-sb { display: none; width: 272px; flex-shrink: 0; border-radius: 28px; background: var(--bt-card); border: 1px solid var(--bt-line); padding: 16px; box-sizing: border-box; flex-direction: column; gap: 10px; }
         .nx-boot-main { flex: 1; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
-        .nx-boot-b { border-radius: 999px; background: linear-gradient(90deg, rgba(255,255,255,.04) 25%, rgba(251,146,60,.12) 50%, rgba(255,255,255,.04) 75%); background-size: 200% 100%; animation: nxbs 1.4s ease-in-out infinite; }
-        .nx-boot-card { border-radius: 26px; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.08); }
+        .nx-boot-b { border-radius: 999px; background: linear-gradient(90deg, var(--bt-b) 25%, var(--bt-hi) 50%, var(--bt-b) 75%); background-size: 200% 100%; animation: nxbs 1.4s ease-in-out infinite; }
+        .nx-boot-card { border-radius: 26px; background: var(--bt-card); border: 1px solid var(--bt-line); }
         .nx-boot-kpi { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
         .nx-boot-row { display: grid; grid-template-columns: 1fr; gap: 14px; }
         @keyframes nxbs { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
@@ -48,7 +63,7 @@
             <div class="nx-boot-b" style="width:40px;height:40px;border-radius:12px"></div>
             <div class="nx-boot-b" style="height:14px;flex:1"></div>
           </div>
-          <div class="nx-boot-b" style="height:40px;background:rgba(251,146,60,.14);border:1px solid rgba(251,146,60,.28)"></div>
+          <div class="nx-boot-b" style="height:40px;background:var(--bt-hi);border:1px solid var(--bt-hi)"></div>
           <div class="nx-boot-b" style="height:40px"></div>
           <div class="nx-boot-b" style="height:40px"></div>
           <div class="nx-boot-b" style="height:40px"></div>

@@ -130,6 +130,8 @@ export interface EnrollmentRequest {
   paymentProvider: string;
   paymentStatus: string;
   commissionStatus: CommissionStatus;
+  /** One more group for a student the teacher already has: no price, no commission. */
+  forExistingStudent?: boolean;
   status: EnrollmentStatus;
   studentNote?: string;
   teacherReply?: string;

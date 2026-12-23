@@ -5,6 +5,7 @@ import { auth } from '../lib/firebase';
 import { requestPasswordResetEmail } from '../lib/passwordResetApi';
 import { PRODUCT_NAME } from '../lib/brand';
 import { useDarkMode } from '../hooks/useDarkMode';
+import { EducationBackground } from '../backgrounds/EducationBackground';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -126,6 +127,7 @@ export function ResetPasswordScreen({ mode }: { mode: 'request' | 'confirm' }) {
 
   return (
     <div dir="rtl" className="min-h-screen flex flex-col items-center justify-center p-6 bg-[var(--bg-base)] relative">
+      <EducationBackground screen="login" />
       <button
         type="button"
         onClick={toggleDark}

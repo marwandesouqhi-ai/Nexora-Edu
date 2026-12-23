@@ -1,11 +1,11 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { renderStudentCardPng, withTitle } from '../lib/utils';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { withTitle } from '../lib/utils';
+import { AttendanceQr } from './AttendanceQr';
 import {
   CalendarDays,
   CheckCircle2,
   ClipboardList,
   CreditCard,
-  Download,
   GraduationCap,
   Loader2,
   LogOut,
@@ -19,13 +19,9 @@ import {
 import {
   fetchPortalCard,
   normalizePhone,
-  redeemStudentInviteLink,
   resolveParentMagicLink,
   type PortalCard,
-  type RedeemInviteResult,
 } from '../lib/portalApi';
-import { auth } from '../lib/firebase';
-import { isEmailNotVerifiedError } from '../lib/emailVerificationApi';
 import { logSecurityEvent } from '../lib/securityLog';
 import { useDarkMode } from '../hooks/useDarkMode';
 import { InstallAndNotifyBanner } from '../components/InstallAndNotifyBanner';
@@ -35,10 +31,6 @@ import { StudentExams } from './StudentExams';
 import { StudentRequestsSection } from '../marketplace/StudentRequestsSection';
 import { StudentLessons } from './StudentLessons';
 import { EducationBackground } from '../backgrounds/EducationBackground';
-
-const StudentAuthModal = lazy(() =>
-  import('../marketplace/StudentAuthModal').then((m) => ({ default: m.StudentAuthModal }))
-);
 
 interface SavedProfile {
   id: string;
@@ -82,16 +74,10 @@ export function StudentPortal() {
   const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
 
   const urlCode = useMemo(() => new URLSearchParams(window.location.search).get('c')?.toUpperCase() ?? '', []);
-  const urlInvite = useMemo(() => new URLSearchParams(window.location.search).get('invite')?.trim() ?? '', []);
   const urlParent = useMemo(() => new URLSearchParams(window.location.search).get('parent')?.trim() ?? '', []);
 
   const [parentLoading, setParentLoading] = useState(Boolean(urlParent));
   const [parentError, setParentError] = useState('');
-  const [inviteOpen, setInviteOpen] = useState(false);
-  const [inviteBusy, setInviteBusy] = useState(false);
-  const [inviteError, setInviteError] = useState('');
-  const [inviteDone, setInviteDone] = useState<RedeemInviteResult | null>(null);
-  const [inviteDismissed, setInviteDismissed] = useState(false);
 
   // Auto-open view-only Parent Dashboard when arriving via ?parent=TOKEN
   useEffect(() => {
@@ -119,39 +105,6 @@ export function StudentPortal() {
       });
     return () => { alive = false; };
   }, [urlParent]);
-
-  const finishInviteRedeem = async () => {
-    if (!urlInvite) return;
-    setInviteBusy(true);
-    setInviteError('');
-    try {
-      const res = await redeemStudentInviteLink(urlInvite);
-      setInviteDone(res);
-      setInviteOpen(false);
-      try {
-        const clean = new URL(window.location.href);
-        clean.searchParams.delete('invite');
-        window.history.replaceState({}, '', clean.toString());
-      } catch {
-        // Ignore history restriction
-      }
-    } catch (e) {
-      // An unconfirmed email address: reopen the dialog on its "check your inbox" step.
-      if (isEmailNotVerifiedError(e)) setInviteOpen(true);
-      const msg = (e as { message?: string })?.message || 'تعذر تفعيل رابط الدعوة — اطلب رابطاً جديداً من مدرسك.';
-      setInviteError(msg);
-    } finally {
-      setInviteBusy(false);
-    }
-  };
-
-  const handleStartInvite = () => {
-    if (auth.currentUser) {
-      void finishInviteRedeem();
-    } else {
-      setInviteOpen(true);
-    }
-  };
 
   const onLoggedIn = (code: string, c: PortalCard, phone: string) => {
     const id = code.trim().toUpperCase();
@@ -275,55 +228,19 @@ export function StudentPortal() {
             {parentError}
           </div>
         ) : null}
-        {inviteDone ? (
-          <div className="rounded-2xl border border-emerald-200 dark:border-emerald-800/60 bg-emerald-50 dark:bg-emerald-950/30 p-5 space-y-2 text-center">
-            <CheckCircle2 className="w-8 h-8 text-emerald-600 dark:text-emerald-400 mx-auto" />
-            <h2 className="font-black text-base text-emerald-800 dark:text-emerald-200">تم ربط حسابك بنجاح 🎉</h2>
-            <p className="text-sm text-emerald-700 dark:text-emerald-300">
-              أهلاً يا <b>{inviteDone.studentName}</b> — حسابك الآن مربوط بملفك عند <b>{inviteDone.teacherName || 'مدرسك'}</b>
-              {inviteDone.groupName ? ` (${inviteDone.groupName})` : ''}.
-            </p>
-            <p className="text-xs text-slate-600 dark:text-slate-400">
-              كودك الاحتياطي: <span dir="ltr" className="font-mono font-bold">{inviteDone.studentCode}</span>
-            </p>
-          </div>
-        ) : null}
-        {urlInvite && !inviteDone && !inviteDismissed ? (
-          <div className={`${cardCls} border-2 border-[var(--accent)]/40 space-y-3 text-center`}>
-            <div className="w-12 h-12 rounded-2xl bg-[var(--accent)]/15 text-[var(--accent)] flex items-center justify-center mx-auto">
-              <GraduationCap className="w-6 h-6" />
-            </div>
-            <h2 className="font-black text-lg">تفعيل حساب الطالب</h2>
-            <p className="text-sm text-slate-600 dark:text-slate-300">
-              سجّل بحساب <b>Google</b> مرة واحدة فقط لربط ملفك وحصصك ودرجاتك واشتراكك عند مدرسك تلقائياً.
-            </p>
-            {inviteError ? (
-              <p role="alert" className="text-xs font-bold text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/30 rounded-xl p-2.5">{inviteError}</p>
-            ) : null}
-            <div className="flex items-center justify-center gap-2 flex-wrap pt-1">
-              <button
-                type="button"
-                onClick={handleStartInvite}
-                disabled={inviteBusy}
-                className="px-5 py-2.5 rounded-xl bg-[var(--accent)] text-white font-bold text-sm flex items-center gap-2 disabled:opacity-60"
-              >
-                {inviteBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
-                <span>المتابعة وربط الحساب</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setInviteDismissed(true)}
-                className="px-4 py-2.5 rounded-xl border border-[var(--glass-border)] text-sm font-bold text-slate-600 dark:text-slate-300"
-              >
-                الدخول بالكود بدلاً من ذلك
-              </button>
-            </div>
-          </div>
-        ) : null}
         {card?.readOnly && card?.role === 'PARENT' ? (
           <div className="rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/50 px-3.5 py-2 text-xs font-bold text-amber-800 dark:text-amber-300 text-center">
             وضع متابعة ولي الأمر (للقراءة فقط) — بدون الحاجة لكلمة مرور أو كود
           </div>
+        ) : null}
+        {showLogin && !urlParent ? (
+          <a href="/account" className={`${cardCls} flex items-center justify-between gap-3`}>
+            <span>
+              <span className="block font-black text-sm">عندك حساب طالب أو ولي أمر؟</span>
+              <span className="block text-xs text-slate-500 dark:text-slate-400">كل المدرسين وكل الأولاد في صفحة واحدة</span>
+            </span>
+            <span className="min-h-10 px-4 rounded-xl accent-btn text-xs font-bold inline-flex items-center shrink-0">افتح حسابي</span>
+          </a>
         ) : null}
         {showLogin ? (
           <LoginForm
@@ -348,25 +265,13 @@ export function StudentPortal() {
               <>
                 <Dashboard card={card} phone={activePhone} />
                 {activeId && activePhone && activeId.startsWith('STU-') ? (
-                  <StudentLessons code={activeId} phone={activePhone} />
+                  <StudentLessons identity={{ code: activeId, phone: activePhone }} />
                 ) : null}
               </>
             ) : null}
           </>
         )}
         <StudentRequestsSection />
-        {inviteOpen ? (
-          <Suspense fallback={null}>
-            <StudentAuthModal
-              open={inviteOpen}
-              onClose={() => setInviteOpen(false)}
-              title="سجّل دخولك لربط حسابك بمدرسك"
-              onAuthenticated={() => {
-                void finishInviteRedeem();
-              }}
-            />
-          </Suspense>
-        ) : null}
         <p className="text-center text-[11px] pb-4 flex items-center justify-center gap-3">
           <button type="button" onClick={() => setGuideOpen(true)} className="text-[var(--accent)] font-bold hover:underline">
             طريقة تثبيت التطبيق والإشعارات
@@ -494,62 +399,21 @@ function LoginForm({
   );
 }
 
-/** The student's attendance card as one image they can show in class or save to the device. */
-function AttendanceQr({ card }: { card: PortalCard }) {
-  const [src, setSrc] = useState('');
-
-  useEffect(() => {
-    let live = true;
-    renderStudentCardPng({
-      id: card.studentId,
-      teacherId: card.teacherId,
-      joinCode: card.studentCode,
-      fullName: card.studentName,
-      gradeLevel: card.gradeLevel ?? '',
-      studentUid: card.studentUid,
-    })
-      .then((url) => live && setSrc(url))
-      .catch(() => live && setSrc(''));
-    return () => {
-      live = false;
-    };
-  }, [card]);
-
-  if (!src) return null;
-  return (
-    <section className={`${cardCls} flex flex-col items-center gap-3`}>
-      <img src={src} alt={`بطاقة QR للطالب ${card.studentName}`} className="w-full max-w-xs rounded-2xl" />
-      <a
-        href={src}
-        download={`NexoraEDU_QR_${card.studentCode}.png`}
-        className="w-full max-w-xs py-3 rounded-xl accent-btn text-sm font-black flex items-center justify-center gap-2"
-      >
-        <Download className="w-4 h-4" /> تحميل الكارت على جهازك
-      </a>
-    </section>
-  );
-}
-
 function Dashboard({ card, phone }: { card: PortalCard; phone?: string }) {
   const currency = card.currency || 'ج.م';
   const now = monthKeyNow();
 
   // ---- subscription ----
-  const subs = card.subs ?? {};
-  const overdue = Object.entries(subs)
-    .filter(([k, s]) => k < now && s.status !== 'PAID')
-    .map(([k, s]) => ({ key: k, due: Math.max(0, s.amount - s.paid) }))
-    .filter((x) => x.due > 0)
-    .sort((a, b) => a.key.localeCompare(b.key));
-  const current = subs[now];
-  const currentDue = current ? Math.max(0, current.amount - current.paid) : card.monthlyFee ?? 0;
-  const currentPaid = current?.status === 'PAID';
-  const overdueTotal = overdue.reduce((s, x) => s + x.due, 0);
-  const totalDue = overdueTotal + (currentPaid ? 0 : currentDue);
-  const state: 'paid' | 'late' | 'due' = overdue.length > 0 ? 'late' : currentPaid ? 'paid' : 'due';
-  const lastPayment = Object.entries(subs)
-    .filter(([, s]) => s.paid > 0 && s.paidDate)
-    .sort((a, b) => String(b[1].paidDate).localeCompare(String(a[1].paidDate)))[0];
+  // One subscription a month whatever the groups, paid in full or not at all. `group` marks a paid group charge of the
+  // earlier design, kept for its receipt.
+  const subs = Object.entries(card.subs ?? {}).map(([key, s]) => ({ key, month: key.slice(0, 7), ...s }));
+  const unpaid = subs.filter((s) => s.status !== 'PAID' && s.amount > 0);
+  const overdue = unpaid.filter((s) => s.month < now).sort((a, b) => a.month.localeCompare(b.month));
+  const issued = subs.some((s) => s.month === now && !s.group);
+  const currentDue = unpaid.filter((s) => s.month === now).reduce((sum, s) => sum + s.amount, 0) + (issued ? 0 : card.monthlyFee ?? 0);
+  const totalDue = overdue.reduce((sum, s) => sum + s.amount, 0) + currentDue;
+  const state: 'paid' | 'late' | 'due' = overdue.length > 0 ? 'late' : currentDue === 0 ? 'paid' : 'due';
+  const lastPayment = subs.filter((s) => s.status === 'PAID' && s.paidDate).sort((a, b) => String(b.paidDate).localeCompare(String(a.paidDate)))[0];
 
   // ---- attendance ----
   const att = Object.entries(card.attendance ?? {}).sort((a, b) => b[0].localeCompare(a[0]));
@@ -591,7 +455,7 @@ function Dashboard({ card, phone }: { card: PortalCard; phone?: string }) {
           </div>
           <div className="rounded-xl bg-white/15 px-3 py-2">
             <div className="text-white/70 text-[10px]">المجموعة</div>
-            <div className="font-bold">{card.groupName}{card.gradeLevel ? ` · ${card.gradeLevel}` : ''}</div>
+            <div className="font-bold">{card.groupNames?.length ? card.groupNames.join('، ') : card.groupName}{card.gradeLevel ? ` · ${card.gradeLevel}` : ''}</div>
           </div>
         </div>
         {card.schedule && card.schedule.length > 0 ? (
@@ -606,7 +470,7 @@ function Dashboard({ card, phone }: { card: PortalCard; phone?: string }) {
         ) : null}
       </section>
 
-      <AttendanceQr card={card} />
+      <AttendanceQr studentId={card.studentId} teacherId={card.teacherId} code={card.studentCode} name={card.studentName} gradeLevel={card.gradeLevel} studentUid={card.studentUid} />
 
       {/* Subscription */}
       <section className={`${cardCls} space-y-3`}>
@@ -630,9 +494,9 @@ function Dashboard({ card, phone }: { card: PortalCard; phone?: string }) {
           </div>
           <div className="rounded-xl bg-[var(--glass-bg-soft)] px-3 py-3">
             <div className="text-[10px] text-slate-500 dark:text-slate-400">آخر دفعة</div>
-            <div className="text-sm font-black">{lastPayment ? lastPayment[1].paidDate : '—'}</div>
+            <div className="text-sm font-black">{lastPayment?.paidDate ? formatDateDMY(lastPayment.paidDate) : '—'}</div>
             {lastPayment ? (
-              <div className="text-[10px] text-slate-500 dark:text-slate-400">{monthName(lastPayment[0])} · {fmt(lastPayment[1].paid)} {currency}</div>
+              <div className="text-[10px] text-slate-500 dark:text-slate-400">{monthName(lastPayment.month)} · {fmt(lastPayment.amount)} {currency}{lastPayment.receipt ? <span dir="ltr" className="block">{lastPayment.receipt}</span> : null}</div>
             ) : null}
           </div>
         </div>
@@ -641,14 +505,14 @@ function Dashboard({ card, phone }: { card: PortalCard; phone?: string }) {
             <div className="font-bold">أشهر متأخرة</div>
             {overdue.map((o) => (
               <div key={o.key} className="flex justify-between">
-                <span>{monthName(o.key)}</span>
-                <span className="font-bold">{fmt(o.due)} {currency}</span>
+                <span>{monthName(o.month)}</span>
+                <span className="font-bold">{fmt(o.amount)} {currency}</span>
               </div>
             ))}
           </div>
         ) : null}
         <div className="text-[11px] text-slate-500 dark:text-slate-400">
-          اشتراك {monthName(now)}: {currentPaid ? 'تم السداد بالكامل' : current?.status === 'PARTIAL' ? `مدفوع جزئياً — المتبقي ${fmt(currentDue)} ${currency}` : `لم يُسدد بعد (${fmt(currentDue)} ${currency})`}
+          اشتراك {monthName(now)}: {currentDue === 0 ? 'تم السداد بالكامل' : `لم يُسدد بعد (${fmt(currentDue)} ${currency})`}
         </div>
         <div className="pt-2 border-t border-[var(--glass-border)]">
           <a
@@ -680,15 +544,15 @@ function Dashboard({ card, phone }: { card: PortalCard; phone?: string }) {
               حاضر {fmt(present)} · غائب {fmt(absent)} · بعذر {fmt(excused)} (من {fmt(att.length)} حصة)
             </div>
             <div className="divide-y divide-[var(--glass-border)]">
-              {att.slice(0, 12).map(([date, a]) => {
+              {att.slice(0, 12).map(([key, a]) => {
                 const ui = ATT_LABEL[a.status] ?? {
                   text: a.status,
                   cls: 'bg-slate-100 text-slate-700 dark:bg-[var(--glass-bg-soft)] dark:text-slate-300',
                 };
                 return (
-                  <div key={date} className="py-2 flex items-center justify-between text-xs">
-                    <span dir="ltr" className="font-mono">{formatDateDMY(date)}</span>
-                    <span className="text-slate-500 dark:text-slate-400">{a.checkIn ? `دخول ${a.checkIn}` : ''}</span>
+                  <div key={key} className="py-2 flex items-center justify-between text-xs">
+                    <span dir="ltr" className="font-mono">{formatDateDMY(key.slice(0, 10))}</span>
+                    <span className="text-slate-500 dark:text-slate-400">{(card.groupNames?.length ?? 0) > 1 && a.group ? `${a.group} ` : ''}{a.checkIn ? `دخول ${a.checkIn}` : ''}</span>
                     <span className={`px-2.5 py-0.5 rounded-full font-bold ${ui.cls}`}>{ui.text}</span>
                   </div>
                 );

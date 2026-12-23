@@ -3,15 +3,16 @@ import { useQuery } from '@tanstack/react-query';
 import { collection, getDocs, limit, orderBy, query, where } from 'firebase/firestore';
 import { X } from 'lucide-react';
 import { db } from '../lib/firebase';
-import type { Student } from '../types/models';
+import type { Student, Subscription } from '../types/models';
+import { countsForStudent, toCharge } from '../lib/enrollmentApi';
+import { groupsLabel, namesOf } from '../lib/groups';
 import { formatCurrency, formatDateDMY, formatMonthYearAr } from '../lib/utils';
 
-interface SubRow { monthKey: string; amount: number; paid: number; status: string }
-interface AttRow { dateKey: string; status: string }
-interface ExamRow { title: string; score: number; max: number; date: string }
+interface AttRow { id: string; dateKey: string; status: string; group: string }
+interface ExamRow { title: string; score: number; max: number; date: string; group: string }
 
 interface Overview {
-  subs: SubRow[] | null;
+  subs: Subscription[] | null;
   attendance: AttRow[] | null;
   exams: ExamRow[] | null;
 }
@@ -21,7 +22,7 @@ async function fetchOverview(student: Student): Promise<Overview> {
   const tid = student.teacherId;
   const [subs, att, exams] = await Promise.all([
     getDocs(
-      query(collection(db, 'subscriptions'), where('teacherId', '==', tid), where('studentId', '==', student.id), orderBy('monthKey', 'desc'), limit(6))
+      query(collection(db, 'subscriptions'), where('teacherId', '==', tid), where('studentId', '==', student.id), orderBy('monthKey', 'desc'), limit(8))
     ).catch(() => null),
     getDocs(
       query(collection(db, 'attendance'), where('teacherId', '==', tid), where('studentId', '==', student.id), orderBy('dateKey', 'desc'), limit(30))
@@ -31,17 +32,12 @@ async function fetchOverview(student: Student): Promise<Overview> {
     ).catch(() => null),
   ]);
   return {
-    subs: subs
-      ? subs.docs.map((d) => {
-          const s = d.data();
-          return { monthKey: String(s.monthKey), amount: Number(s.amount) || 0, paid: Number(s.paidAmount) || 0, status: String(s.status) };
-        })
-      : null,
-    attendance: att ? att.docs.map((d) => ({ dateKey: String(d.data().dateKey), status: String(d.data().status) })) : null,
+    subs: subs ? subs.docs.map((d) => toCharge(d.id, d.data())).filter(countsForStudent) : null,
+    attendance: att ? att.docs.map((d) => ({ id: d.id, dateKey: String(d.data().dateKey), status: String(d.data().status), group: String(d.data().groupName ?? '') })) : null,
     exams: exams
       ? exams.docs.map((d) => {
           const e = d.data();
-          return { title: String(e.examTitle ?? ''), score: Number(e.score) || 0, max: Number(e.maxScore) || 0, date: String(e.examDateLabel ?? '') };
+          return { title: String(e.examTitle ?? ''), score: Number(e.score) || 0, max: Number(e.maxScore) || 0, date: String(e.examDateLabel ?? ''), group: String(e.groupName ?? '') };
         })
       : null,
   };
@@ -55,7 +51,6 @@ const ATT_LABEL: Record<string, { label: string; cls: string }> = {
 };
 const SUB_LABEL: Record<string, { label: string; cls: string }> = {
   PAID: { label: 'مسدد', cls: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' },
-  PARTIAL: { label: 'جزئي', cls: 'bg-amber-500/15 text-amber-700 dark:text-amber-300' },
   UNPAID: { label: 'غير مسدد', cls: 'bg-red-500/15 text-red-700 dark:text-red-300' },
 };
 
@@ -95,7 +90,7 @@ export function StudentDetailPanel({
           <div className="min-w-0">
             <h2 dir="auto" className="font-black text-lg truncate">{student.fullName}</h2>
             <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              {student.groupName} · {student.gradeLevel} · {formatCurrency(student.monthlyFee)} شهرياً
+              {groupsLabel(student)} · {student.gradeLevel} · {formatCurrency(student.monthlyFee)} شهرياً
             </div>
             <div dir="ltr" className="text-xs text-slate-500 dark:text-slate-400 text-end mt-0.5">
               {student.guardianPhone || student.phone || 'بدون هاتف'}
@@ -135,15 +130,22 @@ export function StudentDetailPanel({
         ) : (
           <>
             <section className={sectionCls}>
-              <h3 className="font-bold text-sm">المدفوعات (آخر 6 شهور)</h3>
+              <h3 className="font-bold text-sm">الاشتراكات والإيصالات</h3>
               {data?.subs === null ? (
                 <p className="text-xs text-slate-500">لا تملك صلاحية عرض المدفوعات.</p>
               ) : data?.subs.length ? (
                 <ul className="divide-y divide-[var(--glass-border)] text-xs">
                   {data.subs.map((s) => (
-                    <li key={s.monthKey} className="py-2 flex items-center justify-between gap-2">
-                      <span className="font-bold">{formatMonthYearAr(s.monthKey)}</span>
-                      <span className="tabular-nums">{formatCurrency(s.paid)} / {formatCurrency(s.amount)}</span>
+                    <li key={s.id} className="py-2 flex items-center justify-between gap-2">
+                      <span className="font-bold">
+                        {formatMonthYearAr(s.monthKey)}
+                        {s.kind === 'EXTRA_GROUP' ? ` - رسوم مجموعة قديمة (${s.groupName})` : ''}
+                        {s.receiptNumber ? <span dir="ltr" className="block font-normal text-[11px] text-slate-500 text-right">{s.receiptNumber}</span> : null}
+                      </span>
+                      <span className="tabular-nums">
+                        {formatCurrency(s.amount)}
+                        {s.discount ? <span className="text-slate-500"> (بعد خصم {formatCurrency(s.discount)})</span> : null}
+                      </span>
                       <span className={`${pill} ${SUB_LABEL[s.status]?.cls ?? ''}`}>{SUB_LABEL[s.status]?.label ?? s.status}</span>
                     </li>
                   ))}
@@ -155,7 +157,7 @@ export function StudentDetailPanel({
 
             <section className={sectionCls}>
               <div className="flex items-center justify-between gap-2">
-                <h3 className="font-bold text-sm">الحضور (آخر 30 يوم مسجّل)</h3>
+                <h3 className="font-bold text-sm">الحضور (آخر 30 حصة مسجّلة)</h3>
                 {attendance.length ? (
                   <span className="text-[11px] text-slate-500 dark:text-slate-400">
                     حضر {attended} من {attendance.length}
@@ -167,8 +169,8 @@ export function StudentDetailPanel({
               ) : attendance.length ? (
                 <div className="flex flex-wrap gap-1.5">
                   {attendance.map((a) => (
-                    <span key={a.dateKey} className={`${pill} ${ATT_LABEL[a.status]?.cls ?? ''}`}>
-                      {formatDateDMY(a.dateKey)} · {ATT_LABEL[a.status]?.label ?? a.status}
+                    <span key={a.id} className={`${pill} ${ATT_LABEL[a.status]?.cls ?? ''}`}>
+                      {formatDateDMY(a.dateKey)} · {namesOf(student).length > 1 && a.group ? `${a.group} · ` : ''}{ATT_LABEL[a.status]?.label ?? a.status}
                     </span>
                   ))}
                 </div>
@@ -186,7 +188,7 @@ export function StudentDetailPanel({
                   {data.exams.map((e, i) => (
                     <li key={`${e.title}-${i}`} className="py-2 flex items-center justify-between gap-2">
                       <span dir="auto" className="font-bold truncate">{e.title}</span>
-                      <span className="text-slate-500 dark:text-slate-400 shrink-0">{e.date}</span>
+                      <span className="text-slate-500 dark:text-slate-400 shrink-0">{namesOf(student).length > 1 && e.group ? `${e.group} · ` : ''}{e.date}</span>
                       <span className="tabular-nums font-bold shrink-0">{e.score} / {e.max}</span>
                     </li>
                   ))}

@@ -3,6 +3,7 @@ import { applyActionCode } from 'firebase/auth';
 import { CheckCircle2, Loader2, XCircle } from 'lucide-react';
 import { auth } from '../lib/firebase';
 import { PRODUCT_NAME } from '../lib/brand';
+import { inviteHref, pendingInvite } from '../lib/accountApi';
 import { useDarkMode } from '../hooks/useDarkMode';
 import { ThemeSwitch } from './ThemeSwitch';
 import { EducationBackground } from '../backgrounds/EducationBackground';
@@ -50,8 +51,9 @@ export function VerifyEmailScreen() {
     };
   }, []);
 
-  const continueHref = '/explore';
-  const continueLabel = 'العودة إلى NexoraEDU';
+  const invite = pendingInvite.get();
+  const continueHref = invite ? inviteHref(invite) : '/explore';
+  const continueLabel = invite ? 'المتابعة لدعوة المدرس' : 'العودة إلى NexoraEDU';
 
   return (
     <div dir="rtl" className="min-h-screen flex flex-col items-center justify-center p-6 bg-[var(--bg-base)] relative">
