@@ -33,6 +33,8 @@ import {
   type PublicTeacher,
 } from '../types/marketplace';
 import { StudentAuthModal } from './StudentAuthModal';
+import { EducationBackground } from '../backgrounds/EducationBackground';
+import { PublicFooter } from '../components/PublicFooter';
 
 export function ExplorePage() {
   const [isDark, toggleDark] = useDarkMode();
@@ -176,6 +178,7 @@ export function ExplorePage() {
 
   return (
     <div dir="rtl" className="min-h-screen bg-[#F8FAFC] dark:bg-[#0A0F1C] text-slate-900 dark:text-slate-100">
+      <EducationBackground screen="students" />
       <header className="sticky top-0 z-30 bg-white/90 dark:bg-[#111827]/90 backdrop-blur border-b border-slate-200 dark:border-[#1F2937]">
         <div className="max-w-6xl mx-auto px-4 h-16 flex items-center gap-3">
           <a href="/explore" className="flex items-center gap-2.5">
@@ -527,6 +530,7 @@ export function ExplorePage() {
           </section>
         )}
       </main>
+      <PublicFooter />
 
       <StudentAuthModal open={authOpen} onClose={() => setAuthOpen(false)} onAuthenticated={() => setAuthOpen(false)} />
     </div>

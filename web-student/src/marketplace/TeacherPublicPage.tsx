@@ -35,9 +35,12 @@ import {
   type PublicOffering,
   type PublicTeacher,
 } from '../types/marketplace';
+import { GATEWAY_FEE_EGP, withGatewayFee } from '../types/marketplace';
 import { StudentAuthModal, type StudentProfileDraft } from './StudentAuthModal';
 import { isEmailNotVerifiedError } from '../lib/emailVerificationApi';
 import { TeacherReviewsSection } from './TeacherReviewsSection';
+import { EducationBackground } from '../backgrounds/EducationBackground';
+import { PublicFooter } from '../components/PublicFooter';
 
 interface TeacherPublicPageProps {
   teacherId: string;
@@ -176,7 +179,9 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
       });
       setSubmitMsg({
         ok: true,
-        text: `تم إرسال طلب الاشتراك بنجاح! الإجمالي: ${res.totalAmount} ${res.currency}. يمكنك متابعة الحالة من بوابة الطالب.`,
+        text: `تم إرسال طلب الاشتراك بنجاح! الإجمالي: ${res.totalAmount} ${res.currency}${
+          paymentMethod === 'ONLINE_GATEWAY' ? ` + ${GATEWAY_FEE_EGP} ${res.currency} رسوم دفع إلكتروني` : ''
+        }. يمكنك متابعة الحالة من بوابة الطالب.`,
       });
     } catch (err: unknown) {
       if (isEmailNotVerifiedError(err)) setAuthOpen(true);
@@ -209,6 +214,7 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
 
   return (
     <div dir="rtl" className="min-h-screen bg-[#F8FAFC] dark:bg-[#0A0F1C] text-slate-900 dark:text-slate-100">
+      <EducationBackground screen="profile" />
       <header className="sticky top-0 z-20 bg-white/90 dark:bg-[#111827]/90 backdrop-blur border-b border-slate-200 dark:border-[#1F2937]">
         <div className="max-w-4xl mx-auto px-4 h-14 flex items-center justify-between">
           <a href="/explore" className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600 dark:text-slate-300 hover:text-[#1D4ED8]">
@@ -389,13 +395,27 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
                             ) : null}
                           </>
                         )}
+                        {p.totalAmount > 0 ? (
+                          <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                            {off.deliveryMode === 'HYBRID' && (off.onlinePrice || off.offlinePrice) ? (
+                              <>
+                                الإجمالي بالدفع الإلكتروني: أونلاين{' '}
+                                {withGatewayFee(computeDisplayPrice(off.onlinePrice ?? off.price, settings).totalAmount)}، سنتر{' '}
+                                {withGatewayFee(computeDisplayPrice(off.offlinePrice ?? off.price, settings).totalAmount)}{' '}
+                              </>
+                            ) : (
+                              <>الإجمالي بالدفع الإلكتروني: {withGatewayFee(p.totalAmount)} </>
+                            )}
+                            {settings.currency} (شامل {GATEWAY_FEE_EGP} {settings.currency} رسوم دفع)
+                          </div>
+                        ) : null}
                       </div>
 
                       <button
                         type="button"
                         disabled={full}
                         onClick={() => openEnroll(off)}
-                        className="rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:bg-slate-300 dark:disabled:bg-slate-700 text-white text-xs font-bold px-4 py-2 transition"
+                        className="shrink-0 whitespace-nowrap rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:bg-slate-300 dark:disabled:bg-slate-700 text-white text-xs font-bold px-4 py-2 transition"
                       >
                         {full ? 'مكتمل' : 'احجز مكانك الآن'}
                       </button>
@@ -414,6 +434,7 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
           studentUid={user?.uid || null}
         />
       </main>
+      <PublicFooter />
 
       {selectedOffering && user && profile ? (
         <div dir="rtl" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4">
@@ -495,6 +516,7 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
                         : selectedOffering.offlinePrice ?? selectedOffering.price
                       : selectedOffering.price;
                   const p = computeDisplayPrice(chosenBasePrice, settings);
+                  const payOnline = paymentMethod === 'ONLINE_GATEWAY' && p.totalAmount > 0;
                   return (
                     <div className="rounded-xl bg-slate-50 dark:bg-[#1B253A] p-3 text-xs space-y-1">
                       <div className="flex justify-between">
@@ -511,10 +533,18 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
                           </span>
                         </div>
                       ) : null}
+                      {payOnline ? (
+                        <div className="flex justify-between">
+                          <span className="text-slate-500">رسوم الدفع الإلكتروني</span>
+                          <span className="font-bold">
+                            {GATEWAY_FEE_EGP} {settings.currency}
+                          </span>
+                        </div>
+                      ) : null}
                       <div className="flex justify-between pt-1 border-t border-slate-200 dark:border-[#1F2937] text-sm font-black text-[#1D4ED8]">
                         <span>الإجمالي</span>
                         <span>
-                          {p.totalAmount} {settings.currency}
+                          {payOnline ? withGatewayFee(p.totalAmount) : p.totalAmount} {settings.currency}
                         </span>
                       </div>
                     </div>

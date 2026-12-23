@@ -211,3 +211,11 @@ export function computeDisplayPrice(teacherPrice: number, settings: MarketplaceS
   }
   return { totalAmount: base + fee, platformFee: fee, teacherNet: base };
 }
+
+/** Added to the price when paying online. Same value as DEFAULT_GATEWAY_FEE_EGP in functions/payments/hostedCheckout.js. */
+export const GATEWAY_FEE_EGP = 10;
+
+/** What the student pays in the end when they choose online payment. */
+export function withGatewayFee(amount: number): number {
+  return Math.round((amount + GATEWAY_FEE_EGP) * 100) / 100;
+}

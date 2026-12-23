@@ -17,6 +17,7 @@ const PaymentsHistoryPage = lazy(() =>
   import('./portal/PaymentsHistoryPage').then((m) => ({ default: m.PaymentsHistoryPage }))
 );
 const PrivacyPolicy = lazy(() => import('./portal/PrivacyPolicy').then((m) => ({ default: m.PrivacyPolicy })));
+const PublicInfoPage = lazy(() => import('./portal/PublicInfoPages').then((m) => ({ default: m.PublicInfoPage })));
 const ExplorePage = lazy(() => import('./marketplace/ExplorePage').then((m) => ({ default: m.ExplorePage })));
 const TeacherPublicPage = lazy(() =>
   import('./marketplace/TeacherPublicPage').then((m) => ({ default: m.TeacherPublicPage }))
@@ -110,6 +111,10 @@ export function App() {
   ) : path === '/privacy' ? (
     <Suspense fallback={<RouteFallback />}>
       <PrivacyPolicy />
+    </Suspense>
+  ) : path === '/pricing' || path === '/terms' || path === '/refund' || path === '/contact' ? (
+    <Suspense fallback={<RouteFallback />}>
+      <PublicInfoPage path={path} />
     </Suspense>
   ) : path === '/explore' ? (
     <Suspense fallback={<RouteFallback />}>

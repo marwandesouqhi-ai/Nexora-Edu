@@ -30,6 +30,8 @@ import { formatCairoDateTime } from '../lib/utils';
 import { useDarkMode } from '../hooks/useDarkMode';
 import { StudentAuthModal } from '../marketplace/StudentAuthModal';
 import { OtpInput } from '../components/payments/OtpInput';
+import { EducationBackground } from '../backgrounds/EducationBackground';
+import { GATEWAY_FEE_EGP } from '../types/marketplace';
 
 const fmt = (n: number) =>
   Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -50,7 +52,7 @@ export function CheckoutPage() {
   const [teacherName, setTeacherName] = useState('');
   const [groupName, setGroupName] = useState('');
   const [basePrice, setBasePrice] = useState(0);
-  const [gatewayFee, setGatewayFee] = useState(10);
+  const [gatewayFee, setGatewayFee] = useState(GATEWAY_FEE_EGP);
 
   const [studentName, setStudentName] = useState('');
   const [studentEmail, setStudentEmail] = useState('');
@@ -201,6 +203,7 @@ export function CheckoutPage() {
 
   return (
     <div dir="rtl" className="min-h-screen bg-[var(--bg-base)] text-[var(--text-main)]">
+      <EducationBackground screen="exams" />
       <header className="sticky top-0 z-20 bg-white/90 dark:bg-[#111827]/90 backdrop-blur border-b border-slate-200 dark:border-[#1F2937]">
         <div className="max-w-4xl mx-auto px-4 h-14 flex items-center justify-between gap-2">
           <a

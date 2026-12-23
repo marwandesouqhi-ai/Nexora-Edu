@@ -5,6 +5,7 @@ import { auth } from '../lib/firebase';
 import { PRODUCT_NAME } from '../lib/brand';
 import { useDarkMode } from '../hooks/useDarkMode';
 import { ThemeSwitch } from './ThemeSwitch';
+import { EducationBackground } from '../backgrounds/EducationBackground';
 
 type Phase = 'working' | 'done' | 'failed';
 
@@ -54,6 +55,7 @@ export function VerifyEmailScreen() {
 
   return (
     <div dir="rtl" className="min-h-screen flex flex-col items-center justify-center p-6 bg-[var(--bg-base)] relative">
+      <EducationBackground screen="login" />
       <div className="fixed top-4 end-4 z-20">
         <ThemeSwitch isDark={isDark} onToggle={toggleDark} compact />
       </div>

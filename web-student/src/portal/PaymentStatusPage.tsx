@@ -9,6 +9,7 @@ import {
 } from '../lib/easykashApi';
 import { useDarkMode } from '../hooks/useDarkMode';
 import { PaymentReceipt } from '../components/payments/PaymentReceipt';
+import { EducationBackground } from '../backgrounds/EducationBackground';
 
 export function PaymentStatusPage() {
   const [isDark, toggleDark] = useDarkMode();
@@ -52,6 +53,7 @@ export function PaymentStatusPage() {
 
   return (
     <div dir="rtl" className="min-h-screen bg-[var(--bg-base)] text-[var(--text-main)]">
+      <EducationBackground screen="exams" />
       <header className="nexora-no-print sticky top-0 z-20 bg-white/90 dark:bg-[#111827]/90 backdrop-blur border-b border-slate-200 dark:border-[#1F2937]">
         <div className="max-w-3xl mx-auto px-4 h-14 flex items-center justify-between gap-2">
           <a href="/portal" className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600 dark:text-slate-300 hover:text-[#1D4ED8]">

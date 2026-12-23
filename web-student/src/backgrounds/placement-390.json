@@ -1,0 +1,639 @@
+{
+  "viewport": [
+    390,
+    844
+  ],
+  "heroEndsAt": {
+    "home": 490,
+    "profile": 450,
+    "login": 70,
+    "dashboard": 218,
+    "students": 266,
+    "attendance": 140,
+    "exams": 139,
+    "messages": 540,
+    "portal-card": 280
+  },
+  "marks": {
+    "home": [
+      {
+        "name": "book",
+        "x": 39,
+        "y": 106,
+        "size": 92,
+        "rotate": -14
+      },
+      {
+        "name": "pencil",
+        "x": 350,
+        "y": 98,
+        "size": 83,
+        "rotate": -5
+      },
+      {
+        "name": "globe",
+        "x": 377,
+        "y": 245,
+        "size": 70,
+        "rotate": 12
+      },
+      {
+        "name": "atom",
+        "x": 40,
+        "y": 439,
+        "size": 78,
+        "rotate": 11
+      },
+      {
+        "name": "cap",
+        "x": 184,
+        "y": 447,
+        "size": 73,
+        "rotate": -10
+      },
+      {
+        "name": "flask",
+        "x": 352,
+        "y": 443,
+        "size": 59,
+        "rotate": 13
+      },
+      {
+        "name": "lang",
+        "x": 110,
+        "y": 435,
+        "size": 33,
+        "rotate": 0
+      },
+      {
+        "name": "leaf",
+        "x": 273,
+        "y": 463,
+        "size": 39,
+        "rotate": 22
+      },
+      {
+        "name": "code",
+        "x": 300,
+        "y": 87,
+        "size": 32,
+        "rotate": -9
+      },
+      {
+        "name": "column",
+        "x": 9,
+        "y": 610,
+        "size": 60,
+        "rotate": 19
+      },
+      {
+        "name": "notebook",
+        "x": 380,
+        "y": 706,
+        "size": 66,
+        "rotate": 17
+      },
+      {
+        "name": "pi",
+        "x": 282,
+        "y": 424,
+        "size": 26,
+        "rotate": 0
+      }
+    ],
+    "profile": [
+      {
+        "name": "book",
+        "x": 52,
+        "y": 68,
+        "size": 28,
+        "rotate": -11
+      },
+      {
+        "name": "globe",
+        "x": 145,
+        "y": 68,
+        "size": 24,
+        "rotate": 9
+      },
+      {
+        "name": "flask",
+        "x": 258,
+        "y": 68,
+        "size": 32,
+        "rotate": -14
+      },
+      {
+        "name": "column",
+        "x": 353,
+        "y": 68,
+        "size": 26,
+        "rotate": 8
+      },
+      {
+        "name": "dna",
+        "x": 45,
+        "y": 406,
+        "size": 30,
+        "rotate": -60
+      },
+      {
+        "name": "code",
+        "x": 135,
+        "y": 405,
+        "size": 28,
+        "rotate": 7
+      },
+      {
+        "name": "notebook",
+        "x": 249,
+        "y": 406,
+        "size": 29,
+        "rotate": 18
+      },
+      {
+        "name": "leaf",
+        "x": 344,
+        "y": 406,
+        "size": 32,
+        "rotate": -10
+      },
+      {
+        "name": "atom",
+        "x": 43,
+        "y": 562,
+        "size": 52,
+        "rotate": 12
+      },
+      {
+        "name": "lang",
+        "x": 375,
+        "y": 551,
+        "size": 30,
+        "rotate": 8
+      }
+    ],
+    "login": [
+      {
+        "name": "book",
+        "x": 137,
+        "y": 34,
+        "size": 56,
+        "rotate": -13
+      },
+      {
+        "name": "globe",
+        "x": 212,
+        "y": 30,
+        "size": 51,
+        "rotate": 10
+      },
+      {
+        "name": "leaf",
+        "x": 280,
+        "y": 38,
+        "size": 43,
+        "rotate": -11
+      },
+      {
+        "name": "flask",
+        "x": 345,
+        "y": 29,
+        "size": 49,
+        "rotate": 13
+      },
+      {
+        "name": "notebook",
+        "x": 42,
+        "y": 816,
+        "size": 46,
+        "rotate": 15
+      },
+      {
+        "name": "atom",
+        "x": 127,
+        "y": 820,
+        "size": 47,
+        "rotate": -5
+      },
+      {
+        "name": "lang",
+        "x": 218,
+        "y": 823,
+        "size": 37,
+        "rotate": 0
+      },
+      {
+        "name": "code",
+        "x": 293,
+        "y": 816,
+        "size": 39,
+        "rotate": 9
+      },
+      {
+        "name": "column",
+        "x": 355,
+        "y": 823,
+        "size": 45,
+        "rotate": -10
+      },
+      {
+        "name": "pencil",
+        "x": 384,
+        "y": 650,
+        "size": 60,
+        "rotate": 18
+      }
+    ],
+    "dashboard": [
+      {
+        "name": "book",
+        "x": 49,
+        "y": 116,
+        "size": 73,
+        "rotate": -14
+      },
+      {
+        "name": "globe",
+        "x": 99,
+        "y": 178,
+        "size": 58,
+        "rotate": 12
+      },
+      {
+        "name": "flask",
+        "x": 33,
+        "y": 180,
+        "size": 40,
+        "rotate": 13
+      },
+      {
+        "name": "leaf",
+        "x": 305,
+        "y": 212,
+        "size": 46,
+        "rotate": -50
+      },
+      {
+        "name": "column",
+        "x": 19,
+        "y": 453,
+        "size": 64,
+        "rotate": 34
+      },
+      {
+        "name": "code",
+        "x": 234,
+        "y": 452,
+        "size": 38,
+        "rotate": 8
+      },
+      {
+        "name": "atom",
+        "x": 347,
+        "y": 452,
+        "size": 45,
+        "rotate": 19
+      },
+      {
+        "name": "notebook",
+        "x": 8,
+        "y": 758,
+        "size": 45,
+        "rotate": -15
+      }
+    ],
+    "students": [
+      {
+        "name": "cap",
+        "x": 40,
+        "y": 90,
+        "size": 44,
+        "rotate": -9
+      },
+      {
+        "name": "book",
+        "x": 48,
+        "y": 175,
+        "size": 47,
+        "rotate": 12
+      },
+      {
+        "name": "globe",
+        "x": 59,
+        "y": 226,
+        "size": 51,
+        "rotate": -10
+      },
+      {
+        "name": "leaf",
+        "x": 161,
+        "y": 185,
+        "size": 41,
+        "rotate": 20
+      },
+      {
+        "name": "flask",
+        "x": 70,
+        "y": 552,
+        "size": 72,
+        "rotate": 12
+      },
+      {
+        "name": "column",
+        "x": 291,
+        "y": 551,
+        "size": 67,
+        "rotate": -9
+      },
+      {
+        "name": "dna",
+        "x": 142,
+        "y": 675,
+        "size": 63,
+        "rotate": -15
+      },
+      {
+        "name": "code",
+        "x": 341,
+        "y": 649,
+        "size": 51,
+        "rotate": 15
+      },
+      {
+        "name": "notebook",
+        "x": 257,
+        "y": 729,
+        "size": 54,
+        "rotate": 10
+      },
+      {
+        "name": "lang",
+        "x": 28,
+        "y": 700,
+        "size": 44,
+        "rotate": 0
+      }
+    ],
+    "attendance": [
+      {
+        "name": "notebook",
+        "x": 40,
+        "y": 98,
+        "size": 45,
+        "rotate": -12
+      },
+      {
+        "name": "globe",
+        "x": 127,
+        "y": 102,
+        "size": 47,
+        "rotate": 11
+      },
+      {
+        "name": "code",
+        "x": 181,
+        "y": 115,
+        "size": 29,
+        "rotate": -9
+      },
+      {
+        "name": "pencil",
+        "x": 72,
+        "y": 493,
+        "size": 75,
+        "rotate": -13
+      },
+      {
+        "name": "flask",
+        "x": 297,
+        "y": 510,
+        "size": 76,
+        "rotate": 12
+      },
+      {
+        "name": "leaf",
+        "x": 175,
+        "y": 587,
+        "size": 68,
+        "rotate": 20
+      },
+      {
+        "name": "atom",
+        "x": 55,
+        "y": 684,
+        "size": 62,
+        "rotate": 7
+      },
+      {
+        "name": "cap",
+        "x": 313,
+        "y": 685,
+        "size": 66,
+        "rotate": 13
+      },
+      {
+        "name": "lang",
+        "x": 104,
+        "y": 598,
+        "size": 35,
+        "rotate": 0
+      },
+      {
+        "name": "column",
+        "x": 195,
+        "y": 728,
+        "size": 57,
+        "rotate": -12
+      }
+    ],
+    "exams": [
+      {
+        "name": "book",
+        "x": 40,
+        "y": 103,
+        "size": 49,
+        "rotate": -9
+      },
+      {
+        "name": "pencil",
+        "x": 45,
+        "y": 526,
+        "size": 64,
+        "rotate": -14
+      },
+      {
+        "name": "column",
+        "x": 171,
+        "y": 555,
+        "size": 68,
+        "rotate": 7
+      },
+      {
+        "name": "globe",
+        "x": 305,
+        "y": 526,
+        "size": 69,
+        "rotate": 9
+      },
+      {
+        "name": "dna",
+        "x": 87,
+        "y": 676,
+        "size": 58,
+        "rotate": -7
+      },
+      {
+        "name": "lang",
+        "x": 167,
+        "y": 650,
+        "size": 39,
+        "rotate": 0
+      },
+      {
+        "name": "flask",
+        "x": 260,
+        "y": 702,
+        "size": 66,
+        "rotate": 17
+      },
+      {
+        "name": "code",
+        "x": 350,
+        "y": 630,
+        "size": 50,
+        "rotate": -11
+      },
+      {
+        "name": "geo",
+        "x": 206,
+        "y": 740,
+        "size": 36,
+        "rotate": -15
+      }
+    ],
+    "messages": [
+      {
+        "name": "pencil",
+        "x": 43,
+        "y": 548,
+        "size": 44,
+        "rotate": -24
+      },
+      {
+        "name": "lang",
+        "x": 177,
+        "y": 545,
+        "size": 29,
+        "rotate": 0
+      },
+      {
+        "name": "code",
+        "x": 339,
+        "y": 545,
+        "size": 40,
+        "rotate": -4
+      },
+      {
+        "name": "book",
+        "x": 65,
+        "y": 702,
+        "size": 65,
+        "rotate": -11
+      },
+      {
+        "name": "globe",
+        "x": 143,
+        "y": 733,
+        "size": 54,
+        "rotate": 17
+      },
+      {
+        "name": "leaf",
+        "x": 226,
+        "y": 689,
+        "size": 64,
+        "rotate": 10
+      },
+      {
+        "name": "flask",
+        "x": 313,
+        "y": 719,
+        "size": 64,
+        "rotate": 14
+      },
+      {
+        "name": "column",
+        "x": 380,
+        "y": 653,
+        "size": 38,
+        "rotate": -16
+      }
+    ],
+    "portal-card": [
+      {
+        "name": "globe",
+        "x": 44,
+        "y": 214,
+        "size": 35,
+        "rotate": -12
+      },
+      {
+        "name": "pencil",
+        "x": 126,
+        "y": 215,
+        "size": 35,
+        "rotate": 10
+      },
+      {
+        "name": "book",
+        "x": 152,
+        "y": 265,
+        "size": 39,
+        "rotate": -12
+      },
+      {
+        "name": "atom",
+        "x": 346,
+        "y": 208,
+        "size": 40,
+        "rotate": 16
+      },
+      {
+        "name": "flask",
+        "x": 49,
+        "y": 262,
+        "size": 39,
+        "rotate": -17
+      },
+      {
+        "name": "leaf",
+        "x": 313,
+        "y": 470,
+        "size": 38,
+        "rotate": 12
+      },
+      {
+        "name": "lang",
+        "x": 268,
+        "y": 695,
+        "size": 29,
+        "rotate": 0
+      },
+      {
+        "name": "code",
+        "x": 82,
+        "y": 694,
+        "size": 38,
+        "rotate": -9
+      },
+      {
+        "name": "column",
+        "x": 358,
+        "y": 824,
+        "size": 40,
+        "rotate": -12
+      }
+    ]
+  }
+}

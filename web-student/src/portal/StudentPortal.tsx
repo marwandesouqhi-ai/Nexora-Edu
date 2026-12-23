@@ -34,6 +34,7 @@ import { HelpCircle } from 'lucide-react';
 import { StudentExams } from './StudentExams';
 import { StudentRequestsSection } from '../marketplace/StudentRequestsSection';
 import { StudentLessons } from './StudentLessons';
+import { EducationBackground } from '../backgrounds/EducationBackground';
 
 const StudentAuthModal = lazy(() =>
   import('../marketplace/StudentAuthModal').then((m) => ({ default: m.StudentAuthModal }))
@@ -172,6 +173,7 @@ export function StudentPortal() {
 
   return (
     <div dir="rtl" className="min-h-screen bg-[var(--bg-base)] text-[var(--text-main)]">
+      <EducationBackground screen="portal-card" />
       <header className="sticky top-0 z-20 bg-white/90 dark:bg-[var(--glass-bg)]/90 backdrop-blur border-b border-[var(--glass-border)]">
         <div className="max-w-2xl mx-auto px-4 h-14 flex items-center gap-2 sm:gap-3">
           <img src="/student-icon-192.png" alt="NexoraEDU" className="w-8 h-8 rounded-lg shadow-sm shrink-0" />

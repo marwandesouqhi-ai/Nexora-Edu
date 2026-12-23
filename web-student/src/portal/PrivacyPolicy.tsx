@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { Languages, Moon, ShieldCheck, Sun } from 'lucide-react';
 import { useDarkMode } from '../hooks/useDarkMode';
+import { EducationBackground } from '../backgrounds/EducationBackground';
+import { PublicFooter } from '../components/PublicFooter';
 
 /** Edit this single constant to change the support address shown on the page. */
-const SUPPORT_EMAIL = 'nexoraedu.support@gmail.com';
+const SUPPORT_EMAIL = 'support@nexoraedu.app';
 const UPDATED = '2026-12-21';
 
 type Lang = 'ar' | 'en';
@@ -170,6 +172,7 @@ export function PrivacyPolicy() {
 
   return (
     <div dir={lang === 'ar' ? 'rtl' : 'ltr'} lang={lang} className="min-h-screen bg-[var(--bg-base)] text-[var(--text-main)]">
+      <EducationBackground screen="exams" />
       <header className="sticky top-0 z-10 bg-white/90 dark:bg-[var(--glass-bg)]/90 backdrop-blur border-b border-[var(--glass-border)]">
         <div className="max-w-3xl mx-auto px-4 h-14 flex items-center gap-3">
           <img src="/icon-192.png" alt="NexoraEDU" className="w-8 h-8 rounded-lg" />
@@ -216,6 +219,7 @@ export function PrivacyPolicy() {
           <a href="/" className="text-xs font-bold text-[var(--accent)] hover:underline">{t.back}</a>
         </div>
       </main>
+      <PublicFooter />
     </div>
   );
 }

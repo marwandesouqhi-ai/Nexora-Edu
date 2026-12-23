@@ -15,7 +15,8 @@ import {
   Users,
 } from 'lucide-react';
 import { useDarkMode } from '../hooks/useDarkMode';
-import { teacherOrigin } from '../lib/hosts';
+import { EducationBackground } from '../backgrounds/EducationBackground';
+import { PublicFooter } from '../components/PublicFooter';
 
 const FEATURES = [
   {
@@ -81,6 +82,7 @@ export function StudentLandingPage() {
 
   return (
     <div dir="rtl" className="min-h-screen bg-[#F8FAFC] dark:bg-[#0A0F1C] text-slate-900 dark:text-slate-100">
+      <EducationBackground screen="home" />
       <header className="sticky top-0 z-30 bg-white/90 dark:bg-[#0A0F1C]/90 backdrop-blur-xl border-b border-slate-200 dark:border-[#1F2937]">
         <div className="max-w-6xl mx-auto px-4 h-16 flex items-center gap-3">
           <a href="/" className="flex items-center gap-2.5">
@@ -209,17 +211,7 @@ export function StudentLandingPage() {
         </section>
       </main>
 
-      <footer className="border-t border-slate-200 dark:border-[#1F2937] py-8 mt-6">
-        <div className="max-w-6xl mx-auto px-4 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-500 dark:text-slate-400">
-          <div className="font-bold text-slate-700 dark:text-slate-300">نيكسورا إديوكيشن — NexoraEDU</div>
-          <div className="flex flex-wrap items-center gap-4 font-bold">
-            <a href="/explore" className="hover:text-[#1D4ED8]">دليل المدرسين</a>
-            <a href="/portal" className="hover:text-[#1D4ED8]">بوابة الطالب</a>
-            <a href="/privacy" className="hover:text-[#1D4ED8]">سياسة الخصوصية</a>
-            <a href={`${teacherOrigin()}/for-teachers`} className="hover:text-[#1D4ED8]">أنت مدرس؟ ادخل من هنا</a>
-          </div>
-        </div>
-      </footer>
+      <PublicFooter />
     </div>
   );
 }
