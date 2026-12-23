@@ -12,6 +12,7 @@ import {
   uploadQuestionImage,
   removeStorageFile,
 } from '../../lib/addonsApi';
+import { ConfirmDialog } from '../TeacherModals';
 import { compressImage } from '../../lib/imageCompressor';
 import { userMessage } from '../../lib/userMessage';
 import { printExam } from './examPrint';
@@ -149,6 +150,8 @@ function BankView({
   const [type, setType] = useState<'all' | QuestionType>('all');
   const [diff, setDiff] = useState<'all' | QuestionDifficulty>('all');
   const [editing, setEditing] = useState<QuestionItem | 'new' | null>(null);
+  const [toRemove, setToRemove] = useState<QuestionItem | null>(null);
+  const [removing, setRemoving] = useState(false);
 
   const topics = useMemo(() => ['الكل', ...Array.from(new Set(bank.map((q) => q.topic))).sort()], [bank]);
   const list = bank.filter(
@@ -160,17 +163,30 @@ function BankView({
   );
 
   const remove = async (q: QuestionItem) => {
-    if (!window.confirm('حذف هذا السؤال؟')) return;
+    setRemoving(true);
     try {
       await deleteQuestion(q.id, q.imagePath);
       onChanged();
     } catch (e) {
       onToast(userMessage(e, 'تعذر حذف السؤال'));
+    } finally {
+      setRemoving(false);
+      setToRemove(null);
     }
   };
 
   return (
     <div className="space-y-3">
+      {toRemove ? (
+        <ConfirmDialog
+          title="حذف السؤال"
+          message={`السؤال "${toRemove.prompt.slice(0, 80)}" هيتحذف من البنك نهائيًا.`}
+          confirmLabel="حذف السؤال"
+          busy={removing}
+          onConfirm={() => remove(toRemove)}
+          onClose={() => setToRemove(null)}
+        />
+      ) : null}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
         <input className={addonInput} placeholder="بحث في نص السؤال" aria-label="بحث" value={search} onChange={(e) => setSearch(e.target.value)} />
         <select className={addonInput} aria-label="الموضوع" value={topic} onChange={(e) => setTopic(e.target.value)}>
@@ -273,7 +289,7 @@ function BankView({
                 <button type="button" aria-label="تعديل السؤال" className={addonGhostBtn} onClick={() => setEditing(q)}>
                   <Pencil className="w-4 h-4" />
                 </button>
-                <button type="button" aria-label="حذف السؤال" className={`${addonGhostBtn} text-red-600 dark:text-red-400`} onClick={() => void remove(q)}>
+                <button type="button" aria-label="حذف السؤال" className={`${addonGhostBtn} text-red-600 dark:text-red-400`} onClick={() => setToRemove(q)}>
                   <Trash2 className="w-4 h-4" />
                 </button>
               </div>
@@ -621,6 +637,8 @@ function ExamsView({
   const [duration, setDuration] = useState('60');
   const [busy, setBusy] = useState(false);
   const [publishing, setPublishing] = useState<GeneratedExam | null>(null);
+  const [toRemove, setToRemove] = useState<GeneratedExam | null>(null);
+  const [removing, setRemoving] = useState(false);
 
   const topics = useMemo(() => ['الكل', ...Array.from(new Set(bank.map((q) => q.topic))).sort()], [bank]);
   const pool = useMemo(
@@ -669,17 +687,30 @@ function ExamsView({
   };
 
   const remove = async (e: GeneratedExam) => {
-    if (!window.confirm('حذف هذا الامتحان المحفوظ؟')) return;
+    setRemoving(true);
     try {
       await deleteGeneratedExam(e.id, e.sheetFiles);
       onChanged();
     } catch (er) {
       onToast(userMessage(er, 'تعذر الحذف'));
+    } finally {
+      setRemoving(false);
+      setToRemove(null);
     }
   };
 
   return (
     <div className="space-y-4">
+      {toRemove ? (
+        <ConfirmDialog
+          title="حذف الامتحان"
+          message={`الامتحان "${toRemove.title}" هيتحذف نهائيًا.`}
+          confirmLabel="حذف الامتحان"
+          busy={removing}
+          onConfirm={() => remove(toRemove)}
+          onClose={() => setToRemove(null)}
+        />
+      ) : null}
       {publishing ? (
         <ExamPublishModal exam={publishing} teacherId={teacherId} canWrite={canWrite} onChanged={onChanged} onClose={() => setPublishing(null)} onToast={onToast} />
       ) : null}
@@ -757,7 +788,7 @@ function ExamsView({
                 </>
               )}
               {canWrite ? (
-                <button type="button" aria-label="حذف الامتحان" className={`${addonGhostBtn} text-red-600 dark:text-red-400`} onClick={() => void remove(e)}>
+                <button type="button" aria-label="حذف الامتحان" className={`${addonGhostBtn} text-red-600 dark:text-red-400`} onClick={() => setToRemove(e)}>
                   <Trash2 className="w-4 h-4" />
                 </button>
               ) : null}

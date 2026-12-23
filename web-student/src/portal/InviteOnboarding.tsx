@@ -49,7 +49,7 @@ export function InviteOnboarding() {
     // asked again after sign-in: the answer then says whether this account is already linked
   }, [token, uid, user === undefined]);
 
-  const confirm = async () => {
+  const acceptInvite = async () => {
     if (!invite) return;
     setBusy(true);
     setError('');
@@ -131,7 +131,7 @@ export function InviteOnboarding() {
               <p className="text-xs text-center text-slate-500 dark:text-slate-400">
                 داخل بحساب <b dir="ltr">{user?.email}</b>
               </p>
-              <button type="button" disabled={busy} onClick={() => void confirm()} className="w-full min-h-12 rounded-xl accent-btn font-black text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60">
+              <button type="button" disabled={busy} onClick={() => void acceptInvite()} className="w-full min-h-12 rounded-xl accent-btn font-black text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60">
                 {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
                 {guardian ? 'تأكيد إني ولي الأمر وربط الحساب' : 'تأكيد وربط الحساب'}
               </button>
