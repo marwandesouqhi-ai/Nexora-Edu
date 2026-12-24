@@ -55,8 +55,8 @@ test.describe('14. Support tickets and passwords', () => {
     await admin.getByRole('dialog').locator('textarea').fill('تم الحل، جرّب تاني');
     await admin.getByRole('dialog').locator('button').filter({ hasText: /حفظ|إرسال/ }).last().click();
     await poll(async () => (await db.collection('support_tickets').where('reporterUid', '==', account.uid).get()).docs[0]?.data().ownerReply, { what: 'the reply' });
-    await nav(admin, 'الدعم عبر واتساب');
-    await expect(admin.getByRole('heading', { name: 'الدعم عبر واتساب' })).toBeVisible();
+    await nav(admin, 'دردشات واتساب');
+    await expect(admin.getByRole('heading', { name: 'دردشات واتساب' })).toBeVisible();
 
     await page.reload();
     await expect(page.getByText('تم الحل، جرّب تاني')).toBeVisible({ timeout: 30_000 });

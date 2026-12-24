@@ -544,6 +544,107 @@ exports.inboxReply = onCall({ region: REGION, timeoutSeconds: 60, cors: ALLOWED_
   }
 });
 
+// ---- WhatsApp Cloud API (admin platform only; logic in whatsapp.js) ----
+const WA = require('./whatsapp');
+const WHATSAPP_TOKEN = defineSecret('WHATSAPP_TOKEN');
+const WHATSAPP_VERIFY_TOKEN = defineSecret('WHATSAPP_VERIFY_TOKEN');
+const WHATSAPP_PHONE_NUMBER_ID = defineSecret('WHATSAPP_PHONE_NUMBER_ID');
+const WHATSAPP_APP_SECRET = defineSecret('WHATSAPP_APP_SECRET');
+const waFb = { FieldValue, Timestamp };
+const secretValue = (s) => String(s.value() || '').trim();
+
+/** Meta calls this: GET once to verify the address, then a signed POST for every message and delivery state. */
+exports.whatsappWebhook = onRequest(
+  { region: REGION, timeoutSeconds: 60, secrets: [WHATSAPP_VERIFY_TOKEN, WHATSAPP_APP_SECRET, WHATSAPP_PHONE_NUMBER_ID] },
+  async (req, res) => {
+    if (req.method === 'GET') {
+      const challenge = WA.verifyChallenge(req.query, secretValue(WHATSAPP_VERIFY_TOKEN));
+      if (challenge === null) return void res.status(403).type('text/plain').send('Forbidden');
+      await WA.markVerified(db, waFb).catch(() => {});
+      return void res.status(200).type('text/plain').send(challenge);
+    }
+    if (req.method !== 'POST') return void res.status(405).type('text/plain').send('Method Not Allowed');
+    if (!WA.verifySignature(req.rawBody, req.get('x-hub-signature-256'), secretValue(WHATSAPP_APP_SECRET))) {
+      return void res.status(401).type('text/plain').send('Bad signature');
+    }
+    try {
+      // Only small Firestore writes happen here; files are fetched by whatsappMediaOnCreated.
+      await WA.handleWebhook(db, waFb, req.body, secretValue(WHATSAPP_PHONE_NUMBER_ID));
+      res.status(200).send('OK');
+    } catch (e) {
+      console.error('whatsappWebhook failed:', e?.code || e?.name || 'unknown');
+      res.status(500).send('Retry'); // Meta delivers it again; stored messages are not duplicated
+    }
+  }
+);
+
+/** A received message with a file: copy the file to Cloud Storage. */
+exports.whatsappMediaOnCreated = onDocumentCreated(
+  { ...opts('whatsapp_conversations/{phone}/messages/{messageId}'), timeoutSeconds: 300, memory: '512MiB', secrets: [WHATSAPP_TOKEN] },
+  async (event) => {
+    const message = event.data?.data();
+    if (message?.mediaStatus !== 'pending' || !message.mediaId) return;
+    const { getStorage } = require('firebase-admin/storage');
+    await WA.saveMedia({ bucket: getStorage().bucket(), token: secretValue(WHATSAPP_TOKEN), ref: event.data.ref, phone: event.params.phone, message });
+  }
+);
+
+const waHits = new Map();
+/** Soft per-instance limiter, per signed-in user and action. */
+function waRateLimit(key, max) {
+  const now = Date.now();
+  const recent = (waHits.get(key) || []).filter((t) => now - t < 60_000);
+  if (recent.length >= max) throw new HttpsError('resource-exhausted', 'عدد كبير من الطلبات. انتظر دقيقة وحاول تاني.');
+  waHits.set(key, [...recent, now]);
+}
+/** The owner, or an active team member with the support permission. */
+async function whatsappAgent(request) {
+  const uid = request.auth?.uid;
+  if (!uid) throw new HttpsError('unauthenticated', 'سجّل الدخول أولاً.');
+  const agent = await INBOX.inboxActor(db, uid, [WA.SEND_PERMISSION]);
+  if (!agent) throw new HttpsError('permission-denied', 'ليس لديك صلاحية لدردشات واتساب.');
+  return agent;
+}
+
+exports.sendWhatsappMessage = onCall(
+  { region: REGION, timeoutSeconds: 60, cors: ALLOWED_ADMIN_ORIGINS, secrets: [WHATSAPP_TOKEN, WHATSAPP_PHONE_NUMBER_ID] },
+  async (request) => {
+    const agent = await whatsappAgent(request);
+    waRateLimit(`send:${agent.uid}`, 20);
+    try {
+      return await WA.sendMessage(db, waFb, {
+        data: request.data,
+        uid: agent.uid,
+        token: secretValue(WHATSAPP_TOKEN),
+        phoneNumberId: secretValue(WHATSAPP_PHONE_NUMBER_ID),
+      });
+    } catch (e) {
+      if (e instanceof WA.WhatsappError) throw new HttpsError(e.code, e.message, { graphCode: e.graphCode });
+      console.error('sendWhatsappMessage failed:', e?.code || e?.name || 'unknown');
+      throw new HttpsError('internal', 'تعذر إرسال الرسالة.');
+    }
+  }
+);
+
+/** Connection status and approved templates. Also gives this admin the token claim that opens whatsapp_media files. */
+exports.getWhatsappStatus = onCall(
+  { region: REGION, timeoutSeconds: 60, cors: ALLOWED_ADMIN_ORIGINS, secrets: [WHATSAPP_TOKEN, WHATSAPP_PHONE_NUMBER_ID] },
+  async (request) => {
+    const agent = await whatsappAgent(request);
+    waRateLimit(`status:${agent.uid}`, 15);
+    const [status, claimsChanged] = await Promise.all([
+      WA.readStatus(db, { token: secretValue(WHATSAPP_TOKEN), phoneNumberId: secretValue(WHATSAPP_PHONE_NUMBER_ID), fresh: request.data?.fresh === true }),
+      WA.applyInboxClaim(getAuth(), agent.uid, true),
+    ]);
+    return { ...status, claimsChanged };
+  }
+);
+
+/** Support permission removed (or the member stopped or deleted): take the file claim away too. */
+exports.whatsappAccessOnTeamWritten = onDocumentWritten(opts('admin_team/{uid}'), async (event) => {
+  if (!(await INBOX.inboxActor(db, event.params.uid, [WA.SEND_PERMISSION]))) await WA.applyInboxClaim(getAuth(), event.params.uid, false);
+});
+
 /** The Trigger Email extension writes delivery.state on the mail doc; mirror it onto the conversation. */
 exports.inboxMailDelivery = onDocumentWritten(opts('mail/{mailId}'), async (event) => {
   const after = event.data?.after?.exists ? event.data.after.data() : null;

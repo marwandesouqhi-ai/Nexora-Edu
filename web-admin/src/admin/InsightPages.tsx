@@ -193,7 +193,7 @@ function WhatsAppBtnIcon({ className = 'w-4 h-4' }: { className?: string }) {
 
 type TicketSenderFilter = 'all' | 'teacher' | 'student';
 
-export function SupportPage({ data, notify, openReply }: PageProps) {
+export function SupportPage({ data, notify, openReply, openWhatsApp }: PageProps) {
   const [senderFilter, setSenderFilter] = useState<TicketSenderFilter>('all');
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [previewImg, setPreviewImg] = useState<string | null>(null);
@@ -374,6 +374,17 @@ export function SupportPage({ data, notify, openReply }: PageProps) {
                       >
                         <WhatsAppBtnIcon className="w-3.5 h-3.5" />
                         <span>مراسلة عبر واتساب</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={!hasPhone}
+                        onClick={() => openWhatsApp({ phone: resolvedPhone as string, name: senderName, role, ticketId: t.id })}
+                        title={hasPhone ? `فتح المحادثة داخل المنصة (${displayWhatsAppPhone(resolvedPhone)})` : 'لا يوجد رقم واتساب مسجل'}
+                        className={`${ghostBtn} inline-flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed`}
+                      >
+                        <WhatsAppBtnIcon className="w-3.5 h-3.5" />
+                        <span>فتح محادثة واتساب</span>
                       </button>
 
                       {isStudent && hasParentPhone ? (

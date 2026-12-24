@@ -36,6 +36,8 @@ dist/
 !.env.example
 !.env.*.example
 functions/.env*
+# local values of the Secret Manager secrets, for the emulator only
+functions/.secret.local
 !functions/.env.example
 *.jks
 *.keystore

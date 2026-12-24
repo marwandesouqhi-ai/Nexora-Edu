@@ -88,6 +88,13 @@ service firebase.storage {
       allow create, update: if request.auth != null && (request.auth.uid == teacherId || isAdmin() || isExamAssistantOf(teacherId)) && isExamSheetFile();
     }
 
+    // Files customers sent on WhatsApp: written by whatsappMediaOnCreated only. The owner and support team carry
+    // `waInbox` in their sign-in token (functions/whatsapp.js), because these rules cannot read our named database.
+    match /whatsapp_media/{phone}/{fileName} {
+      allow read: if request.auth != null && request.auth.token.get('waInbox', false) == true;
+      allow write: if false;
+    }
+
     // Platform internal ad banners: public read, admin-only write/delete
     match /ads/{adId}/{fileName} {
       allow read: if true;

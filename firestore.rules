@@ -2227,6 +2227,26 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // --- WHATSAPP INBOX (admin platform; filled by Cloud Functions only) ---
+    // The owner and team members with canManageSupport read it. Messages are sent through sendWhatsappMessage,
+    // which checks the same permission. From the client only the unread counter may change.
+    match /whatsapp_conversations/{phone} {
+      allow get, list: if isOwnerOrPerm('canManageSupport');
+      allow create, delete: if false;
+      allow update: if isOwnerOrPerm('canManageSupport') &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['unreadCount']) &&
+                       incoming().unreadCount is int &&
+                       incoming().unreadCount >= 0 && incoming().unreadCount <= 9999;
+
+      match /messages/{messageId} {
+        allow get, list: if isOwnerOrPerm('canManageSupport');
+        allow write: if false;
+      }
+    }
+    match /whatsapp_state/{docId} {
+      allow read, write: if false;
+    }
+
     match /mail/{mailId} {
       allow get, list: if isPlatformOwner();
       allow update, delete: if false;

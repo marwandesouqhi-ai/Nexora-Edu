@@ -47,11 +47,11 @@ import { BroadcastsPage } from './BroadcastsPage';
 import { SecurityLogsPage } from './SecurityLogsPage';
 import { TeamPage } from './TeamPage';
 import { InboxPage } from './InboxPage';
-import { WhatsAppSupportPage } from './WhatsAppSupportPage';
 import { AdminSecuritySettingsPage } from '../components/ChangePasswordCard';
 const AutomationsPage = lazy(() => import('./AutomationsPage').then((m) => ({ default: m.AutomationsPage })));
+const WhatsAppPage = lazy(() => import('./whatsapp/WhatsAppPage').then((m) => ({ default: m.WhatsAppPage })));
 const LandingContentPage = lazy(() => import('./LandingContentPage').then((m) => ({ default: m.LandingContentPage })));
-import type { AdminPage, PageProps } from './pageTypes';
+import type { AdminPage, PageProps, WhatsAppTarget } from './pageTypes';
 import { AdminSkeleton } from './ui';
 import { useOwnerData } from './useOwnerData';
 
@@ -77,7 +77,7 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
     title: 'التواصل والدعم',
     items: [
       { id: 'support', label: 'الدعم والبريد', icon: LifeBuoy },
-      { id: 'whatsapp', label: 'الدعم عبر واتساب', icon: MessageCircle },
+      { id: 'whatsapp', label: 'دردشات واتساب', icon: MessageCircle },
       { id: 'ads', label: 'إدارة الإعلانات', icon: Megaphone },
       { id: 'landing', label: 'محتوى صفحة الشرح والفيديوهات', icon: Video },
       { id: 'broadcasts', label: 'إرسال الإشعارات', icon: Send },
@@ -112,6 +112,8 @@ const TEACHER_TABS: { id: AdminPage; label: string }[] = [
 ];
 const isTeacherPage = (p: AdminPage) => TEACHER_TABS.some((t) => t.id === p);
 const isSupportPage = (p: AdminPage) => SUPPORT_TABS.some((t) => t.id === p);
+/** The WhatsApp inbox has its own address, so it can be bookmarked. The other pages share "/". */
+const WHATSAPP_PATH = '/whatsapp';
 const isMoneyPage = (p: AdminPage) => MONEY_TABS.some((t) => t.id === p);
 
 function canAccessPage(
@@ -214,6 +216,7 @@ export function AdminShell({
   const visibleNav = useMemo(() => visibleGroups.flatMap((g) => g.items), [visibleGroups]);
 
   const [page, setPage] = useState<AdminPage>(() => {
+    if (window.location.pathname === WHATSAPP_PATH && canAccessPage('whatsapp', isSuperAdmin, perms)) return 'whatsapp';
     try {
       const saved = sessionStorage.getItem('nexora_admin_active_page') as AdminPage | null;
       if (saved && (visibleNav.some((item) => item.id === saved) || ((isMoneyPage(saved) || isSupportPage(saved) || isTeacherPage(saved)) && canAccessPage(saved, isSuperAdmin, perms)))) return saved;
@@ -228,10 +231,14 @@ export function AdminShell({
     } catch {
       // ignore storage errors
     }
+    const path = window.location.pathname;
+    if (page === 'whatsapp' && path !== WHATSAPP_PATH) window.history.replaceState(null, '', WHATSAPP_PATH);
+    else if (page !== 'whatsapp' && path === WHATSAPP_PATH) window.history.replaceState(null, '', '/');
   }, [page]);
   const data = useOwnerData({ isSuperAdmin, permissions: perms }, page);
   const [search, setSearch] = useState('');
   const [modal, setModal] = useState<ModalState>(null);
+  const [whatsAppTarget, setWhatsAppTarget] = useState<WhatsAppTarget | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [sidebarPinned, toggleSidebarPin] = useSidebarPin();
   const [toast, setToast] = useState<{ text: string; tone: 'ok' | 'err' } | null>(null);
@@ -268,6 +275,7 @@ export function AdminShell({
       return;
     }
     setPage(p);
+    setWhatsAppTarget(null);
     if (s !== undefined) setSearch(s);
     setMenuOpen(false);
   };
@@ -280,6 +288,10 @@ export function AdminShell({
     go,
     notify,
     openReply: (ticket) => setModal({ kind: 'reply', ticket }),
+    openWhatsApp: (target) => {
+      go('whatsapp', '');
+      setWhatsAppTarget(target);
+    },
     inspect: (ws) => {
       if (canInspect) onInspectWorkspace(ws);
     },
@@ -589,7 +601,9 @@ export function AdminShell({
           ) : page === 'broadcasts' ? (
             <BroadcastsPage {...props} />
           ) : page === 'whatsapp' ? (
-            <WhatsAppSupportPage {...props} />
+            <Suspense fallback={<AdminSkeleton />}>
+              <WhatsAppPage {...props} target={whatsAppTarget} canOpenTeachers={canAccessPage('teachers', isSuperAdmin, perms)} />
+            </Suspense>
           ) : isSupportPage(page) ? (
             <div className="space-y-5">
               <div className="flex flex-wrap gap-2" role="tablist" aria-label="أقسام الدعم">
