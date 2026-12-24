@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { DialogGuard } from '../DialogGuard';
 import { X } from 'lucide-react';
 
 /** Shared RTL dialog shell for the custom add-ons (branding, daily digest). */
@@ -26,6 +27,7 @@ export function AddonModal({
         onClick={(e) => e.stopPropagation()}
         className={`w-full ${wide ? 'max-w-3xl' : 'max-w-md'} max-h-[92vh] overflow-y-auto glass-card rounded-3xl shadow-2xl p-5 space-y-4`}
       >
+        <DialogGuard onClose={onClose} />
         <div className="flex items-center justify-between gap-3">
           <h3 className="font-black text-base text-slate-900 dark:text-white">{title}</h3>
           <button

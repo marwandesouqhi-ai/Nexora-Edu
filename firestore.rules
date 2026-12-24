@@ -130,6 +130,44 @@ service cloud.firestore {
       return isSignedIn() && exists(p) && _staffHasPerm(get(p).data, tId, 'canManageStudents');
     }
 
+    // Student records hold phones, fees and notes: only for assistants whose work needs them. An assistant who only
+    // records attendance gets names and cards from the attendanceRoster function instead.
+    function _staffWorksWithStudents(s, tId) {
+      return s.active == true && s.teacherId == tId &&
+             (s.get('canManageStudents', false) == true || s.get('canManageSubscriptions', false) == true || s.get('canSendGroupMessages', false) == true ||
+              s.get('canManageExams', false) == true || s.get('canManageRequests', false) == true);
+    }
+
+    function assistantCanReadStudents(tId) {
+      return hasStaffDoc() && _staffWorksWithStudents(staffData(), tId);
+    }
+
+    function _staffWorksWithGrades(s, tId) {
+      return s.active == true && s.teacherId == tId &&
+             (s.get('canManageStudents', false) == true || s.get('canManageExams', false) == true);
+    }
+
+    function assistantCanReadGrades(tId) {
+      return hasStaffDoc() && _staffWorksWithGrades(staffData(), tId);
+    }
+
+    function assistantCanReadHomework(tId) {
+      return assistantCanReadGrades(tId) || assistantCanSendGroupMessages(tId);
+    }
+
+    // Linking an account with a printed code (older Android app). The code alone is not enough: the caller needs a
+    // verified email AND the teacher must have an invitation open for this record right now.
+    function teacherInviteOpen(tokenHash, studentId) {
+      let link = get(/databases/$(database)/documents/portal_magic_links/$(tokenHash)).data;
+      return link.studentId == studentId && link.usedAt == null && link.revokedAt == null && link.expiresAt > request.time;
+    }
+
+    function mayLinkByCode(student, hashField, studentId) {
+      return request.auth.token.get('email_verified', false) == true &&
+             student.get(hashField, null) is string &&
+             teacherInviteOpen(student[hashField], studentId);
+    }
+
     function assistantCanManageSubscriptions(tId) {
       return isActiveAssistantOf(tId) && staffData().canManageSubscriptions == true;
     }
@@ -976,7 +1014,10 @@ service cloud.firestore {
       allow update: if isSignedIn() &&
                        isValidId(assistantUid) &&
                        isValidStaffAccess(incoming()) &&
-                       (existing().teacherId == request.auth.uid || isOwnerOrPerm('canManageSupport')) &&
+                       (existing().teacherId == request.auth.uid || isPlatformOwner() ||
+                        // support staff may stop or restart an assistant; what the assistant may do is the teacher's decision
+                        (adminHasPerm('canManageSupport') &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['active', 'updatedAt']))) &&
                        incoming().assistantUid == existing().assistantUid &&
                        incoming().teacherId == existing().teacherId &&
                        incoming().assistantCode == existing().assistantCode &&
@@ -1008,7 +1049,7 @@ service cloud.firestore {
                      adminHasPerm('canViewOverview') ||
                      adminHasPerm('canViewReports') ||
                      existing().teacherId == request.auth.uid ||
-                     isActiveAssistantOf(existing().teacherId) ||
+                     assistantCanReadStudents(existing().teacherId) ||
                      ('studentUid' in existing() && existing().studentUid == request.auth.uid) ||
                      ('guardianUid' in existing() && existing().guardianUid == request.auth.uid));
 
@@ -1019,7 +1060,7 @@ service cloud.firestore {
                       adminHasPerm('canViewOverview') ||
                       adminHasPerm('canViewReports') ||
                       existing().teacherId == request.auth.uid ||
-                      isActiveAssistantOf(existing().teacherId) ||
+                      assistantCanReadStudents(existing().teacherId) ||
                       ('studentUid' in existing() && existing().studentUid == request.auth.uid) ||
                       ('guardianUid' in existing() && existing().guardianUid == request.auth.uid));
 
@@ -1054,6 +1095,7 @@ service cloud.firestore {
                          (!('studentUid' in existing()) &&
                           'studentUid' in incoming() &&
                           incoming().studentUid == request.auth.uid &&
+                          mayLinkByCode(existing(), 'studentInviteHash', studentId) &&
                           incoming().diff(existing()).affectedKeys().hasOnly(['studentUid', 'updatedAt']) &&
                           getAfter(/databases/$(database)/documents/student_codes/$(existing().joinCode)).data.claimedByUid == request.auth.uid &&
                           getAfter(/databases/$(database)/documents/student_codes/$(existing().joinCode)).data.studentId == studentId) ||
@@ -1061,6 +1103,7 @@ service cloud.firestore {
                           !('guardianUid' in existing()) &&
                           'guardianUid' in incoming() &&
                           incoming().guardianUid == request.auth.uid &&
+                          mayLinkByCode(existing(), 'guardianInviteHash', studentId) &&
                           incoming().diff(existing()).affectedKeys().hasOnly(['guardianUid', 'updatedAt']) &&
                           getAfter(/databases/$(database)/documents/guardian_codes/$(existing().guardianCode)).data.claimedByUid == request.auth.uid &&
                           getAfter(/databases/$(database)/documents/guardian_codes/$(existing().guardianCode)).data.studentId == studentId)
@@ -1074,7 +1117,7 @@ service cloud.firestore {
       // Unclaimed codes are readable so they can be redeemed; used ones only by their claimer and staff.
       allow get: if isSignedIn() && isValidId(joinCode) &&
                     (resource == null || !('claimedByUid' in existing()) || existing().claimedByUid == request.auth.uid ||
-                     existing().teacherId == request.auth.uid || isActiveAssistantOf(existing().teacherId) || canInspectWs());
+                     existing().teacherId == request.auth.uid || assistantCanManageStudents(existing().teacherId) || canInspectWs());
       allow list: if canInspectWs() || (isSignedIn() && existing().teacherId == request.auth.uid);
 
       allow create: if isSignedIn() &&
@@ -1099,7 +1142,10 @@ service cloud.firestore {
                          (!('claimedByUid' in existing()) &&
                           'claimedByUid' in incoming() &&
                           incoming().claimedByUid == request.auth.uid &&
-                          incoming().diff(existing()).affectedKeys().hasOnly(['claimedByUid', 'updatedAt'])) ||
+                          incoming().diff(existing()).affectedKeys().hasOnly(['claimedByUid', 'updatedAt']) &&
+                          // only together with linking the record itself, which the students rules check
+                          !('studentUid' in get(/databases/$(database)/documents/students/$(existing().studentId)).data) &&
+                          getAfter(/databases/$(database)/documents/students/$(existing().studentId)).data.get('studentUid', null) == request.auth.uid) ||
                          ((existing().teacherId == request.auth.uid ||
                            assistantCanManageStudents(existing().teacherId) ||
                            isPlatformOwner()) &&
@@ -1115,7 +1161,7 @@ service cloud.firestore {
       // Unclaimed codes are readable so they can be redeemed; used ones only by their claimer and staff.
       allow get: if isSignedIn() && isValidId(guardianCode) &&
                     (resource == null || !('claimedByUid' in existing()) || existing().claimedByUid == request.auth.uid ||
-                     existing().teacherId == request.auth.uid || isActiveAssistantOf(existing().teacherId) || canInspectWs());
+                     existing().teacherId == request.auth.uid || assistantCanManageStudents(existing().teacherId) || canInspectWs());
       allow list: if canInspectWs() || (isSignedIn() && existing().teacherId == request.auth.uid);
 
       allow create: if isSignedIn() &&
@@ -1140,7 +1186,10 @@ service cloud.firestore {
                          (!('claimedByUid' in existing()) &&
                           'claimedByUid' in incoming() &&
                           incoming().claimedByUid == request.auth.uid &&
-                          incoming().diff(existing()).affectedKeys().hasOnly(['claimedByUid', 'updatedAt'])) ||
+                          incoming().diff(existing()).affectedKeys().hasOnly(['claimedByUid', 'updatedAt']) &&
+                          // only together with linking the record itself, which the students rules check
+                          !('guardianUid' in get(/databases/$(database)/documents/students/$(existing().studentId)).data) &&
+                          getAfter(/databases/$(database)/documents/students/$(existing().studentId)).data.get('guardianUid', null) == request.auth.uid) ||
                          ((existing().teacherId == request.auth.uid ||
                            assistantCanManageStudents(existing().teacherId) ||
                            isPlatformOwner()) &&
@@ -1330,14 +1379,14 @@ service cloud.firestore {
                     isValidId(resultId) &&
                     (canInspectWs() ||
                      existing().teacherId == request.auth.uid ||
-                     isActiveAssistantOf(existing().teacherId) ||
+                     assistantCanReadGrades(existing().teacherId) ||
                      ('studentUid' in existing() && existing().studentUid == request.auth.uid) ||
                      ('guardianUid' in existing() && existing().guardianUid == request.auth.uid));
 
       allow list: if isSignedIn() &&
                      (canInspectWs() ||
                       existing().teacherId == request.auth.uid ||
-                      isActiveAssistantOf(existing().teacherId) ||
+                      assistantCanReadGrades(existing().teacherId) ||
                       ('studentUid' in existing() && existing().studentUid == request.auth.uid) ||
                       ('guardianUid' in existing() && existing().guardianUid == request.auth.uid));
 
@@ -1594,14 +1643,14 @@ service cloud.firestore {
                     isValidId(submissionId) &&
                     (canInspectWs() ||
                      existing().teacherId == request.auth.uid ||
-                     isActiveAssistantOf(existing().teacherId) ||
+                     assistantCanReadHomework(existing().teacherId) ||
                      existing().studentUid == request.auth.uid ||
                      ('guardianUid' in existing() && existing().guardianUid == request.auth.uid));
 
       allow list: if isSignedIn() &&
                      (canInspectWs() ||
                       existing().teacherId == request.auth.uid ||
-                      isActiveAssistantOf(existing().teacherId) ||
+                      assistantCanReadHomework(existing().teacherId) ||
                       existing().studentUid == request.auth.uid ||
                       ('guardianUid' in existing() && existing().guardianUid == request.auth.uid));
 
@@ -2147,32 +2196,28 @@ service cloud.firestore {
                                isValidTimestamp(incoming().updatedAt);
     }
 
+    // Platform messages to teachers and assistants. Students and parents are never part of an audience.
+    function isTeacherWithWorkspace() {
+      return hasTeacherWorkspace(request.auth.uid);
+    }
+
+    function isActiveStaff() {
+      return hasStaffDoc() && staffData().active == true;
+    }
+
+    function inBroadcastAudience(keys) {
+      return ('all' in keys && (isTeacherWithWorkspace() || isActiveStaff())) ||
+             ('teachers' in keys && isTeacherWithWorkspace()) ||
+             ('assistants' in keys && isActiveStaff()) ||
+             ('teacher:' + request.auth.uid) in keys ||
+             (isTeacherWithWorkspace() && ('plan:' + teacherWs(request.auth.uid).planId) in keys) ||
+             (isActiveStaff() &&
+              (('teacher:' + staffData().teacherId) in keys ||
+               (hasTeacherWorkspace(staffData().teacherId) && ('plan:' + teacherWs(staffData().teacherId).planId) in keys)));
+    }
+
     match /broadcast_messages/{messageId} {
-      allow get: if isOwnerOrPerm('canSendBroadcasts') ||
-                    (isSignedIn() &&
-                     (existing().audience.type != 'teacher' ||
-                      existing().audience.teacherUid == request.auth.uid ||
-                      (hasStaffDoc() && staffData().active == true && staffData().teacherId == existing().audience.teacherUid)));
-      allow list: if isOwnerOrPerm('canSendBroadcasts') ||
-                     (isSignedIn() &&
-                      ('all' in existing().audienceKeys ||
-                       'teachers' in existing().audienceKeys ||
-                       'assistants' in existing().audienceKeys ||
-                       ('teacher:' + request.auth.uid) in existing().audienceKeys ||
-                       'plan:starter' in existing().audienceKeys ||
-                       'plan:pro-monthly' in existing().audienceKeys ||
-                       'plan:pro-yearly' in existing().audienceKeys ||
-                       'plan:plus-monthly' in existing().audienceKeys ||
-                       'plan:plus-yearly' in existing().audienceKeys ||
-                       'plan:center-monthly' in existing().audienceKeys ||
-                       'plan:center-yearly' in existing().audienceKeys ||
-                       (hasTeacherWorkspace(request.auth.uid) &&
-                        ('plan:' + teacherWs(request.auth.uid).planId) in existing().audienceKeys) ||
-                       (hasStaffDoc() &&
-                        staffData().active == true &&
-                        (('teacher:' + staffData().teacherId) in existing().audienceKeys ||
-                         (hasTeacherWorkspace(staffData().teacherId) &&
-                          ('plan:' + teacherWs(staffData().teacherId).planId) in existing().audienceKeys)))));
+      allow get, list: if isOwnerOrPerm('canSendBroadcasts') || (isSignedIn() && inBroadcastAudience(existing().audienceKeys));
       allow create: if isOwnerOrPerm('canSendBroadcasts') &&
                        isValidId(messageId) &&
                        incoming().keys().hasAll(['title', 'body', 'audience', 'audienceKeys', 'status', 'createdBy', 'createdAt']) &&
@@ -2247,38 +2292,10 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Every email carries the platform's name, so only Cloud Functions queue them, with links they build themselves.
     match /mail/{mailId} {
       allow get, list: if isPlatformOwner();
-      allow update, delete: if false;
-
-      allow create: if isSignedIn() &&
-                       isValidId(mailId) &&
-                       incoming().keys().hasAll(['to', 'template', 'createdAt']) &&
-                       incoming().keys().hasOnly(['to', 'template', 'createdAt']) &&
-                       incoming().to is string &&
-                       incoming().to.size() >= 5 &&
-                       incoming().to.size() <= 160 &&
-                       incoming().to.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$') &&
-                       incoming().template is map &&
-                       incoming().template.keys().hasAll(['name', 'data']) &&
-                       incoming().template.keys().hasOnly(['name', 'data']) &&
-                       incoming().template.data is map &&
-                       incoming().template.data.size() >= 1 &&
-                       incoming().template.data.size() <= 10 &&
-                       isValidTimestamp(incoming().createdAt) &&
-                       ((incoming().template.name == 'teacher_welcome' &&
-                         'email' in request.auth.token &&
-                         request.auth.token.email is string &&
-                         incoming().to.lower() == request.auth.token.email.lower()) ||
-                        (incoming().template.name == 'assistant_invite' &&
-                         (isPlatformOwner() ||
-                          (hasTeacherWorkspace(request.auth.uid) &&
-                           isWorkspacePlanActive(teacherWs(request.auth.uid)) &&
-                           'planMaxAssistants' in teacherWs(request.auth.uid) &&
-                           (teacherWs(request.auth.uid).planMaxAssistants == null ||
-                            teacherWs(request.auth.uid).planMaxAssistants > 0)))) ||
-                        ((incoming().template.name == 'plan_upgraded' && isOwnerOrPerm('canManageBilling')) ||
-                         (incoming().template.name == 'password_reset' && isPlatformOwner())));
+      allow create, update, delete: if false;
     }
 
     // --- 23. WEB-FIRST MARKETPLACE: PUBLIC TEACHERS, OFFERINGS & ENROLLMENT REQUESTS ---

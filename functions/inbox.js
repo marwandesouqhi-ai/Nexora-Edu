@@ -14,6 +14,11 @@ const MAX_TEXT = 100_000;
 const MAX_HTML = 200_000;
 const MAX_SOURCE_BYTES = 8 * 1024 * 1024;
 const THREAD_MATCH_DAYS = 30;
+const RUN_BUDGET_MS = 80_000; // the function stops at 120 s; the rest waits for the next run
+const FULL_TRIES = 30; // about an hour, at one run every two minutes
+const MAX_WAITING = 100;
+const NOTE_TOO_BIG = '⚠️ الرسالة دي حجمها كبير ومينفعش تتعرض هنا. افتحها من صندوق بريد الدعم على Gmail.';
+const NOTE_UNREADABLE = '⚠️ تعذرت قراءة محتوى الرسالة دي هنا. افتحها من صندوق بريد الدعم على Gmail.';
 
 const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
 
@@ -146,50 +151,90 @@ async function storeInbound(db, { FieldValue, Timestamp }, parsed, fallbackKey) 
   return { threadId, created };
 }
 
+/** Stands in the inbox for a message that cannot be shown; the original stays in the mailbox. */
+const placeholder = (envelope, note) => ({
+  from: { value: toArray(envelope?.from) },
+  to: { value: toArray(envelope?.to) },
+  subject: envelope?.subject,
+  messageId: envelope?.messageId,
+  inReplyTo: envelope?.inReplyTo,
+  date: envelope?.date ? new Date(envelope.date) : undefined,
+  text: note,
+});
+
 /**
  * Pull new mail from the INBOX. `lastUid` (per UIDVALIDITY) is kept in inbox_state/imap so each run only
- * fetches what is new; the first run looks back 7 days. A message that cannot be parsed is skipped so it can
- * never block the ones behind it.
+ * fetches what is new; the first run looks back 7 days. A message that could not be fetched or saved goes on the
+ * `retry` list and is tried again in every run until it is stored, so nothing is lost and the ones behind it do not
+ * wait. One that cannot be read at all is stored as a notice that points to the mailbox.
  */
 async function syncMailbox({ db, fb, createClient, parse, maxPerRun = 40 }) {
   const stateRef = db.collection('inbox_state').doc('imap');
   const state = (await stateRef.get()).data() || {};
   const client = createClient();
   const result = { stored: 0, skipped: 0, failed: 0 };
+  const started = Date.now();
+  const late = () => Date.now() - started > RUN_BUDGET_MS;
   let lastUid = 0;
   let uidValidity = null;
+  let retry = [];
+
+  /** True once the message is stored, or has nothing to store. */
+  const take = async (uid, tries) => {
+    try {
+      const msg = await client.fetchOne(String(uid), { envelope: true, source: { maxLength: MAX_SOURCE_BYTES + 1 } }, { uid: true });
+      if (!msg) {
+        result.skipped++; // no longer in the mailbox
+        return true;
+      }
+      let parsed;
+      if (!msg.source || msg.source.length > MAX_SOURCE_BYTES) parsed = placeholder(msg.envelope, NOTE_TOO_BIG);
+      else if (tries >= FULL_TRIES) parsed = placeholder(msg.envelope, NOTE_UNREADABLE);
+      else {
+        parsed = await parse(msg.source).catch((e) => {
+          console.error('inbox: message', uid, 'cannot be read:', e?.message || e);
+          return placeholder(msg.envelope, NOTE_UNREADABLE);
+        });
+      }
+      const r = await storeInbound(db, fb, parsed, `uid-${uidValidity}-${uid}`);
+      if (r.skipped) result.skipped++;
+      else if (r.created) result.stored++;
+      return true;
+    } catch (e) {
+      result.failed++;
+      console.error('inbox: message', uid, 'failed, will be tried again:', e?.message || e);
+      return false;
+    }
+  };
+
   try {
     await client.connect();
     const lock = await client.getMailboxLock('INBOX');
     try {
       uidValidity = Number(client.mailbox.uidValidity);
-      lastUid = state.uidValidity === uidValidity ? Number(state.lastUid) || 0 : 0;
+      const sameBox = state.uidValidity === uidValidity;
+      lastUid = sameBox ? Number(state.lastUid) || 0 : 0;
+      const waiting = sameBox ? toArray(state.retry) : [];
+      retry = waiting;
       const found = lastUid
         ? await client.search({ uid: `${lastUid + 1}:*` }, { uid: true })
         : await client.search({ since: new Date(Date.now() - 7 * 86_400_000) }, { uid: true });
       const uids = (found || []).filter((u) => u > lastUid).sort((a, b) => a - b).slice(0, maxPerRun);
+      retry = [];
+      for (const { uid, tries } of waiting) {
+        if (late()) retry.push({ uid, tries });
+        else if (!(await take(uid, tries))) retry.push({ uid, tries: tries + 1 });
+      }
       for (const uid of uids) {
-        try {
-          const msg = await client.fetchOne(String(uid), { source: true }, { uid: true });
-          if (!msg?.source || msg.source.length > MAX_SOURCE_BYTES) {
-            result.skipped++;
-          } else {
-            const parsed = await parse(msg.source);
-            const r = await storeInbound(db, fb, parsed, `uid-${uidValidity}-${uid}`);
-            if (r.skipped) result.skipped++;
-            else if (r.created) result.stored++;
-          }
-        } catch (e) {
-          result.failed++;
-          console.error('inbox: message', uid, 'failed:', e?.message || e);
-        }
+        if (late() || retry.length >= MAX_WAITING) break;
+        if (!(await take(uid, 0))) retry.push({ uid, tries: 1 });
         lastUid = uid;
       }
     } finally {
       lock.release();
     }
     await stateRef.set(
-      { uidValidity, lastUid, lastSyncAt: fb.FieldValue.serverTimestamp(), lastError: null, lastResult: result },
+      { uidValidity, lastUid, retry, lastSyncAt: fb.FieldValue.serverTimestamp(), lastError: null, lastResult: result },
       { merge: true }
     );
   } catch (e) {
@@ -197,7 +242,7 @@ async function syncMailbox({ db, fb, createClient, parse, maxPerRun = 40 }) {
     await stateRef
       .set(
         {
-          ...(uidValidity !== null ? { uidValidity, lastUid } : {}),
+          ...(uidValidity !== null ? { uidValidity, lastUid, retry } : {}),
           lastErrorAt: fb.FieldValue.serverTimestamp(),
           lastError: String(e?.message || e).slice(0, 300),
         },
@@ -215,12 +260,12 @@ async function syncMailbox({ db, fb, createClient, parse, maxPerRun = 40 }) {
 function buildReplyMail({ thread, lastInboundId, body, agentName, messageId, supportAddress = SUPPORT_ADDRESS }) {
   const clean = String(body || '').trim();
   const subject = /^\s*(re|رد)\s*:/i.test(thread.subject || '') ? thread.subject : `Re: ${thread.subject || ''}`.trim();
-  const signature = `\n\n—\n${agentName ? `${agentName} — ` : ''}فريق دعم NexoraEDU\n${supportAddress}`;
+  const signature = `\n\n—\n${agentName ? `${agentName} — ` : ''}فريق دعم Nexora EDU\n${supportAddress}`;
   const text = clean + signature;
   const html =
     `<div dir="auto" style="font-family:Cairo,'Segoe UI',Tahoma,Arial,sans-serif;font-size:15px;line-height:1.8;color:#0F172A">` +
     escapeHtml(clean).replace(/\n/g, '<br>') +
-    `<br><br><span style="color:#64748B">—<br>${escapeHtml(agentName ? `${agentName} — ` : '')}فريق دعم NexoraEDU<br>${escapeHtml(supportAddress)}</span></div>`;
+    `<br><br><span style="color:#64748B">—<br>${escapeHtml(agentName ? `${agentName} — ` : '')}فريق دعم Nexora EDU<br>${escapeHtml(supportAddress)}</span></div>`;
   const headers = { 'Message-ID': `<${messageId}>` };
   if (lastInboundId) {
     headers['In-Reply-To'] = `<${lastInboundId}>`;

@@ -37,7 +37,7 @@ function shortWhen(d?: Date) {
     : d.toLocaleDateString(LOCALE, { day: 'numeric', month: 'short' });
 }
 
-const STATUS_LABEL: Record<string, string> = { sending: 'جارٍ الإرسال', sent: 'أُرسلت', delivered: 'وصلت', read: 'قُرئت', failed: 'فشل الإرسال' };
+const STATUS_LABEL: Record<string, string> = { sending: 'جارٍ الإرسال', sent: 'أُرسلت', delivered: 'وصلت', read: 'قُرئت', failed: 'فشل الإرسال', unknown: 'غير مؤكد' };
 function Ticks({ status }: { status: WhatsAppMessage['status'] }) {
   const cls = 'w-3.5 h-3.5';
   const icon =
@@ -45,6 +45,7 @@ function Ticks({ status }: { status: WhatsAppMessage['status'] }) {
     status === 'sent' ? <Check className={cls} /> :
     status === 'delivered' ? <CheckCheck className={cls} /> :
     status === 'read' ? <CheckCheck className={`${cls} text-sky-500`} /> :
+    status === 'unknown' ? <CircleAlert className={`${cls} text-amber-500`} /> :
     status === 'failed' ? <CircleAlert className={`${cls} text-rose-500`} /> : null;
   return icon ? <span role="img" aria-label={STATUS_LABEL[status]} title={STATUS_LABEL[status]}>{icon}</span> : null;
 }
@@ -108,6 +109,9 @@ function Bubble({ m, mediaReady }: { m: WhatsAppMessage; mediaReady: boolean }) 
         ) : null}
         {m.status === 'failed' ? (
           <p className="text-[11px] font-bold text-rose-600 dark:text-rose-300">{m.errorText || 'فشل الإرسال.'}{m.errorCode ? ` (كود ${m.errorCode})` : ''}</p>
+        ) : null}
+        {m.status === 'unknown' ? (
+          <p className="text-[11px] font-bold text-amber-700 dark:text-amber-300">غير مؤكد إن الرسالة وصلت. الحالة هتتحدث لوحدها لو واتساب استلمها.</p>
         ) : null}
         <div className="flex items-center justify-end gap-1 text-[10px] text-[var(--text-subtle)]">
           <time title={m.timestamp?.toDate().toLocaleString(LOCALE)}>{shortWhen(m.timestamp?.toDate())}</time>

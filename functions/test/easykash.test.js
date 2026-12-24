@@ -36,12 +36,15 @@ test('cryptoUtils: maskEgyptianPhone and redactForLog hide sensitive info', () =
   assert.ok(!redacted.includes('secret123'));
 });
 
+const FieldValue = { increment: (n) => n, serverTimestamp: () => new Date() };
+
 function fakeDb(seed = {}) {
   const store = new Map();
   for (const [k, v] of Object.entries(seed)) store.set(k, structuredClone(v));
   const makeRef = (col, id) => ({
     _path: `${col}/${id}`,
-    get: async () => ({ exists: store.has(`${col}/${id}`), data: () => structuredClone(store.get(`${col}/${id}`)) }),
+    id,
+    get: async () => ({ ref: makeRef(col, id), exists: store.has(`${col}/${id}`), data: () => structuredClone(store.get(`${col}/${id}`)) }),
     set: async (data, opts) => {
       const prev = opts?.merge ? store.get(`${col}/${id}`) || {} : {};
       store.set(`${col}/${id}`, { ...prev, ...data });
@@ -115,8 +118,8 @@ test('createEasyKashPayment: uses server price, encrypts phone, never leaks raw 
   );
 
   assert.equal(res.amount, 200);
-  assert.equal(res.fees, 10);
-  assert.equal(res.totalAmount, 210);
+  assert.equal(res.fees, 0);
+  assert.equal(res.totalAmount, 200); // the stored gatewayFeeEgp is not added
   assert.equal(res.maskedPhone, '010****5678');
   assert.equal(res.referenceCode, '9876543210');
   assert.equal(res.redirectUrl, 'https://pay.easykash.net/session/abc');
@@ -169,7 +172,7 @@ test('processEasyKashWebhook: enforces HMAC, amount match, idempotency, receipt 
   });
 
   // 1. Bad signature rejected
-  const badSig = await EK.processEasyKashWebhook(db, {
+  const badSig = await EK.processEasyKashWebhook(db, { FieldValue }, {
     rawBody: '{"customerReference":"PAY-123","status":"PAID","Amount":210}',
     headers: { 'x-easykash-signature': 'bad' },
     body: { customerReference: 'PAY-123', status: 'PAID', Amount: 210 },
@@ -180,7 +183,7 @@ test('processEasyKashWebhook: enforces HMAC, amount match, idempotency, receipt 
   // 2. Amount mismatch rejected
   const mismatchRaw = JSON.stringify({ customerReference: 'PAY-123', status: 'PAID', Amount: 50 });
   const mismatchSig = crypto.createHmac('sha256', TEST_HMAC_SECRET).update(mismatchRaw).digest('hex');
-  const mismatch = await EK.processEasyKashWebhook(db, {
+  const mismatch = await EK.processEasyKashWebhook(db, { FieldValue }, {
     rawBody: mismatchRaw,
     headers: { 'x-easykash-signature': mismatchSig },
     body: JSON.parse(mismatchRaw),
@@ -192,7 +195,7 @@ test('processEasyKashWebhook: enforces HMAC, amount match, idempotency, receipt 
   // 3. Valid paid webhook activates enrollment & creates immutable receipt
   const paidRaw = JSON.stringify({ customerReference: 'PAY-123', status: 'PAID', Amount: 210 });
   const paidSig = crypto.createHmac('sha256', TEST_HMAC_SECRET).update(paidRaw).digest('hex');
-  const ok = await EK.processEasyKashWebhook(db, {
+  const ok = await EK.processEasyKashWebhook(db, { FieldValue }, {
     rawBody: paidRaw,
     headers: { 'x-easykash-signature': paidSig },
     body: JSON.parse(paidRaw),
@@ -203,10 +206,13 @@ test('processEasyKashWebhook: enforces HMAC, amount match, idempotency, receipt 
   assert.match(ok.receiptNumber, /^NX-\d{4}-[0-9A-F]{6}$/);
   assert.equal(db.store.get('payments/PAY-123').status, 'paid');
   assert.equal(db.store.get(`receipts/${ok.receiptNumber}`).totalAmount, 210);
-  assert.equal(db.store.get('enrollments/stu1_g1').status, 'active');
+  assert.equal(db.store.get('enrollments/stu1_g1').status, 'paid');
+  assert.equal(db.store.get('transactions/EasyKash_PAY-123').teacherNetAmount, 200);
+  assert.equal(db.store.get('transactions/EasyKash_PAY-123').payoutStatus, 'unpaid');
+  assert.equal(db.store.get('teacher_wallets/t1').walletBalance, 200);
 
   // 4. Duplicate replay is idempotent (no second receipt)
-  const replay = await EK.processEasyKashWebhook(db, {
+  const replay = await EK.processEasyKashWebhook(db, { FieldValue }, {
     rawBody: paidRaw,
     headers: { 'x-easykash-signature': paidSig },
     body: JSON.parse(paidRaw),

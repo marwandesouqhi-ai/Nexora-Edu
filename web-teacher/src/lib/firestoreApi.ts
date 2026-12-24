@@ -50,6 +50,7 @@ import {
   encryptOrPlain,
   generateWorkspaceKeyBase64,
   importWorkspaceKey,
+  isMasked,
 } from './crypto';
 import { generateCode, normalizeArabicName, todayDateKey } from './utils';
 import type {
@@ -116,15 +117,19 @@ async function findTeacherWorkspaceDoc(teacherId: string): Promise<{
   };
 }
 
-const planIdCache = new Map<string, { at: number; planId: string | null }>();
+type WorkspaceRef = { workspaceCode: string; planId: string | null };
+const workspaceRefCache = new Map<string, { at: number; ws: WorkspaceRef }>();
 
-async function workspacePlanId(teacherId: string): Promise<string | null> {
-  const hit = planIdCache.get(teacherId);
-  if (hit && Date.now() - hit.at < 5 * 60 * 1000) return hit.planId;
-  const planId = (await findTeacherWorkspaceDoc(teacherId))?.planId ?? null;
-  planIdCache.set(teacherId, { at: Date.now(), planId });
-  return planId;
+/** The workspace's code and plan, without its counters: read once in five minutes, not once per student or grade. */
+async function workspaceRef(teacherId: string): Promise<WorkspaceRef | null> {
+  const hit = workspaceRefCache.get(teacherId);
+  if (hit && Date.now() - hit.at < 5 * 60 * 1000) return hit.ws;
+  const ws = await findTeacherWorkspaceDoc(teacherId);
+  if (!ws) return null;
+  workspaceRefCache.set(teacherId, { at: Date.now(), ws: { workspaceCode: ws.workspaceCode, planId: ws.planId } });
+  return ws;
 }
+const workspacePlanId = async (teacherId: string) => (await workspaceRef(teacherId))?.planId ?? null;
 
 export async function fetchWorkspaceSummary(teacherId: string): Promise<WorkspaceSummary | null> {
   const snap = await getDoc(doc(db, 'workspace_summaries', teacherId));
@@ -351,31 +356,37 @@ export async function createOrUpdateStudent(params: {
     onCreated,
   } = params;
 
+  // A value that never opened on this device stays exactly as it is stored, unless a new one was typed over it.
+  const locked = (next: string | undefined, prev: string | null | undefined) => isMasked(prev) && (!next?.trim() || isMasked(next));
+  const keepPhone = locked(phone, existing?.phone);
+  const keepGuardianPhone = locked(guardianPhone, existing?.guardianPhone);
+  const keepNotes = locked(notes, existing?.notes);
+
   // Dirty check on edit: skip write when nothing actually changed
   if (existing) {
     const unchanged =
       fullName.trim() === existing.fullName &&
       gradeLevel.trim() === existing.gradeLevel &&
       groupName.trim() === existing.groupName &&
-      (phone?.trim() || '') === (existing.phone || '') &&
-      (guardianPhone?.trim() || '') === (existing.guardianPhone || '') &&
-      (notes?.trim() || '') === (existing.notes || '');
+      (keepPhone || (phone?.trim() || '') === (existing.phone || '')) &&
+      (keepGuardianPhone || (guardianPhone?.trim() || '') === (existing.guardianPhone || '')) &&
+      (keepNotes || (notes?.trim() || '') === (existing.notes || ''));
     if (unchanged) return false;
   }
 
-  const needsEncryption = Boolean(phone?.trim() || guardianPhone?.trim() || notes?.trim());
+  const needsEncryption = Boolean((!keepPhone && phone?.trim()) || (!keepGuardianPhone && guardianPhone?.trim()) || (!keepNotes && notes?.trim()));
   const effectiveKey =
     cryptoKey ??
     (needsEncryption ? await getOrCreateWorkspaceCryptoKey(teacherId).catch(() => null) : null);
 
   const [encPhone, encGuardianPhone, encNotes] = await Promise.all([
-    encryptOrPlain(phone, effectiveKey),
-    encryptOrPlain(guardianPhone, effectiveKey),
-    encryptOrPlain(notes, effectiveKey),
+    keepPhone ? null : encryptOrPlain(phone, effectiveKey),
+    keepGuardianPhone ? null : encryptOrPlain(guardianPhone, effectiveKey),
+    keepNotes ? null : encryptOrPlain(notes, effectiveKey),
   ]);
 
   const normalized = normalizeArabicName(fullName);
-  const ws = existing ? null : await findTeacherWorkspaceDoc(teacherId);
+  const ws = existing ? null : await workspaceRef(teacherId);
   const batch = writeBatch(db);
   let createdStudent: Student | null = null;
 
@@ -386,10 +397,10 @@ export async function createOrUpdateStudent(params: {
       normalizedFullName: normalized,
       gradeLevel: gradeLevel.trim(),
       groupName: groupName.trim(),
-      phone: encPhone,
-      guardianPhone: encGuardianPhone,
-      notes: encNotes,
-      encrypted: Boolean(effectiveKey),
+      ...(keepPhone ? {} : { phone: encPhone }),
+      ...(keepGuardianPhone ? {} : { guardianPhone: encGuardianPhone }),
+      ...(keepNotes ? {} : { notes: encNotes }),
+      ...(effectiveKey ? { encrypted: true } : {}),
       updatedAt: serverTimestamp(),
     }); // the fee is not here: setMonthlyFee() is the only way to change it
     batch.set(
@@ -738,12 +749,12 @@ export async function recordBulkAttendanceBatch(params: {
   recordedByUid: string;
   recordedByRole: 'TEACHER' | 'ASSISTANT' | 'PLATFORM_OWNER';
   existingSession: AttendanceSessionDoc;
-}): Promise<{ updated: number; skipped: number }> {
+}): Promise<{ updated: number; skipped: number; failed: number; error?: unknown }> {
   const { teacherId, students, dateKey, status, recordedByUid, recordedByRole, existingSession } = params;
   const slots = new Map(students.map((s) => [s.rowKey, attendanceSlot(existingSession, s)]));
   const slotOf = (s: GroupRow) => slots.get(s.rowKey)!;
   const targets = students.filter((s) => slotOf(s).entry?.status !== status);
-  if (targets.length === 0) return { updated: 0, skipped: students.length };
+  if (targets.length === 0) return { updated: 0, skipped: students.length, failed: 0 };
 
   const now = new Date();
   // a sheet filled in later has no real arrival time
@@ -778,81 +789,90 @@ export async function recordBulkAttendanceBatch(params: {
   // All or nothing for the trial quota: check the whole class before the first chunk is saved.
   const unrecorded = targets.filter((s) => !slotOf(s).entry).map((s) => slotOf(s).key);
   await addDailyUsage(writeBatch(db), { teacherId, planId, kind: 'attendance', id: unrecorded, dateKey });
+  let saved = 0;
+  let error: unknown;
   for (let i = 0; i < targets.length; i += CHUNK) {
     const slice = targets.slice(i, i + CHUNK);
-    const batch = writeBatch(db);
-    await addDailyUsage(batch, {
-      teacherId,
-      planId,
-      kind: 'attendance',
-      id: slice.filter((stu) => !slotOf(stu).entry).map((stu) => slotOf(stu).key),
-      dateKey,
-    });
-    batch.set(
-      doc(db, 'attendance_sessions', `${teacherId}_${dateKey}`),
-      {
+    try {
+      const batch = writeBatch(db);
+      await addDailyUsage(batch, {
         teacherId,
+        planId,
+        kind: 'attendance',
+        id: slice.filter((stu) => !slotOf(stu).entry).map((stu) => slotOf(stu).key),
         dateKey,
-        entries: Object.fromEntries(slice.map((stu) => [slotOf(stu).key, entriesPatch[slotOf(stu).key]])),
-        updatedAt: serverTimestamp(),
-      },
-      { merge: true }
-    );
-    if (i === 0) {
-      if (recordedByRole === 'TEACHER') {
-        batch.set(
-          doc(db, 'workspace_summaries', teacherId),
-          {
-            teacherId,
-            writesCount: increment(targets.length + 1),
-            ...(newStorageBytes > 0 ? { storageBytes: increment(newStorageBytes) } : {}),
-            updatedAt: serverTimestamp(),
-          },
-          { merge: true }
-        );
-      }
-    }
-    slice.forEach((stu) => {
-      const { key, groupId, entry: prevEntry } = slotOf(stu);
-      const next = entriesPatch[key];
+      });
       batch.set(
-        doc(db, 'attendance', attendanceDocId(stu.id, dateKey, groupId)),
+        doc(db, 'attendance_sessions', `${teacherId}_${dateKey}`),
         {
           teacherId,
-          studentId: stu.id,
-          studentName: stu.fullName,
-          ...(groupId ? { groupId } : {}),
-          groupName: stu.groupName,
           dateKey,
-          status,
-          checkInTime: next.checkInTime,
-          checkOutTime: next.checkOutTime,
-          studentUid: stu.studentUid || null,
-          guardianUid: stu.guardianUid || null,
+          entries: Object.fromEntries(slice.map((stu) => [slotOf(stu).key, entriesPatch[slotOf(stu).key]])),
           updatedAt: serverTimestamp(),
-          ...(prevEntry
-            ? {}
-            : {
-                recordedBy: recordedByRole === 'ASSISTANT' ? 'ASSISTANT' : 'TEACHER',
-                createdAt: serverTimestamp(),
-              }),
         },
         { merge: true }
       );
-    });
-    await withAudit(
-      {
-        action: 'تسجيل حضور جماعي',
-        targetResource: 'attendance_sessions',
-        actorRole: recordedByRole,
-        extraDetails: `${slice.length} طالب — التاريخ: ${dateKey}`,
-      },
-      () => batch.commit()
-    );
+      if (i === 0) {
+        if (recordedByRole === 'TEACHER') {
+          batch.set(
+            doc(db, 'workspace_summaries', teacherId),
+            {
+              teacherId,
+              writesCount: increment(targets.length + 1),
+              ...(newStorageBytes > 0 ? { storageBytes: increment(newStorageBytes) } : {}),
+              updatedAt: serverTimestamp(),
+            },
+            { merge: true }
+          );
+        }
+      }
+      slice.forEach((stu) => {
+        const { key, groupId, entry: prevEntry } = slotOf(stu);
+        const next = entriesPatch[key];
+        batch.set(
+          doc(db, 'attendance', attendanceDocId(stu.id, dateKey, groupId)),
+          {
+            teacherId,
+            studentId: stu.id,
+            studentName: stu.fullName,
+            ...(groupId ? { groupId } : {}),
+            groupName: stu.groupName,
+            dateKey,
+            status,
+            checkInTime: next.checkInTime,
+            checkOutTime: next.checkOutTime,
+            studentUid: stu.studentUid || null,
+            guardianUid: stu.guardianUid || null,
+            updatedAt: serverTimestamp(),
+            ...(prevEntry
+              ? {}
+              : {
+                  recordedBy: recordedByRole === 'ASSISTANT' ? 'ASSISTANT' : 'TEACHER',
+                  createdAt: serverTimestamp(),
+                }),
+          },
+          { merge: true }
+        );
+      });
+      await withAudit(
+        {
+          action: 'تسجيل حضور جماعي',
+          targetResource: 'attendance_sessions',
+          actorRole: recordedByRole,
+          extraDetails: `${slice.length} طالب — التاريخ: ${dateKey}`,
+        },
+        () => batch.commit()
+      );
+      saved += slice.length;
+    } catch (e) {
+      // what was saved stays saved; the caller says how many are left, and pressing again continues from there
+      error = e;
+      break;
+    }
   }
 
   void Promise.allSettled(
-    targets.slice(0, 50).map((stu) => {
+    targets.slice(0, Math.min(50, saved)).map((stu) => {
       const { key, groupId } = slotOf(stu);
       const next = entriesPatch[key];
       return patchPortalCard(stu, {
@@ -866,7 +886,7 @@ export async function recordBulkAttendanceBatch(params: {
     })
   );
 
-  return { updated: targets.length, skipped: students.length - targets.length };
+  return { updated: saved, skipped: students.length - targets.length, failed: targets.length - saved, error };
 }
 
 export async function fetchMonthSubscriptionsPage(
@@ -1078,8 +1098,8 @@ export async function createAssistantAccount(params: {
 
   if (!username) throw new Error('يرجى إدخال اسم المستخدم للمساعد.');
   if (!email) throw new Error('يرجى إدخال البريد الإلكتروني للمساعد.');
-  if (params.tempPassword.length < 6) {
-    throw new Error('كلمة المرور المؤقتة يجب أن تكون 6 أحرف على الأقل.');
+  if (params.tempPassword.length < 10) {
+    throw new Error('كلمة المرور المؤقتة يجب أن تكون 10 أحرف على الأقل.');
   }
 
   const assistantCode = await createAssistantInvite({
@@ -1313,11 +1333,10 @@ export async function createExamResult(params: {
   notes?: string;
 }): Promise<void> {
   const examRef = doc(collection(db, 'exam_results'));
-  const ws = await findTeacherWorkspaceDoc(params.teacherId);
   const batch = writeBatch(db);
   await addDailyUsage(batch, {
     teacherId: params.teacherId,
-    planId: ws?.planId,
+    planId: await workspacePlanId(params.teacherId),
     kind: 'exams',
     id: examRef.id,
   });

@@ -1,11 +1,11 @@
 {
-  "name": "NexoraEDU للطلاب",
+  "name": "Nexora EDU للطلاب",
   "short_name": "Nexora للطلاب",
   "description": "دليل المدرسين وطلب الاشتراك ومتابعة الحضور والامتحانات للطلاب وأولياء الأمور",
   "start_url": "/explore",
   "display": "standalone",
   "orientation": "portrait-primary",
-  "background_color": "#0A0F1C",
+  "background_color": "#F8FAFC",
   "theme_color": "#1D4ED8",
   "dir": "rtl",
   "lang": "ar",

@@ -58,7 +58,7 @@ async function hasEligibleEnrollment(db, studentId, teacherId) {
     .get();
   for (const docSnap of snap.docs) {
     const status = docSnap.data()?.status;
-    if (status === 'paid' || status === 'expired') {
+    if (status === 'paid' || status === 'active' || status === 'expired') {
       return { eligible: true, studentName: docSnap.data()?.studentName || '' };
     }
   }

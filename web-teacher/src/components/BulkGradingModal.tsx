@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { DialogGuard } from './DialogGuard';
 import { X } from 'lucide-react';
 import type { Student } from '../types/models';
 import { createExamResult } from '../lib/firestoreApi';
@@ -92,6 +93,7 @@ export function BulkGradingModal({
         className="w-full sm:max-w-xl max-h-[92vh] overflow-y-auto bg-[var(--bg-base)] rounded-t-3xl sm:rounded-3xl p-5 space-y-4 border border-[var(--glass-border)]"
         onClick={(e) => e.stopPropagation()}
       >
+        <DialogGuard onClose={onClose} locked={busy} />
         <div className="flex items-center justify-between gap-3">
           <h2 className="font-black text-lg">رصد درجات جماعي</h2>
           <button type="button" onClick={onClose} disabled={busy} aria-label="إغلاق" className="min-w-10 min-h-10 flex items-center justify-center rounded-xl bg-[var(--glass-bg-soft)] cursor-pointer">

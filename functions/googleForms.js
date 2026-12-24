@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Imports questions from a Google Form (via Google Forms API v1) into the NexoraEDU Question Bank / Exam engine.
+ * Imports questions from a Google Form (via Google Forms API v1) into the Nexora EDU Question Bank / Exam engine.
  * The teacher supplies a short-lived OAuth access token scoped to `forms.body.readonly`.
  * Access tokens are NEVER logged or stored.
  */
@@ -52,7 +52,7 @@ function extractGoogleFormId(raw) {
 }
 
 /**
- * Converts a Google Forms API v1 JSON payload into normalized NexoraEDU question drafts.
+ * Converts a Google Forms API v1 JSON payload into normalized Nexora EDU question drafts.
  */
 function parseGoogleFormPayload(formJson) {
   const title = String(formJson?.info?.title ?? '').trim().slice(0, 120);

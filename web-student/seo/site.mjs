@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { stages, subjects, matchesStage, matchesSubject, subjectPath, explorePath } from './arabic-catalog.mjs';
+import { pageMeta, SITE_NAME } from './page-meta.mjs';
+import { isTestRecord, tidyArabic } from './public-text.mjs';
+import { secondLanguages, stages, subjects, matchesStage, matchesSubject, subjectPath, explorePath } from './arabic-catalog.mjs';
 
 const origin = 'https://nexoraedu.app';
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[c]);
@@ -17,44 +19,132 @@ const govNames = [
   ['north-sinai','شمال سيناء'],['south-sinai','جنوب سيناء'],
 ];
 
+const teachersUrl = 'https://teachers.nexoraedu.app/for-teachers';
+const facebook = 'https://www.facebook.com/nexoraedu.eg/';
+
+// Header, footer and colors mirror src/components/SiteHeader.tsx, SiteFooter.tsx and src/index.css.
+const css = `
+:root{color-scheme:light;--bg:#F8FAFC;--card:#FFFFFF;--soft:#EEF2FF;--line:rgba(15,23,42,.11);--text:#0F172A;--muted:#475569;--accent:#1D4ED8}
+.dark{color-scheme:dark;--bg:#0B1120;--card:#0F172A;--soft:rgba(59,130,246,.14);--line:rgba(148,163,184,.18);--text:#F9FAFB;--muted:#A8B3C4;--accent:#60A5FA}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:var(--bg);color:var(--text);font:400 16px/1.8 'IBM Plex Sans Arabic',system-ui,-apple-system,sans-serif}
+button{font:inherit;color:inherit;background:none;cursor:pointer}
+a{color:var(--accent);text-underline-offset:3px}
+a:focus-visible,button:focus-visible,summary:focus-visible{outline:3px solid #10B981;outline-offset:2px}
+.wrap{max-width:1152px;margin:auto;padding:0 16px}
+.top{position:sticky;top:0;z-index:10;background:var(--card);border-bottom:1px solid var(--line)}
+.top .wrap{display:flex;align-items:center;gap:8px;height:64px}
+.brand{display:flex;align-items:center;gap:10px;min-height:44px;color:var(--accent);font-weight:700;white-space:nowrap;text-decoration:none}
+.brand img{border-radius:12px}
+.gap{flex:1}
+.nav{display:none;gap:4px;margin-inline-start:16px}
+.nav a,.menu nav a{display:flex;align-items:center;min-height:44px;padding:0 12px;border-radius:12px;color:var(--text);font-size:14px;font-weight:700;text-decoration:none}
+.nav a:hover,.menu nav a:hover{background:var(--soft);color:var(--accent)}
+.cta{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 18px;border-radius:12px;background:#1D4ED8;color:#fff;font-size:14px;font-weight:700;text-decoration:none;white-space:nowrap}
+.cta:hover{background:#1E40AF}
+.icon{display:flex;align-items:center;justify-content:center;width:44px;height:44px;flex-shrink:0;border:1px solid var(--line);border-radius:12px;list-style:none;cursor:pointer}
+.icon::-webkit-details-marker{display:none}
+.sun,.dark .moon{display:none}.dark .sun{display:block}
+.menu[open]>summary::before{content:'';position:fixed;inset:0;z-index:1;background:rgba(2,6,23,.5)}
+.menu nav{position:fixed;inset-block:0;inset-inline-end:0;z-index:2;width:min(288px,85vw);overflow-y:auto;display:flex;flex-direction:column;gap:4px;padding:72px 16px 24px;background:var(--bg);box-shadow:0 0 40px rgba(2,6,23,.35)}
+.menu[open]>summary svg{position:relative;z-index:3}
+.menu nav .cta{color:#fff;justify-content:center;margin-top:4px}.menu nav .cta:hover{background:#1E40AF;color:#fff}
+main{max-width:1152px;margin:auto;padding:32px 16px 48px}
+h1{margin:12px 0;font-size:clamp(26px,5vw,40px);line-height:1.35;font-weight:700}
+h2{margin:36px 0 12px;font-size:22px;line-height:1.4;font-weight:700}
+h3{margin:0 0 10px;font-size:16px;font-weight:700}
+p{color:var(--muted);max-width:75ch}
+ul{padding-inline-start:24px}li{margin:6px 0}
+.links{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px;padding:0;list-style:none}
+.links li{margin:0}
+.links a{display:flex;align-items:center;min-height:52px;height:100%;padding:8px 16px;border:1px solid var(--line);border-radius:16px;background:var(--card);color:var(--text);font-weight:600;text-decoration:none}
+.links a:hover{border-color:var(--accent);color:var(--accent)}
+.classes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:16px}
+.class{padding:20px;border:1px solid var(--line);border-radius:20px;background:var(--card)}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:0;padding:0;list-style:none}
+.chips li{margin:0}
+.chips a{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:12px;background:var(--soft);font-size:14px;font-weight:600;text-decoration:none}
+.chips a:hover{text-decoration:underline}
+.class p{margin:16px 0 8px;font-size:14px;font-weight:600}
+.crumb{font-size:14px;color:var(--muted)}.crumb a{display:inline-flex;align-items:center;min-height:44px}
+.foot{border-top:1px solid var(--line);background:var(--card);color:var(--muted);font-size:13px;font-weight:600}
+.foot .wrap{display:grid;grid-template-columns:1fr 1fr;gap:20px 24px;padding-block:24px}
+.foot a{display:flex;align-items:center;width:fit-content;min-height:44px;color:inherit;text-decoration:none}
+.foot a:hover{color:var(--accent)}.foot .brand{color:var(--accent);font-size:16px}
+.foot b{display:block;color:var(--accent);font-size:14px}
+.about,.reach{grid-column:1/-1}.about p{margin:6px 0;max-width:320px;line-height:1.7}
+.reach{display:grid;grid-template-columns:1fr 1fr;column-gap:24px;align-items:center}.reach b{grid-column:1/-1}
+@media(min-width:640px){.wrap,main{padding-inline:24px}}
+@media(max-width:1023px){.top .wrap>.cta{display:none}}
+@media(min-width:1024px){.wrap,main{padding-inline:32px}.nav{display:flex}.menu{display:none}.foot .wrap{grid-template-columns:1.6fr 1fr 1fr 1.3fr;padding-block:40px}.about,.reach{grid-column:auto}.reach{display:block}.foot a{min-height:28px}}
+`.replace(/\n/g, '');
+
+const siteLinks = link('/explore', 'دليل المدرسين') + link(teachersUrl, 'للمدرسين') + link('/pricing', 'الأسعار') + link('/contact', 'تواصل معنا');
+const portalButton = '<a class="cta" href="/portal">بوابة الطالب</a>';
+const svg = (cls, path) => '<svg class="' + cls + '" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + path + '"/></svg>';
+const brand = '<a class="brand" href="/" aria-label="' + SITE_NAME + ' - الصفحة الرئيسية"><img src="/icon-192.png" alt="" width="36" height="36"><span dir="ltr">' + SITE_NAME + '</span></a>';
+const header = '<header class="top"><div class="wrap">' + brand +
+  '<nav class="nav" aria-label="التنقل الرئيسي">' + siteLinks + '</nav><span class="gap"></span>' +
+  '<button type="button" class="icon" id="theme" aria-label="تبديل المظهر" title="تبديل المظهر">' +
+  svg('moon', 'M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z') +
+  svg('sun', 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4') + '</button>' + portalButton +
+  '<details class="menu"><summary class="icon" aria-label="القائمة">' + svg('', 'M4 6h16M4 12h16M4 18h16') + '</summary>' +
+  '<nav aria-label="قائمة الموبايل">' + siteLinks + portalButton + '</nav></details></div></header>';
+const footer = '<footer class="foot"><div class="wrap"><div class="about">' + brand +
+  '<p>دليل المدرسين والدروس الخصوصية في مصر، ومتابعة الحضور والدرجات في مكان واحد.</p><p>© 2026 <span dir="ltr">' + SITE_NAME + '</span></p></div>' +
+  '<nav aria-label="تصفّح"><b>تصفّح</b>' + link('/explore', 'دليل المدرسين') + link('/subjects/', 'دليل المواد الدراسية') + link('/stages/', 'المراحل الدراسية') + link('/portal', 'بوابة الطالب') + link(teachersUrl, 'أنت مدرس؟ ابدأ من هنا') + '</nav>' +
+  '<nav aria-label="معلومات وسياسات"><b>معلومات وسياسات</b>' + link('/pricing', 'الأسعار') + link('/terms', 'الشروط والأحكام') + link('/refund', 'سياسة الاسترجاع') + link('/privacy', 'سياسة الخصوصية') + link('/contact', 'تواصل معنا') + '</nav>' +
+  '<nav class="reach" aria-label="التواصل"><b>التواصل</b><a href="tel:+201006836041"><span dir="ltr">01006836041</span></a>' +
+  '<a href="https://wa.me/201006836041" target="_blank" rel="noopener noreferrer">واتساب&nbsp;<span dir="ltr">01006836041</span></a>' +
+  '<a href="mailto:support@nexoraedu.app"><span dir="ltr">support@nexoraedu.app</span></a>' +
+  '<a href="' + facebook + '" target="_blank" rel="noopener noreferrer">صفحتنا على فيسبوك</a><span>الزقازيق، محافظة الشرقية، مصر</span></nav></div></footer>';
+// Same key and default as src/hooks/useDarkMode.ts: light unless the visitor chose dark.
+const themeScript = '<script>(function(){var d=false;try{d=localStorage.getItem("nexora_theme")==="dark"}catch(e){}document.documentElement.classList.toggle("dark",d);document.querySelector("meta[name=theme-color]").content=d?"#0B1120":"#F8FAFC"})()</script>';
+const toggleScript = '<script>document.getElementById("theme").onclick=function(){var d=document.documentElement.classList.toggle("dark");document.querySelector("meta[name=theme-color]").content=d?"#0B1120":"#F8FAFC";try{localStorage.setItem("nexora_theme",d?"dark":"light")}catch(e){}};document.onkeydown=function(e){if(e.key==="Escape")document.querySelector(".menu").open=false}</script>';
+
 function documentPage(url, title, description, body) {
+  const fullTitle = esc(title + ' | ' + SITE_NAME);
   return '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">' +
-    '<meta name="viewport" content="width=device-width, initial-scale=1">' +
-    '<title>' + esc(title) + ' | NexoraEdu</title><meta name="description" content="' + esc(description) + '">' +
+    '<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#F8FAFC">' +
+    '<title>' + fullTitle + '</title><meta name="description" content="' + esc(description) + '">' +
     '<link rel="canonical" href="' + origin + esc(url) + '"><link rel="icon" href="/favicon-96.png" sizes="96x96" type="image/png">' +
-    '<style>body{margin:0;background:#f5f8ff;color:#172554;font:17px/1.8 system-ui,Arial,sans-serif}header,main,footer{max-width:960px;margin:auto;padding:20px}header,footer{display:flex;gap:18px;align-items:center;flex-wrap:wrap}header img{width:40px;height:40px}a{color:#1747c7;text-underline-offset:3px}a:focus-visible{outline:3px solid #0d9488;outline-offset:3px}main{background:white;border-radius:18px;box-sizing:border-box}h1{font-size:clamp(26px,5vw,42px);line-height:1.4}h2{font-size:24px;margin-top:28px}ul{padding-inline-start:24px}li{margin:6px 0}.links{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px}.cta{display:inline-block;background:#2447d8;color:white;padding:8px 18px;border-radius:10px;text-decoration:none}.crumb{font-size:14px;color:#475569}.note{color:#475569}</style>' +
-    '</head><body><header><a href="/"><img src="/icon-192.png" alt="NexoraEdu" width="40" height="40"></a>' +
-    '<nav aria-label="التنقل الرئيسي">' + link('/subjects/', 'المواد') + ' · ' + link('/stages/', 'المراحل') + ' · ' + link('/explore', 'دليل المدرسين') + '</nav></header>' +
-    '<main>' + body + '</main><footer>' + link('/', 'الرئيسية') + ' · ' + link('/subjects/', 'دليل المواد') + '</footer></body></html>';
+    '<meta property="og:title" content="' + fullTitle + '"><meta property="og:description" content="' + esc(description) + '"><meta property="og:url" content="' + origin + esc(url) + '"><meta property="og:image" content="' + origin + '/og-image.png">' +
+    '<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>' +
+    '<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&amp;display=swap" rel="stylesheet">' +
+    themeScript + '<style>' + css + '</style></head><body>' + header + '<main>' + body + '</main>' + footer + toggleScript + '</body></html>';
 }
 const crumbs = items => '<nav class="crumb" aria-label="مسار الصفحة">' + items.map(([url, label]) => link(url, label)).join(' ‹ ') + '</nav>';
 const grid = items => '<ul class="links">' + items.map(x => '<li>' + x + '</li>').join('') + '</ul>';
 const cta = (url, label) => '<p><a class="cta" href="' + esc(url) + '">' + esc(label) + '</a></p>';
 const stageSubjects = stage => subjects.filter(s => s.stages.includes(stage.id));
+const chips = (ids, stage) => '<ul class="chips">' + ids.map(id => subjects.find(s => s.id === id)).map(s => '<li>' + link(subjectPath(s, stage), s.name) + '</li>').join('') + '</ul>';
+/** One card per class and branch with its own subjects. */
+const classCards = stage => '<div class="classes">' + stage.classes.map(c => '<section class="class"><h3>' + esc(c.name) + '</h3>' +
+  chips(c.subjects.filter(id => !secondLanguages.includes(id)), stage) +
+  '<p>اللغة الأجنبية الثانية</p>' + chips(c.subjects.filter(id => secondLanguages.includes(id)), stage) + '</section>').join('') + '</div>';
 
 export function createSeoSite(root) {
   // Only approved, public profiles from an explicitly supplied snapshot are rendered.
   const snapshot = process.env.NEXORA_PUBLIC_TEACHERS_FILE;
   const raw = snapshot ? JSON.parse(fs.readFileSync(path.resolve(root, snapshot), 'utf8')) : [];
   if (!Array.isArray(raw)) throw new Error('Public teacher snapshot must be an array');
-  const teachers = raw.filter(t => t && t.approvalStatus === 'approved' && t.isPubliclyVisible === true &&
+  const teachers = raw.filter(t => t && !isTestRecord(t) && t.approvalStatus === 'approved' && t.isPubliclyVisible === true &&
     t.listingStatus === 'PUBLISHED' && t.commissionSuspended !== true &&
     /^[A-Za-z0-9_-]{1,128}$/.test(t.teacherId || '') && typeof t.displayName === 'string' &&
-    Array.isArray(t.subjects) && Array.isArray(t.gradeLevels));
+    Array.isArray(t.subjects) && Array.isArray(t.gradeLevels)).map(t => ({ ...t, subjects: t.subjects.map(tidyArabic) }));
   const pages = new Map();
   const add = (url, title, desc, body) => pages.set(url, documentPage(url, title, desc, body));
   const stageLinks = grid(stages.map(s => link(stagePath(s), s.name)));
   const subjectLinks = grid(subjects.map(s => link(subjectPath(s), s.name)));
-  add('/subjects/', 'دليل المواد الدراسية', 'اختر المادة والمرحلة للوصول إلى دليل المدرسين في مصر.',
-    crumbs([['/','الرئيسية']]) + '<h1>دليل المواد الدراسية</h1><p>اختار المادة اللي بتدور عليها، وبعدها المرحلة الدراسية لمقارنة خيارات الشرح.</p>' +
-    subjectLinks + '<h2>تصفح حسب المرحلة</h2>' + stageLinks);
+  add('/subjects/', 'دليل المواد الدراسية', 'مواد كل صف وشعبة في المرحلتين الإعدادية والثانوية، ومنها إلى دليل المدرسين في مصر.',
+    crumbs([['/','الرئيسية']]) + '<h1>دليل المواد الدراسية</h1><p>اختار صفك وشعبتك، وبعدها المادة اللي بتدور على مدرس ليها.</p>' +
+    stages.map(s => '<h2>' + esc(s.name) + '</h2>' + classCards(s)).join('') + '<h2>كل المواد</h2>' + subjectLinks);
   add('/stages/', 'دليل المراحل الدراسية', 'تصفح المواد والمدرسين حسب المرحلة والصف الدراسي.',
-    crumbs([['/','الرئيسية']]) + '<h1>المراحل الدراسية</h1><p>ابدأ بمرحلة الطالب للوصول إلى المواد المناسبة.</p>' + stageLinks);
+    crumbs([['/','الرئيسية']]) + '<h1>المراحل الدراسية</h1><p>ابدأ بمرحلة الطالب للوصول إلى مواد صفه وشعبته.</p>' + stageLinks + stages.map(s => '<h2>' + esc(s.name) + '</h2>' + list(s.classes.map(c => esc(c.name)))).join(''));
   for (const stage of stages) {
     add(stagePath(stage), stage.name + ' والمواد الدراسية', 'دليل المواد والمدرسين لمرحلة ' + stage.name + '.',
       crumbs([['/','الرئيسية'],['/stages/','المراحل']]) + '<h1>' + esc(stage.name) + '</h1><p>' + esc(stage.focus) + '</p>' +
-      '<h2>الصفوف والتخصصات</h2>' + list(stage.grades.map(esc)) + '<h2>المواد المتاحة للتصفح</h2>' +
-      grid(stageSubjects(stage).map(s => link(subjectPath(s, stage), s.name))) +
+      '<h2>مواد كل صف</h2>' + classCards(stage) +
       cta(explorePath(null, stage), 'افتح دليل المدرسين لهذه المرحلة'));
   }
   for (const subject of subjects) {
@@ -67,11 +157,11 @@ export function createSeoSite(root) {
       const matching = teachers.filter(t => t.subjects.some(v => matchesSubject(v, subject.id)) &&
         t.gradeLevels.some(v => matchesStage(v, stage.id)));
       const title = 'مدرس ' + subject.name + ' ل' + (stage.name.startsWith('ال') ? stage.name.slice(1) : stage.name);
-      const grades = stage.grades.map(g => esc(subject.name + ' ' + g));
+      const classNames = stage.classes.filter(c => c.subjects.includes(subject.id)).map(c => esc(c.name));
       add(subjectPath(subject, stage), title, 'دليل شرح ' + subject.name + ' لطلاب ' + stage.name + ' وخيارات اختيار المدرس.',
         crumbs([['/','الرئيسية'],['/subjects/','المواد'],[subjectPath(subject),subject.name]]) +
         '<h1>' + esc(title) + '</h1><p>' + esc(stage.focus) + ' ' + esc(subject.tip) + '</p>' +
-        '<h2>الصفوف التي تقدر تبحث عنها</h2>' + list(grades) +
+        '<h2>الصفوف والشعب التي تدرس المادة</h2>' + list(classNames) +
         '<h2>قبل حجز درس ' + esc(subject.name) + '</h2><p>حدد الصف والمنطقة وطريقة الدراسة المناسبة. قارن المواعيد والسعر ومكان المجموعة في ملف المدرس قبل إرسال طلب الاشتراك.</p>' +
         (matching.length ? '<h2>مدرسون منشورون في الدليل</h2>' + list(matching.map(t => link('/directory/teacher/' + t.teacherId + '/', t.displayName))) : '') +
         (matching.some(t => t.serviceModes?.includes('OFFLINE')) ? '<h2>التصفح حسب المحافظة</h2>' +
@@ -103,16 +193,31 @@ export function createSeoSite(root) {
   for (const t of teachers) {
     const name = t.displayName;
     const body = crumbs([['/','الرئيسية'],['/explore','دليل المدرسين']]) +
-      '<h1>' + esc(name) + '</h1><p>' + esc(t.bio || 'ملف مدرس في دليل NexoraEdu') + '</p>' +
+      '<h1>' + esc(name) + '</h1><p>' + esc(t.bio || 'ملف مدرس في دليل Nexora EDU') + '</p>' +
       '<h2>المواد والمرحلة</h2>' + list(t.subjects.map(esc)) + list(t.gradeLevels.map(esc)) +
       (t.governorate ? '<p>المحافظة ' + esc(t.governorate) + '</p>' : '') +
       cta('/teacher/' + t.teacherId, 'عرض المجموعات وطلب الاشتراك');
-    add('/directory/teacher/' + t.teacherId + '/', name + ' | دليل المدرسين', t.bio || 'ملف ' + name + ' في دليل NexoraEdu.', body);
+    add('/directory/teacher/' + t.teacherId + '/', name + ' | دليل المدرسين', t.bio || 'ملف ' + name + ' في دليل Nexora EDU.', body);
   }
   const urls = ['/', '/explore', '/pricing', '/terms', '/refund', '/contact', '/privacy', ...pages.keys()];
   const sitemap = '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' +
     urls.map(u => '<url><loc>' + origin + esc(u) + '</loc></url>').join('') + '</urlset>\n';
   return { pages, sitemap };
+}
+
+/** The app page with the title, description and address of one route, for search engines and link previews that run no script. */
+export function routePage(indexHtml, route) {
+  const { title, description } = pageMeta[route];
+  const url = origin + route;
+  const set = (html, pattern, value) => {
+    if (!pattern.test(html)) throw new Error('index.html has no ' + pattern);
+    return html.replace(pattern, (_, before, after) => before + esc(value) + after);
+  };
+  let html = set(indexHtml, /(<title>)[^<]*(<\/title>)/, title);
+  for (const name of ['name="description"', 'property="og:description"']) html = set(html, new RegExp('(<meta ' + name + ' content=")[^"]*(")'), description);
+  html = set(html, /(<meta property="og:title" content=")[^"]*(")/, title);
+  html = set(html, /(<meta property="og:url" content=")[^"]*(")/, url);
+  return set(html, /(<link rel="canonical" href=")[^"]*(")/, url);
 }
 
 export function seoPlugin(root) {
@@ -149,6 +254,9 @@ export function seoPlugin(root) {
         const dir = path.join(out, ...url.split('/').filter(Boolean));
         fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'index.html'), html);
       }
+      // firebase.json serves /pricing from /pricing.html and so on
+      const indexHtml = fs.readFileSync(path.join(out, 'index.html'), 'utf8');
+      for (const route of Object.keys(pageMeta).filter(r => r !== '/')) fs.writeFileSync(path.join(out, route.slice(1) + '.html'), routePage(indexHtml, route));
       fs.writeFileSync(path.join(out, 'sitemap.xml'), getSite().sitemap);
     },
   };

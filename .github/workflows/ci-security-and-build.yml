@@ -34,29 +34,8 @@ jobs:
             web-student/package-lock.json
             web-admin/package-lock.json
 
-      - name: Static Security Scan — Secrets & Owner Email Check
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          if grep -rniE 'OWNER_EMAIL' web-teacher/src web-student/src web-admin/src firestore.rules; then
-            echo "::error::Forbidden OWNER_EMAIL identifier found in source or rules."
-            exit 1
-          fi
-
-          GMAIL_HITS=$(grep -rniE '@gmail\.com' web-teacher/src web-student/src web-admin/src firestore.rules | grep -vi 'nexoraedu\.support@gmail\.com' || true)
-          if [ -n "$GMAIL_HITS" ]; then
-            echo "::error::Unexpected hardcoded @gmail.com address found:"
-            echo "$GMAIL_HITS"
-            exit 1
-          fi
-
-          if grep -rnE '(BEGIN (RSA |EC )?PRIVATE KEY|"type"[[:space:]]*:[[:space:]]*"service_account"|SERVICE_ROLE_KEY|private_key_id)' web-teacher/src web-student/src web-admin/src firestore.rules; then
-            echo "::error::Potential private key or service account secret leaked in source or rules."
-            exit 1
-          fi
-
-          echo "Static secret & owner-email checks passed."
+      - name: Static Security Scan — sites, functions and rules
+        run: bash tools/scan-secrets.sh
 
       - name: Static UI Check — Disallow window.confirm and window.prompt
         shell: bash

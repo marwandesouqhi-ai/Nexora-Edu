@@ -65,7 +65,9 @@ import {
   sendGroupAnnouncement,
   updateStaffPermissions,
 } from '../lib/firestoreApi';
+import { randomTempPassword } from '../lib/tempPassword';
 import { monthSubsQuery, rosterQuery } from '../lib/rosterCache';
+import { attendanceEntry, chargeOf, groupNamesOf, groupRows, moneyOf } from '../lib/charges';
 import {
   normalizeArabicName,
   withTitle,
@@ -338,26 +340,26 @@ export function TeacherPortal({
       showToast('تعذر جلب كل الطلاب: تم تصدير الطلاب المعروضين فقط');
       return filteredStudents;
     }
-    return selectedGroup === 'الكل' ? all : all.filter((s) => s.groupName === selectedGroup);
+    return selectedGroup === 'الكل' ? all : all.filter((s) => groupNamesOf(s).includes(selectedGroup));
   };
 
   const groups = useMemo(() => {
     const set = new Set<string>();
-    allLoadedStudents.forEach((s) => s.groupName && set.add(s.groupName));
+    allLoadedStudents.forEach((s) => groupNamesOf(s).forEach((g) => set.add(g)));
     groupNames?.forEach((g) => set.add(g));
     return Array.from(set).sort();
   }, [allLoadedStudents, groupNames]);
 
   const filteredStudents = useMemo(() => {
     return allLoadedStudents.filter((s) => {
-      if (selectedGroup !== 'الكل' && s.groupName !== selectedGroup) return false;
+      if (selectedGroup !== 'الكل' && !groupNamesOf(s).includes(selectedGroup)) return false;
       if (debouncedSearch) {
         const fold = (v: string) => normalizeArabicName(v).toLowerCase();
         const q = fold(debouncedSearch);
         return (
           fold(s.fullName).includes(q) ||
           s.joinCode.toLowerCase().includes(q) ||
-          fold(s.groupName).includes(q)
+          groupNamesOf(s).some((g) => fold(g).includes(q))
         );
       }
       return true;
@@ -406,9 +408,12 @@ export function TeacherPortal({
 
   const subsByStudentId = useMemo(() => {
     const map = new Map<string, Subscription>();
-    monthSubs.forEach((s) => map.set(s.studentId, s));
+    monthSubs.forEach((s) => {
+      if (!s.isDeleted && s.kind !== 'EXTRA_GROUP') map.set(s.studentId, s);
+    });
     return map;
   }, [monthSubs]);
+  const chargeFor = (stu: Student) => chargeOf(stu, monthKey, subsByStudentId.has(stu.id) ? [subsByStudentId.get(stu.id) as Subscription] : undefined);
 
   const { data: announcements = [] } = useQuery({
     queryKey: ['ws-announcements', workspaceTeacherId],
@@ -467,15 +472,11 @@ export function TeacherPortal({
     (e) => e.status === 'ABSENT'
   ).length;
 
-  const totalExpected = Math.max(
-    allLoadedStudents.reduce((acc, s) => acc + s.monthlyFee, 0),
-    summary?.totalExpectedMonthlyFee || 0
-  );
-  const totalCollected = Math.max(
-    monthSubs.reduce((acc, s) => acc + s.paidAmount, 0),
-    aggregates?.monthlyCollectedSum || 0
-  );
-  const remainingDue = Math.max(0, totalExpected - totalCollected);
+  // the same rule as the teacher's own screen: discounts, stopped students and part-paid months included
+  const money = moneyOf(allLoadedStudents, monthKey, monthSubs);
+  const totalCollected = monthSubs.length ? money.collected : summary?.paidByMonth?.[monthKey] ?? aggregates?.monthlyCollectedSum ?? 0;
+  const remainingDue = money.remaining;
+  const totalExpected = totalCollected + remainingDue;
   const collectionPct =
     totalExpected > 0 ? Math.min(100, Math.round((totalCollected * 100) / totalExpected)) : 0;
 
@@ -564,10 +565,10 @@ export function TeacherPortal({
       <aside className="no-print relative z-20 w-64 shrink-0 m-3 me-0 rounded-[28px] glass-strong flex flex-col justify-between p-4 hidden lg:flex overflow-y-auto">
         <div>
           <div className="flex items-center gap-3 px-2 py-3 mb-5">
-            <img src="/icon-192.png" alt="NexoraEDU" className="w-10 h-10 rounded-xl shadow-sm" />
+            <img src="/icon-192.png" alt="Nexora EDU" className="w-10 h-10 rounded-xl shadow-sm" />
             <div>
               <div className="font-black text-lg text-[var(--accent)] dark:text-[var(--accent)] leading-tight">
-                NexoraEDU
+                Nexora EDU
               </div>
               <div className="text-[11px] text-slate-500 dark:text-slate-400">
                 {isAssistant ? 'بوابة مساعد المعلم' : 'منصة المعلم والمساعدين'}
@@ -694,7 +695,7 @@ export function TeacherPortal({
             </button>
             <div className="hidden lg:flex flex-col text-end ps-2 border-s border-[var(--glass-border)]">
               <span className="text-xs font-black">{withTitle(workspaceTeacherName)}</span>
-              <span className="text-[10px] text-slate-500 dark:text-slate-400">{workspaceSubject || 'منصة NexoraEDU'}</span>
+              <span className="text-[10px] text-slate-500 dark:text-slate-400">{workspaceSubject || 'منصة Nexora EDU'}</span>
             </div>
           </div>
         </header>
@@ -716,7 +717,7 @@ export function TeacherPortal({
             <div className="p-4 rounded-2xl bg-gradient-to-l from-[var(--accent-from)]/15 to-[var(--accent-to)]/10 border border-[var(--accent-border)]/30 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <div className="font-black text-sm text-slate-900 dark:text-white">
-                  مرحباً بك في NexoraEDU، {withTitle(workspaceTeacherName)}!
+                  مرحباً بك في Nexora EDU، {withTitle(workspaceTeacherName)}!
                 </div>
                 <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
                   تم تفعيل مساحتك بنجاح — مجانية بالكامل وبدون حد للطلاب ولا مدة انتهاء. يمكنك الآن إضافة طلابك وإدارة الحضور والاشتراكات.
@@ -892,7 +893,7 @@ export function TeacherPortal({
                             </button>
                             <button
                               onClick={() => sendWelcome(stu, true)}
-                              className="px-2.5 py-1.5 rounded-lg bg-[#22C55E] text-white font-bold flex items-center gap-1"
+                              className="px-2.5 py-1.5 rounded-lg bg-[#15803D] text-white font-bold flex items-center gap-1"
                             >
                               <span>واتساب ولي الأمر</span>
                             </button>
@@ -992,8 +993,8 @@ export function TeacherPortal({
                       exportXlsx(
                         `attendance_${dateKey}.xlsx`,
                         ['الطالب', 'المجموعة', 'الحالة', 'وقت الحضور', 'وقت الانصراف'],
-                        rows.map((s) => {
-                          const e = attendanceSession.entries[s.id];
+                        groupRows(rows, selectedGroup).map((s) => {
+                          const e = attendanceEntry(attendanceSession, s);
                           return [
                             s.fullName,
                             s.groupName,
@@ -1020,9 +1021,9 @@ export function TeacherPortal({
               </div>
 
               <div className="space-y-2.5">
-                {filteredStudents.map((stu) => {
-                  const entry = attendanceSession.entries[stu.id];
-                  const sub = subsByStudentId.get(stu.id);
+                {groupRows(filteredStudents, selectedGroup).map((stu) => {
+                  const entry = attendanceEntry(attendanceSession, stu);
+                  const charge = chargeFor(stu);
                   const setStatus = async (status: AttendanceStatus) => {
                     if (!canScanQr || isOwnerInspecting) return;
                     await recordAttendanceEntry({
@@ -1041,21 +1042,23 @@ export function TeacherPortal({
                   };
                   return (
                     <div
-                      key={stu.id}
+                      key={stu.rowKey}
                       className="p-4 rounded-2xl glass-card flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                     >
                       <div>
                         <div className="flex items-center gap-2">
                           <span className="font-bold text-sm">{stu.fullName}</span>
-                          <span
-                            className={`text-[11px] px-2 py-0.5 rounded-full font-bold ${
-                              sub?.status === 'PAID'
-                                ? 'bg-emerald-100 text-emerald-700 dark:bg-[var(--accent-soft)] dark:text-emerald-300'
-                                : 'bg-red-100 text-red-700 dark:bg-[#3D161E] dark:text-red-300'
-                            }`}
-                          >
-                            {sub?.status === 'PAID' ? 'مدفوع' : 'غير مدفوع'}
-                          </span>
+                          {charge ? (
+                            <span
+                              className={`text-[11px] px-2 py-0.5 rounded-full font-bold ${
+                                charge.status === 'PAID'
+                                  ? 'bg-emerald-100 text-emerald-700 dark:bg-[var(--accent-soft)] dark:text-emerald-300'
+                                  : 'bg-red-100 text-red-700 dark:bg-[#3D161E] dark:text-red-300'
+                              }`}
+                            >
+                              {charge.status === 'PAID' ? 'مدفوع' : 'غير مدفوع'}
+                            </span>
+                          ) : null}
                         </div>
                         <div className="text-xs text-slate-400">
                           {stu.groupName}
@@ -1106,7 +1109,7 @@ export function TeacherPortal({
                                 })
                               );
                             }}
-                            className="px-3 py-1.5 rounded-xl text-xs font-bold bg-[#22C55E] text-white flex items-center gap-1"
+                            className="px-3 py-1.5 rounded-xl text-xs font-bold bg-[#15803D] text-white flex items-center gap-1"
                             title="إرسال تنبيه غياب لولي الأمر عبر واتساب"
                           >
                             <span>تنبيه غياب واتساب</span>
@@ -1156,14 +1159,8 @@ export function TeacherPortal({
                           `subscriptions_${monthKey}.xlsx`,
                           ['الطالب', 'المجموعة', 'المطلوب', 'المدفوع', 'الحالة'],
                           rows.map((s) => {
-                            const sub = subsByStudentId.get(s.id);
-                            return [
-                              s.fullName,
-                              s.groupName,
-                              s.monthlyFee,
-                              sub?.paidAmount || 0,
-                              sub?.status || 'UNPAID',
-                            ];
+                            const c = chargeFor(s);
+                            return [s.fullName, groupNamesOf(s).join('، '), c?.due ?? 0, c?.paid ?? 0, c?.status ?? '-'];
                           })
                         );
                       }}
@@ -1200,9 +1197,11 @@ export function TeacherPortal({
               <div className="space-y-2.5">
                 {filteredStudents.map((stu) => {
                   const sub = subsByStudentId.get(stu.id) || null;
-                  const paid = sub?.paidAmount || 0;
-                  const due = Math.max(0, stu.monthlyFee - paid);
-                  const isPaid = sub?.status === 'PAID';
+                  const charge = chargeFor(stu);
+                  if (!charge) return null; // free or stopped: nothing to collect
+                  const { paid } = charge;
+                  const isPaid = charge.status === 'PAID';
+                  const due = isPaid ? 0 : charge.due;
 
                   return (
                     <div
@@ -1223,7 +1222,7 @@ export function TeacherPortal({
                           </span>
                         </div>
                         <div className="text-xs text-slate-400">
-                          {stu.groupName} • المطلوب: {formatCurrency(stu.monthlyFee)} • المدفوع:{' '}
+                          {groupNamesOf(stu).join('، ')} • المطلوب: {formatCurrency(charge.due)} • المدفوع:{' '}
                           {formatCurrency(paid)}
                         </div>
                       </div>
@@ -1237,7 +1236,7 @@ export function TeacherPortal({
                                 paymentReminderMessage({ studentName: stu.fullName, monthKey, amount: due, code: stu.joinCode })
                               );
                             }}
-                            className="px-3 py-2 rounded-xl bg-[#22C55E] text-white text-xs font-bold flex items-center gap-1"
+                            className="px-3 py-2 rounded-xl bg-[#15803D] text-white text-xs font-bold flex items-center gap-1"
                           >
                             <span>تذكير واتساب</span>
                           </button>
@@ -1249,7 +1248,7 @@ export function TeacherPortal({
                                 paymentReceiptMessage({ studentName: stu.fullName, monthKey, code: stu.joinCode })
                               );
                             }}
-                            className="px-3 py-2 rounded-xl bg-[#22C55E] text-white text-xs font-bold flex items-center gap-1"
+                            className="px-3 py-2 rounded-xl bg-[#15803D] text-white text-xs font-bold flex items-center gap-1"
                           >
                             <span>إيصال واتساب</span>
                           </button>
@@ -1381,7 +1380,7 @@ export function TeacherPortal({
                         <img src="/icon-192.png" alt="" className="w-9 h-9 rounded-xl" />
                         <div>
                           <div className="font-black text-sm">{withTitle(workspaceTeacherName)}</div>
-                          <div className="text-[11px] text-slate-500">{workspaceSubject || 'منصة NexoraEDU'}</div>
+                          <div className="text-[11px] text-slate-500">{workspaceSubject || 'منصة Nexora EDU'}</div>
                         </div>
                       </div>
                       <button onClick={() => setMoreOpen(false)} className="p-2 rounded-xl bg-[var(--glass-bg-soft)]">
@@ -1618,12 +1617,7 @@ function AssistantsSection({
 
 
   const generateTempPassword = () => {
-    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-    let suffix = '';
-    for (let i = 0; i < 4; i++) {
-      suffix += chars[Math.floor(Math.random() * chars.length)];
-    }
-    setTempPassword(`Nxr@${suffix}`);
+    setTempPassword(randomTempPassword());
     setShowPw(true);
     setFormError(null);
   };
@@ -1641,8 +1635,8 @@ function AssistantsSection({
       setFormError('يرجى إدخال بريد إلكتروني صحيح للمساعد.');
       return;
     }
-    if (tempPassword.length < 6) {
-      setFormError('كلمة المرور المؤقتة يجب أن تكون 6 أحرف على الأقل.');
+    if (tempPassword.length < 10) {
+      setFormError('كلمة المرور المؤقتة يجب أن تكون 10 أحرف على الأقل. اضغط «توليد» لكلمة قوية.');
       return;
     }
 
@@ -1681,7 +1675,7 @@ function AssistantsSection({
   };
 
   const shareText = (info: NonNullable<typeof createdInfo>) =>
-    `مرحباً ${info.username}، تم إنشاء حسابك كمساعد للأستاذ ${teacherName} على منصة NexoraEDU:\n` +
+    `مرحباً ${info.username}، تم إنشاء حسابك كمساعد للأستاذ ${teacherName} على منصة Nexora EDU:\n` +
     `• رابط الدخول: https://nexora-edu-app.web.app\n` +
     `• البريد الإلكتروني: ${info.email}\n` +
     `• كلمة المرور المؤقتة: ${info.tempPassword}\n` +
@@ -1772,7 +1766,7 @@ function AssistantsSection({
                   setTempPassword(e.target.value);
                   setFormError(null);
                 }}
-                placeholder="6 أحرف على الأقل"
+                placeholder="10 أحرف على الأقل"
                 className="w-full pe-10 ps-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-base sm:text-xs text-left outline-none focus:border-[var(--accent-border)]"
               />
               <button
@@ -1866,7 +1860,7 @@ function AssistantsSection({
               <button
                 type="button"
                 onClick={() => openWhatsApp(createdInfo.phone, shareText(createdInfo))}
-                className="px-3 py-1.5 rounded-xl bg-[#22C55E] text-white font-bold cursor-pointer"
+                className="px-3 py-1.5 rounded-xl bg-[#15803D] text-white font-bold cursor-pointer"
               >
                 إرسال عبر واتساب
               </button>
@@ -1978,10 +1972,10 @@ function AssistantsSection({
                 onClick={() =>
                   openWhatsApp(
                     inv.assistantPhone,
-                    `كود دعوتك كمساعد للأستاذ ${teacherName} على NexoraEDU هو: ${inv.assistantCode}`
+                    `كود دعوتك كمساعد للأستاذ ${teacherName} على Nexora EDU هو: ${inv.assistantCode}`
                   )
                 }
-                className="px-3 py-1 rounded-lg bg-[#22C55E] text-white font-bold cursor-pointer"
+                className="px-3 py-1 rounded-lg bg-[#15803D] text-white font-bold cursor-pointer"
               >
                 إرسال واتساب
               </button>
@@ -2240,7 +2234,7 @@ function AcademicsSection({
                           examMessage({ studentName: stu.fullName, score: ex.score, maxScore: ex.maxScore, examTitle: ex.examTitle, code: stu.joinCode })
                         )
                       }
-                      className="px-2 py-1 rounded-lg bg-[#22C55E] text-white font-bold flex items-center gap-1"
+                      className="px-2 py-1 rounded-lg bg-[#15803D] text-white font-bold flex items-center gap-1"
                     >
                       <span>واتساب</span>
                     </button>

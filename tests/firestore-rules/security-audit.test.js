@@ -448,57 +448,22 @@ test('Test 7 — Mail Queue & Templates: strict template/recipient gating and re
   await assertFails(teacher.collection('email_templates').doc('teacher_welcome').set({ subject: 'hacked', html: 'x' }));
   await assertSucceeds(own.collection('email_templates').doc('teacher_welcome').get());
 
-  // Teacher can queue teacher_welcome only to own email, and Pro teacher can queue assistant_invite
-  await assertSucceeds(teacher.collection('mail').doc('M_WELCOME_OK').set({
-    to: 'teacher1@nexora.test',
-    template: { name: 'teacher_welcome', data: { teacherName: 'أ/ مروان', planName: 'Starter', maxStudents: '50', portalUrl: 'https://nexora-edu-app.web.app' } },
-    createdAt: t,
-  }));
-  await assertSucceeds(teacher.collection('mail').doc('M_ASSIST_OK').set({
-    to: 'assistant@nexora.test',
-    template: { name: 'assistant_invite', data: { assistantName: 'سارة', teacherName: 'أ/ مروان', email: 'assistant@nexora.test', loginUrl: 'https://nexora-edu-app.web.app' } },
-    createdAt: t,
-  }));
-  // Free Starter teacher (planMaxAssistants == 0) cannot spam assistant_invite emails
-  await assertFails(freeTeacher.collection('mail').doc('M_FREE_ASSIST_FAIL').set({
-    to: 'victim@nexora.test',
-    template: { name: 'assistant_invite', data: { assistantName: 'وهمي', teacherName: 'أ/ مجاني', email: 'victim@nexora.test', loginUrl: 'https://nexora-edu-app.web.app' } },
-    createdAt: t,
-  }));
-
-  // Teacher DENIED queuing teacher_welcome to someone else, or plan_upgraded / password_reset
-  await assertFails(teacher.collection('mail').doc('M_SPAM_FAIL').set({
-    to: 'victim@nexora.test',
-    template: { name: 'teacher_welcome', data: { teacherName: 'أ/ مروان', planName: 'Starter', maxStudents: '50', portalUrl: 'https://nexora-edu-app.web.app' } },
-    createdAt: t,
-  }));
-  await assertFails(teacher.collection('mail').doc('M_UPGRADE_FAIL').set({
-    to: 'teacher1@nexora.test',
-    template: { name: 'plan_upgraded', data: { teacherName: 'أ/ مروان', planName: 'Pro', expiryDate: '2027-01-01', maxStudents: '300', maxAssistants: '2' } },
-    createdAt: t,
-  }));
-  await assertFails(teacher.collection('mail').doc('M_RESET_FAIL').set({
-    to: 'teacher1@nexora.test',
-    template: { name: 'password_reset', data: { userName: 'أ/ مروان', resetLink: 'https://nexora-edu-app.web.app/reset', expiryMinutes: '60' } },
-    createdAt: t,
-  }));
-
-  // Teacher cannot read, update, or delete queued mail docs
-  await assertFails(teacher.collection('mail').doc('M_WELCOME_OK').get());
-  await assertFails(teacher.collection('mail').doc('M_WELCOME_OK').update({ to: 'other@nexora.test' }));
-  await assertFails(teacher.collection('mail').doc('M_WELCOME_OK').delete());
-
-  // Platform Owner can queue plan_upgraded and password_reset
-  await assertSucceeds(own.collection('mail').doc('M_OWN_UPGRADE').set({
-    to: 'teacher1@nexora.test',
-    template: { name: 'plan_upgraded', data: { teacherName: 'أ/ مروان', planName: 'Pro', expiryDate: '2027-01-01', maxStudents: '300', maxAssistants: '2' } },
-    createdAt: t,
-  }));
-  await assertSucceeds(own.collection('mail').doc('M_OWN_RESET').set({
-    to: 'teacher1@nexora.test',
-    template: { name: 'password_reset', data: { userName: 'أ/ مروان', resetLink: 'https://nexora-edu-app.web.app/reset', expiryMinutes: '60' } },
-    createdAt: t,
-  }));
+  // Nobody queues an email from a browser, whatever the template: the server builds every message and link
+  await env.withSecurityRulesDisabled((ctx) => ctx.firestore(DB).collection('mail').doc('M_QUEUED').set({ to: 'teacher1@nexora.test', template: { name: 'verify_email', data: {} }, createdAt: t }));
+  const attempts = {
+    teacher_welcome: { teacherName: 'أ/ مروان', portalUrl: 'https://evil.example' },
+    assistant_invite: { assistantName: 'سارة', teacherName: 'أ/ مروان', email: 'assistant@nexora.test', loginUrl: 'https://evil.example' },
+    plan_upgraded: { teacherName: 'أ/ مروان', planName: 'Pro' },
+    password_reset: { userName: 'أ/ مروان', resetLink: 'https://evil.example', expiryMinutes: '60' },
+  };
+  for (const [name, data] of Object.entries(attempts)) {
+    for (const db of [teacher, freeTeacher, own]) {
+      await assertFails(db.collection('mail').doc(`M_${name}`).set({ to: 'teacher1@nexora.test', template: { name, data }, createdAt: t }));
+    }
+  }
+  await assertFails(teacher.collection('mail').doc('M_QUEUED').get());
+  await assertFails(own.collection('mail').doc('M_QUEUED').update({ to: 'other@nexora.test' }));
+  await assertSucceeds(own.collection('mail').doc('M_QUEUED').get());
 });
 
 // ---------------------------------------------------------------------------
@@ -509,6 +474,8 @@ test('Test 8 — Push tokens & broadcasts: owner-only sends, self-only token reg
   await env.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore(DB);
     await db.collection('platform_owners').doc('OWN').set({ uid: 'OWN' });
+    await db.collection('users').doc('T_PUSH').set({ userId: 'T_PUSH', accountMode: 'TEACHER', workspaceCode: 'WS-PUSH' });
+    await db.collection('teacher_workspaces').doc('WS-PUSH').set({ ownerUid: 'T_PUSH', workspaceCode: 'WS-PUSH', status: 'ACTIVE', planId: 'starter' });
     await db.collection('staff_access').doc('A_PUSH').set({
       assistantUid: 'A_PUSH', teacherId: 'T_PUSH', teacherName: 'أ', assistantName: 'م', assistantCode: 'AST-PUSH1',
       active: true, canScanQr: true, canManageStudents: false, canManageSubscriptions: false, canSendGroupMessages: false,

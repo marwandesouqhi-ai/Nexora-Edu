@@ -159,7 +159,7 @@ function PortalRoot() {
     logout,
   } = useAuthPortal();
 
-  const [isDark, toggleDark, themeMode, setThemeMode] = useDarkMode();
+  const [isDark, toggleDark] = useDarkMode();
 
   useEffect(() => {
     if (!user) return;
@@ -263,8 +263,6 @@ function PortalRoot() {
       isOwnerInspecting={false}
       isDark={isDark}
       onToggleDark={toggleDark}
-      themeMode={themeMode}
-      onChangeThemeMode={setThemeMode}
       onLogout={logout}
     />
   );

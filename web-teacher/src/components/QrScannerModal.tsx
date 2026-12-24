@@ -1,21 +1,28 @@
 import { useEffect, useRef, useState } from 'react';
+import { DialogGuard } from './DialogGuard';
 import { Html5Qrcode } from 'html5-qrcode';
 import { Camera, X, CheckCircle2, AlertTriangle } from 'lucide-react';
-import { parseFaslyQrPayload, type ParsedFaslyQr } from '../lib/utils';
+import { formatDateDMY, parseFaslyQrPayload, type ParsedFaslyQr } from '../lib/utils';
 import { userMessage } from '../lib/userMessage';
 
 interface QrScannerModalProps {
   onScanSuccess: (parsed: ParsedFaslyQr) => Promise<string>;
   onClose: () => void;
+  /** The day the cards are recorded on. */
+  dateKey: string;
+  isToday: boolean;
 }
 
 export function QrScannerModal({
   onScanSuccess,
   onClose,
+  dateKey,
+  isToday,
 }: QrScannerModalProps) {
   const [manualInput, setManualInput] = useState('');
   const [statusMsg, setStatusMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [cameraOff, setCameraOff] = useState(false);
   const scannerRef = useRef<Html5Qrcode | null>(null);
   const lastCodeRef = useRef<string>('');
 
@@ -28,7 +35,7 @@ export function QrScannerModal({
 
     const parsed = parseFaslyQrPayload(rawText);
     if (!parsed) {
-      setStatusMsg({ type: 'err', text: 'صيغة QR غير صالحة لتطبيق NexoraEDU' });
+      setStatusMsg({ type: 'err', text: 'صيغة QR غير صالحة لتطبيق Nexora EDU' });
       return;
     }
     // Every card is looked up among this workspace's own students, also the old ones printed by another teacher.
@@ -76,6 +83,7 @@ export function QrScannerModal({
       })
       .catch(() => {
         if (!cancelled) {
+          setCameraOff(true);
           // the camera can be refused after a pasted code was already handled: keep that result on screen
           setStatusMsg((shown) => shown ?? { type: 'err', text: 'تعذر فتح الكاميرا — يمكنك لصق كود QR يدوياً بالأسفل.' });
         }
@@ -95,6 +103,7 @@ export function QrScannerModal({
   return (
     <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
       <div className="w-full max-w-md glass-card rounded-3xl overflow-hidden shadow-2xl">
+        <DialogGuard onClose={onClose} label="ماسح QR للحضور والانصراف" />
         <div className="flex items-center justify-between px-5 py-4 border-b border-[var(--glass-border)]">
           <div className="flex items-center gap-2 font-bold text-slate-900 dark:text-white">
             <Camera className="w-5 h-5 text-[var(--accent)]" />
@@ -110,10 +119,17 @@ export function QrScannerModal({
         </div>
 
         <div className="p-5 space-y-4">
+          <p
+            className={`px-3 py-2 rounded-xl text-xs font-bold ${
+              isToday ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'bg-amber-500/15 text-amber-800 dark:text-amber-200'
+            }`}
+          >
+            {isToday ? 'الحضور بيتسجل على النهارده' : 'انتبه: الحضور بيتسجل على كشف يوم'} <span dir="ltr">{formatDateDMY(dateKey)}</span>
+          </p>
           <div
             id="nexora-qr-reader"
             className={`w-full rounded-2xl overflow-hidden bg-slate-900 transition-all ${
-              statusMsg?.type === 'err' ? 'hidden' : 'min-h-[240px]'
+              cameraOff ? 'hidden' : 'min-h-[240px]'
             }`}
           />
 

@@ -9,12 +9,8 @@ import {
   GraduationCap,
   Loader2,
   LogOut,
-  Moon,
-  MoreVertical,
   Plus,
   RefreshCw,
-  Sun,
-  UserRound,
 } from 'lucide-react';
 import {
   fetchPortalCard,
@@ -23,7 +19,6 @@ import {
   type PortalCard,
 } from '../lib/portalApi';
 import { logSecurityEvent } from '../lib/securityLog';
-import { useDarkMode } from '../hooks/useDarkMode';
 import { InstallAndNotifyBanner } from '../components/InstallAndNotifyBanner';
 import { currencyLabel, formatDateDMY, formatCairoDateTime } from '../lib/utils';
 import { HelpCircle } from 'lucide-react';
@@ -31,6 +26,9 @@ import { StudentExams } from './StudentExams';
 import { StudentRequestsSection } from '../marketplace/StudentRequestsSection';
 import { StudentLessons } from './StudentLessons';
 import { EducationBackground } from '../backgrounds/EducationBackground';
+import { AccountAuthForm, useAccount } from '../components/AccountAuthForm';
+import { SiteHeader } from '../components/SiteHeader';
+import { SiteFooter } from '../components/SiteFooter';
 
 interface SavedProfile {
   id: string;
@@ -55,8 +53,13 @@ const ATT_LABEL: Record<string, { text: string; cls: string }> = {
 
 const cardCls = 'rounded-2xl glass-card p-5';
 
+const TABS = [
+  { id: 'code', label: 'دخول بالكود', hint: 'بالكود ورقم الموبايل المسجّل عند المدرس، من غير كلمة مرور.' },
+  { id: 'account', label: 'دخول بحسابي', hint: 'بالإيميل أو جوجل: كل مدرسينك وطلباتك في صفحة واحدة.' },
+] as const;
+type TabId = (typeof TABS)[number]['id'];
+
 export function StudentPortal() {
-  const [isDark, toggleDark] = useDarkMode();
   useEffect(() => {
     try {
       localStorage.removeItem('nexora_portal_profiles');
@@ -71,7 +74,6 @@ export function StudentPortal() {
   const [card, setCard] = useState<PortalCard | null>(null);
   const [adding, setAdding] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
-  const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
 
   const urlCode = useMemo(() => new URLSearchParams(window.location.search).get('c')?.toUpperCase() ?? '', []);
   const urlParent = useMemo(() => new URLSearchParams(window.location.search).get('parent')?.trim() ?? '', []);
@@ -123,96 +125,40 @@ export function StudentPortal() {
   };
 
   const showLogin = !card || adding;
+  const account = useAccount();
+  const [tab, setTab] = useState<TabId>(() =>
+    !urlCode && new URLSearchParams(window.location.search).get('tab') === 'account' ? 'account' : 'code'
+  );
+  const pickTab = (id: TabId) => {
+    setTab(id);
+    window.history.replaceState(window.history.state, '', `/portal?tab=${id}`);
+  };
 
   return (
     <div dir="rtl" className="min-h-screen bg-[var(--bg-base)] text-[var(--text-main)]">
       <EducationBackground screen="portal-card" />
-      <header className="sticky top-0 z-20 bg-white/90 dark:bg-[var(--glass-bg)]/90 backdrop-blur border-b border-[var(--glass-border)]">
-        <div className="max-w-2xl mx-auto px-4 h-14 flex items-center gap-2 sm:gap-3">
-          <img src="/student-icon-192.png" alt="NexoraEDU" className="w-8 h-8 rounded-lg shadow-sm shrink-0" />
-          <div className="flex-1 min-w-0">
-            <div className="font-black text-sm text-[var(--accent)] leading-tight truncate">NexoraEDU</div>
-            <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">بوابة الطالب وولي الأمر</div>
-          </div>
+      <SiteHeader />
 
-          {/* Desktop actions with clear Arabic labels */}
-          <div className="hidden sm:flex items-center gap-1">
-            {card && !adding ? (
-              <button type="button" onClick={() => setAdding(true)} className="min-h-10 px-2.5 flex items-center gap-1 rounded-lg text-slate-500 dark:text-slate-300 hover:bg-[var(--glass-bg-soft)] cursor-pointer text-[11px] font-bold">
-                <RefreshCw className="w-4 h-4" />
-                <span>تحديث</span>
-              </button>
-            ) : null}
-            <button type="button" onClick={() => setGuideOpen(true)} className="min-h-10 px-2.5 flex items-center gap-1 rounded-lg text-[var(--accent)] hover:bg-[var(--glass-bg-soft)] cursor-pointer text-[11px] font-bold">
-              <HelpCircle className="w-4 h-4" />
-              <span>مساعدة</span>
+      <main className={`${showLogin ? 'max-w-md py-8 sm:py-14' : 'max-w-2xl py-5'} mx-auto px-4 space-y-4 min-h-[60vh]`}>
+        <div className="flex flex-wrap items-center gap-1">
+          <h1 className="flex-1 font-black text-lg whitespace-nowrap">بوابة الطالب وولي الأمر</h1>
+          {card && !adding && !urlParent ? (
+            <button type="button" onClick={() => setAdding(true)} className="min-h-11 px-3 flex items-center gap-1.5 rounded-xl hover:bg-[var(--glass-bg-soft)] cursor-pointer text-xs font-bold text-[var(--text-muted)]">
+              <RefreshCw className="w-4 h-4" />
+              <span>تحديث</span>
             </button>
-            <button type="button" onClick={toggleDark} className="min-h-10 px-2.5 flex items-center gap-1 rounded-lg text-slate-500 dark:text-slate-300 hover:bg-[var(--glass-bg-soft)] cursor-pointer text-[11px] font-bold">
-              {isDark ? <Sun className="w-4 h-4 text-amber-300" /> : <Moon className="w-4 h-4" />}
-              <span>{isDark ? 'فاتح' : 'داكن'}</span>
+          ) : null}
+          <button type="button" onClick={() => setGuideOpen(true)} className="min-h-11 px-3 flex items-center gap-1.5 rounded-xl hover:bg-[var(--glass-bg-soft)] cursor-pointer text-xs font-bold text-[var(--accent)]">
+            <HelpCircle className="w-4 h-4" />
+            <span>مساعدة</span>
+          </button>
+          {card ? (
+            <button type="button" onClick={logout} className="min-h-11 px-3 flex items-center gap-1.5 rounded-xl hover:bg-[var(--glass-bg-soft)] cursor-pointer text-xs font-bold text-red-600 dark:text-red-400">
+              <LogOut className="w-4 h-4" />
+              <span>خروج</span>
             </button>
-            {card ? (
-              <button type="button" onClick={logout} className="min-h-10 px-2.5 flex items-center gap-1 rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 cursor-pointer text-[11px] font-bold">
-                <LogOut className="w-4 h-4" />
-                <span>خروج</span>
-              </button>
-            ) : null}
-          </div>
-
-          {/* Mobile compact header: Theme + single ⋯ menu */}
-          <div className="sm:hidden flex items-center gap-1 relative">
-            <button type="button" onClick={toggleDark} className="w-10 h-10 flex items-center justify-center rounded-full text-slate-600 dark:text-slate-300 hover:bg-[var(--glass-bg-soft)] cursor-pointer" title="تبديل المظهر" aria-label="تبديل المظهر">
-              {isDark ? <Sun className="w-4 h-4 text-amber-300" /> : <Moon className="w-4 h-4" />}
-            </button>
-            <button
-              type="button"
-              onClick={() => setHeaderMenuOpen((v) => !v)}
-              aria-expanded={headerMenuOpen}
-              aria-label="المزيد من الخيارات"
-              className="w-10 h-10 flex items-center justify-center rounded-full text-slate-600 dark:text-slate-300 hover:bg-[var(--glass-bg-soft)] cursor-pointer"
-            >
-              <MoreVertical className="w-5 h-5" />
-            </button>
-            {headerMenuOpen ? (
-              <>
-                <div className="fixed inset-0 z-30" onClick={() => setHeaderMenuOpen(false)} aria-hidden="true" />
-                <div className="absolute end-0 top-12 z-40 w-48 rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] shadow-xl p-1.5 space-y-1 text-xs font-bold">
-                  {card && !adding ? (
-                    <button
-                      type="button"
-                      onClick={() => { setHeaderMenuOpen(false); setAdding(true); }}
-                      className="w-full min-h-10 px-3 rounded-xl flex items-center gap-2 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                    >
-                      <RefreshCw className="w-4 h-4" />
-                      <span>تحديث البيانات</span>
-                    </button>
-                  ) : null}
-                  <button
-                    type="button"
-                    onClick={() => { setHeaderMenuOpen(false); setGuideOpen(true); }}
-                    className="w-full min-h-10 px-3 rounded-xl flex items-center gap-2 text-[var(--accent)] hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                  >
-                    <HelpCircle className="w-4 h-4" />
-                    <span>تثبيت التطبيق والمساعدة</span>
-                  </button>
-                  {card ? (
-                    <button
-                      type="button"
-                      onClick={() => { setHeaderMenuOpen(false); logout(); }}
-                      className="w-full min-h-10 px-3 rounded-xl flex items-center gap-2 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 cursor-pointer"
-                    >
-                      <LogOut className="w-4 h-4" />
-                      <span>تسجيل الخروج</span>
-                    </button>
-                  ) : null}
-                </div>
-              </>
-            ) : null}
-          </div>
+          ) : null}
         </div>
-      </header>
-
-      <main className="max-w-2xl mx-auto px-4 py-5 space-y-4">
         <InstallAndNotifyBanner
           externalGuideOpen={guideOpen}
           onCloseExternalGuide={() => setGuideOpen(false)}
@@ -233,16 +179,32 @@ export function StudentPortal() {
             وضع متابعة ولي الأمر (للقراءة فقط) — بدون الحاجة لكلمة مرور أو كود
           </div>
         ) : null}
-        {showLogin && !urlParent ? (
-          <a href="/account" className={`${cardCls} flex items-center justify-between gap-3`}>
-            <span>
-              <span className="block font-black text-sm">عندك حساب طالب أو ولي أمر؟</span>
-              <span className="block text-xs text-slate-500 dark:text-slate-400">كل المدرسين وكل الأولاد في صفحة واحدة</span>
-            </span>
-            <span className="min-h-10 px-4 rounded-xl accent-btn text-xs font-bold inline-flex items-center shrink-0">افتح حسابي</span>
-          </a>
+        {showLogin && !urlParent && !adding ? (
+          <div className="space-y-2">
+            <div role="tablist" aria-label="طريقة الدخول" className="grid grid-cols-2 gap-1 p-1 rounded-2xl glass-card">
+              {TABS.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  role="tab"
+                  id={`portal-tab-${t.id}`}
+                  aria-selected={tab === t.id}
+                  aria-controls="portal-login"
+                  onClick={() => pickTab(t.id)}
+                  className={`min-h-11 rounded-xl text-sm font-black cursor-pointer transition ${tab === t.id ? 'accent-btn' : 'text-[var(--text-muted)] hover:text-[var(--accent)]'}`}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+            <p className="text-center text-xs text-[var(--text-muted)]">{TABS.find((t) => t.id === tab)?.hint}</p>
+          </div>
         ) : null}
-        {showLogin ? (
+        {showLogin && !urlParent && !adding && tab === 'account' ? (
+          <div id="portal-login" role="tabpanel" aria-labelledby="portal-tab-account">
+            <AccountTab account={account} />
+          </div>
+        ) : showLogin ? (
           <LoginForm
             initialCode={urlCode || sessionProfiles.find((p) => p.id === activeId)?.code || ''}
             initialPhone=""
@@ -271,7 +233,7 @@ export function StudentPortal() {
             ) : null}
           </>
         )}
-        <StudentRequestsSection />
+        {account.user ? <StudentRequestsSection /> : null}
         <a
           href="/account"
           className={`${cardCls} flex items-center justify-between gap-3 hover:border-[var(--accent-border)] transition`}
@@ -293,10 +255,44 @@ export function StudentPortal() {
           <button type="button" onClick={() => setGuideOpen(true)} className="text-[var(--accent)] font-bold hover:underline">
             طريقة تثبيت التطبيق والإشعارات
           </button>
-          <span className="text-slate-300">•</span>
-          <a href="/privacy" className="text-slate-600 dark:text-slate-400 hover:text-[var(--accent)] hover:underline">سياسة الخصوصية</a>
         </p>
       </main>
+      <SiteFooter />
+    </div>
+  );
+}
+
+/** Sign-in with an account; whoever signs in here continues on the account page. */
+function AccountTab({ account: { user, verified } }: { account: ReturnType<typeof useAccount> }) {
+  const signingIn = useRef(false);
+  const ready = Boolean(user && verified);
+  useEffect(() => {
+    if (user === undefined) return;
+    if (!ready) signingIn.current = true;
+    else if (signingIn.current) window.location.assign('/account');
+  }, [user, ready]);
+
+  if (user === undefined) {
+    return (
+      <div className={`${cardCls} py-10 flex justify-center`}>
+        <Loader2 role="status" aria-label="جارٍ التحميل" className="w-6 h-6 animate-spin text-[var(--accent)]" />
+      </div>
+    );
+  }
+  if (user && ready) {
+    return (
+      <div className={`${cardCls} flex flex-wrap items-center justify-between gap-3`}>
+        <span className="min-w-0">
+          <span className="block font-black text-sm">أنت داخل بحسابك</span>
+          <span dir="ltr" className="block text-xs text-[var(--text-muted)] truncate">{user.email}</span>
+        </span>
+        <a href="/account" className="min-h-11 px-5 rounded-xl accent-btn text-xs font-bold inline-flex items-center shrink-0">افتح حسابي</a>
+      </div>
+    );
+  }
+  return (
+    <div className={cardCls}>
+      <AccountAuthForm user={user} startWith="signin" onVerified={() => window.location.assign('/account')} />
     </div>
   );
 }
@@ -358,14 +354,7 @@ function LoginForm({
     'w-full px-4 py-3 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-base sm:text-sm outline-none focus:border-[var(--accent-border)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50';
 
   return (
-    <form onSubmit={submit} className={`${cardCls} space-y-4 mt-6`}>
-      <div className="text-center space-y-1">
-        <div className="mx-auto w-12 h-12 rounded-2xl bg-[var(--accent)]/15 text-[var(--accent)] flex items-center justify-center">
-          <UserRound className="w-6 h-6" />
-        </div>
-        <h1 className="font-black text-lg">متابعة الطالب</h1>
-        <p className="text-xs text-slate-500 dark:text-slate-400">بدون كلمة مرور — أدخل كود الطالب أو كود ولي الأمر مع رقم الهاتف المسجّل</p>
-      </div>
+    <form id="portal-login" role={canCancel ? undefined : 'tabpanel'} aria-labelledby={canCancel ? undefined : 'portal-tab-code'} onSubmit={submit} className={`${cardCls} space-y-4`}>
       <label className="block space-y-1.5">
         <span className="text-xs font-bold text-slate-600 dark:text-slate-300">كود الطالب أو ولي الأمر</span>
         <input

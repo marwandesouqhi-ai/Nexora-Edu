@@ -65,6 +65,7 @@ function makeFakeDb(initial = {}) {
           const curMs = cur instanceof Date ? cur.getTime() : cur;
           const valMs = val instanceof Date ? val.getTime() : val;
           if (op === '==') return cur === val;
+          if (op === 'in') return val.includes(cur);
           if (op === '<=') return curMs <= valMs;
           return false;
         });
@@ -161,12 +162,13 @@ test('createPaymentSession computes total server-side and rejects unauthorized /
       groupId: 'grp1',
       groupName: 'Math 3rd',
       status: 'approved_awaiting_payment',
-      subscriptionAmount: 300,
+      subscriptionAmount: 1, // the student's own number is ignored
       gatewayFee: 10,
       totalPaid: 310,
       durationType: 'monthly',
     },
     'public_offerings/grp1': {
+      teacherId: 't1',
       price: 300,
       availableSeats: 5,
       seatsTaken: 2,
@@ -202,10 +204,10 @@ test('createPaymentSession computes total server-side and rejects unauthorized /
     }
   );
   assert.equal(res.subscriptionAmount, 300);
-  assert.equal(res.gatewayFee, 10);
-  assert.equal(res.totalPaid, 310);
+  assert.equal(res.gatewayFee, 0); // the stored gatewayFeeEgp is not added
+  assert.equal(res.totalPaid, 300);
   assert.equal(res.gatewayName, 'Kashier');
-  assert.ok(res.checkoutUrl.includes('amount=310'));
+  assert.ok(res.checkoutUrl.includes('amount=300'));
 });
 
 test('verifyHostedWebhookSignature validates EasyKash and Kashier HMAC-SHA256 in constant time', () => {
@@ -353,13 +355,52 @@ test('processHostedPaymentWebhook rejects amount mismatch and records failed tx'
 test('expireDueSubscriptions expires only paid enrollments past endDate', async () => {
   const db = makeFakeDb({
     'enrollments/old': { status: 'paid', endDate: new Date('2026-12-19T23:59:59.000Z') },
+    'enrollments/older': { status: 'active', endDate: new Date('2026-12-18T00:00:00.000Z') },
     'enrollments/active': { status: 'paid', endDate: new Date('2027-01-19T23:59:59.000Z') },
     'enrollments/pending': { status: 'pending_approval', endDate: null },
   });
 
   const res = await H.expireDueSubscriptions(db, { FieldValue, Timestamp }, new Date('2026-12-20T00:00:00.000Z'));
-  assert.equal(res.expiredCount, 1);
+  assert.equal(res.expiredCount, 2);
+  assert.equal(db._store.get('enrollments/older').status, 'expired');
   assert.equal(db._store.get('enrollments/old').status, 'expired');
   assert.equal(db._store.get('enrollments/active').status, 'paid');
   assert.equal(db._store.get('enrollments/pending').status, 'pending_approval');
+});
+
+const awaiting = (extra = {}) => ({ studentId: 'stu1', teacherId: 't1', groupId: 'grp1', status: 'approved_awaiting_payment', subscriptionAmount: 300, gatewayFee: 10, referenceId: 'R1', ...extra });
+const hook = (db, extra = {}) =>
+  H.processHostedPaymentWebhook(db, { FieldValue, Timestamp }, { gatewayName: 'Kashier', referenceId: 'R1', enrollmentId: 'e', status: 'paid', paidAmount: 310, paidAt: new Date('2026-12-20T15:00:00.000Z'), ...extra });
+
+test('a payment that succeeds after a failed attempt with the same reference activates the subscription', async () => {
+  const db = makeFakeDb({ 'enrollments/e': awaiting() });
+  assert.equal((await hook(db, { status: 'failed' })).status, 'failed');
+  assert.equal((await hook(db, { paidAmount: 5 })).error, 'AMOUNT_MISMATCH');
+  assert.equal((await hook(db)).status, 'paid');
+  assert.equal(db._store.get('enrollments/e').status, 'paid');
+  assert.equal(db._store.get('transactions/Kashier_R1').status, 'paid');
+  // no fee settings: the platform takes nothing
+  assert.equal(db._store.get('teacher_wallets/t1').walletBalance, 300);
+  // a late "failed" never undoes a paid one
+  assert.equal((await hook(db, { status: 'failed' })).duplicate, true);
+  assert.equal(db._store.get('transactions/Kashier_R1').status, 'paid');
+  assert.equal(db._store.get('teacher_wallets/t1').walletBalance, 300);
+});
+
+test('a renewal before the month ends adds a month and takes no second seat', async () => {
+  const db = makeFakeDb({
+    'enrollments/e': awaiting({ status: 'paid', paidAt: new Date('2026-12-01'), nextRenewalDate: new Date('2027-01-01T00:00:00.000Z') }),
+    'public_offerings/grp1': { teacherId: 't1', price: 300, availableSeats: 4, seatsTaken: 3 },
+  });
+  assert.equal((await hook(db)).nextRenewalDate, '2027-02-01T00:00:00.000Z');
+  assert.equal(db._store.get('public_offerings/grp1').availableSeats, 4);
+});
+
+test('no group, another teacher\'s group or no payment session: no payment', async () => {
+  const open = (docs) => H.createPaymentSession(makeFakeDb(docs), { FieldValue }, 'stu1', { enrollmentId: 'e' }, { checkoutAdapter: async () => ({ checkoutUrl: 'https://x' }) });
+  await assert.rejects(open({ 'enrollments/e': awaiting() }), (e) => e.code === 'failed-precondition');
+  await assert.rejects(open({ 'enrollments/e': awaiting({ groupId: '' }) }), (e) => e.code === 'failed-precondition');
+  await assert.rejects(open({ 'enrollments/e': awaiting(), 'public_offerings/grp1': { teacherId: 't2', price: 5 } }), (e) => e.code === 'failed-precondition');
+  assert.equal((await open({ 'enrollments/e': awaiting(), 'groups/grp1': { teacherId: 't1', monthlyFee: 250 } })).subscriptionAmount, 250);
+  assert.equal((await hook(makeFakeDb({ 'enrollments/e': awaiting({ referenceId: null }) }))).error, 'NO_PAYMENT_SESSION');
 });

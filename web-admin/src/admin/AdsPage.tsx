@@ -37,6 +37,7 @@ import { fmtDate, fmtNum } from './derive';
 import type { PageProps } from './pageTypes';
 import { Badge, ConfirmModal, Empty, Field, Modal, cardCls, ghostBtn, inputCls, primaryBtn } from './ui';
 import { userMessage } from '../lib/userMessage';
+import { cairoDateKey, cairoInstant } from '../lib/utils';
 
 const PLACEMENT_LABEL: Record<AdPlacement, string> = {
   student_portal: 'بوابة الطالب',
@@ -47,7 +48,7 @@ const PLACEMENT_LABEL: Record<AdPlacement, string> = {
 function toInputDate(v: unknown): string {
   const d = tsToDate(v);
   if (!d) return '';
-  return d.toISOString().slice(0, 10);
+  return cairoDateKey(d);
 }
 
 interface AdFormInitial {
@@ -151,8 +152,8 @@ function AdEditorModal({
         targetUrl,
         placement,
         isActive,
-        startsAt: startsAt ? new Date(`${startsAt}T00:00:00`) : null,
-        endsAt: endsAt ? new Date(`${endsAt}T23:59:59`) : null,
+        startsAt: startsAt ? cairoInstant(startsAt) : null,
+        endsAt: endsAt ? cairoInstant(endsAt, '23:59:59') : null,
       });
       onDone();
       onClose();

@@ -316,7 +316,7 @@ test('listStudentExams queries by teacherId only (no composite index) and filter
     getAll: async (...refs) => refs.map(() => ({ exists: false })),
   };
   const out = await X.listStudentExams(db, { code: 'STU-ABC12', phone: '01012345678' }, 1000);
-  assert.deepEqual(wheres, [['teacherId', '==', 't']]);
+  assert.deepEqual(wheres, [['teacherId', '==', 't'], ['published', '==', true]]);
   assert.deepEqual(out.exams.map((e) => e.examId).sort(), ['e1', 'e3']);
   assert.equal(out.exams.find((e) => e.examId === 'e3').mode, 'sheet');
   assert.equal(out.exams.find((e) => e.examId === 'e3').questionCount, 2);

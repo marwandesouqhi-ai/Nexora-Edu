@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { DialogGuard } from './DialogGuard';
 import { useQuery } from '@tanstack/react-query';
 import { collection, getDocs, limit, orderBy, query, where } from 'firebase/firestore';
 import { Printer, X } from 'lucide-react';
@@ -98,14 +99,15 @@ export function StudentDetailPanel({
         className="w-full sm:max-w-2xl max-h-[92vh] overflow-y-auto bg-[var(--bg-base)] rounded-t-3xl sm:rounded-3xl p-5 space-y-4 border border-[var(--glass-border)]"
         onClick={(e) => e.stopPropagation()}
       >
+        <DialogGuard onClose={onClose} />
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <h2 dir="auto" className="font-black text-lg truncate">{student.fullName}</h2>
             <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              {student.status === 'INACTIVE' ? 'موقوف · ' : ''}{groupsLabel(student)} · {student.gradeLevel} · {formatCurrency(student.monthlyFee)} شهرياً
+              {student.status === 'INACTIVE' ? 'موقوف · ' : ''}{groupsLabel(student)} · {student.gradeLevel}{student.namesOnly ? '' : ` · ${formatCurrency(student.monthlyFee)} شهرياً`}
             </div>
             <div dir="ltr" className="text-xs text-slate-500 dark:text-slate-400 text-end mt-0.5">
-              {student.guardianPhone || student.phone || 'بدون هاتف'}
+              {student.namesOnly ? '' : student.guardianPhone || student.phone || 'بدون هاتف'}
             </div>
           </div>
           <button

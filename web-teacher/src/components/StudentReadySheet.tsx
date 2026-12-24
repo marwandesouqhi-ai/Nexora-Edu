@@ -1,4 +1,5 @@
 import { CheckCircle2, CreditCard, Link2, MessageCircle, UserPlus, X } from 'lucide-react';
+import { DialogGuard } from './DialogGuard';
 import type { Student } from '../types/models';
 
 /** Shown right after a new student is saved: the account, codes and QR are ready, now send them on WhatsApp. */
@@ -36,6 +37,7 @@ export function StudentReadySheet({
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-md glass-card rounded-3xl shadow-2xl p-5 space-y-4"
       >
+        <DialogGuard onClose={onClose} />
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2">
             <CheckCircle2 className="w-6 h-6 text-[var(--accent)] shrink-0" />
@@ -65,13 +67,13 @@ export function StudentReadySheet({
 
         <div className="space-y-2">
           {hasGuardianPhone ? (
-            <button type="button" onClick={() => onSend(true)} className={`${btn} w-full bg-[#22C55E] text-white`}>
+            <button type="button" onClick={() => onSend(true)} className={`${btn} w-full bg-[#15803D] text-white`}>
               <MessageCircle className="w-4 h-4" />
               <span>{sent.guardian ? 'أعد الإرسال لولي الأمر ✓' : 'إرسال لولي الأمر على واتساب'}</span>
             </button>
           ) : null}
           {hasStudentPhone ? (
-            <button type="button" onClick={() => onSend(false)} className={`${btn} w-full ${hasGuardianPhone ? 'bg-[#16A34A]' : 'bg-[#22C55E]'} text-white`}>
+            <button type="button" onClick={() => onSend(false)} className={`${btn} w-full ${hasGuardianPhone ? 'bg-[#15803D]' : 'bg-[#15803D]'} text-white`}>
               <MessageCircle className="w-4 h-4" />
               <span>{sent.student ? 'أعد الإرسال للطالب ✓' : 'إرسال للطالب على واتساب'}</span>
             </button>

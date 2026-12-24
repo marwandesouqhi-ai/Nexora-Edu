@@ -1,16 +1,22 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   collection,
+  count,
+  getAggregateFromServer,
   getDocs,
   limit,
   orderBy,
   query,
   startAfter,
+  sum,
+  Timestamp,
+  where,
+  type QueryConstraint,
   type QueryDocumentSnapshot,
-  type Timestamp,
 } from 'firebase/firestore';
 import { CheckCircle2, Loader2, ReceiptText, Search, XCircle } from 'lucide-react';
 import { db } from '../lib/firebase';
+import { cairoDateKey, cairoInstant } from '../lib/utils';
 import type { PageProps } from './pageTypes';
 
 interface LedgerTransaction {
@@ -49,6 +55,7 @@ function formatDateTime(v: unknown): string {
   const d = toDate(v);
   if (!d) return '—';
   return new Intl.DateTimeFormat('ar-EG-u-nu-latn', {
+    timeZone: 'Africa/Cairo',
     year: 'numeric',
     month: 'numeric',
     day: 'numeric',
@@ -60,6 +67,59 @@ function formatDateTime(v: unknown): string {
 }
 
 const PAGE_SIZE = 25;
+const SCAN_LIMIT = 2000;
+
+/** The instants a Cairo day starts and ends. */
+function dayRange(dateKey: string): QueryConstraint[] {
+  if (!dateKey) return [];
+  const next = cairoDateKey(new Date(Date.parse(`${dateKey}T12:00:00Z`) + 86_400_000));
+  return [where('paidAt', '>=', Timestamp.fromDate(cairoInstant(dateKey))), where('paidAt', '<', Timestamp.fromDate(cairoInstant(next)))];
+}
+
+interface Totals {
+  gross: number;
+  fees: number;
+  platform: number;
+  teacherNet: number;
+  paidCount: number;
+  /** More payments than one scan reads: the numbers are a minimum. */
+  capped?: boolean;
+}
+
+/** Totals of every paid transaction under the filters, not of the rows on screen. The server adds them up (about one read). */
+async function fetchTotals(teacherId: string, gateway: string, dateKey: string): Promise<Totals> {
+  const col = collection(db, 'transactions');
+  const range = dateKey ? dayRange(dateKey) : [where('paidAt', '>=', Timestamp.fromMillis(0))];
+  try {
+    const agg = await getAggregateFromServer(
+      query(
+        col,
+        where('status', '==', 'paid'),
+        ...(teacherId === 'ALL' ? [] : [where('teacherId', '==', teacherId)]),
+        ...(gateway === 'ALL' ? [] : [where('gatewayName', '==', gateway)]),
+        ...range
+      ),
+      { gross: sum('totalPaid'), fees: sum('gatewayFee'), platform: sum('platformFee'), teacherNet: sum('teacherNetAmount'), paidCount: count() }
+    );
+    return agg.data();
+  } catch {
+    // the composite index is not ready yet: add the rows up here
+    const snap = await getDocs(query(col, ...range, orderBy('paidAt', 'desc'), limit(SCAN_LIMIT)));
+    const acc: Totals = { gross: 0, fees: 0, platform: 0, teacherNet: 0, paidCount: 0, capped: snap.size === SCAN_LIMIT };
+    snap.docs.forEach((d) => {
+      const r = d.data() as LedgerTransaction;
+      if (r.status !== 'paid' || (teacherId !== 'ALL' && r.teacherId !== teacherId) || (gateway !== 'ALL' && r.gatewayName !== gateway)) return;
+      acc.gross += Number(r.totalPaid || 0);
+      acc.fees += Number(r.gatewayFee || 0);
+      acc.platform += Number(r.platformFee || 0);
+      acc.teacherNet += Number(r.teacherNetAmount || 0);
+      acc.paidCount += 1;
+    });
+    return acc;
+  }
+}
+
+const money = (n: number) => String(Math.round(n * 100) / 100);
 
 export function TransactionsLedgerPage({ search: globalSearch }: PageProps) {
   const [rows, setRows] = useState<LedgerTransaction[]>([]);
@@ -77,7 +137,7 @@ export function TransactionsLedgerPage({ search: globalSearch }: PageProps) {
     let active = true;
     setLoading(true);
     setErr('');
-    const q = query(collection(db, 'transactions'), orderBy('paidAt', 'desc'), limit(PAGE_SIZE));
+    const q = query(collection(db, 'transactions'), ...dayRange(dateFilter), orderBy('paidAt', 'desc'), limit(PAGE_SIZE));
     getDocs(q)
       .then((snap) => {
         if (!active) return;
@@ -94,7 +154,23 @@ export function TransactionsLedgerPage({ search: globalSearch }: PageProps) {
     return () => {
       active = false;
     };
-  }, []);
+  }, [dateFilter]);
+
+  const [totals, setTotals] = useState<Totals | null>(null);
+  const [totalsFailed, setTotalsFailed] = useState(false);
+  useEffect(() => {
+    let active = true;
+    setTotals(null);
+    setTotalsFailed(false);
+    fetchTotals(teacherFilter, gatewayFilter, dateFilter).then(
+      (t) => active && setTotals(t),
+      () => active && setTotalsFailed(true)
+    );
+    return () => {
+      active = false;
+    };
+  }, [teacherFilter, gatewayFilter, dateFilter]);
+  const show = (value: (t: Totals) => string | number) => (totalsFailed ? '—' : totals ? value(totals) : '…');
 
   async function handleLoadMore() {
     if (!lastDoc || loadingMore) return;
@@ -102,6 +178,7 @@ export function TransactionsLedgerPage({ search: globalSearch }: PageProps) {
     try {
       const q = query(
         collection(db, 'transactions'),
+        ...dayRange(dateFilter),
         orderBy('paidAt', 'desc'),
         startAfter(lastDoc),
         limit(PAGE_SIZE)
@@ -119,23 +196,18 @@ export function TransactionsLedgerPage({ search: globalSearch }: PageProps) {
   }
 
   const teachers = useMemo(() => {
-    const s = new Set<string>();
+    const m = new Map<string, string>();
     rows.forEach((r) => {
-      if (r.teacherName) s.add(r.teacherName);
+      if (r.teacherId) m.set(r.teacherId, r.teacherName || 'بدون اسم');
     });
-    return Array.from(s).sort();
+    return Array.from(m).sort((a, b) => a[1].localeCompare(b[1], 'ar'));
   }, [rows]);
 
   const filtered = useMemo(() => {
     const q = (localSearch || globalSearch || '').trim().toLowerCase();
     return rows.filter((r) => {
-      if (teacherFilter !== 'ALL' && r.teacherName !== teacherFilter) return false;
+      if (teacherFilter !== 'ALL' && r.teacherId !== teacherFilter) return false;
       if (gatewayFilter !== 'ALL' && r.gatewayName !== gatewayFilter) return false;
-      if (dateFilter) {
-        const d = toDate(r.paidAt);
-        const isoDay = d ? d.toISOString().slice(0, 10) : '';
-        if (isoDay !== dateFilter) return false;
-      }
       if (!q) return true;
       return (
         (r.studentName || '').toLowerCase().includes(q) ||
@@ -144,23 +216,7 @@ export function TransactionsLedgerPage({ search: globalSearch }: PageProps) {
         (r.groupId || '').toLowerCase().includes(q)
       );
     });
-  }, [rows, localSearch, globalSearch, teacherFilter, gatewayFilter, dateFilter]);
-
-  const totals = useMemo(() => {
-    return filtered.reduce(
-      (acc, r) => {
-        if (r.status === 'paid') {
-          acc.gross += Number(r.totalPaid || 0);
-          acc.fees += Number(r.gatewayFee || 0);
-          acc.platform += Number(r.platformFee || 0);
-          acc.teacherNet += Number(r.teacherNetAmount || 0);
-          acc.paidCount += 1;
-        }
-        return acc;
-      },
-      { gross: 0, fees: 0, platform: 0, teacherNet: 0, paidCount: 0 }
-    );
-  }, [filtered]);
+  }, [rows, localSearch, globalSearch, teacherFilter, gatewayFilter]);
 
   return (
     <div className="space-y-5" dir="rtl">
@@ -177,25 +233,30 @@ export function TransactionsLedgerPage({ search: globalSearch }: PageProps) {
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="rounded-2xl border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#111827] p-4">
+        <div className="rounded-2xl border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#0F172A] p-4">
           <div className="text-[11px] text-slate-500 dark:text-slate-400">عمليات مدفوعة</div>
-          <div className="text-2xl font-black text-slate-900 dark:text-white mt-1">{loading ? '…' : totals.paidCount}</div>
+          <div className="text-2xl font-black text-slate-900 dark:text-white mt-1">{show((t) => t.paidCount)}</div>
         </div>
-        <div className="rounded-2xl border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#111827] p-4">
+        <div className="rounded-2xl border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#0F172A] p-4">
           <div className="text-[11px] text-slate-500 dark:text-slate-400">إجمالي المحصّل</div>
-          <div className="text-2xl font-black text-[#1D4ED8] dark:text-[#3B82F6] mt-1">{loading ? '…' : `${totals.gross} ج.م`}</div>
+          <div className="text-2xl font-black text-[#1D4ED8] dark:text-[#3B82F6] mt-1">{show((t) => `${money(t.gross)} ج.م`)}</div>
         </div>
-        <div className="rounded-2xl border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#111827] p-4">
+        <div className="rounded-2xl border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#0F172A] p-4">
           <div className="text-[11px] text-slate-500 dark:text-slate-400">رسوم البوابة / عمولة المنصة</div>
           <div className="text-xl font-black text-[#D97706] dark:text-[#FBBF24] mt-1">
-            {loading ? '…' : `${totals.fees} / ${totals.platform} ج.م`}
+            {show((t) => `${money(t.fees)} / ${money(t.platform)} ج.م`)}
           </div>
         </div>
-        <div className="rounded-2xl border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#111827] p-4">
+        <div className="rounded-2xl border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#0F172A] p-4">
           <div className="text-[11px] text-slate-500 dark:text-slate-400">صافي مستحقات المدرسين</div>
-          <div className="text-2xl font-black text-emerald-600 dark:text-emerald-400 mt-1">{loading ? '…' : `${totals.teacherNet} ج.م`}</div>
+          <div className="text-2xl font-black text-emerald-600 dark:text-emerald-400 mt-1">{show((t) => `${money(t.teacherNet)} ج.م`)}</div>
         </div>
       </div>
+      <p className="text-[11px] text-slate-500 dark:text-slate-400" role={totalsFailed ? 'alert' : undefined}>
+        {totalsFailed
+          ? 'تعذر حساب الإجماليات. حدّث الصفحة وحاول تاني.'
+          : `الإجماليات لكل المعاملات حسب المدرس والبوابة والتاريخ (بتوقيت القاهرة)، مش للصفوف المعروضة بس. البحث بالاسم مش بيغيرها.${totals?.capped ? ` محسوبة على أحدث ${SCAN_LIMIT} معاملة.` : ''}`}
+      </p>
 
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative flex-1 min-w-[220px]">
@@ -205,23 +266,23 @@ export function TransactionsLedgerPage({ search: globalSearch }: PageProps) {
             value={localSearch}
             onChange={(e) => setLocalSearch(e.target.value)}
             placeholder="بحث باسم الطالب، المدرس، أو رقم المرجع referenceId..."
-            className="w-full rounded-xl border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#0A0F1C] pr-9 pl-3 py-2 text-xs text-slate-900 dark:text-white"
+            className="w-full rounded-xl border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#0B1120] pr-9 pl-3 py-2 text-xs text-slate-900 dark:text-white"
           />
         </div>
         <select
           value={teacherFilter}
           onChange={(e) => setTeacherFilter(e.target.value)}
-          className="rounded-xl border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#0A0F1C] px-3 py-2 text-xs font-bold text-slate-800 dark:text-slate-100"
+          className="rounded-xl border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#0B1120] px-3 py-2 text-xs font-bold text-slate-800 dark:text-slate-100"
         >
           <option value="ALL">كل المدرسين</option>
-          {teachers.map((t) => (
-            <option key={t} value={t}>{t}</option>
+          {teachers.map(([id, name]) => (
+            <option key={id} value={id}>{name}</option>
           ))}
         </select>
         <select
           value={gatewayFilter}
           onChange={(e) => setGatewayFilter(e.target.value)}
-          className="rounded-xl border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#0A0F1C] px-3 py-2 text-xs font-bold text-slate-800 dark:text-slate-100"
+          className="rounded-xl border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#0B1120] px-3 py-2 text-xs font-bold text-slate-800 dark:text-slate-100"
         >
           <option value="ALL">كل البوابات</option>
           <option value="Kashier">Kashier</option>
@@ -231,7 +292,7 @@ export function TransactionsLedgerPage({ search: globalSearch }: PageProps) {
           type="date"
           value={dateFilter}
           onChange={(e) => setDateFilter(e.target.value)}
-          className="rounded-xl border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#0A0F1C] px-3 py-2 text-xs font-bold text-slate-800 dark:text-slate-100"
+          className="rounded-xl border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#0B1120] px-3 py-2 text-xs font-bold text-slate-800 dark:text-slate-100"
         />
         {dateFilter ? (
           <button
@@ -259,9 +320,9 @@ export function TransactionsLedgerPage({ search: globalSearch }: PageProps) {
           لا توجد معاملات مطابقة لخيارات البحث الحالية.
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-2xl border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#111827]">
+        <div className="overflow-x-auto rounded-2xl border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#0F172A]">
           <table className="w-full text-xs text-right whitespace-nowrap">
-            <thead className="bg-[#F8FAFC] dark:bg-[#0A0F1C] text-slate-600 dark:text-slate-300 border-b border-slate-200 dark:border-[#1F2937]">
+            <thead className="bg-[#F8FAFC] dark:bg-[#0B1120] text-slate-600 dark:text-slate-300 border-b border-slate-200 dark:border-[#1F2937]">
               <tr>
                 <th className="py-3 px-3 font-bold">التاريخ والساعة</th>
                 <th className="py-3 px-3 font-bold">الطالب</th>

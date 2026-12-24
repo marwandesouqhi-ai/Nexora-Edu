@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { DialogGuard } from './DialogGuard';
 import { Html5Qrcode } from 'html5-qrcode';
 import { Camera, X, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { parseFaslyQrPayload, type ParsedFaslyQr } from '../lib/utils';
@@ -27,7 +28,7 @@ export function QrScannerModal({
 
     const parsed = parseFaslyQrPayload(rawText);
     if (!parsed) {
-      setStatusMsg({ type: 'err', text: 'صيغة QR غير صالحة لتطبيق NexoraEDU' });
+      setStatusMsg({ type: 'err', text: 'صيغة QR غير صالحة لتطبيق Nexora EDU' });
       return;
     }
     // Every card is looked up among this workspace's own students, also the old ones printed by another teacher.
@@ -96,6 +97,7 @@ export function QrScannerModal({
   return (
     <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
       <div className="w-full max-w-md glass-card rounded-3xl overflow-hidden shadow-2xl">
+        <DialogGuard onClose={onClose} label="ماسح QR" />
         <div className="flex items-center justify-between px-5 py-4 border-b border-[var(--glass-border)]">
           <div className="flex items-center gap-2 font-bold text-slate-900 dark:text-white">
             <Camera className="w-5 h-5 text-[var(--accent)]" />

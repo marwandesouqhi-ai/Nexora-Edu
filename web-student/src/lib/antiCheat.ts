@@ -21,6 +21,8 @@ export interface ViolationEvent {
 export interface ExamGuardOptions {
   /** Violations that count towards `maxViolations` (shortcuts/copy are logged but only warn). */
   maxViolations: number;
+  /** Violations the server already counted for this attempt, so a page reload does not start again from zero. */
+  initialCount?: number;
   onViolation: (e: ViolationEvent, count: number) => void;
   /** Called once when the count passes the limit; the caller auto-submits and flags the attempt. */
   onLimitExceeded: (count: number) => void;
@@ -40,11 +42,19 @@ const isBlockedCombo = (e: KeyboardEvent): boolean => {
   return false;
 };
 
-/** Installs every listener and returns a disposer. Safe to call once per exam attempt. */
-export function installExamGuard(opts: ExamGuardOptions): () => void {
-  let count = 0;
+export interface ExamGuard {
+  dispose: () => void;
+  /** Raises the count to the server's when the server knows more (another tab, or a reload while a log was on its way). */
+  sync: (serverCount: number) => void;
+}
+
+/** Installs every listener. Safe to call once per exam attempt. */
+export function installExamGuard(opts: ExamGuardOptions): ExamGuard {
+  let count = Math.max(0, opts.initialCount ?? 0);
   let exceeded = false;
   let lastCounted = 0;
+
+  let disposed = false;
 
   const report = (type: ViolationType) => {
     const now = Date.now();
@@ -74,11 +84,35 @@ export function installExamGuard(opts: ExamGuardOptions): () => void {
       opts.onObscure(false);
     }
   };
-  const onBlur = () => {
+  // Clicking inside the exam paper (an iframe) blurs this window while the student is still on the exam page:
+  // `document.hasFocus()` stays true then. No event tells when they leave from inside the paper, so it is watched.
+  let paperWatch: ReturnType<typeof setInterval> | undefined;
+  const stopPaperWatch = () => {
+    clearInterval(paperWatch);
+    paperWatch = undefined;
+  };
+  const left = () => {
     opts.onObscure(true);
     report('window_blur');
   };
+  const onBlur = () => {
+    // the focus reaches the iframe just after this event
+    setTimeout(() => {
+      if (disposed || document.hidden) return; // a hidden tab is reported by `visibilitychange`
+      if (!document.hasFocus()) return left();
+      if (paperWatch || document.activeElement?.tagName !== 'IFRAME') return;
+      let inside = true;
+      paperWatch = setInterval(() => {
+        if (document.hidden) return;
+        const now = document.hasFocus();
+        if (inside && !now) left();
+        else if (!inside && now) opts.onObscure(false);
+        inside = now;
+      }, 400);
+    }, 0);
+  };
   const onFocus = () => {
+    stopPaperWatch();
     if (!document.hidden) opts.onObscure(false);
   };
   const onFullscreen = () => {
@@ -116,7 +150,9 @@ export function installExamGuard(opts: ExamGuardOptions): () => void {
   document.addEventListener('keydown', onKey, true);
   document.addEventListener('keyup', onKey, true);
 
-  return () => {
+  const dispose = () => {
+    disposed = true;
+    stopPaperWatch();
     document.removeEventListener('visibilitychange', onVisibility);
     window.removeEventListener('blur', onBlur);
     window.removeEventListener('focus', onFocus);
@@ -125,6 +161,12 @@ export function installExamGuard(opts: ExamGuardOptions): () => void {
     document.removeEventListener('contextmenu', onContext, true);
     document.removeEventListener('keydown', onKey, true);
     document.removeEventListener('keyup', onKey, true);
+  };
+  return {
+    dispose,
+    sync: (serverCount) => {
+      count = Math.max(count, serverCount);
+    },
   };
 }
 

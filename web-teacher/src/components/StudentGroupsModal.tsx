@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { DialogGuard } from './DialogGuard';
 import { X } from 'lucide-react';
 import type { Student } from '../types/models';
 import { addStudentToGroup, removeStudentFromGroup, transferStudentGroup, type GroupState } from '../lib/enrollmentApi';
@@ -56,6 +57,7 @@ export function StudentGroupsModal({
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-md max-h-[92vh] overflow-y-auto glass-card rounded-3xl p-5 space-y-4"
       >
+        <DialogGuard onClose={onClose} locked={busy} />
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
             <h3 className="font-black text-base">مجموعات الطالب</h3>

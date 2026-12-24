@@ -88,6 +88,8 @@ export interface ExamSheetFile {
 export interface StartedExam {
   serverNow: number;
   examId: string;
+  /** The record sitting the exam: brothers and sisters can share one device and one account. */
+  studentId?: string;
   title: string;
   mode?: 'bank' | 'sheet';
   sheetFiles?: ExamSheetFile[];

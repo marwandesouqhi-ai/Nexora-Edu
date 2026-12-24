@@ -1,4 +1,7 @@
 const ENC_PREFIX = 'enc:v1:';
+/** Shown in place of a value that could not be opened. It must never be saved over the real one. */
+export const MASKED = '•••••• (مشفر)';
+export const isMasked = (v: string | null | undefined): boolean => Boolean(v && v.includes('••••'));
 
 function base64ToBytes(b64: string): Uint8Array {
   const bin = atob(b64);
@@ -42,6 +45,9 @@ export async function encryptOrPlain(
 ): Promise<string | null> {
   const clean = plaintext?.trim();
   if (!clean) return null;
+  if (isMasked(clean)) {
+    throw new Error('الرقم أو الملاحظات المشفرة لم تُفتح على هذا الجهاز، فلم يتم حفظها. أعد تحميل الصفحة ثم حاول مرة أخرى.');
+  }
   if (!key) {
     throw new Error(
       'تعذر تشفير البيانات الحساسة لأن مفتاح تشفير مساحة العمل غير متاح. أعد تحميل الصفحة ثم حاول مرة أخرى.'
@@ -76,12 +82,12 @@ export async function decryptIfEncrypted(
 ): Promise<string | null> {
   if (!value) return value ?? null;
   if (!value.startsWith(ENC_PREFIX)) return value;
-  if (!key) return '•••••• (مشفر)';
+  if (!key) return MASKED;
 
   try {
     const payload = value.slice(ENC_PREFIX.length);
     const parts = payload.split(':');
-    if (parts.length !== 2) return '•••••• (مشفر)';
+    if (parts.length !== 2) return MASKED;
     const iv = base64ToBytes(parts[0]);
     const ciphertext = base64ToBytes(parts[1]);
     const plainBuf = await crypto.subtle.decrypt(
@@ -91,6 +97,6 @@ export async function decryptIfEncrypted(
     );
     return new TextDecoder().decode(plainBuf);
   } catch {
-    return '•••••• (مشفر)';
+    return MASKED;
   }
 }

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { DialogGuard } from './DialogGuard';
 import {
   addDoc,
   collection,
@@ -322,7 +323,7 @@ export function OnlineLessonsSection({
           <Loader2 className="w-7 h-7 animate-spin text-[#1D4ED8]" />
         </div>
       ) : lessons.length === 0 ? (
-        <div className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-10 text-center space-y-2">
+        <div className="rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-[#1F2937] p-10 text-center space-y-2">
           <Video className="w-10 h-10 mx-auto text-slate-300 dark:text-slate-600" />
           <div className="font-bold text-sm text-slate-800 dark:text-white">لا توجد حصص أونلاين بعد</div>
           <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -334,7 +335,7 @@ export function OnlineLessonsSection({
           {lessons.map((l) => (
             <article
               key={l.id}
-              className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-4 flex flex-col gap-3 text-xs"
+              className="rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-[#1F2937] p-4 flex flex-col gap-3 text-xs"
             >
               <div className="flex items-start justify-between gap-2">
                 <div>
@@ -459,8 +460,9 @@ export function OnlineLessonsSection({
           <form
             onClick={(e) => e.stopPropagation()}
             onSubmit={(e) => void handleSave(e)}
-            className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] shadow-2xl p-5 space-y-3 text-xs"
+            className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-[#1F2937] shadow-2xl p-5 space-y-3 text-xs"
           >
+            <DialogGuard onClose={() => setFormOpen(false)} />
             <div className="flex items-center justify-between">
               <h3 className="text-base font-black text-slate-900 dark:text-white">
                 {editingId ? 'تعديل الحصة الأونلاين' : 'إضافة حصة أونلاين جديدة'}
@@ -630,8 +632,9 @@ export function OnlineLessonsSection({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-5 space-y-4 text-xs shadow-2xl"
+            className="w-full max-w-sm rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-[#1F2937] p-5 space-y-4 text-xs shadow-2xl"
           >
+            <DialogGuard onClose={() => setDeleteTarget(null)} />
             <h3 className="text-base font-black">حذف الحصة: {deleteTarget.title}</h3>
             <p className="text-slate-500">سيتم حذف الحصة ولن تظهر للطلاب بعد الآن.</p>
             <div className="flex justify-end gap-2">
@@ -662,8 +665,9 @@ export function OnlineLessonsSection({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md max-h-[80vh] overflow-y-auto rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-5 space-y-3 text-xs shadow-2xl"
+            className="w-full max-w-md max-h-[80vh] overflow-y-auto rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-[#1F2937] p-5 space-y-3 text-xs shadow-2xl"
           >
+            <DialogGuard onClose={() => setLogsTarget(null)} />
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-black">حضور: {logsTarget.title}</h3>
               <button type="button" onClick={() => setLogsTarget(null)} className="text-slate-400">

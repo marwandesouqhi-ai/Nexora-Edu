@@ -11,6 +11,7 @@
 const { FieldValue, Timestamp } = require('firebase-admin/firestore');
 const P = require('./portal');
 const { groupNamesOf } = require('./enrollment');
+const { allDocs } = require('./paging');
 
 const GRACE_MS = 30_000;
 const MAX_VIOLATION_LOG = 50;
@@ -407,9 +408,9 @@ function resultView(a, exam, now = Date.now()) {
 async function listStudentExams(db, data, now = Date.now(), callerUid = null) {
   const { card, student } = await verifyStudent(db, data, callerUid);
   if (!(await teacherFeatureOn(db, card.teacherId))) return { serverNow: now, exams: [], featureDisabled: true };
-  // single-field filter only (no composite index); `published` and the group are filtered in memory
-  const snap = await db.collection('generated_exams').where('teacherId', '==', card.teacherId).limit(200).get();
-  const exams = snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((e) => e.published === true && (!e.group || cardGroups(card).includes(e.group)));
+  // equality filters only, so no composite index; the group is filtered in memory
+  const docs = await allDocs(db.collection('generated_exams').where('teacherId', '==', card.teacherId).where('published', '==', true));
+  const exams = docs.map((d) => ({ id: d.id, ...d.data() })).filter((e) => e.published === true && (!e.group || cardGroups(card).includes(e.group)));
   const refs = exams.map((e) => db.collection('exam_attempts').doc(attemptId(e.id, card.studentId)));
   const attempts = refs.length ? await db.getAll(...refs) : [];
   return {
@@ -442,6 +443,7 @@ function startPayload(exam, attempt, now) {
   return {
     serverNow: now,
     examId: attempt.examId,
+    studentId: attempt.studentId,
     title: exam.title,
     mode: isSheet(exam) ? 'sheet' : 'bank',
     sheetFiles: isSheet(exam) ? safeSheetFiles(exam) : [],
@@ -676,8 +678,8 @@ async function publishExamResults(db, uid, data, now = Date.now()) {
   if (resultsMode(exam) === 'after_close' && !resultsVisible(exam, now)) {
     throw new ExamError('failed-precondition', 'لم ينتهِ وقت الامتحان بعد');
   }
-  const snap = await db.collection('exam_attempts').where('teacherId', '==', exam.teacherId).where('examId', '==', examId).limit(500).get();
-  const todo = snap.docs.filter((d) => d.data().status === 'submitted' && d.data().pendingManualGrading !== true);
+  const attempts = await allDocs(db.collection('exam_attempts').where('teacherId', '==', exam.teacherId).where('examId', '==', examId));
+  const todo = attempts.filter((d) => d.data().status === 'submitted' && d.data().pendingManualGrading !== true);
   // two writes per attempt at most, and a batch takes 500
   for (let i = 0; i < todo.length; i += 200) {
     const batch = db.batch();

@@ -232,7 +232,7 @@ export function InstallAndNotifyBanner({
               </div>
               <div className="min-w-0">
                 <div className="font-black text-xs text-slate-900 dark:text-white">
-                  ثبّت تطبيق NexoraEDU على هاتفك لتجربة أسرع وإشعارات فورية
+                  ثبّت تطبيق Nexora EDU على هاتفك لتجربة أسرع وإشعارات فورية
                 </div>
                 <div className="text-[11px] text-slate-500 dark:text-slate-400">
                   {ios

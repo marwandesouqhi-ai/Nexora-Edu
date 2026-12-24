@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { DialogGuard } from '../components/DialogGuard';
 import { httpsCallable } from 'firebase/functions';
 import { getMessaging, getToken, isSupported } from 'firebase/messaging';
 import { Bell, BellRing, CalendarClock, ExternalLink, Loader2, Lock, PlayCircle, Radio, X } from 'lucide-react';
@@ -147,8 +148,8 @@ export function StudentLessons({ identity }: { identity: ExamIdentity }) {
 
   if (loading) {
     return (
-      <div className="rounded-2xl glass-card p-6 flex items-center justify-center gap-2 text-xs text-slate-500">
-        <Loader2 className="w-4 h-4 animate-spin text-[#1D4ED8]" />
+      <div className="rounded-2xl glass-card p-6 flex items-center justify-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+        <Loader2 className="w-4 h-4 animate-spin text-[#1D4ED8] dark:text-[#60A5FA]" />
         <span>جارٍ تحميل حصصك...</span>
       </div>
     );
@@ -235,7 +236,7 @@ export function StudentLessons({ identity }: { identity: ExamIdentity }) {
                 </div>
                 {l.startsAtMs ? (
                   <div className="flex items-center gap-1 text-[11px] text-slate-500 dark:text-slate-400">
-                    <CalendarClock className="w-3.5 h-3.5 text-[#1D4ED8]" />
+                    <CalendarClock className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-[#60A5FA]" />
                     <span>
                       {new Date(l.startsAtMs).toLocaleString('ar-EG-u-nu-latn', { timeZone: 'Africa/Cairo', dateStyle: 'medium', timeStyle: 'short' })} • {l.durationMinutes} دقيقة
                     </span>
@@ -291,8 +292,9 @@ export function StudentLessons({ identity }: { identity: ExamIdentity }) {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-4xl rounded-2xl bg-[#0A0F1C] border border-[#1F2937] overflow-hidden shadow-2xl"
+            className="w-full max-w-4xl rounded-2xl bg-[#0B1120] border border-[#1F2937] overflow-hidden shadow-2xl"
           >
+            <DialogGuard onClose={() => setActive(null)} label="مشغل الحصة" />
             <div className="px-4 py-3 flex items-center justify-between border-b border-[#1F2937] text-white">
               <div className="font-bold text-sm truncate">{active.title}</div>
               <button

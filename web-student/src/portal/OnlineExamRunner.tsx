@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { DialogGuard } from '../components/DialogGuard';
 import { AlertTriangle, CheckCircle2, Clock, ExternalLink, Loader2, ShieldAlert, ZoomIn, ZoomOut } from 'lucide-react';
-import { enterExamFullscreen, installExamGuard, type ViolationEvent } from '../lib/antiCheat';
+import { enterExamFullscreen, installExamGuard, type ExamGuard, type ViolationEvent } from '../lib/antiCheat';
 import {
   examErrorMessage,
   logExamViolation,
@@ -13,16 +14,21 @@ import {
 } from '../lib/examApi';
 import { ExamWatermark } from '../components/addons/ExamWatermark';
 
-const draftKey = (examId: string) => `nexora_exam_draft_${examId}`;
+/** Saved answers belong to one student and one exam. */
+const draftKey = (exam: StartedExam, id: ExamIdentity) => `nexora_exam_draft_${exam.studentId || id.studentId || id.code || 'me'}_${exam.examId}`;
 
-function loadDraft(examId: string): Record<string, string> {
+function loadDraft(key: string, examId: string): Record<string, string> {
   try {
-    const raw = JSON.parse(localStorage.getItem(draftKey(examId)) || '{}');
+    localStorage.removeItem(`nexora_exam_draft_${examId}`); // older versions: no way to tell whose answers those were
+    const raw = JSON.parse(localStorage.getItem(key) || '{}');
     return raw && typeof raw === 'object' ? raw : {};
   } catch {
     return {};
   }
 }
+
+/** Seconds before each new try to send the answers once the time is over: the server accepts them for a short while only. */
+const RETRY_SECONDS = [2, 3, 5, 8, 12, 20, 40, 60];
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const clock = (ms: number) => {
@@ -50,7 +56,8 @@ export function OnlineExamRunner({
   onDone: () => void;
 }) {
   const sheet = exam.mode === 'sheet';
-  const [answers, setAnswers] = useState<Record<string, string>>(() => ({ ...exam.answers, ...loadDraft(exam.examId) }));
+  const storeKey = draftKey(exam, identity);
+  const [answers, setAnswers] = useState<Record<string, string>>(() => ({ ...exam.answers, ...loadDraft(storeKey, exam.examId) }));
   const answersRef = useRef(answers);
   answersRef.current = answers;
   // server clock: remaining time never depends on the device clock being right
@@ -58,17 +65,22 @@ export function OnlineExamRunner({
   const [remaining, setRemaining] = useState(() => exam.expiresAt - exam.serverNow);
   const [obscured, setObscured] = useState(false);
   const [violations, setViolations] = useState(exam.violationsCount);
+  const violationsRef = useRef(exam.violationsCount); // the guard is reinstalled by some renders and continues from here
+  const guardRef = useRef<ExamGuard | null>(null);
   const [warning, setWarning] = useState<string | null>(null);
   const [result, setResult] = useState<ExamResultView | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [error, setError] = useState('');
   const finishedRef = useRef(false);
+  const sendingRef = useRef(false);
+  const retryRef = useRef({ tries: 0, at: 0 });
+  const [retryIn, setRetryIn] = useState<number | null>(null);
   const limitRef = useRef(false); // stays true if the automatic submit fails and the student presses submit again
 
   const persist = (next: Record<string, string>) => {
     try {
-      localStorage.setItem(draftKey(exam.examId), JSON.stringify(next));
+      localStorage.setItem(storeKey, JSON.stringify(next));
     } catch {
       /* storage full / private mode */
     }
@@ -79,28 +91,40 @@ export function OnlineExamRunner({
     persist(next);
   };
 
+  const complete = useCallback(
+    (r: ExamResultView) => {
+      finishedRef.current = true;
+      setRetryIn(null);
+      setResult(r);
+      try {
+        localStorage.removeItem(storeKey);
+      } catch {
+        /* ignore */
+      }
+      if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+    },
+    [storeKey]
+  );
+
   const finish = useCallback(
     async (reason?: 'timeout') => {
-      if (finishedRef.current) return;
+      if (finishedRef.current || sendingRef.current) return;
+      sendingRef.current = true;
       setBusy(true);
       setError('');
       try {
         const r = await submitExamAttempt(identity, exam.examId, answersRef.current, limitRef.current ? 'violations' : reason);
-        finishedRef.current = true;
-        setResult(r);
-        try {
-          localStorage.removeItem(draftKey(exam.examId));
-        } catch {
-          /* ignore */
-        }
-        if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+        complete(r);
       } catch (e) {
         setError(examErrorMessage(e)); // answers stay in the draft: the student can press submit again
+        const { tries } = retryRef.current;
+        retryRef.current = { tries: tries + 1, at: Date.now() + RETRY_SECONDS[Math.min(tries, RETRY_SECONDS.length - 1)] * 1000 };
       } finally {
+        sendingRef.current = false;
         setBusy(false);
       }
     },
-    [identity, exam.examId]
+    [identity, exam.examId, complete]
   );
 
   // countdown from the server's expiry
@@ -108,21 +132,34 @@ export function OnlineExamRunner({
     const t = setInterval(() => {
       const left = exam.expiresAt - (Date.now() + offset.current);
       setRemaining(left);
-      if (left <= 0) void finish('timeout');
+      if (left > 0 || finishedRef.current) return;
+      const wait = retryRef.current.at - Date.now();
+      setRetryIn(retryRef.current.tries > 0 ? Math.max(0, Math.ceil(wait / 1000)) : null);
+      if (wait <= 0) void finish('timeout');
     }, 1000);
-    return () => clearInterval(t);
+    // the connection is back: do not wait for the next turn
+    const online = () => {
+      if (exam.expiresAt - (Date.now() + offset.current) <= 0) void finish('timeout');
+    };
+    window.addEventListener('online', online);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener('online', online);
+    };
   }, [exam.expiresAt, finish]);
 
   // anti-cheat guard
   useEffect(() => {
     if (!exam.antiCheatEnabled || result) return;
     const left = (n: number) => Math.max(0, exam.maxViolations - n);
-    const dispose = installExamGuard({
+    const guard = installExamGuard({
       maxViolations: exam.maxViolations,
+      initialCount: violationsRef.current,
       requireFullscreen: true,
       onObscure: setObscured,
       onViolation: (e: ViolationEvent, count) => {
         if (finishedRef.current) return;
+        violationsRef.current = count;
         setViolations(count);
         const counted = e.type === 'tab_hidden' || e.type === 'window_blur' || e.type === 'fullscreen_exit';
         setWarning(
@@ -132,10 +169,10 @@ export function OnlineExamRunner({
         );
         logExamViolation(identity, exam.examId, e.type, answersRef.current)
           .then((r) => {
-            if (r.finalized && r.result) {
-              finishedRef.current = true;
-              setResult(r.result);
-            }
+            if (r.finalized && r.result) return complete(r.result);
+            guardRef.current?.sync(r.violationsCount);
+            violationsRef.current = Math.max(violationsRef.current, r.violationsCount);
+            setViolations(violationsRef.current);
           })
           .catch(() => undefined); // offline: the server still enforces time; the limit fallback below submits
       },
@@ -144,16 +181,17 @@ export function OnlineExamRunner({
         void finish();
       },
     });
+    guardRef.current = guard;
     const beforeUnload = (ev: BeforeUnloadEvent) => {
       ev.preventDefault();
       ev.returnValue = '';
     };
     window.addEventListener('beforeunload', beforeUnload);
     return () => {
-      dispose();
+      guard.dispose();
       window.removeEventListener('beforeunload', beforeUnload);
     };
-  }, [exam.antiCheatEnabled, exam.maxViolations, exam.examId, identity, finish, result]);
+  }, [exam.antiCheatEnabled, exam.maxViolations, exam.examId, identity, finish, complete, result]);
 
   const total = useMemo(() => exam.questions.reduce((s, q) => s + q.points, 0), [exam.questions]);
   const answered = exam.questions.filter((q) => (answers[q.id] ?? '').trim() !== '').length;
@@ -172,7 +210,7 @@ export function OnlineExamRunner({
         <div className={`${sheet ? 'max-w-7xl' : 'max-w-2xl'} mx-auto px-4 h-14 flex items-center gap-3`}>
           <div className="flex-1 min-w-0">
             <div className="font-black text-sm truncate">{exam.title}</div>
-            <div className="text-[11px] text-slate-500">
+            <div className="text-[11px] text-slate-500 dark:text-slate-400">
               أجبت على {answered} من {exam.questions.length} · {total} درجة
             </div>
           </div>
@@ -186,6 +224,13 @@ export function OnlineExamRunner({
           </span>
         </div>
       </header>
+
+      {retryIn !== null ? (
+        <div role="alert" className={`${sheet ? 'max-w-7xl' : 'max-w-2xl'} mx-auto mt-3 p-3 rounded-xl bg-red-50 dark:bg-[#3D161E] text-red-700 dark:text-red-200 text-sm font-bold`}>
+          وقت الامتحان خلص وإجاباتك لسه ما وصلتش. اتأكد إن الإنترنت شغال وسيب الصفحة مفتوحة.{' '}
+          {busy || retryIn === 0 ? 'جارٍ التسليم…' : `هنحاول تاني لوحدنا بعد ${retryIn} ثانية.`}
+        </div>
+      ) : null}
 
       {warning ? (
         <div role="alert" className={`${sheet ? 'max-w-7xl' : 'max-w-2xl'} mx-auto mt-3 p-3 rounded-xl bg-amber-50 dark:bg-[#3B2B0C] text-amber-800 dark:text-amber-200 text-xs font-bold flex items-start gap-2`}>
@@ -240,8 +285,9 @@ export function OnlineExamRunner({
       )}
 
       {confirmOpen && !obscured ? (
-        <div className="fixed inset-0 z-[65] flex items-center justify-center p-6 bg-black/60" dir="rtl" role="dialog" aria-modal="true" aria-label="تأكيد التسليم" onKeyDown={(e) => { if (e.key === 'Escape') setConfirmOpen(false); }}>
+        <div className="fixed inset-0 z-[65] flex items-center justify-center p-6 bg-black/60" dir="rtl">
           <div className="max-w-sm w-full text-center space-y-4 bg-[var(--glass-bg)] backdrop-blur-xl rounded-3xl p-6">
+            <DialogGuard onClose={() => setConfirmOpen(false)} label="تأكيد التسليم" />
             <p className="font-bold text-sm">تسليم الامتحان؟ أجبت على {answered} من {exam.questions.length}.</p>
             <div className="flex gap-2">
               <button type="button" autoFocus className="flex-1 min-h-11 rounded-xl accent-btn font-black text-sm cursor-pointer" onClick={() => { setConfirmOpen(false); void finish(); }}>
@@ -258,6 +304,7 @@ export function OnlineExamRunner({
       {obscured ? (
         <div className="fixed inset-0 z-[70] flex items-center justify-center p-6 bg-black/70" dir="rtl">
           <div className="max-w-sm text-center space-y-3 bg-[var(--glass-bg)] backdrop-blur-xl rounded-3xl p-6">
+            <DialogGuard onClose={() => undefined} label="تم إخفاء الأسئلة" />
             <ShieldAlert className="w-10 h-10 text-red-500 mx-auto" />
             <p className="font-bold text-sm">تم إخفاء الأسئلة لأنك خرجت من شاشة الامتحان.</p>
             <button
@@ -282,7 +329,7 @@ function QuestionCard({ q, index, value, onChange }: { q: ExamQuestion; index: n
   return (
     <section className="rounded-2xl glass-card p-4 space-y-3">
       <div className="text-sm font-bold whitespace-pre-wrap">
-        {index + 1}. {q.prompt} <span className="text-xs text-slate-500 font-normal">({q.points} درجة)</span>
+        {index + 1}. {q.prompt} <span className="text-xs text-slate-500 dark:text-slate-400 font-normal">({q.points} درجة)</span>
       </div>
       {q.imageUrl ? (
         <img src={q.imageUrl} alt="" draggable={false} className="max-w-full max-h-72 object-contain rounded-xl bg-white mx-auto pointer-events-none" />
@@ -364,7 +411,7 @@ function SheetViewer({ files, warnOnLeave }: { files: ExamSheetFile[]; warnOnLea
             src={`${pdf.url}#toolbar=0&navpanes=0`}
             className="w-full h-[55vh] lg:h-[calc(100vh-9rem)] bg-white"
           />
-          <div className="p-3 text-[11px] text-slate-500 space-y-1.5">
+          <div className="p-3 text-[11px] text-slate-500 dark:text-slate-400 space-y-1.5">
             <p>
               لو الملف مش بيظهر كامل أو بيظهر الصفحة الأولى بس (شائع على الموبايل)، افتحه في نافذة مستقلة.
               {warnOnLeave ? ' تنبيه: فتحه خارج هذه الشاشة يُحتسب مخالفة.' : ''}
@@ -377,7 +424,7 @@ function SheetViewer({ files, warnOnLeave }: { files: ExamSheetFile[]; warnOnLea
       ) : (
         <>
           <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-[var(--glass-border)]">
-            <span className="text-xs font-bold text-slate-500">{images.length} صفحة</span>
+            <span className="text-xs font-bold text-slate-500 dark:text-slate-400">{images.length} صفحة</span>
             <div className="flex gap-1">
               <button type="button" aria-label="تصغير" disabled={zoom <= 1} onClick={() => setZoom((z) => Math.max(1, z - 0.5))} className="min-w-11 min-h-11 flex items-center justify-center rounded-xl bg-[var(--glass-bg-soft)] cursor-pointer disabled:opacity-40">
                 <ZoomOut className="w-4 h-4" />
@@ -491,7 +538,7 @@ function ResultScreen({ result, onDone }: { result: ExamResultView; onDone: () =
           </p>
         ) : result.score != null ? (
           <div dir="ltr" className="text-3xl font-black text-[var(--accent)]">
-            {result.score} <span className="text-base text-slate-500">/ {result.maxScore}</span>
+            {result.score} <span className="text-base text-slate-500 dark:text-slate-400">/ {result.maxScore}</span>
           </div>
         ) : null}
         {result.flagged ? <p className="text-xs text-red-600 dark:text-red-300">تم تسجيل مخالفات في محاولتك وسيراجعها المدرس.</p> : null}
@@ -518,8 +565,8 @@ function ResultScreen({ result, onDone }: { result: ExamResultView; onDone: () =
                     الإجابة الصحيحة: <b>{TF_LABEL(r.correctAnswer)}</b>
                   </div>
                 ) : null}
-                {r.explanation ? <div className="text-slate-500">الشرح: {r.explanation}</div> : null}
-                <div className="text-slate-500">
+                {r.explanation ? <div className="text-slate-500 dark:text-slate-400">الشرح: {r.explanation}</div> : null}
+                <div className="text-slate-500 dark:text-slate-400">
                   <bdi dir="ltr">{r.earned} / {r.points}</bdi>
                 </div>
               </div>

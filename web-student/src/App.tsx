@@ -1,14 +1,30 @@
-import { lazy, Suspense, useEffect } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect } from 'react';
+import { pageMeta } from '../seo/page-meta.mjs';
 import { AppErrorBoundary } from './components/AppErrorBoundary';
 import { BootSkeleton, type BootKind } from './components/BootSkeleton';
 import { ThemeSwitch } from './components/ThemeSwitch';
 import { useDarkMode } from './hooks/useDarkMode';
 import { PRODUCT_NAME } from './lib/brand';
 import { crossHostRedirect } from './lib/hosts';
+import { useNavigation } from './lib/navigation';
 import { logSecurityEvent } from './lib/securityLog';
+import type { PublicInfoPath } from './portal/PublicInfoPages';
 
 // Route-level code splitting: each page is its own chunk, so opening one never downloads the others.
-const StudentPortal = lazy(() => import('./portal/StudentPortal').then((m) => ({ default: m.StudentPortal })));
+const load = {
+  landing: () => import('./marketplace/StudentLandingPage').then((m) => ({ default: m.StudentLandingPage })),
+  explore: () => import('./marketplace/ExplorePage').then((m) => ({ default: m.ExplorePage })),
+  teacher: () => import('./marketplace/TeacherPublicPage').then((m) => ({ default: m.TeacherPublicPage })),
+  info: () => import('./portal/PublicInfoPages').then((m) => ({ default: m.PublicInfoPage })),
+  privacy: () => import('./portal/PrivacyPolicy').then((m) => ({ default: m.PrivacyPolicy })),
+  portal: () => import('./portal/StudentPortal').then((m) => ({ default: m.StudentPortal })),
+};
+const StudentLandingPage = lazy(load.landing);
+const ExplorePage = lazy(load.explore);
+const TeacherPublicPage = lazy(load.teacher);
+const PublicInfoPage = lazy(load.info);
+const PrivacyPolicy = lazy(load.privacy);
+const StudentPortal = lazy(load.portal);
 const InviteOnboarding = lazy(() => import('./portal/InviteOnboarding').then((m) => ({ default: m.InviteOnboarding })));
 const AccountDashboard = lazy(() => import('./portal/AccountDashboard').then((m) => ({ default: m.AccountDashboard })));
 const CheckoutPage = lazy(() => import('./portal/CheckoutPage').then((m) => ({ default: m.CheckoutPage })));
@@ -18,21 +34,39 @@ const PaymentStatusPage = lazy(() =>
 const PaymentsHistoryPage = lazy(() =>
   import('./portal/PaymentsHistoryPage').then((m) => ({ default: m.PaymentsHistoryPage }))
 );
-const PrivacyPolicy = lazy(() => import('./portal/PrivacyPolicy').then((m) => ({ default: m.PrivacyPolicy })));
-const PublicInfoPage = lazy(() => import('./portal/PublicInfoPages').then((m) => ({ default: m.PublicInfoPage })));
-const ExplorePage = lazy(() => import('./marketplace/ExplorePage').then((m) => ({ default: m.ExplorePage })));
-const TeacherPublicPage = lazy(() =>
-  import('./marketplace/TeacherPublicPage').then((m) => ({ default: m.TeacherPublicPage }))
-);
-const StudentLandingPage = lazy(() =>
-  import('./marketplace/StudentLandingPage').then((m) => ({ default: m.StudentLandingPage }))
-);
 const ResetPasswordScreen = lazy(() =>
   import('./components/ResetPasswordScreen').then((m) => ({ default: m.ResetPasswordScreen }))
 );
 const VerifyEmailScreen = lazy(() =>
   import('./components/VerifyEmailScreen').then((m) => ({ default: m.VerifyEmailScreen }))
 );
+
+const isInfoPath = (path: string): path is PublicInfoPath =>
+  path === '/pricing' || path === '/terms' || path === '/refund' || path === '/contact';
+
+/** Fetches a page's code when the pointer or the keyboard reaches a link to it. A failure is left for the click to report. */
+function prefetch(path: string) {
+  const page =
+    path === '/' ? load.landing
+    : path === '/explore' ? load.explore
+    : path === '/privacy' ? load.privacy
+    : path === '/portal' ? load.portal
+    : isInfoPath(path) ? load.info
+    : load.teacher;
+  page().catch(() => undefined);
+}
+
+const ORIGIN = 'https://nexoraedu.app';
+const DEFAULT_TITLE = document.title;
+
+/** Title, description and address of the page for the browser tab and search engines. */
+function describePage(path: string) {
+  const meta = pageMeta[path];
+  // pages with a name of their own (a teacher, a receipt) set the title themselves
+  document.title = meta?.title ?? (path === '/account' ? `حسابي | ${PRODUCT_NAME}` : path === '/invite' ? `دعوة طالب | ${PRODUCT_NAME}` : DEFAULT_TITLE);
+  document.querySelector('meta[name="description"]')?.setAttribute('content', (meta ?? pageMeta['/']).description);
+  document.querySelector('link[rel="canonical"]')?.setAttribute('href', ORIGIN + path);
+}
 
 function RouteFallback({ kind = 'content' }: { kind?: BootKind }) {
   return <BootSkeleton kind={kind} />;
@@ -81,9 +115,8 @@ function NotFoundScreen({ path }: { path: string }) {
 }
 
 export function App() {
-  const path = window.location.pathname.replace(/\/+$/, '') || '/';
+  const { path, key } = useNavigation(prefetch);
   const teacherMatch = path.match(/^\/teacher\/([^/]+)$/);
-  const isTeacherPage = Boolean(teacherMatch);
 
   // Teacher-only pages (and the old *.web.app address) are forwarded to the right host.
   // Invitations sent before the onboarding page existed open it too.
@@ -93,88 +126,54 @@ export function App() {
     if (redirectTarget) window.location.replace(redirectTarget);
   }, [redirectTarget]);
 
-  // The landing page and the privacy page keep the default title; every app page names itself.
-  useEffect(() => {
-    const appPage =
-      path === '/explore' ||
-      path === '/portal' ||
-      path === '/account' ||
-      path === '/invite' ||
-      path === '/checkout' ||
-      path === '/payment-status' ||
-      path === '/payments-history' ||
-      isTeacherPage;
-    if (!appPage) return;
-    document.title = path === '/explore' ? 'NexoraEDU للطلاب | دليل المدرسين' : 'NexoraEDU للطلاب | بوابة الطالب';
-  }, [path, isTeacherPage]);
+  // before the page's own effects, so a page may still name itself
+  useLayoutEffect(() => describePage(path), [path]);
 
+  const kind: BootKind = path === '/' ? 'hero' : path === '/invite' || path === '/verify-email' || path.startsWith('/reset') ? 'form' : 'content';
+  const query = new URLSearchParams(window.location.search);
   const content = redirectTarget ? (
     <RouteFallback />
   ) : path === '/' ? (
-    <Suspense fallback={<RouteFallback kind="hero" />}>
-      <StudentLandingPage />
-    </Suspense>
+    <StudentLandingPage />
   ) : path === '/privacy' ? (
-    <Suspense fallback={<RouteFallback />}>
-      <PrivacyPolicy />
-    </Suspense>
-  ) : path === '/pricing' || path === '/terms' || path === '/refund' || path === '/contact' ? (
-    <Suspense fallback={<RouteFallback />}>
-      <PublicInfoPage path={path} />
-    </Suspense>
+    <PrivacyPolicy />
+  ) : isInfoPath(path) ? (
+    <PublicInfoPage path={path} />
   ) : path === '/explore' ? (
-    <Suspense fallback={<RouteFallback />}>
-      <ExplorePage />
-    </Suspense>
+    <ExplorePage />
   ) : teacherMatch ? (
-    <Suspense fallback={<RouteFallback />}>
-      <TeacherPublicPage teacherId={decodeURIComponent(teacherMatch[1])} />
-    </Suspense>
+    <TeacherPublicPage teacherId={decodeURIComponent(teacherMatch[1])} />
   ) : path === '/portal' ? (
-    <Suspense fallback={<RouteFallback />}>
-      <StudentPortal />
-    </Suspense>
+    <StudentPortal />
   ) : path === '/account' ? (
-    <Suspense fallback={<RouteFallback />}>
-      <AccountDashboard />
-    </Suspense>
+    <AccountDashboard />
   ) : path === '/invite' ? (
-    <Suspense fallback={<RouteFallback kind="form" />}>
-      <InviteOnboarding />
-    </Suspense>
+    <InviteOnboarding />
   ) : path === '/checkout' ? (
-    <Suspense fallback={<RouteFallback />}>
-      <CheckoutPage />
-    </Suspense>
+    <CheckoutPage />
   ) : path === '/payment-status' ? (
-    <Suspense fallback={<RouteFallback />}>
-      <PaymentStatusPage />
-    </Suspense>
+    <PaymentStatusPage />
   ) : path === '/payments-history' ? (
-    <Suspense fallback={<RouteFallback />}>
-      <PaymentsHistoryPage />
-    </Suspense>
+    <PaymentsHistoryPage />
   ) : path === '/verify-email' ? (
-    <Suspense fallback={<RouteFallback kind="form" />}>
-      <VerifyEmailScreen />
-    </Suspense>
+    <VerifyEmailScreen />
   ) : path === '/reset' || path === '/reset/confirm' || path === '/reset-password' ? (
-    <Suspense fallback={<RouteFallback kind="form" />}>
-      <ResetPasswordScreen
-        mode={
-          path === '/reset/confirm' ||
-          (path === '/reset-password' &&
-            Boolean(new URLSearchParams(window.location.search).get('oobCode') || new URLSearchParams(window.location.search).get('token')))
-            ? 'confirm'
-            : 'request'
-        }
-      />
-    </Suspense>
+    <ResetPasswordScreen
+      mode={
+        path === '/reset/confirm' || (path === '/reset-password' && Boolean(query.get('oobCode') || query.get('token')))
+          ? 'confirm'
+          : 'request'
+      }
+    />
   ) : (
     <NotFoundScreen path={path} />
   );
 
-  return <AppErrorBoundary>{content}</AppErrorBoundary>;
+  return (
+    <Suspense fallback={<RouteFallback kind={kind} />}>
+      <AppErrorBoundary key={key}>{content}</AppErrorBoundary>
+    </Suspense>
+  );
 }
 
 export default App;

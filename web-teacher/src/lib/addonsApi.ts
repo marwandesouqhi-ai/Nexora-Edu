@@ -10,9 +10,12 @@ import {
   writeBatch,
   serverTimestamp,
   setDoc,
+  startAfter,
   Timestamp,
   updateDoc,
   where,
+  type QueryConstraint,
+  type QueryDocumentSnapshot,
 } from 'firebase/firestore';
 import { deleteObject, getDownloadURL, ref as storageRef } from 'firebase/storage';
 import { db, storage } from './firebase';
@@ -255,10 +258,15 @@ export async function updateExamPublishing(examId: string, s: ExamPublishSetting
 
 /** Attempts for one exam (written only by Cloud Functions). Loaded when the teacher opens the list. */
 export async function fetchExamAttempts(teacherId: string, examId: string): Promise<ExamAttempt[]> {
-  const snap = await getDocs(
-    query(collection(db, 'exam_attempts'), where('teacherId', '==', teacherId), where('examId', '==', examId), limit(500))
-  );
-  return snap.docs.map((d) => {
+  const PAGE = 300;
+  const docs: QueryDocumentSnapshot[] = [];
+  for (;;) {
+    const after: QueryConstraint[] = docs.length ? [startAfter(docs[docs.length - 1])] : [];
+    const snap = await getDocs(query(collection(db, 'exam_attempts'), where('teacherId', '==', teacherId), where('examId', '==', examId), ...after, limit(PAGE)));
+    docs.push(...snap.docs);
+    if (snap.docs.length < PAGE) break;
+  }
+  return docs.map((d) => {
     const { questions, answers, graded: _g, ...rest } = d.data() as Record<string, unknown>;
     void _g;
     const given = (answers ?? {}) as Record<string, unknown>;

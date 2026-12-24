@@ -90,7 +90,7 @@ export function ReplyModal({
             title={hasPhone ? 'فتح محادثة واتساب' : 'لا يوجد رقم واتساب مسجل'}
             className={`px-3 py-1.5 rounded-full text-[11px] font-bold inline-flex items-center gap-1.5 transition ${
               hasPhone
-                ? 'bg-[#25D366] hover:bg-[#1FB858] text-white cursor-pointer'
+                ? 'bg-[#15803D] hover:bg-[#166534] text-white cursor-pointer'
                 : 'bg-slate-200/60 dark:bg-white/5 text-slate-400 cursor-not-allowed opacity-65'
             }`}
           >

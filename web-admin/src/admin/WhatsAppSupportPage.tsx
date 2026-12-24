@@ -153,7 +153,7 @@ export function WhatsAppSupportPage({ notify }: PageProps) {
           <button
             type="button"
             onClick={openWebPopup}
-            className="min-h-12 px-6 py-3 rounded-full bg-[#25D366] hover:bg-[#1FB858] text-white text-sm font-black inline-flex items-center justify-center gap-2.5 shadow-lg shadow-[#25D366]/20 transition cursor-pointer shrink-0"
+            className="min-h-12 px-6 py-3 rounded-full bg-[#15803D] hover:bg-[#166534] text-white text-sm font-black inline-flex items-center justify-center gap-2.5 shadow-lg shadow-[#25D366]/20 transition cursor-pointer shrink-0"
           >
             <WhatsAppIcon className="w-5 h-5" />
             <span>فتح واتساب ويب في نافذة مستقلة</span>
@@ -228,7 +228,7 @@ export function WhatsAppSupportPage({ notify }: PageProps) {
                 type="button"
                 disabled={!waUrl}
                 onClick={launchQuickChat}
-                className="min-h-11 px-5 py-2.5 rounded-full bg-[#25D366] hover:bg-[#1FB858] text-white text-xs font-black inline-flex items-center gap-2 disabled:opacity-45 disabled:cursor-not-allowed transition cursor-pointer"
+                className="min-h-11 px-5 py-2.5 rounded-full bg-[#15803D] hover:bg-[#166534] text-white text-xs font-black inline-flex items-center gap-2 disabled:opacity-45 disabled:cursor-not-allowed transition cursor-pointer"
                 title={!waUrl ? 'أدخل رقم هاتف مصري صحيح أولاً' : 'فتح المحادثة في نافذة واتساب'}
               >
                 <WhatsAppIcon className="w-4 h-4" />

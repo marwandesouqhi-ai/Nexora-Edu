@@ -62,7 +62,7 @@ export function printExam(p: {
 .hd{display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:2px solid #10B981;padding-bottom:8px;margin-bottom:12px}
 .meta{display:flex;justify-content:space-between;font-size:13px;margin-bottom:14px}
 @media print{body{margin:10mm}}</style></head><body>
-<div class="hd"><div><div style="font-size:20px;font-weight:800">${escapeExamHtml(p.centerName?.trim() || 'NexoraEDU')}</div><div style="font-size:13px">${escapeExamHtml(exam.title)}${withAnswers ? ' — نموذج الإجابة' : ''}</div></div>${logo}</div>
+<div class="hd"><div><div style="font-size:20px;font-weight:800">${escapeExamHtml(p.centerName?.trim() || 'Nexora EDU')}</div><div style="font-size:13px">${escapeExamHtml(exam.title)}${withAnswers ? ' — نموذج الإجابة' : ''}</div></div>${logo}</div>
 <div class="meta"><span>الأستاذ: ${escapeExamHtml(p.teacherName)}</span><span>المادة: ${escapeExamHtml(exam.subject)}</span><span>الدرجة: ${exam.totalPoints}</span>${exam.durationMinutes ? `<span>الزمن: ${exam.durationMinutes} دقيقة</span>` : ''}</div>
 ${withAnswers ? '' : '<div class="meta"><span>الاسم: ................................</span><span>المجموعة: ....................</span></div>'}
 ${body}</body></html>`;

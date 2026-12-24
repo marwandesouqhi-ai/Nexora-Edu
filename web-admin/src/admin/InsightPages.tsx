@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { DialogGuard } from '../components/DialogGuard';
 import {
   ChevronDown,
   ChevronUp,
@@ -520,6 +521,7 @@ export function SupportPage({ data, notify, openReply, openWhatsApp }: PageProps
           className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
           onClick={() => setPreviewImg(null)}
         >
+          <DialogGuard onClose={() => setPreviewImg(null)} label="معاينة مرفق التذكرة" />
           <img src={previewImg} alt="معاينة مرفق التذكرة" className="max-h-[90vh] max-w-full rounded-2xl shadow-2xl" />
         </div>
       ) : null}

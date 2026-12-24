@@ -326,7 +326,7 @@ export function AccountDashboard() {
             <section role="status" className="rounded-2xl border border-[var(--accent-border)] bg-[var(--accent-soft)] p-4 flex items-start justify-between gap-3">
               <div className="space-y-1 text-xs min-w-0">
                 <div className="font-black text-sm text-[var(--accent)]">
-                  أهلاً بك في NexoraEDU، {person.name}!
+                  أهلاً بك في Nexora EDU، {person.name}!
                 </div>
                 <p className="text-[var(--text-main)] leading-relaxed">
                   حسابك جاهز الآن (<span dir="ltr" className="font-mono">{user?.email || '—'}</span>). تابع الحضور والدرجات والواجبات من التبويبات بالأسفل، واطلب المساعدة من «الدعم الفني»، وغيّر كلمة المرور من «الأمان».

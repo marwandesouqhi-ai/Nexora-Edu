@@ -1,4 +1,5 @@
 import { CheckCircle2, Link2, Printer, X } from 'lucide-react';
+import { DialogGuard } from './DialogGuard';
 import type { Student } from '../types/models';
 import { printCards } from '../lib/studentCard';
 import { guardianUidsOf } from '../lib/utils';
@@ -20,6 +21,7 @@ export function StudentCardModal({ student, onInvite, onClose }: { student: Stud
   return (
     <div className={shell} onClick={onClose}>
       <div role="dialog" aria-modal="true" aria-label={`بطاقة ${student.fullName}`} className={panel} onClick={(e) => e.stopPropagation()}>
+        <DialogGuard onClose={onClose} />
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <h2 className="font-black text-lg">بطاقة حضور الطالب</h2>

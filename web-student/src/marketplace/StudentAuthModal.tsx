@@ -1,4 +1,5 @@
 ﻿import { useEffect, useState } from 'react';
+import { DialogGuard } from '../components/DialogGuard';
 import {
   createUserWithEmailAndPassword,
   GoogleAuthProvider,
@@ -8,10 +9,11 @@ import {
   type User,
 } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
-import { Eye, EyeOff, Loader2, X } from 'lucide-react';
+import { Loader2, X } from 'lucide-react';
 import { auth, db } from '../lib/firebase';
 import { saveStudentProfile } from '../lib/marketplaceApi';
 import { refreshVerifiedState, requestVerificationEmail } from '../lib/emailVerificationApi';
+import { PasswordInput } from '../components/PasswordInput';
 import { VerifyEmailPanel } from '../components/VerifyEmailPanel';
 import { EGYPT_GOVERNORATES, GRADE_LEVELS } from '../types/marketplace';
 
@@ -33,10 +35,9 @@ export interface StudentProfileDraft {
 }
 
 export function StudentAuthModal({ open, onClose, onAuthenticated, title = 'سجّل دخولك كطالب' }: StudentAuthModalProps) {
-  const [step, setStep] = useState<'auth' | 'verify' | 'profile' | 'loading'>('auth');
+  const [step, setStep] = useState<'auth' | 'verify' | 'profile' | 'loading' | 'failed'>('auth');
   const [mode, setMode] = useState<'signin' | 'signup'>('signin');
   const [showEmailForm, setShowEmailForm] = useState(false);
-  const [showPw, setShowPw] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -64,11 +65,7 @@ export function StudentAuthModal({ open, onClose, onAuthenticated, title = 'سج
     if (!current) {
       setStep('auth');
     } else if (current.emailVerified) {
-      setStep('loading');
-      afterAuth(current).catch(() => {
-        setPendingUser(current);
-        setStep('profile');
-      });
+      loadProfile(current);
     } else {
       setPendingUser(current);
       setVerifyJustSent(false);
@@ -79,6 +76,12 @@ export function StudentAuthModal({ open, onClose, onAuthenticated, title = 'سج
   }, [open]);
 
   if (!open) return null;
+
+  /** Not the form on a failed read: an empty form would write over the saved profile. */
+  function loadProfile(u: User) {
+    setStep('loading');
+    afterAuth(u).catch(() => setStep('failed'));
+  }
 
   async function afterAuth(u: User, justCreated = false) {
     // Email + password accounts must confirm the address first (Google accounts arrive confirmed).
@@ -217,11 +220,12 @@ export function StudentAuthModal({ open, onClose, onAuthenticated, title = 'سج
 
   return (
     <div dir="rtl" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4">
-      <div className="w-full max-w-md rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] shadow-2xl p-6 relative">
+      <div className="w-full max-w-md rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-[#1F2937] shadow-2xl p-6 relative">
+        <DialogGuard onClose={onClose} />
         <button
           type="button"
           onClick={onClose}
-          className="absolute top-4 left-4 p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white"
+          className="absolute top-2 left-2 w-11 h-11 flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-white"
           aria-label="إغلاق"
         >
           <X className="w-5 h-5" />
@@ -229,11 +233,21 @@ export function StudentAuthModal({ open, onClose, onAuthenticated, title = 'سج
 
         {step === 'loading' ? (
           <div className="py-12 flex justify-center" aria-busy="true">
-            <Loader2 className="w-6 h-6 animate-spin text-[#1D4ED8]" />
+            <Loader2 className="w-6 h-6 animate-spin text-[#1D4ED8] dark:text-[#60A5FA]" />
           </div>
-        ) : null}
-
-        {step === 'auth' ? (
+        ) : step === 'failed' ? (
+          <div role="alert" className="py-6 text-center space-y-4">
+            <h2 className="text-base font-black text-slate-900 dark:text-white">تعذر تحميل بيانات حسابك</h2>
+            <p className="text-xs text-slate-600 dark:text-slate-300">تأكد من الاتصال بالإنترنت وحاول مرة أخرى.</p>
+            <button
+              type="button"
+              onClick={() => (auth.currentUser ? loadProfile(auth.currentUser) : setStep('auth'))}
+              className="min-h-11 px-6 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-sm font-bold cursor-pointer"
+            >
+              إعادة المحاولة
+            </button>
+          </div>
+        ) : step === 'auth' ? (
           <div className="space-y-4">
             <div>
               <h2 className="text-lg font-black text-slate-900 dark:text-white">{title}</h2>
@@ -289,7 +303,7 @@ export function StudentAuthModal({ open, onClose, onAuthenticated, title = 'سج
               </button>
             ) : (
               <>
-                <div className="flex items-center gap-2 text-[11px] text-slate-400">
+                <div className="flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
                   <div className="flex-1 h-px bg-slate-200 dark:bg-[#1F2937]" />
                   <span>أو بالبريد الإلكتروني</span>
                   <div className="flex-1 h-px bg-slate-200 dark:bg-[#1F2937]" />
@@ -302,29 +316,21 @@ export function StudentAuthModal({ open, onClose, onAuthenticated, title = 'سج
                     dir="ltr"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
+                    aria-label="البريد الإلكتروني"
+                    autoComplete="email"
                     placeholder="name@example.com"
                     className="w-full rounded-xl border border-slate-300 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] px-3 py-2.5 text-sm outline-none focus:border-[#1D4ED8]"
                   />
-                  <div className="relative">
-                    <input
-                      type={showPw ? 'text' : 'password'}
-                      required
-                      minLength={6}
-                      dir="ltr"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="كلمة المرور (6 أحرف على الأقل)"
-                      className="w-full rounded-xl border border-slate-300 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] pe-10 ps-3 py-2.5 text-sm outline-none focus:border-[#1D4ED8]"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPw((v) => !v)}
-                      aria-label={showPw ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
-                    >
-                      {showPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
-                  </div>
+                  <PasswordInput
+                    required
+                    minLength={6}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    aria-label="كلمة المرور"
+                    autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+                    placeholder="كلمة المرور (6 أحرف على الأقل)"
+                    className="w-full rounded-xl border border-slate-300 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] ps-3 py-2.5 text-sm outline-none focus:border-[#1D4ED8]"
+                  />
                   <button
                     type="submit"
                     disabled={busy}
@@ -334,18 +340,24 @@ export function StudentAuthModal({ open, onClose, onAuthenticated, title = 'سج
                   </button>
                 </form>
 
+                {mode === 'signin' ? (
+                  <a href="/reset" className="min-h-11 flex items-center justify-center text-xs font-bold text-[#1D4ED8] dark:text-[#60A5FA] hover:underline">
+                    نسيت كلمة المرور؟
+                  </a>
+                ) : null}
+
                 <div className="text-center text-xs text-slate-500 dark:text-slate-400">
                   {mode === 'signin' ? (
                     <>
                       معندكش حساب؟{' '}
-                      <button type="button" onClick={() => setMode('signup')} className="font-bold text-[#1D4ED8] hover:underline cursor-pointer">
+                      <button type="button" onClick={() => setMode('signup')} className="min-h-11 px-1 font-bold text-[#1D4ED8] dark:text-[#60A5FA] hover:underline cursor-pointer">
                         إنشاء حساب طالب
                       </button>
                     </>
                   ) : (
                     <>
                       عندك حساب بالفعل؟{' '}
-                      <button type="button" onClick={() => setMode('signin')} className="font-bold text-[#1D4ED8] hover:underline cursor-pointer">
+                      <button type="button" onClick={() => setMode('signin')} className="min-h-11 px-1 font-bold text-[#1D4ED8] dark:text-[#60A5FA] hover:underline cursor-pointer">
                         تسجيل الدخول
                       </button>
                     </>
@@ -378,9 +390,10 @@ export function StudentAuthModal({ open, onClose, onAuthenticated, title = 'سج
             )}
 
             <div>
-              <label className="text-xs font-bold text-slate-600 dark:text-slate-300">الاسم الكامل *</label>
+              <label htmlFor="auth-displayName" className="text-xs font-bold text-slate-600 dark:text-slate-300">الاسم الكامل *</label>
               <input
                 required
+                id="auth-displayName"
                 value={draft.displayName}
                 onChange={(e) => setDraft({ ...draft, displayName: e.target.value })}
                 className="mt-1 w-full rounded-xl border border-slate-300 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] px-3 py-2 text-sm outline-none focus:border-[#1D4ED8]"
@@ -389,9 +402,10 @@ export function StudentAuthModal({ open, onClose, onAuthenticated, title = 'سج
 
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="text-xs font-bold text-slate-600 dark:text-slate-300">الصف الدراسي *</label>
+                <label htmlFor="auth-gradeLevel" className="text-xs font-bold text-slate-600 dark:text-slate-300">الصف الدراسي *</label>
                 <select
-                  value={draft.gradeLevel}
+                  id="auth-gradeLevel"
+                value={draft.gradeLevel}
                   onChange={(e) => setDraft({ ...draft, gradeLevel: e.target.value })}
                   className="mt-1 w-full rounded-xl border border-slate-300 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] px-2.5 py-2 text-sm outline-none focus:border-[#1D4ED8]"
                 >
@@ -403,9 +417,10 @@ export function StudentAuthModal({ open, onClose, onAuthenticated, title = 'سج
                 </select>
               </div>
               <div>
-                <label className="text-xs font-bold text-slate-600 dark:text-slate-300">المحافظة *</label>
+                <label htmlFor="auth-governorate" className="text-xs font-bold text-slate-600 dark:text-slate-300">المحافظة *</label>
                 <select
-                  value={draft.governorate}
+                  id="auth-governorate"
+                value={draft.governorate}
                   onChange={(e) => setDraft({ ...draft, governorate: e.target.value })}
                   className="mt-1 w-full rounded-xl border border-slate-300 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] px-2.5 py-2 text-sm outline-none focus:border-[#1D4ED8]"
                 >
@@ -419,10 +434,11 @@ export function StudentAuthModal({ open, onClose, onAuthenticated, title = 'سج
             </div>
 
             <div>
-              <label className="text-xs font-bold text-slate-600 dark:text-slate-300">رقم الهاتف / واتساب *</label>
+              <label htmlFor="auth-phone" className="text-xs font-bold text-slate-600 dark:text-slate-300">رقم الهاتف / واتساب *</label>
               <input
                 required
                 dir="ltr"
+                id="auth-phone"
                 value={draft.phone}
                 onChange={(e) => setDraft({ ...draft, phone: e.target.value })}
                 placeholder="01xxxxxxxxx"
@@ -432,19 +448,21 @@ export function StudentAuthModal({ open, onClose, onAuthenticated, title = 'سج
 
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="text-xs font-bold text-slate-600 dark:text-slate-300">هاتف ولي الأمر (اختياري)</label>
+                <label htmlFor="auth-guardianPhone" className="text-xs font-bold text-slate-600 dark:text-slate-300">هاتف ولي الأمر (اختياري)</label>
                 <input
                   dir="ltr"
-                  value={draft.guardianPhone}
+                  id="auth-guardianPhone"
+                value={draft.guardianPhone}
                   onChange={(e) => setDraft({ ...draft, guardianPhone: e.target.value })}
                   placeholder="01xxxxxxxxx"
                   className="mt-1 w-full rounded-xl border border-slate-300 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] px-3 py-2 text-sm outline-none focus:border-[#1D4ED8]"
                 />
               </div>
               <div>
-                <label className="text-xs font-bold text-slate-600 dark:text-slate-300">المدينة / المنطقة</label>
+                <label htmlFor="auth-city" className="text-xs font-bold text-slate-600 dark:text-slate-300">المدينة / المنطقة</label>
                 <input
-                  value={draft.city}
+                  id="auth-city"
+                value={draft.city}
                   onChange={(e) => setDraft({ ...draft, city: e.target.value })}
                   placeholder="مثال: مدينة نصر"
                   className="mt-1 w-full rounded-xl border border-slate-300 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] px-3 py-2 text-sm outline-none focus:border-[#1D4ED8]"

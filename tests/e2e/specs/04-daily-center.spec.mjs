@@ -61,7 +61,7 @@ test.describe('4. Daily center operations', () => {
     await scan(`FASLY_QR|v1|sid=${foreign.id}|tid=${foreign.teacherId}`);
     await expect(page.getByText(/هذا الطالب غير مسجّل في مساحتك/)).toBeVisible();
     await scan('hello');
-    await expect(page.getByText('صيغة QR غير صالحة لتطبيق NexoraEDU')).toBeVisible();
+    await expect(page.getByText('صيغة QR غير صالحة لتطبيق Nexora EDU')).toBeVisible();
     expect((await db.collection('attendance').where('teacherId', '==', teacher.uid).get()).size).toBe(1);
   });
 

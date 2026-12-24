@@ -144,7 +144,9 @@ test('free text only within 24 hours of the customer\'s last message', async () 
   assert.equal(m.sent.length, 0);
   await receive(incoming(p));
   const { messageId } = await send({ phone: `+${p}`, text: ' أهلا ' }, m);
-  assert.deepEqual(m.sent[0].body, { messaging_product: 'whatsapp', recipient_type: 'individual', to: `+${p}`, type: 'text', text: { body: 'أهلا', preview_url: true } });
+  const { biz_opaque_callback_data: ref, ...body } = m.sent[0].body;
+  assert.match(ref, /^out_/);
+  assert.deepEqual(body, { messaging_product: 'whatsapp', recipient_type: 'individual', to: `+${p}`, type: 'text', text: { body: 'أهلا', preview_url: true } });
   assert.match(m.sent[0].url, new RegExp(`^https://graph\\.facebook\\.com/${W.GRAPH_API_VERSION}/${PHONE_ID}/messages$`));
   const out = (await messages(p)).filter((x) => x.direction === 'out');
   assert.deepEqual([out.length, out[0].id, out[0].status, out[0].sentByUid], [1, messageId, 'sent', 'admin1']);
@@ -191,6 +193,26 @@ test('delivery states only move forward, and one that beats our own save is not 
   await state((await messages(p)).find((x) => x.id === bad.messageId).wamid, 'failed', { errors: [{ code: 131026, title: 'Undeliverable' }] });
   const f = (await messages(p)).find((x) => x.id === bad.messageId);
   assert.deepEqual([f.status, f.errorCode, f.errorDetails], ['failed', 131026, 'Undeliverable']);
+});
+
+test('no answer from Meta is "unknown", and the delivery state settles it', async () => {
+  const p = newPhone();
+  await receive(incoming(p));
+  let body;
+  const silent = { fetchImpl: async (_, o) => { body = JSON.parse(o.body); throw new Error('timeout'); } };
+  await assert.rejects(send({ phone: p, text: 'وصلت؟' }, silent), { code: 'unavailable' });
+  const [temp] = (await messages(p)).filter((x) => x.direction === 'out');
+  assert.deepEqual([temp.status, body.biz_opaque_callback_data], ['unknown', temp.id]);
+
+  const status = { id: wamid(), status: 'delivered', timestamp: seconds(), recipient_id: p, biz_opaque_callback_data: temp.id };
+  await W.handleWebhook(db, fb, event({ statuses: [status] }), PHONE_ID);
+  await W.handleWebhook(db, fb, event({ statuses: [{ ...status, status: 'sent' }] }), PHONE_ID);
+  const out = (await messages(p)).filter((x) => x.direction === 'out');
+  assert.deepEqual(out.map((x) => [x.status, x.text, x.errorText]), [['delivered', 'وصلت؟', null]]);
+
+  const cut = { fetchImpl: async () => new Response('<html>', { status: 502 }) };
+  await assert.rejects(send({ phone: p, text: 'تانية' }, cut), { code: 'unavailable' });
+  assert.equal((await messages(p)).find((x) => x.text === 'تانية').status, 'unknown');
 });
 
 test('the token is never sent to a host that is not Meta\'s', async () => {

@@ -1,5 +1,6 @@
 import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
-import { auth, db, PORTAL } from './firebase';
+import { httpsCallable } from 'firebase/functions';
+import { auth, db, functions, PORTAL } from './firebase';
 import type { SecurityLogEventType, SecurityLogPortal, SecurityLogSeverity } from '../types/models';
 
 export interface LogSecurityEventInput {
@@ -64,7 +65,17 @@ export async function logSecurityEvent(input: LogSecurityEventInput): Promise<vo
     if (shouldThrottle(dedupeKey)) return;
 
     const currentUser = auth.currentUser;
-    if (!currentUser) return;
+    if (!currentUser) {
+      // a failed sign-in has no account to write with: the server words and stores the entry (functions/authFailures.js)
+      if (input.eventType === 'LOGIN_FAILED' || input.eventType === 'LOGIN_RATE_LIMITED') {
+        await httpsCallable(functions, 'reportLoginFailure')({
+          portal: PORTAL === 'admin' ? 'admin' : 'teacher',
+          email: trimOrNull(input.actorEmail, 120),
+          code: input.errorCode ?? null,
+        });
+      }
+      return;
+    }
     const id = `log_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     const resolvedPath =
       input.path !== undefined

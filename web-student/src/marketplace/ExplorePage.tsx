@@ -1,5 +1,6 @@
 ﻿import { useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
+import type { QueryDocumentSnapshot } from 'firebase/firestore';
 import {
   BadgeCheck,
   GraduationCap,
@@ -7,15 +8,15 @@ import {
   Loader2,
   LocateFixed,
   MapPin,
-  Moon,
   Navigation,
   Search,
-  Sun,
   UserRound,
   X,
 } from 'lucide-react';
 import { auth } from '../lib/firebase';
-import { fetchMarketplaceSettings, fetchPublishedTeachers } from '../lib/marketplaceApi';
+import { fetchMarketplaceSettings, fetchOpenOfferings, fetchPublishedTeachers } from '../lib/marketplaceApi';
+import { startingPrice, type OfferingSummary, type StudyMode } from '../lib/offerings';
+import { currencyLabel } from '../lib/utils';
 import {
   buildDirectionsUrl,
   formatDistanceAr,
@@ -23,9 +24,8 @@ import {
   isValidGeoPoint,
   type GeoPoint,
 } from '../lib/geo';
-import { useDarkMode } from '../hooks/useDarkMode';
 import {
-  computeDisplayPrice,
+  BILLING_CYCLE_LABEL,
   DEFAULT_MARKETPLACE_SETTINGS,
   EGYPT_GOVERNORATES,
   GRADE_LEVELS,
@@ -34,13 +34,45 @@ import {
 } from '../types/marketplace';
 import { StudentAuthModal } from './StudentAuthModal';
 import { EducationBackground } from '../backgrounds/EducationBackground';
-import { PublicFooter } from '../components/PublicFooter';
+import { SiteFooter } from '../components/SiteFooter';
+import { SiteHeader } from '../components/SiteHeader';
 import { matchesStage, matchesSubject, stages, subjects } from '../../seo/arabic-catalog.mjs';
 
+/** The price line of a teacher card. */
+function CardPrice({ groups, settings, mode }: { groups?: OfferingSummary[] | null; settings: MarketplaceSettings; mode: 'ALL' | StudyMode }) {
+  const muted = 'text-slate-500 dark:text-slate-400';
+  if (groups === undefined) return <span className={muted}>جارٍ تحميل السعر...</span>;
+  if (groups === null) return <span className={muted}>شوف الأسعار في صفحة المدرس</span>;
+  if (!groups.length) return <span className={muted}>لا توجد مجموعات متاحة حالياً</span>;
+  const from = startingPrice(groups, mode === 'ALL' ? undefined : mode);
+  if (!from) return <span className={muted}>شوف المجموعات في صفحة المدرس</span>;
+  const online = startingPrice(groups, 'ONLINE');
+  const center = startingPrice(groups, 'OFFLINE');
+  const money = (n: number) => `${n.toLocaleString('en-US')} ${currencyLabel(settings.currency)}`;
+  return (
+    <>
+      <div>
+        <span className={muted}>يبدأ من </span>
+        <span className="font-black text-[#1D4ED8] dark:text-[#60A5FA]">{money(from.amount)}</span>
+        <span className={muted}> / {BILLING_CYCLE_LABEL[from.cycle]}</span>
+      </div>
+      {mode === 'ALL' && online && center && online.amount !== center.amount ? (
+        <div className={`text-[11px] ${muted}`}>
+          أونلاين {money(online.amount)} · سنتر {money(center.amount)}
+        </div>
+      ) : null}
+    </>
+  );
+}
+
 export function ExplorePage() {
-  const [isDark, toggleDark] = useDarkMode();
   const [teachers, setTeachers] = useState<PublicTeacher[]>([]);
   const [settings, setSettings] = useState<MarketplaceSettings>(DEFAULT_MARKETPLACE_SETTINGS);
+  const [nextPage, setNextPage] = useState<QueryDocumentSnapshot | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [moreFailed, setMoreFailed] = useState(false);
+  /** Open groups by teacher; null marks a teacher whose groups could not be loaded. */
+  const [groups, setGroups] = useState<Record<string, OfferingSummary[] | null>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [user, setUser] = useState<User | null>(null);
@@ -120,10 +152,10 @@ export function ExplorePage() {
     let alive = true;
     (async () => {
       try {
-        const [list, cfg] = await Promise.all([fetchPublishedTeachers(), fetchMarketplaceSettings()]);
+        const [{ teachers: list, next }, cfg] = await Promise.all([fetchPublishedTeachers(), fetchMarketplaceSettings()]);
         if (!alive) return;
-        list.sort((a, b) => Number(Boolean(b.featured)) - Number(Boolean(a.featured)));
         setTeachers(list);
+        setNextPage(next);
         setSettings(cfg);
       } catch {
         if (alive) setError('تعذر تحميل دليل المدرسين الآن. تأكد من الاتصال وحاول مرة أخرى.');
@@ -135,6 +167,43 @@ export function ExplorePage() {
       alive = false;
     };
   }, []);
+
+  // "Starts from" is the lowest price among the teacher's open groups, the same groups the teacher's page lists.
+  useEffect(() => {
+    const ids = teachers.map((t) => t.teacherId).filter((id) => !(id in groups));
+    if (!ids.length) return;
+    let alive = true;
+    fetchOpenOfferings(ids)
+      .catch(() => Object.fromEntries(ids.map((id) => [id, null])))
+      .then((found) => alive && setGroups((prev) => ({ ...prev, ...found })));
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [teachers]);
+
+  async function loadMore() {
+    if (!nextPage || loadingMore) return;
+    setLoadingMore(true);
+    setMoreFailed(false);
+    try {
+      const page = await fetchPublishedTeachers(nextPage);
+      setTeachers((prev) => [...prev, ...page.teachers]);
+      setNextPage(page.next);
+    } catch {
+      setMoreFailed(true);
+    } finally {
+      setLoadingMore(false);
+    }
+  }
+  // A search or a filter must look at every teacher, so the rest of the directory is loaded first.
+  const narrowed =
+    Boolean(search.trim() || userLoc || catalogFilter.topic || catalogFilter.stage) ||
+    [subjectFilter, gradeFilter, modeFilter, govFilter].some((f) => f !== 'ALL');
+  useEffect(() => {
+    if (narrowed && nextPage && !loadingMore && !moreFailed) void loadMore();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [narrowed, nextPage, loadingMore, moreFailed]);
 
   const allSubjects = useMemo(() => {
     const s = new Set<string>();
@@ -191,83 +260,38 @@ export function ExplorePage() {
   }, [teachers, search, subjectFilter, gradeFilter, modeFilter, govFilter, userLoc, radiusKm, catalogFilter]);
 
   return (
-    <div dir="rtl" className="min-h-screen bg-[#F8FAFC] dark:bg-[#0A0F1C] text-slate-900 dark:text-slate-100">
+    <div dir="rtl" className="min-h-screen bg-[#F8FAFC] dark:bg-[#0B1120] text-slate-900 dark:text-slate-100">
       <EducationBackground screen="students" />
-      <header className="sticky top-0 z-30 bg-white/90 dark:bg-[#111827]/90 backdrop-blur border-b border-slate-200 dark:border-[#1F2937]">
-        <div className="max-w-6xl mx-auto px-4 h-16 flex items-center gap-3">
-          <a href="/explore" className="flex items-center gap-2.5">
-            <img src="/student-icon-192.png" alt="NexoraEDU" className="w-9 h-9 rounded-xl shadow-sm" />
-            <div>
-              <div className="font-black text-base text-[#1D4ED8] dark:text-[#60A5FA] leading-tight">NexoraEDU</div>
-              <div className="text-[11px] text-slate-500 dark:text-slate-400">دليل المدرسين (أونلاين وأوفلاين)</div>
-            </div>
-          </a>
+      <SiteHeader />
 
-          <div className="flex-1" />
-
-          <a
-            href="/portal"
-            className="hidden sm:inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-[#1F2937] px-3 py-2 text-xs font-bold hover:border-[#1D4ED8] transition"
-          >
-            <GraduationCap className="w-4 h-4 text-[#1D4ED8]" />
-            <span>بوابة الطالب / طلباتي</span>
-          </a>
-
-          {user ? (
-            <a
-              href="/portal"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#1D4ED8] text-white px-3 py-2 text-xs font-bold"
-            >
-              <UserRound className="w-4 h-4" />
-              <span>حسابي</span>
-            </a>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setAuthOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white px-3.5 py-2 text-xs font-bold transition"
-            >
-              <UserRound className="w-4 h-4" />
-              <span>تسجيل الدخول</span>
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={toggleDark}
-            className="min-w-11 min-h-11 flex items-center justify-center rounded-xl border border-slate-200 dark:border-[#1F2937] text-slate-600 dark:text-slate-300 cursor-pointer"
-            title="تبديل المظهر"
-            aria-label="تبديل المظهر"
-          >
-            {isDark ? <Sun className="w-4 h-4 text-amber-300" /> : <Moon className="w-4 h-4" />}
-          </button>
-        </div>
-      </header>
-
-      <main className="max-w-6xl mx-auto px-4 py-8 space-y-6">
+      <main className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10 lg:py-14 space-y-6">
         <section className="rounded-3xl bg-gradient-to-l from-[#0F172A] to-[#1E3A8A] text-white p-6 sm:p-8 shadow-lg">
-          <h1 className="text-2xl sm:text-3xl font-black">ابحث عن أفضل المدرسين واطلب اشتراكك الآن</h1>
+          <h1 className="text-2xl sm:text-3xl font-black">لاقي مدرسك واحجز مكانك</h1>
           <p className="text-sm text-blue-100 mt-2 max-w-2xl">
-            تصفح المدرسين المعتمدين على منصة NexoraEDU سواء لحصص الأونلاين أو المجموعات الحضورية بالسنتر، وقارن المواعيد والأسعار وأرسل طلب الاشتراك مباشرة.
+            شوف المدرسين المعتمدين على Nexora EDU، أونلاين أو في السنتر، وقارن المواعيد والأسعار وابعت طلب اشتراكك على طول.
           </p>
-          {(settings.feeType === 'PERCENT' ? (settings.platformFeePercent ?? 0) > 0 : settings.platformFeePerStudent > 0) && settings.feeMode === 'ADD_TO_PRICE' ? (
-            <div className="mt-4 inline-flex items-center gap-2 rounded-full bg-white/10 px-3.5 py-1.5 text-xs text-blue-50">
-              <span>رسوم خدمة المنصة:</span>
-              <span className="font-black">
-                {settings.feeType === 'PERCENT' ? `${settings.platformFeePercent}%` : `${settings.platformFeePerStudent} ${settings.currency === 'EGP' ? 'ج.م' : settings.currency}`}
-              </span>
-              <span>{settings.feeType === 'PERCENT' ? 'من سعر الاشتراك' : 'لكل طالب'} (تُضاف تلقائياً بوضوح قبل تأكيد الطلب)</span>
-            </div>
-          ) : null}
+          <div className="mt-4">
+            {user ? (
+              <a href="/account" className="inline-flex items-center gap-1.5 min-h-11 rounded-xl bg-white text-[#1D4ED8] px-4 text-xs font-black hover:bg-blue-50 transition">
+                <UserRound className="w-4 h-4" />
+                <span>حسابي وطلباتي</span>
+              </a>
+            ) : (
+              <button type="button" onClick={() => setAuthOpen(true)} className="inline-flex items-center gap-1.5 min-h-11 rounded-xl bg-white text-[#1D4ED8] px-4 text-xs font-black hover:bg-blue-50 transition cursor-pointer">
+                <UserRound className="w-4 h-4" />
+                <span>تسجيل الدخول</span>
+              </button>
+            )}
+          </div>
         </section>
 
-        <section className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-4 space-y-3">
+        <section className="rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-[#1F2937] p-4 space-y-3">
           {(catalogFilter.topic || catalogFilter.stage) && (
             <div className="flex flex-wrap items-center gap-3 text-sm font-bold">
               <span>من دليل المواد</span>
               {catalogFilter.topic && <span>{subjects.find(s => s.id === catalogFilter.topic)?.name}</span>}
               {catalogFilter.stage && <span>{stages.find(s => s.id === catalogFilter.stage)?.name}</span>}
-              <button type="button" className="underline text-blue-600" onClick={() => {
+              <button type="button" className="min-h-11 underline text-blue-600 dark:text-blue-300" onClick={() => {
                 setCatalogFilter({ topic: '', stage: '' });
                 const params = new URLSearchParams(window.location.search);
                 params.delete('topic');
@@ -278,7 +302,7 @@ export function ExplorePage() {
           )}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
             <div className="relative lg:col-span-2">
-              <Search className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3 pointer-events-none" />
+              <Search className="w-4 h-4 text-slate-500 dark:text-slate-400 absolute top-1/2 -translate-y-1/2 start-3 pointer-events-none" />
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
@@ -352,7 +376,7 @@ export function ExplorePage() {
                 type="button"
                 disabled={locLoading}
                 onClick={userLoc ? clearUserLocation : requestUserLocation}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${
+                className={`inline-flex items-center gap-1.5 rounded-xl min-h-11 px-3.5 py-1.5 text-xs font-bold transition ${
                   userLoc
                     ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30'
                     : 'bg-[#1D4ED8] hover:bg-[#1E40AF] text-white'
@@ -380,9 +404,9 @@ export function ExplorePage() {
                       key={opt.label}
                       type="button"
                       onClick={() => setRadiusKm(opt.val)}
-                      className={`rounded-full px-3 py-1 border transition ${
+                      className={`rounded-full min-h-11 min-w-11 px-3 py-1 border transition ${
                         radiusKm === opt.val
-                          ? 'bg-[#D97706] text-white border-transparent'
+                          ? 'bg-[#B45309] text-white border-transparent'
                           : 'border-slate-200 dark:border-[#1F2937] text-slate-600 dark:text-slate-300 hover:border-[#1D4ED8]'
                       }`}
                     >
@@ -404,16 +428,16 @@ export function ExplorePage() {
         </section>
 
         {loading ? (
-          <div className="py-20 flex flex-col items-center justify-center gap-3 text-slate-500">
-            <Loader2 className="w-8 h-8 animate-spin text-[#1D4ED8]" />
+          <div className="py-20 flex flex-col items-center justify-center gap-3 text-slate-500 dark:text-slate-400">
+            <Loader2 className="w-8 h-8 animate-spin text-[#1D4ED8] dark:text-[#60A5FA]" />
             <span className="text-sm font-bold">جارٍ تحميل المدرسين المعتمدين...</span>
           </div>
         ) : error ? (
           <div className="rounded-2xl bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/30 p-6 text-center text-sm text-red-700 dark:text-red-300">
             {error}
           </div>
-        ) : filtered.length === 0 ? (
-          <div className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-12 text-center">
+        ) : filtered.length === 0 && !loadingMore && !moreFailed ? (
+          <div className="rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-[#1F2937] p-12 text-center">
             <GraduationCap className="w-12 h-12 mx-auto text-slate-300 dark:text-slate-600 mb-3" />
             <h3 className="font-bold text-slate-800 dark:text-white">لا توجد نتائج مطابقة حالياً</h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
@@ -427,7 +451,7 @@ export function ExplorePage() {
               return (
                 <article
                   key={t.teacherId}
-                  className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] hover:border-[#1D4ED8] transition p-5 flex flex-col gap-3 shadow-sm"
+                  className="rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-[#1F2937] hover:border-[#1D4ED8] transition p-5 flex flex-col gap-3 shadow-sm"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div>
@@ -435,7 +459,7 @@ export function ExplorePage() {
                         <h2 className="font-black text-base text-slate-900 dark:text-white">{t.displayName}</h2>
                         {t.verified ? (
                           <span title="مدرس موثّق">
-                            <BadgeCheck className="w-4 h-4 text-[#1D4ED8]" />
+                            <BadgeCheck className="w-4 h-4 text-[#1D4ED8] dark:text-[#60A5FA]" />
                           </span>
                         ) : null}
                       </div>
@@ -466,7 +490,7 @@ export function ExplorePage() {
                   {t.bio ? <p dir="auto" className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2 leading-relaxed">{t.bio}</p> : null}
 
                   <div className="flex flex-wrap gap-1.5">
-                    {t.serviceModes?.includes('ONLINE') && (t.onlineMonthlyFee ?? 0) > 0 ? (
+                    {t.serviceModes?.includes('ONLINE') ? (
                       <span className="inline-flex items-center gap-1 rounded-full bg-sky-50 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300 px-2.5 py-1 text-[11px] font-bold">
                         <Laptop className="w-3 h-3" />
                         أونلاين
@@ -489,7 +513,7 @@ export function ExplorePage() {
                         href={buildDirectionsUrl(t.locationLat as number, t.locationLng as number)}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 rounded-full border border-slate-200 dark:border-[#1F2937] text-[#1D4ED8] dark:text-[#60A5FA] hover:border-[#1D4ED8] px-2.5 py-1 text-[11px] font-bold"
+                        className="inline-flex items-center gap-1 rounded-full border border-slate-200 dark:border-[#1F2937] text-[#1D4ED8] dark:text-[#60A5FA] hover:border-[#1D4ED8] min-h-11 sm:min-h-0 px-2.5 py-1 text-[11px] font-bold"
                       >
                         الخريطة
                       </a>
@@ -505,49 +529,11 @@ export function ExplorePage() {
 
                   <div className="mt-auto pt-3 border-t border-slate-100 dark:border-[#1F2937] flex items-center justify-between gap-2">
                     <div className="text-xs space-y-0.5">
-                      {(() => {
-                        const hasOn = Boolean(t.serviceModes?.includes('ONLINE') && (t.onlineMonthlyFee ?? 0) > 0);
-                        const hasOff = Boolean(t.serviceModes?.includes('OFFLINE') && (t.offlineMonthlyFee ?? 0) > 0);
-                        const curLabel = settings.currency === 'EGP' ? 'ج.م' : settings.currency;
-                        if (hasOn && hasOff && t.onlineMonthlyFee !== t.offlineMonthlyFee && modeFilter === 'ALL') {
-                          const pOn = computeDisplayPrice(t.onlineMonthlyFee!, settings);
-                          const pOff = computeDisplayPrice(t.offlineMonthlyFee!, settings);
-                          return (
-                            <>
-                              <div>
-                                <span className="text-slate-500 dark:text-slate-400">أونلاين: </span>
-                                <span className="font-black text-[#1D4ED8] dark:text-[#60A5FA]">{pOn.totalAmount.toLocaleString('en-US')} {curLabel}</span>
-                              </div>
-                              <div>
-                                <span className="text-slate-500 dark:text-slate-400">سنتر: </span>
-                                <span className="font-black text-emerald-600 dark:text-emerald-400">{pOff.totalAmount.toLocaleString('en-US')} {curLabel}</span>
-                              </div>
-                            </>
-                          );
-                        }
-                        const effectiveFee =
-                          modeFilter === 'ONLINE' && hasOn
-                            ? t.onlineMonthlyFee!
-                            : modeFilter === 'OFFLINE' && hasOff
-                            ? t.offlineMonthlyFee!
-                            : t.minMonthlyFee || 0;
-                        if (effectiveFee > 0) {
-                          const pEff = computeDisplayPrice(effectiveFee, settings);
-                          return (
-                            <>
-                              <span className="text-slate-400">يبدأ من </span>
-                              <span className="font-black text-[#1D4ED8] dark:text-[#60A5FA]">
-                                {pEff.totalAmount.toLocaleString('en-US')} {curLabel}
-                              </span>
-                            </>
-                          );
-                        }
-                        return <span className="text-slate-400">لا توجد مجموعات متاحة حالياً</span>;
-                      })()}
+                      <CardPrice groups={groups[t.teacherId]} settings={settings} mode={modeFilter} />
                     </div>
                     <a
                       href={`/teacher/${encodeURIComponent(t.teacherId)}`}
-                      className="rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-bold px-3.5 py-2 transition"
+                      className="rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-bold inline-flex items-center min-h-11 px-3.5 py-2 transition"
                     >
                       عرض المجموعات والاشتراك
                     </a>
@@ -557,8 +543,22 @@ export function ExplorePage() {
             })}
           </section>
         )}
+        {!loading && !error && nextPage ? (
+          <div className="flex flex-col items-center gap-2">
+            {moreFailed ? <p role="alert" className="text-sm font-bold text-red-700 dark:text-red-300">تعذر تحميل باقي المدرسين. حاول تاني.</p> : null}
+            <button
+              type="button"
+              disabled={loadingMore}
+              onClick={() => void loadMore()}
+              className="min-h-11 inline-flex items-center gap-2 rounded-xl border border-[#1D4ED8]/40 text-[#1D4ED8] dark:text-[#60A5FA] hover:bg-[#1D4ED8]/10 px-6 text-sm font-bold disabled:opacity-60"
+            >
+              {loadingMore ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
+              <span>{loadingMore ? 'جارٍ تحميل باقي المدرسين...' : 'عرض مدرسين أكتر'}</span>
+            </button>
+          </div>
+        ) : null}
       </main>
-      <PublicFooter />
+      <SiteFooter />
 
       <StudentAuthModal open={authOpen} onClose={() => setAuthOpen(false)} onAuthenticated={() => setAuthOpen(false)} />
     </div>

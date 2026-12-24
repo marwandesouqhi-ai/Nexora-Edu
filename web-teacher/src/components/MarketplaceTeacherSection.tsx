@@ -1,7 +1,8 @@
 ﻿import { useEffect, useState } from 'react';
+import { DialogGuard } from './DialogGuard';
 import { Check, Copy, ExternalLink, Loader2, MessageCircle, Pencil, Plus, QrCode, Share2, Trash2, X } from 'lucide-react';
 import QRCode from 'qrcode';
-import { openWhatsApp } from '../lib/utils';
+import { openWhatsApp, tidyArabic } from '../lib/utils';
 import { buildDirectionsUrl, parseLatLngFromMapsUrl, roundCoord } from '../lib/geo';
 import { TeacherPaymentsSection } from './TeacherPaymentsSection';
 import {
@@ -105,7 +106,7 @@ export function MarketplaceTeacherSection({
   const [locationLng, setLocationLng] = useState<number | null>(null);
   const [mapsUrlInput, setMapsUrlInput] = useState('');
   const [locBusy, setLocBusy] = useState(false);
-  const [onlinePlatform, setOnlinePlatform] = useState('Zoom / بث مباشر');
+  const [onlinePlatform, setOnlinePlatform] = useState('');
   const [minMonthlyFee, setMinMonthlyFee] = useState('200');
   const [onlineMonthlyFee, setOnlineMonthlyFee] = useState('150');
   const [offlineMonthlyFee, setOfflineMonthlyFee] = useState('250');
@@ -202,7 +203,7 @@ export function MarketplaceTeacherSection({
     try {
       const subjects = subjectsText
         .split(/[,،]+/)
-        .map((s) => s.trim())
+        .map(tidyArabic)
         .filter(Boolean);
       await saveTeacherPublicProfile(
         teacherId,
@@ -300,7 +301,7 @@ export function MarketplaceTeacherSection({
         profile?.listingStatus === 'PUBLISHED',
         {
           title: offTitle,
-          subject: offSubject || defaultSubject || 'عام',
+          subject: tidyArabic(offSubject || defaultSubject || 'عام'),
           gradeLevel: offGrade,
           deliveryMode: offMode,
           billingCycle: offCycle,
@@ -426,7 +427,7 @@ export function MarketplaceTeacherSection({
   function handleShareWhatsApp() {
     const msg =
       `أهلاً بطلابنا الأعزاء! 🎓\n` +
-      `يمكنكم الآن تصفح مجموعاتي (أونلاين وحضوري) وإرسال طلب الاشتراك مباشرة عبر منصة NexoraEDU:\n${publicUrl}`;
+      `يمكنكم الآن تصفح مجموعاتي (أونلاين وحضوري) وإرسال طلب الاشتراك مباشرة عبر منصة Nexora EDU:\n${publicUrl}`;
     openWhatsApp('', msg);
   }
 
@@ -615,7 +616,7 @@ export function MarketplaceTeacherSection({
           className={`rounded-xl px-4 py-2 text-xs font-bold cursor-pointer ${
             subTab === 'requests'
               ? 'bg-[#1D4ED8] text-white'
-              : 'bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937]'
+              : 'bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-[#1F2937]'
           }`}
         >
           طلبات الاشتراك ({pendingCount} جديد)
@@ -628,7 +629,7 @@ export function MarketplaceTeacherSection({
               className={`rounded-xl px-4 py-2 text-xs font-bold cursor-pointer ${
                 subTab === 'offerings'
                   ? 'bg-[#1D4ED8] text-white'
-                  : 'bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937]'
+                  : 'bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-[#1F2937]'
               }`}
             >
               المجموعات المعروضة للطلاب ({offerings.length})
@@ -639,7 +640,7 @@ export function MarketplaceTeacherSection({
               className={`rounded-xl px-4 py-2 text-xs font-bold cursor-pointer ${
                 subTab === 'profile'
                   ? 'bg-[#1D4ED8] text-white'
-                  : 'bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937]'
+                  : 'bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-[#1F2937]'
               }`}
             >
               إعدادات الظهور في الدليل
@@ -669,7 +670,7 @@ export function MarketplaceTeacherSection({
           </div>
 
           {filteredRequests.length === 0 ? (
-            <div className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-8 text-center text-xs text-slate-500">
+            <div className="rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-[#1F2937] p-8 text-center text-xs text-slate-500">
               لا توجد طلبات اشتراك في هذا القسم حالياً.
             </div>
           ) : (
@@ -679,7 +680,7 @@ export function MarketplaceTeacherSection({
                 return (
                   <div
                     key={r.id}
-                    className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                    className="rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-[#1F2937] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
                   >
                     <div className="space-y-1 text-xs">
                       <div className="flex flex-wrap items-center gap-2">
@@ -768,7 +769,7 @@ export function MarketplaceTeacherSection({
               {(settings.feeType === 'PERCENT' ? settings.platformFeePercent : settings.platformFeePerStudent) ? (
               <>
               رسوم المنصة الحالية: <strong>{settings.feeType === 'PERCENT' ? `${settings.platformFeePercent ?? 0}%` : `${settings.platformFeePerStudent} ${currencyLabel}`}</strong> {settings.feeType === 'PERCENT' ? 'من سعر كل اشتراك' : 'لكل طالب'} (
-              {settings.feeMode === 'ADD_TO_PRICE' ? 'تُضاف فوق سعرك' : 'تُخصم من سعرك'}).
+              تُخصم من سعرك).
               </>
               ) : 'من غير عمولة على طلبات الدليل: سعرك بيوصلك كامل.'}
             </p>
@@ -788,7 +789,7 @@ export function MarketplaceTeacherSection({
           {showAddOffering ? (
             <form
               onSubmit={handleCreateOffering}
-              className="rounded-2xl bg-white dark:bg-[#111827] border border-[#1D4ED8]/40 p-5 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs"
+              className="rounded-2xl bg-white dark:bg-[#0F172A] border border-[#1D4ED8]/40 p-5 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs"
             >
               {editingOffering ? <div className="sm:col-span-2 font-black text-sm">تعديل العرض: {editingOffering.title}</div> : null}
               <input
@@ -909,7 +910,7 @@ export function MarketplaceTeacherSection({
               <input
                 value={offLocation}
                 onChange={(e) => setOffLocation(e.target.value)}
-                placeholder="المكان أو المنصة (مثال: سنتر النور / Zoom)"
+                placeholder="المكان أو منصة البث (مثال: سنتر النور / Jitsi)"
                 className="rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] text-slate-900 dark:text-slate-100 px-3 py-2 outline-none focus:border-[#1D4ED8]"
               />
               <div className="sm:col-span-2 flex justify-end gap-2">
@@ -935,7 +936,7 @@ export function MarketplaceTeacherSection({
           ) : null}
 
           {offerings.length === 0 ? (
-            <div className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-8 text-center text-xs text-slate-500">
+            <div className="rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-[#1F2937] p-8 text-center text-xs text-slate-500">
               لم تضف أي مجموعات للعرض في الدليل بعد.
             </div>
           ) : (
@@ -943,7 +944,7 @@ export function MarketplaceTeacherSection({
               {offerings.map((off) => (
                 <div
                   key={off.id}
-                  className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-4 flex items-start justify-between gap-3 text-xs"
+                  className="rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-[#1F2937] p-4 flex items-start justify-between gap-3 text-xs"
                 >
                   <div className="space-y-1">
                     <div className="font-black text-sm">{off.title}</div>
@@ -1051,25 +1052,25 @@ export function MarketplaceTeacherSection({
               ) : null}
 
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                <div className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-4">
+                <div className="rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-[#1F2937] p-4">
                   <div className="text-xs text-slate-500">إجمالي مبيعات الدليل</div>
                   <div className="text-xl font-black text-slate-900 dark:text-white mt-1">
                     {grossSales} {currencyLabel}
                   </div>
                 </div>
-                <div className="rounded-2xl bg-white dark:bg-[#111827] border border-[#1D4ED8]/40 p-4">
+                <div className="rounded-2xl bg-white dark:bg-[#0F172A] border border-[#1D4ED8]/40 p-4">
                   <div className="text-xs text-slate-500">المتاح للسحب الآن</div>
                   <div className="text-xl font-black text-[#1D4ED8] dark:text-[#60A5FA] mt-1">
                     {available} {currencyLabel}
                   </div>
                 </div>
-                <div className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-4">
+                <div className="rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-[#1F2937] p-4">
                   <div className="text-xs text-slate-500">تم تحويله سابقاً</div>
                   <div className="text-xl font-black text-emerald-600 mt-1">
                     {paidOut} {currencyLabel}
                   </div>
                 </div>
-                <div className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-4">
+                <div className="rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-[#1F2937] p-4">
                   <div className="text-xs text-slate-500">عمولات أوفلاين مستحقة</div>
                   <div className="text-xl font-black text-amber-600 mt-1">
                     {offlineFeeDue} {currencyLabel}
@@ -1098,7 +1099,7 @@ export function MarketplaceTeacherSection({
                 </button>
               </div>
 
-              <div className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] overflow-x-auto">
+              <div className="rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-[#1F2937] overflow-x-auto">
                 <table className="w-full text-xs text-right">
                   <thead className="bg-slate-50 dark:bg-[#1B253A] text-slate-500">
                     <tr>
@@ -1168,8 +1169,9 @@ export function MarketplaceTeacherSection({
                         })
                         .finally(() => setBusy(false));
                     }}
-                    className="w-full max-w-md rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] shadow-2xl p-5 space-y-3 text-xs"
+                    className="w-full max-w-md rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-[#1F2937] shadow-2xl p-5 space-y-3 text-xs"
                   >
+                    <DialogGuard onClose={() => setShowPayoutModal(false)} />
                     <h3 className="text-base font-black text-slate-900 dark:text-white">طلب سحب أرباح</h3>
                     <div>
                       <label className="font-bold block mb-1">المبلغ المطلوب ({currencyLabel}) — المتاح {available}</label>
@@ -1244,7 +1246,7 @@ export function MarketplaceTeacherSection({
       ) : null}
 
       {subTab === 'profile' && !isAssistant ? (
-        <div className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-5 space-y-4 text-xs">
+        <div className="rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-[#1F2937] p-5 space-y-4 text-xs">
           {profile?.reviewNote ? (
             <div className="rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 p-3 text-amber-900 dark:text-amber-200">
               ملاحظة إدارة المنصة: {profile.reviewNote}
@@ -1423,7 +1425,7 @@ export function MarketplaceTeacherSection({
                 value={mapsUrlInput}
                 onChange={(e) => setMapsUrlInput(e.target.value)}
                 placeholder="أو الصق رابط Google Maps أو الإحداثيات مثل: 30.0444, 31.2357"
-                className="flex-1 rounded-xl border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#0A0F1C] px-3 py-2 text-xs outline-none focus:border-[#1D4ED8]"
+                className="flex-1 rounded-xl border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#0B1120] px-3 py-2 text-xs outline-none focus:border-[#1D4ED8]"
               />
               <button
                 type="button"
@@ -1458,15 +1460,9 @@ export function MarketplaceTeacherSection({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="font-bold block mb-1">منصة الأونلاين</label>
-              <input
-                value={onlinePlatform}
-                onChange={(e) => setOnlinePlatform(e.target.value)}
-                placeholder="Zoom / Google Meet / مسجل"
-                className="w-full rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] text-slate-900 dark:text-slate-100 px-3 py-2 outline-none focus:border-[#1D4ED8]"
-              />
-            </div>
+            <p className="sm:col-span-2 text-slate-600 dark:text-slate-300">
+              الدليل بيعرض للطالب أقل سعر من مجموعاتك المفتوحة، ومنصة البث المكتوبة في «المكان أو منصة البث» عند كل مجموعة. الأسعار هنا تقديرية للمراجعة.
+            </p>
             {serviceModes.includes('ONLINE') ? (
               <div>
                 <label className="font-bold block mb-1">سعر الاشتراك الشهري — أونلاين ({currencyLabel})</label>
@@ -1545,8 +1541,9 @@ export function MarketplaceTeacherSection({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] shadow-2xl p-5 space-y-4 text-xs"
+            className="w-full max-w-md rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-[#1F2937] shadow-2xl p-5 space-y-4 text-xs"
           >
+              <DialogGuard onClose={() => setPendingAction(null)} />
             {pendingAction.kind === 'approve' ? (
               <>
                 <h3 className="text-base font-black text-slate-900 dark:text-white">

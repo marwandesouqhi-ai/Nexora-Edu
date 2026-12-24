@@ -16,6 +16,7 @@ export function StudentRequestsSection() {
   const [authOpen, setAuthOpen] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [msg, setMsg] = useState('');
+  const [failed, setFailed] = useState(false);
   const [staffUser, setStaffUser] = useState<User | null>(null);
 
   async function load(uid: string) {
@@ -23,8 +24,9 @@ export function StudentRequestsSection() {
     try {
       const list = await fetchMyEnrollmentRequests(uid);
       setRequests(list);
+      setFailed(false);
     } catch {
-      setMsg('تعذر تحميل طلبات الاشتراك حالياً');
+      setFailed(true);
     } finally {
       setLoading(false);
     }
@@ -82,14 +84,14 @@ export function StudentRequestsSection() {
           <p className="text-xs text-slate-500 dark:text-slate-400">
             تصفح المدرسين المعتمدين (أونلاين وأوفلاين) أو تابع حالة طلباتك
           </p>
-          <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-1">
-            للدخول إلى بطاقتك استخدم كودك ورقم موبايلك بالأعلى. حساب Google هنا لمتابعة طلبات الاشتراك فقط.
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+            هنا بتتابع الطلبات اللي بعتها من حسابك على المنصة (بريد إلكتروني أو Google).
           </p>
         </div>
         <div className="flex items-center gap-2">
           <a
             href="/explore"
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-bold px-3.5 py-2 transition"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-bold min-h-11 px-3.5 py-2 transition"
           >
             <Compass className="w-4 h-4" />
             <span>تصفح المدرسين</span>
@@ -98,20 +100,20 @@ export function StudentRequestsSection() {
             <button
               type="button"
               onClick={() => void signOut(auth)}
-              className="px-3 py-2 rounded-xl border border-slate-200 dark:border-[#1F2937] text-slate-500 hover:text-red-500 inline-flex items-center"
-              title="تسجيل خروج من حساب Google"
+              className="min-h-11 px-3 py-2 rounded-xl border border-slate-200 dark:border-[#1F2937] text-slate-500 dark:text-slate-400 hover:text-red-500 inline-flex items-center"
+              title="تسجيل الخروج من حسابك"
             >
               <LogOut className="w-4 h-4" />
-              <span className="text-xs font-bold ms-1.5">خروج من حساب Google</span>
+              <span className="text-xs font-bold ms-1.5">تسجيل الخروج</span>
             </button>
           ) : (
             <button
               type="button"
               onClick={() => setAuthOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 dark:border-[#1F2937] text-xs font-bold px-3 py-2"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 dark:border-[#1F2937] text-xs font-bold min-h-11 px-3 py-2"
             >
               <UserRound className="w-4 h-4" />
-              <span>دخول بحساب Google لمتابعة طلباتي</span>
+              <span>سجّل دخولك لمتابعة طلباتي</span>
             </button>
           )}
         </div>
@@ -128,7 +130,14 @@ export function StudentRequestsSection() {
       {user ? (
         loading ? (
           <div className="py-6 flex justify-center">
-            <Loader2 className="w-5 h-5 animate-spin text-[#1D4ED8]" />
+            <Loader2 className="w-5 h-5 animate-spin text-[#1D4ED8] dark:text-[#60A5FA]" />
+          </div>
+        ) : failed ? (
+          <div role="alert" className="rounded-xl bg-red-50 dark:bg-red-500/10 p-4 text-center text-xs text-red-700 dark:text-red-300 space-y-2">
+            <p className="font-bold">تعذر تحميل طلبات الاشتراك.</p>
+            <button type="button" onClick={() => void load(user.uid)} className="min-h-11 px-4 rounded-xl border border-current font-bold cursor-pointer">
+              إعادة المحاولة
+            </button>
           </div>
         ) : requests.length === 0 ? (
           <div className="rounded-xl bg-slate-50 dark:bg-[#1B253A] p-4 text-center text-xs text-slate-500 dark:text-slate-400">
@@ -156,7 +165,7 @@ export function StudentRequestsSection() {
                   </div>
                   {r.createdJoinCode ? (
                     <div className="text-xs text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-500/10 rounded-lg px-2.5 py-1.5">
-                      كود الطالب الخاص بك: <strong dir="ltr">{r.createdJoinCode}</strong> — يمكنك استخدامه للدخول للبطاقة والامتحانات أعلى الصفحة.
+                      كود الطالب الخاص بك: <strong dir="ltr">{r.createdJoinCode}</strong> — تقدر تدخل بيه مع رقم موبايلك على البطاقة والامتحانات من «بوابة الطالب».
                     </div>
                   ) : null}
                   {r.teacherReply ? (
@@ -168,7 +177,7 @@ export function StudentRequestsSection() {
                         type="button"
                         disabled={busyId === r.id}
                         onClick={() => void handleCancel(r.id)}
-                        className="inline-flex items-center gap-1 text-[11px] font-bold text-red-600 hover:underline disabled:opacity-50"
+                        className="inline-flex items-center min-h-11 gap-1 text-[11px] font-bold text-red-600 dark:text-red-300 hover:underline disabled:opacity-50"
                       >
                         <XCircle className="w-3.5 h-3.5" />
                         <span>إلغاء الطلب</span>

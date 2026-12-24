@@ -203,7 +203,7 @@ export function LandingContentPage(_props: PageProps) {
       ) : null}
 
       {/* Tutorial Videos Manager */}
-      <section className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-5 space-y-4">
+      <section className="rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-[#1F2937] p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Video className="w-5 h-5 text-[#1D4ED8]" />
@@ -231,7 +231,7 @@ export function LandingContentPage(_props: PageProps) {
             {videos.map((v, idx) => (
               <div
                 key={v.id}
-                className="rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50/60 dark:bg-[#0A0F1C]/40 p-4 space-y-3"
+                className="rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50/60 dark:bg-[#0B1120]/40 p-4 space-y-3"
               >
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   <input
@@ -239,7 +239,7 @@ export function LandingContentPage(_props: PageProps) {
                     value={v.title}
                     onChange={(e) => updateVideo(v.id, { title: e.target.value })}
                     placeholder="عنوان الفيديو (مثال: إزاي تضيف طلابك في دقيقة)"
-                    className="rounded-xl border border-slate-300 dark:border-[#334155] bg-white dark:bg-[#111827] px-3 py-2 text-xs"
+                    className="rounded-xl border border-slate-300 dark:border-[#334155] bg-white dark:bg-[#0F172A] px-3 py-2 text-xs"
                   />
                   <input
                     type="url"
@@ -247,14 +247,14 @@ export function LandingContentPage(_props: PageProps) {
                     value={v.facebookUrl}
                     onChange={(e) => updateVideo(v.id, { facebookUrl: e.target.value })}
                     placeholder="https://www.facebook.com/.../videos/..."
-                    className="rounded-xl border border-slate-300 dark:border-[#334155] bg-white dark:bg-[#111827] px-3 py-2 text-xs"
+                    className="rounded-xl border border-slate-300 dark:border-[#334155] bg-white dark:bg-[#0F172A] px-3 py-2 text-xs"
                   />
                   <input
                     type="text"
                     value={v.tag || ''}
                     onChange={(e) => updateVideo(v.id, { tag: e.target.value })}
                     placeholder="تصنيف (اختياري: شرح سريع / بث مباشر)"
-                    className="rounded-xl border border-slate-300 dark:border-[#334155] bg-white dark:bg-[#111827] px-3 py-2 text-xs"
+                    className="rounded-xl border border-slate-300 dark:border-[#334155] bg-white dark:bg-[#0F172A] px-3 py-2 text-xs"
                   />
                   <div className="flex gap-2">
                     <input
@@ -262,7 +262,7 @@ export function LandingContentPage(_props: PageProps) {
                       value={v.duration || ''}
                       onChange={(e) => updateVideo(v.id, { duration: e.target.value })}
                       placeholder="المدة (مثال: 01:30)"
-                      className="w-28 rounded-xl border border-slate-300 dark:border-[#334155] bg-white dark:bg-[#111827] px-3 py-2 text-xs"
+                      className="w-28 rounded-xl border border-slate-300 dark:border-[#334155] bg-white dark:bg-[#0F172A] px-3 py-2 text-xs"
                     />
                     <input
                       type="url"
@@ -270,7 +270,7 @@ export function LandingContentPage(_props: PageProps) {
                       value={v.thumbnailUrl || ''}
                       onChange={(e) => updateVideo(v.id, { thumbnailUrl: e.target.value })}
                       placeholder="رابط صورة مصغرة https://... (اختياري)"
-                      className="flex-1 rounded-xl border border-slate-300 dark:border-[#334155] bg-white dark:bg-[#111827] px-3 py-2 text-xs"
+                      className="flex-1 rounded-xl border border-slate-300 dark:border-[#334155] bg-white dark:bg-[#0F172A] px-3 py-2 text-xs"
                     />
                   </div>
                 </div>
@@ -330,7 +330,7 @@ export function LandingContentPage(_props: PageProps) {
       </section>
 
       {/* Success Partners Manager */}
-      <section className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-5 space-y-4">
+      <section className="rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-[#1F2937] p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Users className="w-5 h-5 text-amber-600" />
@@ -358,21 +358,21 @@ export function LandingContentPage(_props: PageProps) {
             {partners.map((p) => (
               <div
                 key={p.id}
-                className="rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50/60 dark:bg-[#0A0F1C]/40 p-3 grid grid-cols-1 md:grid-cols-[1fr_1fr_1.2fr_auto] gap-2 items-center"
+                className="rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50/60 dark:bg-[#0B1120]/40 p-3 grid grid-cols-1 md:grid-cols-[1fr_1fr_1.2fr_auto] gap-2 items-center"
               >
                 <input
                   type="text"
                   value={p.name}
                   onChange={(e) => updatePartner(p.id, { name: e.target.value })}
                   placeholder="اسم الشريك / السنتر"
-                  className="rounded-xl border border-slate-300 dark:border-[#334155] bg-white dark:bg-[#111827] px-3 py-2 text-xs"
+                  className="rounded-xl border border-slate-300 dark:border-[#334155] bg-white dark:bg-[#0F172A] px-3 py-2 text-xs"
                 />
                 <input
                   type="text"
                   value={p.role}
                   onChange={(e) => updatePartner(p.id, { role: e.target.value })}
                   placeholder="الدور (مثال: شريك تعليمي / بوابة دفع)"
-                  className="rounded-xl border border-slate-300 dark:border-[#334155] bg-white dark:bg-[#111827] px-3 py-2 text-xs"
+                  className="rounded-xl border border-slate-300 dark:border-[#334155] bg-white dark:bg-[#0F172A] px-3 py-2 text-xs"
                 />
                 <input
                   type="url"
@@ -380,7 +380,7 @@ export function LandingContentPage(_props: PageProps) {
                   value={p.logoUrl || ''}
                   onChange={(e) => updatePartner(p.id, { logoUrl: e.target.value })}
                   placeholder="رابط اللوجو https://... (اختياري)"
-                  className="rounded-xl border border-slate-300 dark:border-[#334155] bg-white dark:bg-[#111827] px-3 py-2 text-xs"
+                  className="rounded-xl border border-slate-300 dark:border-[#334155] bg-white dark:bg-[#0F172A] px-3 py-2 text-xs"
                 />
                 <button
                   type="button"

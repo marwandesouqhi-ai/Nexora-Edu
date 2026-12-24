@@ -127,3 +127,20 @@ test('the mail never carries the one-time code anywhere but the link', async () 
   assert.equal(m.template.data.resetLink.includes('apiKey'), false);
   await deleteApp(app);
 });
+
+test('a stranger asking for my address uses up their own attempts, not mine; the mailbox still has a total cap', async () => {
+  const { app, db } = await newDb('pr7');
+  const auth = fakeAuth({ 'me@example.com': { disabled: false } });
+  const t0 = 50_000_000;
+  const send = (caller, i) => ask(db, auth, { email: 'me@example.com', audience: 'teacher', caller, now: t0 + i * (PR.COOLDOWN_MS + 1) });
+  for (let i = 0; i < PR.MAX_PER_WINDOW; i++) await send('6.6.6.6', i);
+  await assert.rejects(send('6.6.6.6', PR.MAX_PER_WINDOW), (e) => e.details.reason === 'daily-limit');
+  await send('41.1.1.1', PR.MAX_PER_WINDOW); // the owner, from their own connection, at the same moment
+  let sent = PR.MAX_PER_WINDOW + 1;
+  for (let c = 0; sent < PR.MAX_TOTAL_PER_WINDOW; c++) { await send(`7.7.7.${c}`, sent); sent++; }
+  await assert.rejects(send('8.8.8.8', sent), (e) => e.details.reason === 'daily-limit');
+  const all = await mails(db, 'me@example.com');
+  assert.equal(all.length, PR.MAX_TOTAL_PER_WINDOW);
+  assert.ok(all.every((m) => m.expireAt.toMillis() > Date.now()));
+  await deleteApp(app);
+});

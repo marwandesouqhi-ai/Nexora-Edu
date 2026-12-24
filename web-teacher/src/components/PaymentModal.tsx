@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
+import { DialogGuard } from './DialogGuard';
 import { MessageCircle, Printer, X } from 'lucide-react';
 import type { PaymentMethod, Student, Subscription } from '../types/models';
 import { METHOD_LABEL } from '../lib/receipt';
+import { PRIOR_REASON } from '../lib/enrollmentApi';
 import { formatCurrency, formatDateDMY, formatMonthYearAr, todayDateKey } from '../lib/utils';
 import { userMessage } from '../lib/userMessage';
 
@@ -43,8 +45,11 @@ export function PaymentModal({
   onClose: () => void;
 }) {
   const original = charge.originalAmount ?? charge.amount;
-  const [discountText, setDiscountText] = useState(charge.discount ? String(charge.discount) : '');
-  const [reason, setReason] = useState(charge.discountReason ?? '');
+  // Paid earlier in the month, before full payment became the rule. It stays off the fee whatever discount is typed.
+  const prior = Math.min(charge.priorPaid ?? 0, original);
+  const agreed = Math.max(0, Math.round(((charge.discount ?? 0) - prior) * 100) / 100);
+  const [discountText, setDiscountText] = useState(agreed ? String(agreed) : '');
+  const [reason, setReason] = useState((charge.discountReason ?? '').split(' + ').filter((r) => r && !(prior && r === PRIOR_REASON)).join(' + '));
   const [method, setMethod] = useState<PaymentMethod>('CASH');
   const [paidDate, setPaidDate] = useState(todayDateKey());
   const [notes, setNotes] = useState(charge.notes ?? '');
@@ -53,18 +58,13 @@ export function PaymentModal({
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !busy) onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [busy, onClose]);
-
   const discount = num(discountText);
-  const discountBad = !(discount >= 0 && discount <= original);
-  const final = discountBad ? original : Math.round((original - discount) * 100) / 100;
-  const discountChanged = discount !== (charge.discount ?? 0);
+  const askable = Math.round((original - prior) * 100) / 100;
+  const discountBad = !(discount >= 0 && discount <= askable);
+  const final = discountBad ? askable : Math.round((askable - discount) * 100) / 100;
+  const discountChanged = discount !== agreed;
+  const off = Math.round((discount + prior) * 100) / 100;
+  const offReason = [discount > 0 ? reason.trim() : '', prior ? PRIOR_REASON : ''].filter(Boolean).join(' + ');
   const paid = charge.status === 'PAID';
 
   const run = async (work: () => Promise<void>, fallback: string) => {
@@ -79,7 +79,7 @@ export function PaymentModal({
     }
   };
   const checkDiscount = () => {
-    if (discountBad) setErr('الخصم لازم يكون بين صفر وقيمة الاشتراك.');
+    if (discountBad) setErr('الخصم لازم يكون بين صفر والمبلغ المطلوب.');
     else if (discount > 0 && !reason.trim()) setErr('اكتب سبب الخصم.');
     else return true;
     return false;
@@ -101,6 +101,7 @@ export function PaymentModal({
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-md max-h-[92vh] overflow-y-auto glass-card rounded-3xl p-6 space-y-4"
       >
+        <DialogGuard onClose={onClose} locked={busy} />
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
             <h3 className="font-black text-base">{paid ? 'اشتراك مدفوع بالكامل' : 'تسجيل دفع اشتراك'}</h3>
@@ -128,7 +129,7 @@ export function PaymentModal({
                 <Printer className="w-4 h-4" />
                 <span>طباعة الإيصال</span>
               </button>
-              <button type="button" onClick={onWhatsApp} className={`${ghost} bg-[#22C55E] text-white border-transparent`}>
+              <button type="button" onClick={onWhatsApp} className={`${ghost} bg-[#15803D] text-white border-transparent`}>
                 <MessageCircle className="w-4 h-4" />
                 <span>إيصال واتساب</span>
               </button>
@@ -162,10 +163,11 @@ export function PaymentModal({
             onSubmit={(e) => {
               e.preventDefault();
               if (!checkDiscount()) return;
-              void run(() => onPay({ amount: final, method, paidDate, discount, discountReason: reason.trim(), notes: notes.trim() }), 'تعذر تسجيل الدفع');
+              void run(() => onPay({ amount: final, method, paidDate, discount: off, discountReason: offReason, notes: notes.trim() }), 'تعذر تسجيل الدفع');
             }}
           >
             {line('قيمة الاشتراك', formatCurrency(original))}
+            {prior ? line('مدفوع قبل كده', formatCurrency(prior)) : null}
             <div className="grid grid-cols-3 gap-2">
               <label className="text-xs font-bold space-y-1">
                 <span>الخصم</span>
@@ -205,7 +207,7 @@ export function PaymentModal({
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => checkDiscount() && void run(() => onSaveDiscount(discount, reason.trim()), 'تعذر حفظ الخصم')}
+                onClick={() => checkDiscount() && void run(() => onSaveDiscount(off, offReason), 'تعذر حفظ الخصم')}
                 className={`${ghost} w-full`}
               >
                 حفظ الخصم بس، والدفع بعدين

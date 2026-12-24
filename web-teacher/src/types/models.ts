@@ -134,6 +134,8 @@ export interface Student {
   cardId?: string | null;
   /** Every number that opens this record, old cards included. */
   cardIds?: string[];
+  /** The assistant looking at it only takes attendance: phones, fee, notes and codes were not sent. */
+  namesOnly?: boolean;
 }
 
 export type AttendanceStatus = 'PRESENT' | 'LATE' | 'ABSENT' | 'EXCUSED';

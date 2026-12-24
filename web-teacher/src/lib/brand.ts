@@ -1,1 +1,1 @@
-export const PRODUCT_NAME = 'NexoraEDU';
+export const PRODUCT_NAME = 'Nexora EDU';

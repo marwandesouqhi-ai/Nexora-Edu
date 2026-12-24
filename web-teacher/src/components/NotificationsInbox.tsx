@@ -201,7 +201,7 @@ export function NotificationsInbox({
         <div
           role="dialog"
           aria-label="الإشعارات الواردة من الإدارة"
-          className="fixed sm:absolute inset-x-3 sm:inset-x-auto sm:end-0 top-20 sm:top-13 z-50 sm:w-96 max-h-[75dvh] flex flex-col rounded-[26px] bg-white/95 dark:bg-[#111827]/95 backdrop-blur-2xl border border-slate-200 dark:border-[#1F2937] shadow-2xl overflow-hidden"
+          className="fixed sm:absolute inset-x-3 sm:inset-x-auto sm:end-0 top-20 sm:top-13 z-50 sm:w-96 max-h-[75dvh] flex flex-col rounded-[26px] bg-white/95 dark:bg-[#0F172A]/95 backdrop-blur-2xl border border-slate-200 dark:border-[#1F2937] shadow-2xl overflow-hidden"
         >
           <div className="px-4 py-3 border-b border-[var(--glass-border)] flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">

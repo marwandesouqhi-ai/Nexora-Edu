@@ -5,11 +5,10 @@ const ENR = require('./enrollment');
 const { createPaymentIntent } = require('./payments/provider');
 
 const DEFAULT_MARKETPLACE_SETTINGS = {
-  platformFeePerStudent: 15,
+  platformFeePerStudent: 0, // the directory commission is cancelled; only the stored setting can bring one back
   feeType: 'FIXED', // 'FIXED' (EGP per student) | 'PERCENT' (of the teacher price)
   platformFeePercent: 10,
   currency: 'EGP',
-  feeMode: 'DEDUCT_FROM_TEACHER', // 'ADD_TO_PRICE' | 'DEDUCT_FROM_TEACHER'
   defaultPaymentMode: 'MANUAL', // 'MANUAL' | 'GATEWAY'
   manualPaymentInstructions: '',
   instapay: '',
@@ -90,6 +89,7 @@ function encryptWorkspaceField(keyMaterialB64, plaintext) {
 
 /**
  * Deterministic platform fee calculation (mirrors `/platform_settings/marketplace`).
+ * The student always pays the teacher's exact price: any fee comes out of the teacher's side, whatever an old setting says.
  */
 function calculateFee(rawTeacherPrice, rawSettings = {}) {
   const s = { ...DEFAULT_MARKETPLACE_SETTINGS, ...(rawSettings || {}) };
@@ -98,15 +98,12 @@ function calculateFee(rawTeacherPrice, rawSettings = {}) {
   const platformFee = s.feeType === 'PERCENT'
     ? Math.round(teacherPrice * pct) / 100
     : Math.max(0, Number(s.platformFeePerStudent) || 0);
-  const feeMode = s.feeMode === 'DEDUCT_FROM_TEACHER' ? 'DEDUCT_FROM_TEACHER' : 'ADD_TO_PRICE';
-  const totalAmount = feeMode === 'ADD_TO_PRICE' ? teacherPrice + platformFee : teacherPrice;
-  const teacherNetAmount = feeMode === 'DEDUCT_FROM_TEACHER' ? Math.max(0, teacherPrice - platformFee) : teacherPrice;
   return {
     teacherPrice,
     platformFee,
-    totalAmount,
-    teacherNetAmount,
-    feeMode,
+    totalAmount: teacherPrice,
+    teacherNetAmount: Math.max(0, teacherPrice - platformFee),
+    feeMode: 'DEDUCT_FROM_TEACHER',
     currency: s.currency || 'EGP',
   };
 }
@@ -451,7 +448,7 @@ async function approveEnrollmentRequest(db, { FieldValue }, actorUid, requestId,
       offRef, ENR.groupRef(db, group.id), ENR.memberRef(db, studentId, group.id),
       ENR.chargeRef(db, studentId, monthKey), ENR.counterRef(db, r.teacherId),
     ]);
-    const ws = comesBack ? await tx.get(ENR.workspaceQuery(db, r.teacherId)) : null;
+    const ws = comesBack || !existing ? await tx.get(ENR.workspaceQuery(db, r.teacherId)) : null;
     // ---- every read is above this line ----
 
     if (offSnap.exists && !isMember) {
@@ -525,17 +522,7 @@ async function approveEnrollmentRequest(db, { FieldValue }, actorUid, requestId,
       };
       tx.set(db.collection('student_codes').doc(joinCode), { ...codeDoc, code: joinCode, claimedByUid: r.studentUid });
       tx.set(db.collection('guardian_codes').doc(guardianCode), { ...codeDoc, code: guardianCode, claimedByUid: null });
-      tx.set(
-        db.collection('workspace_summaries').doc(r.teacherId),
-        {
-          teacherId: r.teacherId,
-          totalStudents: FieldValue.increment(1),
-          activeStudents: FieldValue.increment(1),
-          totalExpectedMonthlyFee: FieldValue.increment(price),
-          updatedAt: FieldValue.serverTimestamp(),
-        },
-        { merge: true }
-      );
+      ENR.writeActiveCount(tx, db, { teacherId: r.teacherId, studentId, fee: price, ws, delta: 1 });
     }
 
     ENR.writeGroup(tx, groupSnap.ref, groupSnap, r.teacherId, group.name);
@@ -778,7 +765,9 @@ async function requestTeacherPayout(db, { FieldValue }, actorUid, payload = {}) 
   const newRef = db.collection('payout_requests').doc();
 
   return db.runTransaction(async (tx) => {
-    const [eSnap, pSnap] = await Promise.all([tx.get(enrollQuery), tx.get(payoutQuery)]);
+    // every read comes before the first write
+    const tRef = db.collection('public_teachers').doc(actorUid);
+    const [eSnap, pSnap, tSnap] = await Promise.all([tx.get(enrollQuery), tx.get(payoutQuery), tx.get(tRef)]);
     const summary = summarizeTeacherSettlement(
       eSnap.docs.map((d) => d.data()),
       pSnap.docs.map((d) => d.data())
@@ -807,8 +796,6 @@ async function requestTeacherPayout(db, { FieldValue }, actorUid, payload = {}) 
           });
         }
       }
-      const tRef = db.collection('public_teachers').doc(actorUid);
-      const tSnap = await tx.get(tRef);
       if (tSnap.exists && tSnap.data()?.commissionSuspended === true) {
         tx.update(tRef, {
           commissionSuspended: false,
@@ -860,12 +847,23 @@ async function processTeacherPayout(db, { FieldValue }, actorUid, payload = {}) 
   }
 
   const ref = db.collection('payout_requests').doc(payoutId);
-  return db.runTransaction(async (tx) => {
+  let reopenedFor = null;
+  const result = await db.runTransaction(async (tx) => {
+    reopenedFor = null;
     const snap = await tx.get(ref);
     if (!snap.exists) throw makeError('not-found', 'طلب السحب غير موجود');
     const cur = snap.data();
     if (cur.status !== 'PENDING') {
       throw makeError('failed-precondition', 'تمت معالجة هذا الطلب بالفعل');
+    }
+    // Nothing was paid, so the cash commission this request had settled is due again.
+    if (nextStatus === 'REJECTED' && Number(cur.offsetCommissionAmount) > 0) {
+      const offset = await tx.get(db.collection('enrollment_requests').where('commissionOffsetPayoutId', '==', payoutId));
+      for (const d of offset.docs) {
+        if (d.data()?.commissionStatus !== 'COLLECTED') continue;
+        tx.update(d.ref, { commissionStatus: 'UNPAID', commissionOffsetPayoutId: null, updatedAt: FieldValue.serverTimestamp() });
+      }
+      reopenedFor = cur.teacherId;
     }
     tx.update(ref, {
       status: nextStatus,
@@ -877,6 +875,10 @@ async function processTeacherPayout(db, { FieldValue }, actorUid, payload = {}) 
     });
     return { ok: true, payoutId, status: nextStatus };
   });
+  if (reopenedFor) {
+    await syncCommissionSuspension(db, { FieldValue }, reopenedFor, await loadMarketplaceSettings(db)).catch(() => undefined);
+  }
+  return result;
 }
 
 module.exports = {

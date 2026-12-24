@@ -96,7 +96,7 @@ export function subscribeForegroundPush(
       if (!ok || !active) return;
       const messaging = getMessaging(app);
       unsub = onMessage(messaging, (msg) => {
-        const title = msg.data?.title || msg.notification?.title || 'NexoraEDU';
+        const title = msg.data?.title || msg.notification?.title || 'Nexora EDU';
         const body = msg.data?.body || msg.notification?.body || '';
         const url = msg.data?.url;
         if (title || body) {

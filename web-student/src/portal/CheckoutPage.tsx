@@ -29,9 +29,7 @@ import {
 import { formatCairoDateTime } from '../lib/utils';
 import { useDarkMode } from '../hooks/useDarkMode';
 import { StudentAuthModal } from '../marketplace/StudentAuthModal';
-import { OtpInput } from '../components/payments/OtpInput';
 import { EducationBackground } from '../backgrounds/EducationBackground';
-import { GATEWAY_FEE_EGP } from '../types/marketplace';
 
 const fmt = (n: number) =>
   Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -52,14 +50,12 @@ export function CheckoutPage() {
   const [teacherName, setTeacherName] = useState('');
   const [groupName, setGroupName] = useState('');
   const [basePrice, setBasePrice] = useState(0);
-  const [gatewayFee, setGatewayFee] = useState(GATEWAY_FEE_EGP);
 
   const [studentName, setStudentName] = useState('');
   const [studentEmail, setStudentEmail] = useState('');
   const [studentPhone, setStudentPhone] = useState('');
   const [walletPhone, setWalletPhone] = useState('');
   const [method, setMethod] = useState<EasyKashMethod>('card');
-  const [otpPreview, setOtpPreview] = useState('');
 
   const [submitting, setSubmitting] = useState(false);
   const [submitErr, setSubmitErr] = useState<string | null>(null);
@@ -68,7 +64,7 @@ export function CheckoutPage() {
   const [copiedCode, setCopiedCode] = useState(false);
 
   useEffect(() => {
-    document.title = 'إتمام الدفع الآمن | NexoraEDU';
+    document.title = 'إتمام الدفع الآمن | Nexora EDU';
   }, []);
 
   useEffect(() => {
@@ -99,11 +95,10 @@ export function CheckoutPage() {
         return;
       }
       try {
-        const [tSnap, oSnap, gSnap, feeSnap] = await Promise.all([
+        const [tSnap, oSnap, gSnap] = await Promise.all([
           getDoc(doc(db, 'public_teachers', teacherId)).catch(() => null), // refused while the page is hidden
           getDoc(doc(db, 'public_offerings', groupId)),
           getDoc(doc(db, 'groups', groupId)).catch(() => null),
-          getDoc(doc(db, 'platform_settings', 'payments')).catch(() => null),
         ]);
         if (!alive) return;
         if (!tSnap?.exists()) {
@@ -126,10 +121,6 @@ export function CheckoutPage() {
         } else {
           setOrderErr('المجموعة غير موجودة أو لم تعد متاحة.');
         }
-        if (feeSnap && feeSnap.exists()) {
-          const rawFee = Number(feeSnap.data()?.gatewayFeeEgp);
-          if (Number.isFinite(rawFee) && rawFee >= 0) setGatewayFee(rawFee);
-        }
       } catch {
         if (alive) setOrderErr('تعذر تحميل تفاصيل الاشتراك حالياً.');
       } finally {
@@ -151,8 +142,6 @@ export function CheckoutPage() {
       }
     });
   }, [result?.paymentId]);
-
-  const total = Math.round((basePrice + gatewayFee) * 100) / 100;
 
   const handlePay = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -204,7 +193,7 @@ export function CheckoutPage() {
   return (
     <div dir="rtl" className="min-h-screen bg-[var(--bg-base)] text-[var(--text-main)]">
       <EducationBackground screen="exams" />
-      <header className="sticky top-0 z-20 bg-white/90 dark:bg-[#111827]/90 backdrop-blur border-b border-slate-200 dark:border-[#1F2937]">
+      <header className="sticky top-0 z-20 bg-white/90 dark:bg-[#0F172A]/90 backdrop-blur border-b border-slate-200 dark:border-[#1F2937]">
         <div className="max-w-4xl mx-auto px-4 h-14 flex items-center justify-between gap-2">
           <a
             href={teacherId ? `/teacher/${encodeURIComponent(teacherId)}` : '/explore'}
@@ -214,7 +203,7 @@ export function CheckoutPage() {
             <span>العودة</span>
           </a>
           <div className="flex items-center gap-2">
-            <Lock className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+            <Lock className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
             <span className="text-xs font-black">دفع إلكتروني آمن</span>
           </div>
           <button
@@ -230,8 +219,8 @@ export function CheckoutPage() {
 
       <main className="max-w-4xl mx-auto px-4 py-6 sm:py-8">
         {loadingOrder || !authReady ? (
-          <div className="py-20 flex flex-col items-center gap-3 text-slate-500">
-            <Loader2 className="w-8 h-8 animate-spin text-[#1D4ED8]" />
+          <div className="py-20 flex flex-col items-center gap-3 text-slate-500 dark:text-slate-400">
+            <Loader2 className="w-8 h-8 animate-spin text-[#1D4ED8] dark:text-[#60A5FA]" />
             <span className="text-xs font-bold">جارٍ تجهيز صفحة الدفع...</span>
           </div>
         ) : orderErr ? (
@@ -245,7 +234,7 @@ export function CheckoutPage() {
           /* Step 2: Inline Fawry Code OR Secure Gateway Frame/Redirect */
           <div className="max-w-2xl mx-auto space-y-5">
             {method === 'fawry' && result.referenceCode ? (
-              <section className="rounded-3xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-6 sm:p-8 text-center space-y-5 shadow-lg">
+              <section className="rounded-3xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-[#1F2937] p-6 sm:p-8 text-center space-y-5 shadow-lg">
                 <div className="mx-auto w-14 h-14 rounded-2xl bg-amber-100 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 flex items-center justify-center">
                   <Store className="w-7 h-7" />
                 </div>
@@ -277,7 +266,7 @@ export function CheckoutPage() {
 
                 <div className="flex items-center justify-center gap-2 text-xs font-bold text-amber-700 dark:text-amber-300">
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>بانتظار تأكيد الدفع تلقائياً... ({livePayment?.status || 'pending'})</span>
+                  <span>{livePayment?.status === 'failed' ? 'لم تكتمل عملية الدفع' : livePayment?.status === 'expired' ? 'انتهت صلاحية الكود' : 'بانتظار تأكيد الدفع تلقائياً...'}</span>
                 </div>
 
                 <a
@@ -288,12 +277,12 @@ export function CheckoutPage() {
                 </a>
               </section>
             ) : safeRedirect ? (
-              <section className="rounded-3xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-4 sm:p-6 space-y-4 shadow-lg">
+              <section className="rounded-3xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-[#1F2937] p-4 sm:p-6 space-y-4 shadow-lg">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h1 className="text-base font-black">أكمل الدفع عبر بوابة EasyKash الآمنة</h1>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
-                      لا تقوم منصة NexoraEDU بحفظ أي بيانات للبطاقة البنكية.
+                      لا تقوم منصة Nexora EDU بحفظ أي بيانات للبطاقة البنكية.
                     </p>
                   </div>
                   <a
@@ -322,7 +311,7 @@ export function CheckoutPage() {
                   </span>
                   <a
                     href={`/payment-status?ref=${encodeURIComponent(result.paymentId)}`}
-                    className="font-bold text-[#1D4ED8] hover:underline"
+                    className="font-bold text-[#1D4ED8] dark:text-[#60A5FA] hover:underline"
                   >
                     تحقق من حالة العملية
                   </a>
@@ -332,7 +321,7 @@ export function CheckoutPage() {
               <section className="rounded-3xl glass-card p-6 text-center space-y-3">
                 <CheckCircle2 className="w-10 h-10 text-emerald-500 mx-auto" />
                 <h1 className="text-lg font-black">تم إنشاء طلب الدفع بنجاح</h1>
-                <p className="text-xs text-slate-500">رقم المرجع: <span dir="ltr" className="font-mono font-bold">{result.paymentId}</span></p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">رقم المرجع: <span dir="ltr" className="font-mono font-bold">{result.paymentId}</span></p>
                 <a
                   href={`/payment-status?ref=${encodeURIComponent(result.paymentId)}`}
                   className="inline-flex min-h-11 px-6 rounded-2xl accent-btn text-xs font-bold items-center"
@@ -345,7 +334,7 @@ export function CheckoutPage() {
         ) : (
           /* Step 1: Order Summary + Student Info + Payment Method Selection */
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-            <form onSubmit={(e) => void handlePay(e)} className="lg:col-span-7 rounded-3xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-5 sm:p-6 space-y-5 shadow-sm">
+            <form onSubmit={(e) => void handlePay(e)} className="lg:col-span-7 rounded-3xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-[#1F2937] p-5 sm:p-6 space-y-5 shadow-sm">
               <div>
                 <h1 className="text-xl font-black">بيانات الطالب وطريقة الدفع</h1>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
@@ -456,14 +445,9 @@ export function CheckoutPage() {
                       value={walletPhone}
                       onChange={(e) => setWalletPhone(e.target.value)}
                       placeholder="01012345678"
-                      className="w-full min-h-11 px-3.5 rounded-xl border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#111827] text-sm text-left outline-none focus:border-[#1D4ED8]"
+                      className="w-full min-h-11 px-3.5 rounded-xl border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#0F172A] text-sm text-left outline-none focus:border-[#1D4ED8]"
                     />
                   </label>
-                  <OtpInput
-                    value={otpPreview}
-                    onChange={setOtpPreview}
-                    label="رمز تأكيد المحفظة (اختياري — يُقرأ تلقائياً من SMS إن طُلب)"
-                  />
                 </div>
               ) : null}
 
@@ -479,7 +463,7 @@ export function CheckoutPage() {
                 className="w-full min-h-12 rounded-2xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-black text-sm flex items-center justify-center gap-2 transition cursor-pointer disabled:opacity-60"
               >
                 {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4" />}
-                <span>{submitting ? 'جارٍ إنشاء طلب الدفع...' : `تأكيد والدفع الآن (${fmt(total)} ج.م)`}</span>
+                <span>{submitting ? 'جارٍ إنشاء طلب الدفع...' : `تأكيد والدفع الآن (${fmt(basePrice)} ج.م)`}</span>
               </button>
 
               <p className="text-[11px] text-center text-slate-500 dark:text-slate-400">
@@ -488,7 +472,7 @@ export function CheckoutPage() {
             </form>
 
             {/* Order Summary */}
-            <aside className="lg:col-span-5 rounded-3xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-5 sm:p-6 space-y-4 shadow-sm">
+            <aside className="lg:col-span-5 rounded-3xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-[#1F2937] p-5 sm:p-6 space-y-4 shadow-sm">
               <h2 className="text-base font-black">ملخص الطلب</h2>
               <div className="space-y-2 text-sm">
                 <div className="flex justify-between gap-2">
@@ -501,17 +485,9 @@ export function CheckoutPage() {
                 </div>
               </div>
               <div className="pt-3 border-t border-slate-200 dark:border-[#1F2937] space-y-2 text-sm">
-                <div className="flex justify-between">
-                  <span className="text-slate-500 dark:text-slate-400">السعر الأساسي</span>
-                  <span className="font-bold tabular-nums">{fmt(basePrice)} ج.م</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-500 dark:text-slate-400">رسوم الدفع الإلكتروني</span>
-                  <span className="font-bold tabular-nums">{fmt(gatewayFee)} ج.م</span>
-                </div>
-                <div className="pt-2 border-t border-slate-200 dark:border-[#1F2937] flex justify-between text-base">
+                <div className="flex justify-between text-base">
                   <span className="font-black">الإجمالي النهائي</span>
-                  <span className="font-black text-[#1D4ED8] dark:text-[#60A5FA] tabular-nums">{fmt(total)} ج.م</span>
+                  <span className="font-black text-[#1D4ED8] dark:text-[#60A5FA] tabular-nums">{fmt(basePrice)} ج.م</span>
                 </div>
               </div>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">

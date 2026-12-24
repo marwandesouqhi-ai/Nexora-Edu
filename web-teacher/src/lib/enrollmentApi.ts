@@ -41,13 +41,20 @@ const target = (c: Subscription) => ({ studentId: c.studentId, monthKey: c.month
 /** Old per-group charges are never owed; the paid ones stay visible with their receipts. MUST match functions/enrollment.js. */
 export const countsForStudent = (c: Pick<Subscription, 'kind' | 'status'>) => c.kind !== 'EXTRA_GROUP' || c.status === 'PAID';
 
-/** A stored charge as the app shows it: one part-paid before full payment became the rule asks only for the rest. MUST match functions/enrollment.js. */
+const round2 = (n: number) => Math.round(n * 100) / 100;
+/** Added to the reason of a charge that was paid in part before. */
+export const PRIOR_REASON = 'مدفوع قبل كده';
+
+/** A stored charge as the app shows it: one part-paid before full payment became the rule asks only for the rest, and keeps a discount agreed earlier. MUST match functions/enrollment.js. */
 export function toCharge(id: string, data: unknown): Subscription {
   const c = { ...(data as Omit<Subscription, 'id'>), id };
   if ((c.status as string) !== 'PARTIAL') return c;
   const original = c.originalAmount ?? c.amount;
-  const priorPaid = Math.min(c.paidAmount, original);
-  return { ...c, originalAmount: original, discount: priorPaid, discountReason: 'مدفوع قبل كده', amount: Math.round((original - priorPaid) * 100) / 100, priorPaid, status: 'UNPAID' };
+  const agreed = Math.min(c.discount || 0, original);
+  const priorPaid = Math.min(c.paidAmount, round2(original - agreed));
+  const discount = round2(agreed + priorPaid);
+  const discountReason = [agreed > 0 ? c.discountReason : '', PRIOR_REASON].filter(Boolean).join(' + ');
+  return { ...c, originalAmount: original, discount, discountReason, amount: round2(original - discount), priorPaid, status: 'UNPAID' };
 }
 
 export const payCharge = (

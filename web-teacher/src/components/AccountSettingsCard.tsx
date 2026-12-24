@@ -75,7 +75,7 @@ export function AccountSettingsCard({
               تحصّل المنصة <b>{feeQ.data} ج.م</b> عن كل طالب مشترك عبر دليل المنصة.
             </span>
           ) : (
-            <span className="text-[var(--text-muted)]">10 ج.م في الشهر لكل طالب نشط (حضر أو دفع)، ومن غير عمولة على طلبات الدليل.</span>
+            <span className="text-[var(--text-muted)]">10 ج.م لكل طالب مسجّل شهرياً، ومن غير عمولة على طلبات الدليل.</span>
           )}
         </div>
       ) : null}

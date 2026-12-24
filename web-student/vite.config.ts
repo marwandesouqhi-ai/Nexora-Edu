@@ -91,7 +91,8 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(request)
         .then((res) => {
-          if (res && res.status === 200) {
+          // the static catalog pages are not the app: they must not replace its offline shell
+          if (res && res.status === 200 && !/^\\/(subjects|stages|locations)\\//.test(parsed.pathname)) {
             const clone = res.clone();
             caches.open(CACHE_NAME).then((c) => c.put('/index.html', clone)).catch(() => undefined);
           }
@@ -133,7 +134,7 @@ self.addEventListener('push', (event) => {
     }
   }
   const data = payload.data || payload.notification || {};
-  const title = data.title || 'NexoraEDU';
+  const title = data.title || 'Nexora EDU';
   const body = data.body || '';
   const url = data.url || '/';
   const tag = data.messageId || 'nexora-broadcast';

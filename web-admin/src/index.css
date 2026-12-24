@@ -3,7 +3,7 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 /* =====================================================================
- * NexoraEDU Control — Apple / Linear Liquid Glass • Royal Blue × Amber
+ * Nexora EDU Control — Apple / Linear Liquid Glass • Royal Blue × Amber
  * Light Mode (Academic Slate) on :root • Dark Mode on .dark
  * ===================================================================== */
 :root {
@@ -44,17 +44,17 @@
   --nx-primary: #1D4ED8;
   --nx-primary-strong: #1E40AF;
   --nx-accent: #D97706;
-  --nx-dark-bg: #0A0F1C;
+  --nx-dark-bg: #0B1120;
 }
 
 .dark {
-  --bg-base: #0A0F1C;
+  --bg-base: #0B1120;
   --orb-a: rgba(59, 130, 246, 0.18);
   --orb-b: rgba(30, 58, 138, 0.22);
   --orb-c: rgba(251, 191, 36, 0.08);
 
-  --glass-bg: rgba(17, 24, 39, 0.72);
-  --glass-bg-strong: rgba(17, 24, 39, 0.92);
+  --glass-bg: rgba(15, 23, 42, 0.72);
+  --glass-bg-strong: rgba(15, 23, 42, 0.92);
   --glass-bg-soft: rgba(255, 255, 255, 0.04);
   --glass-border: rgba(148, 163, 184, 0.14);
   --glass-shadow:
@@ -63,7 +63,7 @@
 
   --text-main: #F9FAFB;
   --text-muted: #9CA3AF;
-  --text-subtle: #6B7280;
+  --text-subtle: #8B95A5;
 
   --accent: #3B82F6;
   --accent-from: #3B82F6;
@@ -84,7 +84,7 @@
   --nx-primary: #3B82F6;
   --nx-primary-strong: #60A5FA;
   --nx-accent: #FBBF24;
-  --nx-dark-bg: #0A0F1C;
+  --nx-dark-bg: #0B1120;
 }
 
 @layer base {

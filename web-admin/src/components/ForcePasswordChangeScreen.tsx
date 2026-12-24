@@ -10,7 +10,7 @@ import { Eye, EyeOff, KeyRound, LogOut, Moon, ShieldCheck, Sun } from 'lucide-re
 import { db } from '../lib/firebase';
 import type { UserProfile } from '../types/models';
 
-const PRODUCT_NAME = 'NexoraEDU';
+const PRODUCT_NAME = 'Nexora EDU';
 
 interface ForcePasswordChangeScreenProps {
   user: User;

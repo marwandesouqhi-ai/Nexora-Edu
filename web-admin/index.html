@@ -3,17 +3,17 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#0A0F1C" />
-    <meta name="description" content="لوحة إدارة منصة NexoraEDU لمالك المنصة" />
-    <title>NexoraEDU Control - لوحة تحكم المالك</title>
+    <meta name="theme-color" content="#F8FAFC" />
+    <meta name="description" content="لوحة إدارة منصة Nexora EDU لمالك المنصة" />
+    <title>Nexora EDU Control - لوحة تحكم المالك</title>
     <link rel="icon" type="image/png" sizes="96x96" href="/favicon-96.png" />
     <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png" />
     <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest-admin.webmanifest" />
     <meta property="og:type" content="website" />
-    <meta property="og:title" content="NexoraEDU Control - لوحة تحكم المالك" />
-    <meta property="og:description" content="لوحة إدارة منصة NexoraEDU لمالك المنصة" />
+    <meta property="og:title" content="Nexora EDU Control - لوحة تحكم المالك" />
+    <meta property="og:description" content="لوحة إدارة منصة Nexora EDU لمالك المنصة" />
     <meta property="og:image" content="https://nexora-edu-admin.web.app/og-image.png" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:image" content="https://nexora-edu-admin.web.app/og-image.png" />
@@ -24,15 +24,12 @@
       rel="stylesheet"
     />
     <script>
-      /* Theme before the first paint: same keys and default as src/hooks/useDarkMode.ts */
+      /* Theme before the first paint. Light unless the visitor chose dark; same key as src/hooks/useDarkMode.ts */
       (function () {
-        var dark = true;
-        try {
-          var m = localStorage.getItem('nexora_web_theme_mode') || (localStorage.getItem('nexora_web_dark') === '0' ? 'light' : 'dark');
-          dark = m === 'system' ? matchMedia('(prefers-color-scheme: dark)').matches : m !== 'light';
-        } catch (e) {}
+        var dark = false;
+        try { dark = localStorage.getItem('nexora_theme') === 'dark'; } catch (e) {}
         document.documentElement.classList.toggle('dark', dark);
-        document.querySelector('meta[name="theme-color"]').content = dark ? '#0A0F1C' : '#F8FAFC';
+        document.querySelector('meta[name="theme-color"]').content = dark ? '#0B1120' : '#F8FAFC';
       })();
     </script>
   </head>
@@ -41,7 +38,7 @@
       <!-- Instant admin-shaped boot skeleton before React hydrates -->
       <style>
         html { --bt-bg: #F8FAFC; --bt-card: #FFFFFF; --bt-line: rgba(15,23,42,.10); --bt-b: rgba(15,23,42,.06); --bt-hi: rgba(29,78,216,.12); }
-        html.dark { --bt-bg: #0A0F1C; --bt-card: #111827; --bt-line: rgba(148,163,184,.14); --bt-b: rgba(255,255,255,.05); --bt-hi: rgba(59,130,246,.16); }
+        html.dark { --bt-bg: #0B1120; --bt-card: #0F172A; --bt-line: rgba(148,163,184,.14); --bt-b: rgba(255,255,255,.05); --bt-hi: rgba(59,130,246,.16); }
         html, body { margin: 0; background: var(--bt-bg); font-family: system-ui, sans-serif; }
         .nx-boot { position: fixed; inset: 0; display: flex; gap: 16px; padding: 12px; background: var(--bt-bg); direction: rtl; overflow: hidden; box-sizing: border-box; }
         .nx-boot-sb { display: none; width: 272px; flex-shrink: 0; border-radius: 28px; background: var(--bt-card); border: 1px solid var(--bt-line); padding: 16px; box-sizing: border-box; flex-direction: column; gap: 10px; }

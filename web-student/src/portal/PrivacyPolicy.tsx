@@ -1,12 +1,12 @@
 import { useState } from 'react';
-import { Languages, Moon, ShieldCheck, Sun } from 'lucide-react';
-import { useDarkMode } from '../hooks/useDarkMode';
+import { Languages, ShieldCheck } from 'lucide-react';
 import { EducationBackground } from '../backgrounds/EducationBackground';
-import { PublicFooter } from '../components/PublicFooter';
+import { SiteHeader } from '../components/SiteHeader';
+import { SiteFooter } from '../components/SiteFooter';
 
 /** Edit this single constant to change the support address shown on the page. */
 const SUPPORT_EMAIL = 'support@nexoraedu.app';
-const UPDATED = '2026-12-21';
+const UPDATED = '2026-12-24';
 
 type Lang = 'ar' | 'en';
 interface Section { h: string; p?: string[]; ul?: string[] }
@@ -17,7 +17,7 @@ const CONTENT: Record<Lang, { title: string; intro: string; updated: string; sec
     updated: `آخر تحديث: ${UPDATED}`,
     back: 'العودة للرئيسية',
     intro:
-      'تصف هذه السياسة كيف تجمع منصة NexoraEDU (نيكسورا إديو) البيانات وتستخدمها وتحميها عبر بوابة المدرسين والمساعدين، ودليل المدرسين العام، وبوابة الطلاب وأولياء الأمور.',
+      'تصف هذه السياسة كيف تجمع منصة Nexora EDU (نيكسورا إديوكيشن) البيانات وتستخدمها وتحميها عبر بوابة المدرسين والمساعدين، ودليل المدرسين العام، وبوابة الطلاب وأولياء الأمور.',
     sections: [
       {
         h: '1. البيانات التي نجمعها',
@@ -90,7 +90,7 @@ const CONTENT: Record<Lang, { title: string; intro: string; updated: string; sec
     updated: `Last updated: ${UPDATED}`,
     back: 'Back to home',
     intro:
-      'This policy explains how NexoraEDU collects, uses, and protects data across the Teacher & Assistant Dashboard, the Public Teacher Directory, and the Student & Parent Portal.',
+      'This policy explains how Nexora EDU collects, uses, and protects data across the Teacher & Assistant Dashboard, the Public Teacher Directory, and the Student & Parent Portal.',
     sections: [
       {
         h: '1. Data we collect',
@@ -162,7 +162,6 @@ const CONTENT: Record<Lang, { title: string; intro: string; updated: string; sec
 
 export function PrivacyPolicy() {
   const [lang, setLang] = useState<Lang>(() => (localStorage.getItem('nexora_privacy_lang') === 'en' ? 'en' : 'ar'));
-  const [isDark, toggleDark] = useDarkMode();
   const t = CONTENT[lang];
   const switchLang = () => {
     const next: Lang = lang === 'ar' ? 'en' : 'ar';
@@ -173,29 +172,16 @@ export function PrivacyPolicy() {
   return (
     <div dir={lang === 'ar' ? 'rtl' : 'ltr'} lang={lang} className="min-h-screen bg-[var(--bg-base)] text-[var(--text-main)]">
       <EducationBackground screen="exams" />
-      <header className="sticky top-0 z-10 bg-white/90 dark:bg-[var(--glass-bg)]/90 backdrop-blur border-b border-[var(--glass-border)]">
-        <div className="max-w-3xl mx-auto px-4 h-14 flex items-center gap-3">
-          <img src="/icon-192.png" alt="NexoraEDU" className="w-8 h-8 rounded-lg" />
-          <span className="font-black text-[var(--accent)]">NexoraEDU</span>
-          <div className="flex-1" />
-          <button onClick={switchLang} className="px-3 py-1.5 rounded-lg border border-[var(--glass-border)] text-xs font-bold flex items-center gap-1.5">
-            <Languages className="w-4 h-4" /> {lang === 'ar' ? 'English' : 'العربية'}
-          </button>
-          <button
-            type="button"
-            onClick={toggleDark}
-            className="min-w-11 min-h-11 flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-300 cursor-pointer"
-            aria-label="تبديل المظهر"
-            title="تبديل المظهر"
-          >
-            {isDark ? <Sun className="w-4 h-4 text-amber-300" /> : <Moon className="w-4 h-4" />}
-          </button>
-        </div>
-      </header>
+      <SiteHeader />
 
-      <main className="max-w-3xl mx-auto px-4 py-8 space-y-6">
+      <main className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-14 space-y-6">
         <div className="rounded-3xl p-6 text-white bg-gradient-to-br from-[var(--accent-from)] to-[var(--accent-to)] space-y-2">
-          <ShieldCheck className="w-8 h-8" />
+          <div className="flex items-start justify-between gap-3">
+            <ShieldCheck className="w-8 h-8" />
+            <button type="button" onClick={switchLang} className="min-h-11 px-3 rounded-xl border border-white/40 hover:bg-white/10 text-xs font-bold flex items-center gap-1.5 cursor-pointer">
+              <Languages className="w-4 h-4" /> {lang === 'ar' ? 'English' : 'العربية'}
+            </button>
+          </div>
           <h1 className="text-2xl font-black">{t.title}</h1>
           <p className="text-sm text-white/90 leading-relaxed">{t.intro}</p>
           <div className="text-[11px] text-white/80">{t.updated}</div>
@@ -216,10 +202,10 @@ export function PrivacyPolicy() {
         ))}
 
         <div className="text-center pb-6">
-          <a href="/" className="text-xs font-bold text-[var(--accent)] hover:underline">{t.back}</a>
+          <a href="/" className="inline-flex items-center min-h-11 text-xs font-bold text-[var(--accent)] hover:underline">{t.back}</a>
         </div>
       </main>
-      <PublicFooter />
+      <SiteFooter />
     </div>
   );
 }

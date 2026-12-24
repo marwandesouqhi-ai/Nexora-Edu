@@ -6,14 +6,16 @@
  */
 import type { QueryClient } from '@tanstack/react-query';
 import { fetchAllStudents, fetchMonthSubscriptions } from './firestoreApi';
+import { fetchAttendanceRoster } from './workspaceApi';
 import type { Student, Subscription } from '../types/models';
 
 export const SHARED_STALE_MS = 10 * 60 * 1000;
 const SHARED_GC_MS = 30 * 60 * 1000;
 
-export const rosterQuery = (teacherId: string, cryptoKey: CryptoKey | null) => ({
-  queryKey: ['ws-students-all', teacherId, Boolean(cryptoKey)],
-  queryFn: () => fetchAllStudents(teacherId, cryptoKey),
+/** `namesOnly`: an assistant whose only job is attendance gets names, groups and cards from the server. */
+export const rosterQuery = (teacherId: string, cryptoKey: CryptoKey | null, namesOnly = false) => ({
+  queryKey: ['ws-students-all', teacherId, namesOnly ? 'names' : Boolean(cryptoKey)],
+  queryFn: () => (namesOnly ? fetchAttendanceRoster() : fetchAllStudents(teacherId, cryptoKey)),
   staleTime: SHARED_STALE_MS,
   gcTime: SHARED_GC_MS,
 });

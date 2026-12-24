@@ -447,7 +447,7 @@ export function AdminShell({
       >
         {/* Floating Glass Top Pill Bar */}
         <header className="no-print shrink-0 pt-3 px-3 sm:px-5 lg:px-6">
-          <div className="glass-strong rounded-full px-3 sm:px-4 min-h-14 py-1.5 flex items-center gap-2 sm:gap-3">
+          <div className="glass-strong rounded-[28px] sm:rounded-full px-3 sm:px-4 min-h-14 py-1.5 flex flex-wrap sm:flex-nowrap items-center gap-2 sm:gap-3">
             <button
               type="button"
               aria-label="فتح القائمة"
@@ -467,7 +467,7 @@ export function AdminShell({
               <Menu className="w-4 h-4" />
             </button>
 
-            <div className="flex-1 min-w-0 max-w-xl relative">
+            <div className="order-last basis-full sm:order-none sm:basis-0 sm:flex-1 min-w-0 sm:max-w-xl relative">
               <Search className="w-4 h-4 absolute start-3.5 top-1/2 -translate-y-1/2 text-[var(--text-subtle)] pointer-events-none" />
               <input
                 value={search}
@@ -479,7 +479,7 @@ export function AdminShell({
                 }}
                 placeholder="ابحث عن مدرس، سنتر، كود، أو فاتورة..."
                 aria-label="ابحث عن مدرس أو سنتر أو كود أو رقم فاتورة"
-                className="w-full ps-10 pe-3 py-2 rounded-full bg-[var(--glass-bg-soft)] border border-[var(--glass-border)] text-base sm:text-sm text-[var(--text-main)] placeholder:text-[var(--text-subtle)] outline-none focus:border-[var(--accent-border)] transition"
+                className="w-full min-h-11 ps-10 pe-3 py-2 rounded-full bg-[var(--glass-bg-soft)] border border-[var(--glass-border)] text-base sm:text-sm text-[var(--text-main)] placeholder:text-[var(--text-subtle)] outline-none focus:border-[var(--accent-border)] transition"
               />
             </div>
 

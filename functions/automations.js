@@ -11,6 +11,7 @@
 
 const { escapeHtml } = require('./telegramApi');
 const EXAM = require('./onlineExam');
+const { allDocs } = require('./paging');
 
 const DAY = 24 * 60 * 60 * 1000;
 const HOUR = 60 * 60 * 1000;
@@ -68,7 +69,7 @@ async function runSecurity({ db, settings, now = Date.now() }) {
     status: findings.length ? 'alert' : 'ok',
     message,
     alert: findings.length
-      ? ['🛡️ <b>فحص الأمان الدوري — NexoraEDU</b>', '', ...findings.map((f) => `• ${escapeHtml(f)}`)].join('\n')
+      ? ['🛡️ <b>فحص الأمان الدوري — Nexora EDU</b>', '', ...findings.map((f) => `• ${escapeHtml(f)}`)].join('\n')
       : cfg.notifyWhenQuiet === true
         ? '🛡️ <b>فحص الأمان الدوري</b>\nلا توجد مؤشرات خطر في آخر 24 ساعة.'
         : null,
@@ -128,7 +129,7 @@ async function runMonitoring({ settings, usage, now = Date.now() }) {
     message,
     alert:
       over.length && !recentlyAlerted
-        ? ['📈 <b>تنبيه استهلاك Firestore — NexoraEDU</b>', '', ...over.map((o) => `• ${escapeHtml(o)}`)].join('\n')
+        ? ['📈 <b>تنبيه استهلاك Firestore — Nexora EDU</b>', '', ...over.map((o) => `• ${escapeHtml(o)}`)].join('\n')
         : null,
     alerted: over.length > 0 && !recentlyAlerted,
     // checked often so a breach is caught fast, but the plain status line goes out once a day
@@ -216,7 +217,7 @@ async function runPlanExpiry({ db, settings, now = Date.now() }) {
       : `تنتهي قريبًا: ${expiringSoon.length} • في السماح: ${inGrace.length} • متجاوزة: ${pastGrace.length}${autoDowngrade ? ` (تم تحويل ${downgraded} لـ FREE)` : ''}`;
 
   const sample = (arr) => arr.slice(0, 8).map((x) => `${x.label} (${escapeHtml(x.tier)})`).join('، ');
-  const alertLines = ['⏳ <b>متابعة انتهاء الباقات — NexoraEDU</b>', ''];
+  const alertLines = ['⏳ <b>متابعة انتهاء الباقات — Nexora EDU</b>', ''];
   if (expiringSoon.length) alertLines.push(`• تنتهي خلال ${remindDays} يوم (${expiringSoon.length}): ${sample(expiringSoon)}`);
   if (inGrace.length) alertLines.push(`• في فترة السماح (${inGrace.length}): ${sample(inGrace)}`);
   if (pastGrace.length) {
@@ -239,7 +240,7 @@ function formatPayoutRequestAlert(d = {}) {
   const net = Number(d.netAmount ?? d.amount ?? 0).toFixed(2);
   const method = escapeHtml(String(d.method || d.payoutMethod || 'غير محدد'));
   const lines = [
-    '💸 <b>طلب سحب أرباح جديد — NexoraEDU</b>',
+    '💸 <b>طلب سحب أرباح جديد — Nexora EDU</b>',
     '',
     `👨‍🏫 المدرس: ${teacher}`,
     `💰 المبلغ المطلوب: ${net} ج.م`,
@@ -255,8 +256,8 @@ function formatCommissionCapAlert(d = {}, reason = 'near_cap') {
   const cap = Number(d.offlineCommissionLimit ?? 300).toFixed(2);
   const header =
     reason === 'suspended'
-      ? '⛔ <b>إيقاف مؤقت بسبب عمولة الكاش — NexoraEDU</b>'
-      : '⚠️ <b>مدرس اقترب من حد عمولة الكاش — NexoraEDU</b>';
+      ? '⛔ <b>إيقاف مؤقت بسبب عمولة الكاش — Nexora EDU</b>'
+      : '⚠️ <b>مدرس اقترب من حد عمولة الكاش — Nexora EDU</b>';
   return [
     header,
     '',
@@ -286,8 +287,7 @@ async function runExamAutoFinalize({ db, settings, now = Date.now() }) {
 
   let closedAttempts = 0;
   let pendingEssay = 0;
-  const openSnap = await db.collection('exam_attempts').where('status', '==', 'in_progress').limit(300).get();
-  for (const doc of openSnap.docs) {
+  for (const doc of await allDocs(db.collection('exam_attempts').where('status', '==', 'in_progress'))) {
     const a = doc.data() || {};
     const expMs = millis(a.expiresAt);
     if (!expMs || now <= expMs + EXAM.GRACE_MS) continue;
@@ -301,8 +301,9 @@ async function runExamAutoFinalize({ db, settings, now = Date.now() }) {
   let publishedScores = 0;
   if (autoPublish) {
     const cutoff = now - lookbackDays * DAY;
-    const endsSnap = await db.collection('generated_exams').where('endsAt', '<=', new Date(now)).limit(200).get();
-    for (const examDoc of endsSnap.docs) {
+    // only exams that ended inside the look-back window, all of them
+    const ended = db.collection('generated_exams').where('endsAt', '>=', new Date(cutoff)).where('endsAt', '<=', new Date(now));
+    for (const examDoc of await allDocs(ended)) {
       const exam = examDoc.data() || {};
       if (exam.published !== true) continue;
       if (EXAM.resultsMode(exam) !== 'after_close') continue;
@@ -310,13 +311,8 @@ async function runExamAutoFinalize({ db, settings, now = Date.now() }) {
       const endsMs = millis(exam.endsAt);
       if (!endsMs || endsMs < cutoff) continue;
 
-      const attSnap = await db
-        .collection('exam_attempts')
-        .where('teacherId', '==', exam.teacherId)
-        .where('examId', '==', examDoc.id)
-        .limit(500)
-        .get();
-      const todo = attSnap.docs.filter((d) => {
+      const attempts = await allDocs(db.collection('exam_attempts').where('teacherId', '==', exam.teacherId).where('examId', '==', examDoc.id));
+      const todo = attempts.filter((d) => {
         const ad = d.data() || {};
         return ad.status === 'submitted' && ad.pendingManualGrading !== true;
       });
@@ -344,7 +340,7 @@ async function runExamAutoFinalize({ db, settings, now = Date.now() }) {
 
   const alert = changed
     ? [
-        '🎓 <b>إغلاق ونشر الامتحانات — NexoraEDU</b>',
+        '🎓 <b>إغلاق ونشر الامتحانات — Nexora EDU</b>',
         '',
         `• محاولات تم إغلاقها تلقائيًا: ${closedAttempts}${pendingEssay ? ` (${pendingEssay} تنتظر تصحيح مقالي)` : ''}`,
         `• نتائج تم نشرها تلقائيًا: ${publishedScores} (${publishedExams} امتحان)`,

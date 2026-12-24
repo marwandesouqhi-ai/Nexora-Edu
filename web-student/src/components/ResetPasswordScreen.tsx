@@ -199,7 +199,7 @@ export function ResetPasswordScreen({ mode }: { mode: 'request' | 'confirm' }) {
             </button>
           </form>
         ) : verifying ? (
-          <div className="mt-6 py-8 text-sm text-slate-500">جارٍ التحقق من الرابط...</div>
+          <div className="mt-6 py-8 text-sm text-slate-500 dark:text-slate-400">جارٍ التحقق من الرابط...</div>
         ) : codeInvalid ? (
           <div className="mt-6 space-y-4">
             <div className="p-4 rounded-2xl bg-red-50 dark:bg-[#3D161E] text-red-700 dark:text-red-200 text-xs font-bold">

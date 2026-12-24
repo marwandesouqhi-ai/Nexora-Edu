@@ -201,23 +201,5 @@ export const ENROLLMENT_STATUS_LABEL: Record<EnrollmentStatus, { text: string; c
   CANCELLED: { text: 'ملغي', cls: 'bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-300' },
 };
 
-export function computeDisplayPrice(teacherPrice: number, settings: MarketplaceSettings) {
-  const base = Math.max(0, Number(teacherPrice) || 0);
-  const pct = Math.min(100, Math.max(0, Number(settings.platformFeePercent) || 0));
-  const fee =
-    settings.feeType === 'PERCENT'
-      ? Math.round(base * pct) / 100
-      : Math.max(0, Number(settings.platformFeePerStudent) || 0);
-  if (settings.feeMode === 'DEDUCT_FROM_TEACHER') {
-    return { totalAmount: base, platformFee: fee, teacherNet: Math.max(0, base - fee) };
-  }
-  return { totalAmount: base + fee, platformFee: fee, teacherNet: base };
-}
-
-/** Added to the price when paying online. Same value as DEFAULT_GATEWAY_FEE_EGP in functions/payments/hostedCheckout.js. */
-export const GATEWAY_FEE_EGP = 10;
-
-/** What the student pays in the end when they choose online payment. */
-export function withGatewayFee(amount: number): number {
-  return Math.round((amount + GATEWAY_FEE_EGP) * 100) / 100;
-}
+/** What a teacher pays the platform per registered student each month. Same value as PRICE_PER_STUDENT in web-admin BillingPage. Never shown or added to what a student pays. */
+export const TEACHER_FEE_EGP = 10;

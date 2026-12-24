@@ -243,7 +243,7 @@ export function BroadcastsPage({ data, ownerUid, notify }: PageProps) {
               <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
                 <span className="flex items-center gap-1.5 font-bold text-[#10B981]">
                   <span className="w-2 h-2 rounded-full bg-[#10B981]" />
-                  <span>NexoraEDU</span>
+                  <span>Nexora EDU</span>
                 </span>
                 <span>الآن</span>
               </div>

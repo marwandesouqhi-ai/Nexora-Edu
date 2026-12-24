@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { DialogGuard } from './DialogGuard';
 import { CheckCircle2, X } from 'lucide-react';
 import type { PaymentMethod, Student, Subscription } from '../types/models';
 
@@ -31,14 +32,6 @@ export function StudentFormModal({
   const [notes, setNotes] = useState(initialStudent?.notes || '');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !busy) onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [busy, onClose]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -77,6 +70,7 @@ export function StudentFormModal({
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-lg glass-card rounded-3xl shadow-2xl overflow-hidden"
       >
+        <DialogGuard onClose={onClose} locked={busy} />
         <div className="flex items-center justify-between px-6 py-4 border-b border-[var(--glass-border)]">
           <div>
             <h3 className="font-black text-base">
@@ -208,14 +202,6 @@ export function PaymentModal({
   const [notes, setNotes] = useState(existing?.notes || '');
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !busy) onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [busy, onClose]);
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const num = Number(amount);
@@ -240,6 +226,7 @@ export function PaymentModal({
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-md glass-card rounded-3xl p-6 space-y-4"
       >
+        <DialogGuard onClose={onClose} locked={busy} />
         <div className="flex items-center justify-between">
           <div>
             <h3 className="font-black text-base">تسجيل دفع اشتراك</h3>
@@ -322,14 +309,6 @@ export function ConfirmDialog({
   onConfirm: () => void | Promise<void>;
   onClose: () => void;
 }) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !busy) onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [busy, onClose]);
-
   return (
     <div
       className="fixed inset-0 z-[70] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
@@ -342,6 +321,7 @@ export function ConfirmDialog({
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-md glass-card rounded-3xl p-6 space-y-4 shadow-2xl"
       >
+        <DialogGuard onClose={onClose} locked={busy} />
         <div className="flex items-center justify-between gap-2">
           <h3 className="font-black text-base text-slate-900 dark:text-white">{title}</h3>
           <button

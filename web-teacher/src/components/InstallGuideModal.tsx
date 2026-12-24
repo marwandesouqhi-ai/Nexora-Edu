@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { DialogGuard } from './DialogGuard';
 import { Bell, Check, Copy, Download, Monitor, MoreVertical, Share, Smartphone, X } from 'lucide-react';
 
 interface InstallGuideModalProps {
@@ -28,7 +29,7 @@ export function InstallGuideModal({
   if (!open) return null;
 
   const whatsappGuideMsg =
-    `أهلاً بكم في منصة NexoraEDU لمتابعة الحضور والاشتراكات والامتحانات!\n\n` +
+    `أهلاً بكم في منصة Nexora EDU لمتابعة الحضور والاشتراكات والامتحانات!\n\n` +
     `📌 رابط البوابة: ${portalUrl}\n\n` +
     `📱 لتثبيت التطبيق على موبايلك وتفعيل الإشعارات:\n` +
     `1️⃣ للأندرويد (Chrome): افتح الرابط من متصفح Chrome ← اضغط على الثلاث نقاط (⋮) ← اختر "تثبيت التطبيق" (Install App) ← افتح التطبيق واضغط "سماح" للإشعارات.\n` +
@@ -68,6 +69,7 @@ export function InstallGuideModal({
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-lg glass-card rounded-3xl shadow-2xl overflow-hidden"
       >
+        <DialogGuard onClose={onClose} />
         <div className="flex items-center justify-between px-5 py-4 border-b border-[var(--glass-border)]">
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-xl bg-[var(--accent)]/15 text-[var(--accent)] flex items-center justify-center">
@@ -78,7 +80,7 @@ export function InstallGuideModal({
                 تثبيت التطبيق وتفعيل الإشعارات
               </h3>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                دليل سريع لتشغيل NexoraEDU كتطبيق على هاتفك
+                دليل سريع لتشغيل Nexora EDU كتطبيق على هاتفك
               </p>
             </div>
           </div>
@@ -185,7 +187,7 @@ export function InstallGuideModal({
                     <span>افتح المنصة من متصفح Chrome أو Edge</span>
                   </div>
                   <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                    على ويندوز أو ماك، يمكنك تثبيت NexoraEDU كبرنامج مستقل على سطح المكتب.
+                    على ويندوز أو ماك، يمكنك تثبيت Nexora EDU كبرنامج مستقل على سطح المكتب.
                   </div>
                 </div>
               </div>
@@ -199,7 +201,7 @@ export function InstallGuideModal({
                     <span>اضغط أيقونة التثبيت في شريط العنوان بالأعلى</span>
                   </div>
                   <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                    أو افتح القائمة <b>(⋮)</b> واختر <b>&quot;تثبيت التطبيق&quot; (Install NexoraEDU)</b>.
+                    أو افتح القائمة <b>(⋮)</b> واختر <b>&quot;تثبيت التطبيق&quot; (Install Nexora EDU)</b>.
                     في <b>Safari (macOS)</b> اختر <b>File ← Add to Dock</b>.
                   </div>
                 </div>
@@ -268,7 +270,7 @@ export function InstallGuideModal({
             <button
               type="button"
               onClick={handleCopy}
-              className="w-full py-3 px-4 rounded-2xl bg-[#22C55E] hover:bg-[#16A34A] text-white text-xs font-bold flex items-center justify-center gap-2 shadow-sm cursor-pointer"
+              className="w-full py-3 px-4 rounded-2xl bg-[#15803D] hover:bg-[#166534] text-white text-xs font-bold flex items-center justify-center gap-2 shadow-sm cursor-pointer"
             >
               {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
               <span>

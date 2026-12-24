@@ -93,8 +93,10 @@ test('assistant web activation batch (claim code + staff_access + ASSISTANT prof
   // code can't be claimed twice by someone else
   await assertFails(run(as('AW2'), 'AW2'));
   // activated assistant now sees only T1 data
-  const q1 = as('AW1').collection('students').where('teacherId', '==', 'T1').get();
-  await assertSucceeds(q1);
+  await assertSucceeds(as('AW1').collection('attendance').where('teacherId', '==', 'T1').get());
+  // the invite allows scanning only: student records (phones, fees, notes) stay closed
+  await assertFails(as('AW1').collection('students').where('teacherId', '==', 'T1').get());
+  await assertFails(as('AW1').collection('attendance').where('teacherId', '==', 'T2').get());
   await assertFails(as('AW1').collection('students').where('teacherId', '==', 'T2').get());
   await assertFails(as('AW1').collection('workspace_keys').doc('T2').get());
 });

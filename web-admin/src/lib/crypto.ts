@@ -42,6 +42,8 @@ export async function encryptOrPlain(
 ): Promise<string | null> {
   const clean = plaintext?.trim();
   if (!clean) return null;
+  // the text shown for a value that could not be opened must never replace the real one
+  if (clean.includes('••••')) throw new Error('البيانات المشفرة لم تُفتح على هذا الجهاز، فلم يتم حفظها. أعد تحميل الصفحة.');
   if (!key) {
     throw new Error(
       'تعذر تشفير البيانات الحساسة لأن مفتاح تشفير مساحة العمل غير متاح. أعد تحميل الصفحة ثم حاول مرة أخرى.'

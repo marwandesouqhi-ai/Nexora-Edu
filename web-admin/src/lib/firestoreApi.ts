@@ -249,9 +249,10 @@ export async function fetchStudentsByGroup(
   groupName: string,
   cryptoKey: CryptoKey | null
 ): Promise<Student[]> {
-  const snap = await getDocs(
-    query(collection(db, 'students'), where('teacherId', '==', teacherId), where('groupName', '==', groupName))
-  );
+  const mine = where('teacherId', '==', teacherId);
+  let snap = await getDocs(query(collection(db, 'students'), mine, where('groupNames', 'array-contains', groupName)));
+  // records saved before groups had their own list
+  if (snap.empty) snap = await getDocs(query(collection(db, 'students'), mine, where('groupName', '==', groupName)));
   const students = await Promise.all(
     snap.docs.map(async (d) => {
       const data = d.data() as Omit<Student, 'id'>;
@@ -840,8 +841,8 @@ export async function createAssistantAccount(params: {
 
   if (!username) throw new Error('يرجى إدخال اسم المستخدم للمساعد.');
   if (!email) throw new Error('يرجى إدخال البريد الإلكتروني للمساعد.');
-  if (params.tempPassword.length < 6) {
-    throw new Error('كلمة المرور المؤقتة يجب أن تكون 6 أحرف على الأقل.');
+  if (params.tempPassword.length < 10) {
+    throw new Error('كلمة المرور المؤقتة يجب أن تكون 10 أحرف على الأقل.');
   }
 
   const assistantCode = await createAssistantInvite({

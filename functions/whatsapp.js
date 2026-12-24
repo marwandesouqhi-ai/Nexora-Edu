@@ -10,6 +10,7 @@
  * Nothing here logs tokens, phone numbers or message text.
  */
 const crypto = require('node:crypto');
+const { CONTACT_UID } = require('./contact');
 const { Readable } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
 
@@ -124,6 +125,8 @@ const GRAPH_ERRORS = {
 };
 const graphErrorText = (code) => GRAPH_ERRORS[code] || `تعذر الإرسال من واتساب${code ? ` (كود ${code})` : ''}.`;
 
+const UNSURE = 'تعذر الاتصال بواتساب، ومش مؤكد إن الطلب وصل. راجع المحادثة قبل ما تعيد المحاولة.';
+
 /** Calls the Graph API. Throws WhatsappError with an Arabic message and Meta's code. */
 async function graphRequest(fetchImpl, path, { token, method = 'GET', body } = {}) {
   let res;
@@ -135,9 +138,11 @@ async function graphRequest(fetchImpl, path, { token, method = 'GET', body } = {
       signal: AbortSignal.timeout(20_000),
     });
   } catch {
-    throw new WhatsappError('unavailable', 'تعذر الاتصال بواتساب، ومش مؤكد إن الطلب وصل. راجع المحادثة قبل ما تعيد المحاولة.');
+    throw new WhatsappError('unavailable', UNSURE);
   }
-  const data = await res.json().catch(() => ({}));
+  const data = await res.json().catch(() => null);
+  // a cut answer, or a server error without Meta's reason: the request may still have been carried out
+  if (!data || (res.status >= 500 && !data.error)) throw new WhatsappError('unavailable', UNSURE);
   if (!res.ok || data.error) {
     const code = Number(data.error?.code) || null;
     throw new WhatsappError('failed-precondition', graphErrorText(code), code || res.status);
@@ -191,11 +196,13 @@ async function matchSender(db, phone) {
   if (t) {
     const isStudent = t.senderRole === 'student' || t.reporterRole === 'STUDENT' || t.reporterRole === 'GUARDIAN';
     const isParent = isStudent && ![...t1, ...t2].some((x) => x.id === t.id);
-    const teacherId = t.teacherId || t.affiliatedTeacherId || (isStudent ? null : t.reporterUid);
+    // the contact form has no account behind it: its marker must never be linked as one
+    const reporter = t.reporterUid === CONTACT_UID ? null : t.reporterUid;
+    const teacherId = t.teacherId || t.affiliatedTeacherId || (isStudent ? null : reporter);
     return hit({
       senderRole: isStudent ? 'student' : 'teacher',
       senderRelation: isParent ? 'guardian' : null,
-      linkedUserId: t.reporterUid || null,
+      linkedUserId: reporter || null,
       linkedTeacherId: teacherId || null,
       linkedTeacherName: t.teacherName || t.affiliatedTeacherName || (isStudent ? null : t.reporterName) || null,
       name: t.senderName || t.reporterName,
@@ -310,7 +317,7 @@ async function storeInbound(db, { FieldValue, Timestamp }, message, contact) {
   return { key, created };
 }
 
-const STATUS_RANK = { sending: 0, sent: 1, delivered: 2, read: 3 };
+const STATUS_RANK = { sending: 0, unknown: 0, sent: 1, delivered: 2, read: 3 };
 /** States can arrive out of order, so a message only moves forward. */
 function nextStatus(current, incoming) {
   const inc = incoming === 'played' ? 'read' : incoming;
@@ -336,6 +343,14 @@ async function storeStatus(db, { Timestamp }, status) {
     };
     if (snap.exists) {
       tx.update(ref, patch);
+      return;
+    }
+    // Our own message whose send got no answer: Meta returns its id here, so it takes its place in the chat now.
+    const ours = /^out_[0-9a-f-]{36}$/.test(String(status.biz_opaque_callback_data || '')) ? convRef.collection('messages').doc(status.biz_opaque_callback_data) : null;
+    const sent = ours ? (await tx.get(ours)).data() : null;
+    if (sent) {
+      tx.set(ref, { ...sent, errorText: null, wamid: String(status.id), ...patch });
+      tx.delete(ours);
       return;
     }
     // Either the state overtook our own save (which fills in the rest), or it was sent from outside the platform.
@@ -380,13 +395,14 @@ function isMetaMediaUrl(url) {
 }
 
 /** Copies the file of a received message to our storage (Meta's own link lives for five minutes). */
-async function saveMedia({ bucket, fetchImpl = fetch, token, ref, phone, message, attempts = 3, waitMs = 2000 }) {
+async function saveMedia({ bucket, fetchImpl = fetch, token, ref, phone, message, attempts = 3, waitMs = 2000, budgetMs = 270_000 }) {
+  const deadline = Date.now() + budgetMs; // inside the function's 300 s, so the outcome is always saved
   const path = `whatsapp_media/${phone}/${ref.id}`;
   for (let i = 1; ; i++) {
     try {
       const info = await graphRequest(fetchImpl, encodeURIComponent(message.mediaId), { token });
       if (!isMetaMediaUrl(info.url)) throw new Error('unexpected media host');
-      const res = await fetchImpl(info.url, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(180_000) });
+      const res = await fetchImpl(info.url, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(Math.max(1000, Math.min(150_000, deadline - Date.now()))) });
       if (!res.ok || !res.body) throw new Error(`media download ${res.status}`);
       const mimeType = String(info.mime_type || message.mimeType || 'application/octet-stream').split(';')[0].trim();
       const inline = /^(image\/(jpeg|png|webp)|audio\/|video\/|application\/pdf$)/.test(mimeType);
@@ -397,7 +413,7 @@ async function saveMedia({ bucket, fetchImpl = fetch, token, ref, phone, message
       await ref.update({ mediaPath: path, mimeType, mediaSize: Number(info.file_size) || null, mediaStatus: 'stored' });
       return path;
     } catch (e) {
-      if (i >= attempts) {
+      if (i >= attempts || deadline - Date.now() < 30_000) {
         console.error('whatsapp media failed:', e?.graphCode || e?.message || 'unknown');
         await ref.update({ mediaStatus: 'failed' });
         return null;
@@ -543,12 +559,16 @@ async function sendMessage(db, { Timestamp }, { data, uid, token, phoneNumberId,
     const res = await graphRequest(fetchImpl, `${phoneNumberId}/messages`, {
       token,
       method: 'POST',
-      body: { messaging_product: 'whatsapp', recipient_type: 'individual', ...(isUserId(key) ? { recipient: key } : { to: `+${key}` }), ...content },
+      body: { messaging_product: 'whatsapp', recipient_type: 'individual', ...(isUserId(key) ? { recipient: key } : { to: `+${key}` }), biz_opaque_callback_data: tempRef.id, ...content },
     });
     wamid = res.messages?.[0]?.id;
     if (!wamid) throw new WhatsappError('internal', 'واتساب ماردّش برقم للرسالة.');
   } catch (e) {
-    await tempRef.update({ status: 'failed', errorCode: e.graphCode ?? null, errorText: e.message });
+    // no answer is not a refusal: the delivery state settles it (storeStatus)
+    const status = e.code === 'unavailable' || e.code === 'internal' ? 'unknown' : 'failed';
+    await tempRef.update({ status, errorCode: e.graphCode ?? null, errorText: e.message }).catch((err) => {
+      if (err?.code !== 5) throw err; // not found: the delivery state came first and already moved it
+    });
     throw e;
   }
   const finalRef = convRef.collection('messages').doc(safeId(wamid));

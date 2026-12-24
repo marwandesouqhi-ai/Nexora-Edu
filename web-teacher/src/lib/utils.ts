@@ -7,10 +7,7 @@ export function todayDateKey(): string {
 }
 
 export function currentMonthKey(): string {
-  const d = new Date();
-  const yyyy = d.getFullYear();
-  const mm = String(d.getMonth() + 1).padStart(2, '0');
-  return `${yyyy}-${mm}`;
+  return todayDateKey().slice(0, 7);
 }
 
 export function formatCurrency(amount: number, currency = 'ج.م'): string {
@@ -231,3 +228,6 @@ export async function exportXlsx(
 export function guardianUidsOf(s: { guardianUid?: string | null; guardianUids?: string[] }): string[] {
   return Array.from(new Set([...(s.guardianUids ?? []), s.guardianUid].filter((u): u is string => Boolean(u))));
 }
+
+/** Common spelling slip in subject names: الانجليزية -> الإنجليزية. Same rule as web-student/seo/public-text.mjs. */
+export const tidyArabic = (value: string): string => value.replace(/انجليزي/g, 'إنجليزي').replace(/\s+/g, ' ').trim();

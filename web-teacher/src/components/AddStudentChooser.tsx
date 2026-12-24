@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { DialogGuard } from './DialogGuard';
 import { useQuery } from '@tanstack/react-query';
 import { Link2, Search, UserPlus, Users, X } from 'lucide-react';
 import type { Student } from '../types/models';
@@ -34,6 +35,7 @@ export function AddStudentChooser({ teacherId, cryptoKey, onNew, onExisting, onP
   return (
     <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4" onClick={onClose}>
       <div role="dialog" aria-modal="true" aria-label="إضافة طالب" onClick={(e) => e.stopPropagation()} className="w-full sm:max-w-md max-h-[92vh] overflow-y-auto bg-[var(--bg-base)] border border-[var(--glass-border)] rounded-t-3xl sm:rounded-3xl p-5 space-y-3">
+        <DialogGuard onClose={onClose} />
         <div className="flex items-center justify-between gap-3">
           <h2 className="font-black text-base">{step === 'choose' ? 'هتضيف مين؟' : step === 'existing' ? 'طالب موجود عندي' : 'طالب موجود على المنصة'}</h2>
           <button type="button" onClick={onClose} aria-label="إغلاق" className="min-w-10 min-h-10 flex items-center justify-center rounded-xl bg-[var(--glass-bg-soft)] cursor-pointer"><X className="w-4 h-4" /></button>

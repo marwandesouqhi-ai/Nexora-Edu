@@ -1,4 +1,5 @@
-﻿import { useEffect, useRef, useState } from 'react';
+﻿import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { DialogGuard } from '../components/DialogGuard';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
 import {
@@ -11,13 +12,10 @@ import {
   Laptop,
   Loader2,
   MapPin,
-  Moon,
   Share2,
   Star,
-  Sun,
   Users,
 } from 'lucide-react';
-import { useDarkMode } from '../hooks/useDarkMode';
 import { auth, db } from '../lib/firebase';
 import {
   fetchMarketplaceSettings,
@@ -28,7 +26,6 @@ import {
 } from '../lib/marketplaceApi';
 import {
   BILLING_CYCLE_LABEL,
-  computeDisplayPrice,
   DEFAULT_MARKETPLACE_SETTINGS,
   DELIVERY_MODE_LABEL,
   type MarketplaceSettings,
@@ -36,20 +33,32 @@ import {
   type PublicOffering,
   type PublicTeacher,
 } from '../types/marketplace';
+import { onlineLabel } from '../lib/offerings';
 import { currencyLabel } from '../lib/utils';
-import { GATEWAY_FEE_EGP, withGatewayFee } from '../types/marketplace';
 import { StudentAuthModal, type StudentProfileDraft } from './StudentAuthModal';
 import { isEmailNotVerifiedError } from '../lib/emailVerificationApi';
 import { TeacherReviewsSection } from './TeacherReviewsSection';
 import { EducationBackground } from '../backgrounds/EducationBackground';
-import { PublicFooter } from '../components/PublicFooter';
+import { SiteFooter } from '../components/SiteFooter';
+import { SiteHeader } from '../components/SiteHeader';
 
 interface TeacherPublicPageProps {
   teacherId: string;
 }
 
+/** What shows instead of the profile: loading, failed, or not published. */
+function Notice({ alert = false, children }: { alert?: boolean; children: ReactNode }) {
+  return (
+    <div dir="rtl" className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#0B1120]">
+      <SiteHeader />
+      <main role={alert ? 'alert' : undefined} className="flex-1 flex flex-col items-center justify-center p-6 text-center">
+        {children}
+      </main>
+    </div>
+  );
+}
+
 export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
-  const [isDark, toggleDark] = useDarkMode();
   const [teacher, setTeacher] = useState<PublicTeacher | null>(null);
   const [offerings, setOfferings] = useState<PublicOffering[]>([]);
   const [settings, setSettings] = useState<MarketplaceSettings>(DEFAULT_MARKETPLACE_SETTINGS);
@@ -65,6 +74,9 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
   const [paymentRef, setPaymentRef] = useState('');
   const [studentNote, setStudentNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const draftFor = useRef('');
   const [submitMsg, setSubmitMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [linkCopied, setLinkCopied] = useState(false);
   /** The student's record with this teacher, if any: another group then costs nothing. */
@@ -107,7 +119,7 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
     const url = window.location.href;
     const subj = (teacher.subjects || []).slice(0, 2).join(' و ');
     const text = encodeURIComponent(
-      `احجز مكانك الآن مع ${teacher.displayName}${subj ? ` (${subj})` : ''} عبر منصة NexoraEDU:\n${url}`
+      `احجز مكانك الآن مع ${teacher.displayName}${subj ? ` (${subj})` : ''} عبر منصة Nexora EDU:\n${url}`
     );
     window.open(`https://wa.me/?text=${text}`, '_blank', 'noopener,noreferrer');
   }
@@ -137,12 +149,14 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
 
   useEffect(() => {
     if (teacher?.displayName) {
-      document.title = `${teacher.displayName} — NexoraEDU`;
+      document.title = `${teacher.displayName} | Nexora EDU`;
     }
   }, [teacher?.displayName]);
 
   useEffect(() => {
     let alive = true;
+    setLoading(true);
+    setLoadFailed(false);
     (async () => {
       try {
         const [t, offs, cfg] = await Promise.all([
@@ -154,6 +168,8 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
         setTeacher(t);
         setOfferings(offs);
         setSettings(cfg);
+      } catch {
+        if (alive) setLoadFailed(true);
       } finally {
         if (alive) setLoading(false);
       }
@@ -161,15 +177,17 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
     return () => {
       alive = false;
     };
-  }, [teacherId]);
+  }, [teacherId, attempt]);
+
+  function closeRequest() {
+    setSelectedOffering(null);
+    setSubmitMsg(null);
+  }
 
   function openEnroll(off: PublicOffering) {
     setSubmitMsg(null);
-    const initialMode: 'ONLINE' | 'OFFLINE' = off.deliveryMode === 'ONLINE' ? 'ONLINE' : 'OFFLINE';
-    setSelectedMode(initialMode);
-    setPaymentMethod(initialMode === 'ONLINE' ? 'INSTAPAY' : 'CASH_AT_CENTER');
-    setPaymentRef('');
-    setStudentNote('');
+    // what was typed for this group stays until the request is sent
+    if (draftFor.current !== off.id) startDraft(off);
     // The dialog also handles an unconfirmed email address (it opens on the "check your inbox" step).
     if (!user || !user.emailVerified || !profile?.phone || !profile?.displayName) {
       setSelectedOffering(off);
@@ -177,6 +195,15 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
       return;
     }
     setSelectedOffering(off);
+  }
+
+  function startDraft(off: PublicOffering) {
+    draftFor.current = off.id;
+    const initialMode: 'ONLINE' | 'OFFLINE' = off.deliveryMode === 'ONLINE' ? 'ONLINE' : 'OFFLINE';
+    setSelectedMode(initialMode);
+    setPaymentMethod(initialMode === 'ONLINE' ? 'INSTAPAY' : 'CASH_AT_CENTER');
+    setPaymentRef('');
+    setStudentNote('');
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -196,13 +223,12 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
         paymentRef,
         studentNote,
       });
+      draftFor.current = '';
       setSubmitMsg({
         ok: true,
         text: res.forExistingStudent
           ? 'تم إرسال طلب الانضمام للمجموعة. اشتراكك الشهري مع المدرس زي ما هو من غير زيادة. يمكنك متابعة الحالة من بوابة الطالب.'
-          : `تم إرسال طلب الاشتراك بنجاح! الإجمالي: ${res.totalAmount} ${currencyLabel(res.currency)}${
-          paymentMethod === 'ONLINE_GATEWAY' ? ` + ${GATEWAY_FEE_EGP} ${currencyLabel(res.currency)} رسوم دفع إلكتروني` : ''
-        }. يمكنك متابعة الحالة من بوابة الطالب.`,
+          : `تم إرسال طلب الاشتراك بنجاح! الإجمالي: ${res.totalAmount} ${currencyLabel(res.currency)}. يمكنك متابعة الحالة من بوابة الطالب.`,
       });
     } catch (err: unknown) {
       if (isEmailNotVerifiedError(err)) setAuthOpen(true);
@@ -215,56 +241,52 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
 
   if (loading) {
     return (
-      <div dir="rtl" className="min-h-screen flex items-center justify-center bg-[#F8FAFC] dark:bg-[#0A0F1C]">
-        <Loader2 className="w-8 h-8 animate-spin text-[#1D4ED8]" />
-      </div>
+      <Notice>
+        <Loader2 role="status" aria-label="جارٍ تحميل صفحة المدرس" className="w-8 h-8 animate-spin text-[#1D4ED8] dark:text-[#60A5FA]" />
+      </Notice>
+    );
+  }
+
+  if (loadFailed) {
+    return (
+      <Notice alert>
+        <h1 className="text-xl font-black text-slate-900 dark:text-white">تعذر تحميل صفحة المدرس</h1>
+        <p className="text-xs text-slate-600 dark:text-slate-300 mt-2">تأكد من الاتصال بالإنترنت وحاول مرة أخرى.</p>
+        <button type="button" onClick={() => setAttempt((n) => n + 1)} className="mt-4 min-h-11 rounded-xl bg-[#1D4ED8] text-white px-5 text-xs font-bold cursor-pointer">
+          إعادة المحاولة
+        </button>
+      </Notice>
     );
   }
 
   if (!teacher || teacher.listingStatus !== 'PUBLISHED') {
     return (
-      <div dir="rtl" className="min-h-screen flex flex-col items-center justify-center bg-[#F8FAFC] dark:bg-[#0A0F1C] p-6 text-center">
+      <Notice>
         <h1 className="text-xl font-black text-slate-900 dark:text-white">صفحة المدرس غير متاحة حالياً</h1>
         <p className="text-xs text-slate-500 dark:text-slate-400 mt-2">قد يكون المدرس مخفياً مؤقتاً أو بانتظار المراجعة.</p>
         <a href="/explore" className="mt-4 rounded-xl bg-[#1D4ED8] text-white px-4 py-2 text-xs font-bold">
           العودة لدليل المدرسين
         </a>
-      </div>
+      </Notice>
     );
   }
 
   return (
-    <div dir="rtl" className="min-h-screen bg-[#F8FAFC] dark:bg-[#0A0F1C] text-slate-900 dark:text-slate-100">
+    <div dir="rtl" className="min-h-screen bg-[#F8FAFC] dark:bg-[#0B1120] text-slate-900 dark:text-slate-100">
       <EducationBackground screen="profile" />
-      <header className="sticky top-0 z-20 bg-white/90 dark:bg-[#111827]/90 backdrop-blur border-b border-slate-200 dark:border-[#1F2937]">
-        <div className="max-w-4xl mx-auto px-4 h-14 flex items-center justify-between">
-          <a href="/explore" className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600 dark:text-slate-300 hover:text-[#1D4ED8]">
-            <ArrowRight className="w-4 h-4" />
-            <span>العودة لدليل المدرسين</span>
-          </a>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={toggleDark}
-              aria-label={isDark ? 'التبديل للوضع الفاتح' : 'التبديل للوضع الداكن'}
-              className="w-9 h-9 rounded-full border border-slate-200 dark:border-[#1F2937] flex items-center justify-center text-slate-600 dark:text-slate-300 hover:text-[#1D4ED8] cursor-pointer"
-            >
-              {isDark ? <Sun className="w-4 h-4 text-amber-300" /> : <Moon className="w-4 h-4" />}
-            </button>
-            <a href="/portal" className="text-xs font-bold text-[#1D4ED8] hover:underline">
-              بوابة الطالب / طلباتي
-            </a>
-          </div>
-        </div>
-      </header>
+      <SiteHeader />
 
-      <main className="max-w-4xl mx-auto px-4 py-6 space-y-6">
-        <section className="rounded-3xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-6 space-y-4">
+      <main className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-10 space-y-6">
+        <a href="/explore" className="inline-flex items-center min-h-11 gap-1.5 text-xs font-bold text-slate-600 dark:text-slate-300 hover:text-[#1D4ED8]">
+          <ArrowRight className="w-4 h-4" />
+          <span>العودة لدليل المدرسين</span>
+        </a>
+        <section className="rounded-3xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-[#1F2937] p-6 space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <div className="flex items-center gap-2 flex-wrap">
                 <h1 dir="auto" className="text-2xl font-black">{teacher.displayName}</h1>
-                {teacher.verified ? <BadgeCheck className="w-5 h-5 text-[#1D4ED8]" /> : null}
+                {teacher.verified ? <BadgeCheck className="w-5 h-5 text-[#1D4ED8] dark:text-[#60A5FA]" /> : null}
                 {Number(teacher.ratingsCount || 0) > 0 ? (
                   <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/50 px-2.5 py-0.5 text-xs font-bold text-amber-700 dark:text-amber-300">
                     <Star className="w-3.5 h-3.5 fill-current" />
@@ -280,7 +302,7 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
               {teacher.serviceModes?.includes('ONLINE') ? (
                 <span className="inline-flex items-center gap-1 rounded-full bg-sky-100 dark:bg-sky-500/15 text-sky-800 dark:text-sky-300 px-3 py-1 text-xs font-bold">
                   <Laptop className="w-3.5 h-3.5" />
-                  أونلاين {teacher.onlinePlatform ? `(${teacher.onlinePlatform})` : ''}
+                  {onlineLabel(offerings)}
                 </span>
               ) : null}
               {teacher.serviceModes?.includes('OFFLINE') ? (
@@ -313,7 +335,7 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
             <button
               type="button"
               onClick={() => void handleCopyTeacherUrl()}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-[#334155] px-3 py-1.5 text-xs font-bold hover:border-[#1D4ED8]"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-[#334155] min-h-11 px-3 py-1.5 text-xs font-bold hover:border-[#1D4ED8]"
             >
               {linkCopied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
               <span>{linkCopied ? 'تم نسخ الرابط' : 'نسخ رابط الصفحة'}</span>
@@ -321,7 +343,7 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
             <button
               type="button"
               onClick={handleShareTeacherWhatsApp}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 text-xs font-bold"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white min-h-11 px-3 py-1.5 text-xs font-bold"
             >
               <Share2 className="w-3.5 h-3.5" />
               <span>مشاركة واتساب</span>
@@ -330,33 +352,32 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
         </section>
 
         <div className="rounded-2xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/50 p-4 text-xs leading-relaxed text-emerald-900 dark:text-emerald-200 space-y-1">
-          <div className="font-black text-sm">مزايا الاشتراك الرسمي عبر منصة NexoraEDU</div>
+          <div className="font-black text-sm">مزايا الاشتراك الرسمي عبر منصة Nexora EDU</div>
           <p>
             عند التسجيل من خلال المنصة تحصل تلقائياً على: <strong>بطاقة حضور QR</strong>، <strong>الامتحانات الأونلاين</strong>، <strong>بوابة الطالب</strong>، و<strong>لوحة متابعة ولي الأمر</strong>. تظهر بيانات التواصل المباشرة مع المدرس بعد تأكيد طلب الاشتراك لضمان حقوقك.
           </p>
         </div>
 
         <section className="space-y-3">
-          <h2 className="text-lg font-black">المجموعات والباقات المتاحة للاشتراك ({offerings.length})</h2>
+          <h2 className="text-lg font-black">المجموعات المتاحة للاشتراك ({offerings.length})</h2>
           {teacher.commissionSuspended === true && offerings.length > 0 ? (
             <p role="status" className="rounded-xl bg-amber-50 dark:bg-[#3B2B0C] text-amber-900 dark:text-amber-200 px-4 py-3 text-sm">
               المدرس لا يستقبل طلبات اشتراك جديدة حالياً.
             </p>
           ) : null}
           {offerings.length === 0 ? (
-            <div className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-8 text-center text-sm text-slate-500">
+            <div className="rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-[#1F2937] p-8 text-center text-sm text-slate-500 dark:text-slate-400">
               لا توجد مجموعات مفتوحة للاشتراك حالياً لدى هذا المدرس.
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {offerings.map((off) => {
-                const p = computeDisplayPrice(off.price, settings);
                 const full = off.seatsTotal > 0 && off.seatsTaken >= off.seatsTotal;
                 const remaining = off.seatsTotal > 0 ? Math.max(0, off.seatsTotal - off.seatsTaken) : null;
                 return (
                   <div
                     key={off.id}
-                    className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-5 flex flex-col gap-3"
+                    className="rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-[#1F2937] p-5 flex flex-col gap-3"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div>
@@ -372,21 +393,21 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
 
                     {off.scheduleSummary ? (
                       <div className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300">
-                        <CalendarClock className="w-3.5 h-3.5 text-[#1D4ED8]" />
+                        <CalendarClock className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-[#60A5FA]" />
                         <span>{off.scheduleSummary}</span>
                       </div>
                     ) : null}
 
                     {off.locationLabel ? (
                       <div className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300">
-                        <MapPin className="w-3.5 h-3.5 text-[#1D4ED8]" />
+                        <MapPin className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-[#60A5FA]" />
                         <span>{off.locationLabel}</span>
                       </div>
                     ) : null}
 
                     {remaining !== null ? (
                       <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
-                        <Users className="w-3.5 h-3.5 text-[#1D4ED8]" />
+                        <Users className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-[#60A5FA]" />
                         <span>{full ? 'مكتمل العدد' : `متبقي ${remaining} مقعد من ${off.seatsTotal}`}</span>
                         {!full && remaining <= 5 ? (
                           <span className="rounded-full bg-amber-100 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 px-2 py-0.5 text-[10px] font-bold">
@@ -401,40 +422,21 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
                         {off.deliveryMode === 'HYBRID' && (off.onlinePrice || off.offlinePrice) ? (
                           <div className="space-y-0.5">
                             <div className="text-xs font-black text-[#1D4ED8] dark:text-[#60A5FA]">
-                              أونلاين: {computeDisplayPrice(off.onlinePrice ?? off.price, settings).totalAmount} {currencyLabel(settings.currency)}
+                              أونلاين: {off.onlinePrice ?? off.price} {currencyLabel(settings.currency)}
                             </div>
-                            <div className="text-xs font-black text-emerald-600 dark:text-emerald-400">
-                              سنتر: {computeDisplayPrice(off.offlinePrice ?? off.price, settings).totalAmount} {currencyLabel(settings.currency)}
+                            <div className="text-xs font-black text-emerald-700 dark:text-emerald-400">
+                              سنتر: {off.offlinePrice ?? off.price} {currencyLabel(settings.currency)}
                             </div>
-                            <div className="text-[10px] text-slate-400">/ {BILLING_CYCLE_LABEL[off.billingCycle]}</div>
+                            <div className="text-[10px] text-slate-500 dark:text-slate-400">/ {BILLING_CYCLE_LABEL[off.billingCycle]}</div>
                           </div>
                         ) : (
                           <>
                             <div className="text-base font-black text-[#1D4ED8] dark:text-[#60A5FA]">
-                              {p.totalAmount} {currencyLabel(settings.currency)}{' '}
-                              <span className="text-[11px] font-normal text-slate-500">/ {BILLING_CYCLE_LABEL[off.billingCycle]}</span>
+                              {off.price} {currencyLabel(settings.currency)}{' '}
+                              <span className="text-[11px] font-normal text-slate-500 dark:text-slate-400">/ {BILLING_CYCLE_LABEL[off.billingCycle]}</span>
                             </div>
-                            {settings.feeMode === 'ADD_TO_PRICE' && p.platformFee > 0 ? (
-                              <div className="text-[10px] text-slate-400">
-                                سعر المدرس {off.price} + رسوم المنصة {p.platformFee} {currencyLabel(settings.currency)}
-                              </div>
-                            ) : null}
                           </>
                         )}
-                        {p.totalAmount > 0 ? (
-                          <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-                            {off.deliveryMode === 'HYBRID' && (off.onlinePrice || off.offlinePrice) ? (
-                              <>
-                                الإجمالي بالدفع الإلكتروني: أونلاين{' '}
-                                {withGatewayFee(computeDisplayPrice(off.onlinePrice ?? off.price, settings).totalAmount)}، سنتر{' '}
-                                {withGatewayFee(computeDisplayPrice(off.offlinePrice ?? off.price, settings).totalAmount)}{' '}
-                              </>
-                            ) : (
-                              <>الإجمالي بالدفع الإلكتروني: {withGatewayFee(p.totalAmount)} </>
-                            )}
-                            {currencyLabel(settings.currency)} (شامل {GATEWAY_FEE_EGP} {currencyLabel(settings.currency)} رسوم دفع)
-                          </div>
-                        ) : null}
                       </div>
 
                       {teacher.commissionSuspended === true ? null : (
@@ -442,7 +444,7 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
                           type="button"
                           disabled={full}
                           onClick={() => openEnroll(off)}
-                          className="shrink-0 whitespace-nowrap rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:bg-slate-300 dark:disabled:bg-slate-700 text-white text-xs font-bold px-4 py-2 transition"
+                          className="shrink-0 whitespace-nowrap rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:bg-slate-300 dark:disabled:bg-slate-700 text-white text-xs font-bold min-h-11 px-4 py-2 transition"
                         >
                           {full ? 'مكتمل' : 'احجز مكانك الآن'}
                         </button>
@@ -462,11 +464,12 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
           studentUid={user?.uid || null}
         />
       </main>
-      <PublicFooter />
+      <SiteFooter />
 
       {selectedOffering && user && profile ? (
         <div dir="rtl" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4">
-          <div className="w-full max-w-md rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-6 space-y-4 shadow-2xl">
+          <div className="w-full max-w-md rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-[#1F2937] p-6 space-y-4 shadow-2xl">
+            <DialogGuard onClose={closeRequest} locked={submitting} />
             <div className="flex items-start justify-between">
               <div>
                 <h3 className="font-black text-base">تأكيد طلب الاشتراك</h3>
@@ -474,11 +477,8 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
               </div>
               <button
                 type="button"
-                onClick={() => {
-                  setSelectedOffering(null);
-                  setSubmitMsg(null);
-                }}
-                className="text-xs text-slate-400 hover:text-slate-700 dark:hover:text-white"
+                onClick={closeRequest}
+                className="min-w-11 min-h-11 -mt-3 text-xs font-bold text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
               >
                 إغلاق
               </button>
@@ -486,6 +486,7 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
 
             {submitMsg ? (
               <div
+                role={submitMsg.ok ? 'status' : 'alert'}
                 className={`rounded-xl p-4 text-xs leading-relaxed border ${
                   submitMsg.ok
                     ? 'bg-emerald-50 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/30 text-emerald-800 dark:text-emerald-300'
@@ -502,7 +503,8 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
                   </a>
                 ) : null}
               </div>
-            ) : (
+            ) : null}
+            {submitMsg?.ok ? null : (
               <form onSubmit={handleSubmit} className="space-y-3">
                 {selectedOffering.deliveryMode === 'HYBRID' ? (
                   <div className="space-y-1.5">
@@ -550,38 +552,12 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
                             ? selectedOffering.onlinePrice ?? selectedOffering.price
                             : selectedOffering.offlinePrice ?? selectedOffering.price
                           : selectedOffering.price;
-                      const p = computeDisplayPrice(chosenBasePrice, settings);
-                      const payOnline = paymentMethod === 'ONLINE_GATEWAY' && p.totalAmount > 0;
                       return (
-                        <div className="rounded-xl bg-slate-50 dark:bg-[#1B253A] p-3 text-xs space-y-1">
-                          <div className="flex justify-between">
-                            <span className="text-slate-500">سعر المدرس</span>
-                            <span className="font-bold">
-                              {chosenBasePrice} {currencyLabel(settings.currency)}
-                            </span>
-                          </div>
-                          {settings.feeMode === 'ADD_TO_PRICE' && p.platformFee > 0 ? (
-                            <div className="flex justify-between">
-                              <span className="text-slate-500">رسوم خدمة المنصة</span>
-                              <span className="font-bold">
-                                {p.platformFee} {currencyLabel(settings.currency)}
-                              </span>
-                            </div>
-                          ) : null}
-                          {payOnline ? (
-                            <div className="flex justify-between">
-                              <span className="text-slate-500">رسوم الدفع الإلكتروني</span>
-                              <span className="font-bold">
-                                {GATEWAY_FEE_EGP} {currencyLabel(settings.currency)}
-                              </span>
-                            </div>
-                          ) : null}
-                          <div className="flex justify-between pt-1 border-t border-slate-200 dark:border-[#1F2937] text-sm font-black text-[#1D4ED8]">
-                            <span>الإجمالي</span>
-                            <span>
-                              {payOnline ? withGatewayFee(p.totalAmount) : p.totalAmount} {currencyLabel(settings.currency)}
-                            </span>
-                          </div>
+                        <div className="rounded-xl bg-slate-50 dark:bg-[#1B253A] p-3 flex justify-between text-sm font-black text-[#1D4ED8] dark:text-[#60A5FA]">
+                          <span>الإجمالي</span>
+                          <span>
+                            {chosenBasePrice} {currencyLabel(settings.currency)}
+                          </span>
                         </div>
                       );
                     })()}
@@ -602,12 +578,14 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
 
                     {paymentMethod === 'WALLET_TRANSFER' || paymentMethod === 'INSTAPAY' ? (
                       <div className="space-y-2">
-                        {(settings.instapay || settings.vodafoneCash || settings.manualPaymentInstructions) && (
+                        {settings.instapay || settings.vodafoneCash || settings.manualPaymentInstructions ? (
                           <div className="rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 p-3 text-[11px] text-amber-900 dark:text-amber-200 space-y-1">
                             {settings.vodafoneCash ? <div>محفظة: <strong dir="ltr">{settings.vodafoneCash}</strong></div> : null}
                             {settings.instapay ? <div>إنستاباي: <strong dir="ltr">{settings.instapay}</strong></div> : null}
                             {settings.manualPaymentInstructions ? <div>{settings.manualPaymentInstructions}</div> : null}
                           </div>
+                        ) : (
+                          <p className="text-[11px] text-slate-600 dark:text-slate-300">متحوّلش دلوقتي: هتعرف رقم التحويل من المدرس بعد ما يقبل طلبك.</p>
                         )}
                         <input
                           value={paymentRef}
@@ -634,7 +612,7 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="w-full rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-bold py-2.5 text-sm transition disabled:opacity-60"
+                  className="w-full min-h-11 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-bold py-2.5 text-sm transition disabled:opacity-60"
                 >
                   {submitting ? 'جارٍ إرسال الطلب...' : 'إرسال طلب الاشتراك'}
                 </button>

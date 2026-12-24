@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { CalendarClock, CheckCircle2, CreditCard, Loader2, ShieldCheck } from 'lucide-react';
+import { fetchMarketplaceSettings } from '../lib/marketplaceApi';
 import {
   fetchStudentEnrollments,
   formatDateAr,
@@ -32,12 +33,16 @@ const STATUS_META: Record<MonthlyEnrollment['status'], { label: string; cls: str
   },
 };
 
+const awaitsPayment = (e: MonthlyEnrollment) => e.status === 'approved_awaiting_payment' || e.status === 'expired';
+
 export function StudentPaymentsSection({ studentId }: { studentId: string }) {
   const [items, setItems] = useState<MonthlyEnrollment[]>([]);
   const [loading, setLoading] = useState(true);
   const [gateway, setGateway] = useState<HostedGatewayName>('Kashier');
   const [payingId, setPayingId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
+  /** Paying here works only while the platform's payment gateway is switched on. */
+  const [online, setOnline] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -45,6 +50,7 @@ export function StudentPaymentsSection({ studentId }: { studentId: string }) {
     fetchStudentEnrollments(studentId)
       .then((list) => {
         if (active) setItems(list);
+        if (list.some(awaitsPayment)) return fetchMarketplaceSettings().then((s) => { if (active) setOnline(Boolean(s.gatewayEnabled)); }).catch(() => undefined);
       })
       .catch(() => {
         if (active) setErrorMsg('تعذر تحميل الاشتراكات الشهرية حالياً');
@@ -85,27 +91,27 @@ export function StudentPaymentsSection({ studentId }: { studentId: string }) {
     );
   }
 
-  if (items.length === 0) return null;
+  if (items.length === 0 && !errorMsg) return null;
 
   return (
     <div className="space-y-3 pt-3 border-t border-slate-200 dark:border-[#1F2937]" dir="rtl">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <CreditCard className="w-4 h-4 text-[#1D4ED8] dark:text-[#3B82F6]" />
-          <h3 className="font-black text-sm text-slate-900 dark:text-white">الاشتراكات الشهرية والدفع الإلكتروني</h3>
+          <h3 className="font-black text-sm text-slate-900 dark:text-white">الاشتراكات الشهرية</h3>
         </div>
-        <div className="inline-flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+        {online ? <div className="inline-flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
           <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
           <span>دفع آمن عبر</span>
           <select
             value={gateway}
             onChange={(e) => setGateway(e.target.value as HostedGatewayName)}
-            className="rounded-lg border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#0A0F1C] px-2 py-0.5 text-[11px] font-bold text-slate-800 dark:text-slate-100"
+            className="rounded-lg border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#0B1120] px-2 py-0.5 text-[11px] font-bold text-slate-800 dark:text-slate-100"
           >
             <option value="Kashier">Kashier</option>
             <option value="EasyKash">EasyKash</option>
           </select>
-        </div>
+        </div> : null}
       </div>
 
       {errorMsg ? (
@@ -118,14 +124,13 @@ export function StudentPaymentsSection({ studentId }: { studentId: string }) {
         {items.map((enr) => {
           const meta = STATUS_META[enr.status] || STATUS_META.pending_approval;
           const sub = Number(enr.subscriptionAmount || 0);
-          const fee = Number(enr.gatewayFee ?? 10);
-          const total = Number(enr.totalPaid || sub + fee);
-          const canPay = enr.status === 'approved_awaiting_payment' || enr.status === 'expired';
+          const total = enr.status === 'paid' ? Number(enr.totalPaid || sub) : sub;
+          const canPay = awaitsPayment(enr);
 
           return (
             <div
               key={enr.id}
-              className="rounded-xl border border-slate-200 dark:border-[#1F2937] bg-white/80 dark:bg-[#111827] p-4 space-y-3"
+              className="rounded-xl border border-slate-200 dark:border-[#1F2937] bg-white/80 dark:bg-[#0F172A] p-4 space-y-3"
             >
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
@@ -139,19 +144,9 @@ export function StudentPaymentsSection({ studentId }: { studentId: string }) {
                 <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${meta.cls}`}>{meta.label}</span>
               </div>
 
-              <div className="grid grid-cols-3 gap-2 rounded-xl bg-[#F8FAFC] dark:bg-[#0A0F1C] p-3 text-center text-xs">
-                <div>
-                  <div className="text-[10px] text-slate-500 dark:text-slate-400">قيمة الاشتراك</div>
-                  <div className="font-black text-slate-900 dark:text-white">{sub} ج.م</div>
-                </div>
-                <div>
-                  <div className="text-[10px] text-slate-500 dark:text-slate-400">رسوم الدفع الإلكتروني</div>
-                  <div className="font-black text-[#D97706] dark:text-[#FBBF24]">+ {fee} ج.م</div>
-                </div>
-                <div>
-                  <div className="text-[10px] text-slate-500 dark:text-slate-400">الإجمالي</div>
-                  <div className="font-black text-[#1D4ED8] dark:text-[#3B82F6]">{total} ج.م</div>
-                </div>
+              <div className="rounded-xl bg-[#F8FAFC] dark:bg-[#0B1120] p-3 text-center text-xs">
+                <div className="text-[10px] text-slate-500 dark:text-slate-400">{enr.status === 'paid' ? 'المدفوع' : 'قيمة الاشتراك'}</div>
+                <div className="font-black text-[#1D4ED8] dark:text-[#3B82F6]">{total} ج.م</div>
               </div>
 
               {enr.status === 'paid' ? (
@@ -167,7 +162,11 @@ export function StudentPaymentsSection({ studentId }: { studentId: string }) {
                 </div>
               ) : null}
 
-              {canPay ? (
+              {canPay && !online ? (
+                <p className="text-xs font-bold text-slate-600 dark:text-slate-300">الدفع كاش أو تحويل للمدرس مباشرة، وهو بيسجّله عنده.</p>
+              ) : null}
+
+              {canPay && online ? (
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="text-[11px] text-slate-500 dark:text-slate-400">
                     سيتم تحويلك إلى صفحة الدفع الآمنة ({gateway}) لسداد <strong>{total} ج.م</strong>

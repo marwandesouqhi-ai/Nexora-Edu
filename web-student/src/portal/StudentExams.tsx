@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { DialogGuard } from '../components/DialogGuard';
 import { onAuthStateChanged } from 'firebase/auth';
 import { FileText, Loader2, ShieldCheck } from 'lucide-react';
 import { auth } from '../lib/firebase';
@@ -224,8 +225,9 @@ export function StudentExams({ card, phone: sessionPhone }: {
       ) : null}
 
       {intro ? (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" dir="rtl" role="dialog" aria-modal="true" aria-label="قبل بدء الامتحان">
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" dir="rtl">
           <div className="w-full max-w-md bg-[var(--glass-bg)] backdrop-blur-xl rounded-3xl p-5 space-y-3 max-h-[90vh] overflow-y-auto">
+            <DialogGuard label="قبل بدء الامتحان" onClose={() => { setIntro(null); setError(''); }} locked={busy} />
             <h4 className="font-black flex items-center gap-2">
               <ShieldCheck className="w-5 h-5 text-[var(--accent)]" /> {intro.title}
             </h4>

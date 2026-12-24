@@ -131,7 +131,7 @@ self.addEventListener('push', (event) => {
     }
   }
   const data = payload.data || payload.notification || {};
-  const title = data.title || 'NexoraEDU';
+  const title = data.title || 'Nexora EDU';
   const body = data.body || '';
   const url = data.url || '/';
   const tag = data.messageId || 'nexora-broadcast';

@@ -13,6 +13,7 @@ import {
 import { SHARED_STALE_MS, monthSubsQuery, rosterQuery } from '../lib/rosterCache';
 import { currentMonthKey, exportXlsx, formatCurrency, todayDateKey } from '../lib/utils';
 import type { AttendanceSessionDoc, Student } from '../types/models';
+import { attendanceEntry, chargeOf, chargesByStudent, groupNamesOf, groupRows, type GroupRow } from '../lib/charges';
 
 export type DashboardTarget = 'students' | 'attendance' | 'subscriptions' | 'academics';
 
@@ -144,33 +145,34 @@ export function TeacherDashboard({
   );
 
   const attendance = useMemo(() => {
-    const tally = (members: Student[], sessions: (AttendanceSessionDoc | undefined)[]) => {
+    const tally = (members: GroupRow[], sessions: (AttendanceSessionDoc | undefined)[]) => {
       let present = 0;
       let absent = 0;
       for (const session of sessions) {
         for (const s of members) {
-          const st = session?.entries[s.id]?.status;
+          const st = attendanceEntry(session, s)?.status;
           if (isPresent(st)) present++;
           else if (st === 'ABSENT') absent++;
         }
       }
       return { present, absent, pct: pctOf(present, present + absent) };
     };
-    const names = Array.from(new Set(students.map((s) => s.groupName).filter(Boolean)));
+    const rows = groupRows(students);
+    const names = Array.from(new Set(rows.map((s) => s.groupName).filter(Boolean)));
     const last7 = week.slice(-7);
     return {
-      todayTotals: tally(students, last7.slice(-1)),
+      todayTotals: tally(rows, last7.slice(-1)),
       groups: names.map((name) => {
-        const members = students.filter((s) => s.groupName === name);
+        const members = rows.filter((s) => s.groupName === name);
         return { name, ...tally(members, last7) };
       }),
       days: keys.slice(-7).map((k, i) => ({
         name: WEEKDAYS[new Date(`${k}T12:00:00Z`).getUTCDay()],
-        ...tally(students, [last7[i]]),
+        ...tally(rows, [last7[i]]),
       })),
       // absent in each of the last 3 sheets that mention the student
       absentStreak: students.filter((s) => {
-        const marks = week.map((w) => w?.entries[s.id]?.status).filter(Boolean);
+        const marks = week.flatMap((w) => groupRows([s]).map((r) => attendanceEntry(w, r)?.status)).filter(Boolean);
         return marks.length >= 3 && marks.slice(-3).every((m) => m === 'ABSENT');
       }),
     };
@@ -188,30 +190,24 @@ export function TeacherDashboard({
   // one list of rows drives the cards, the donut, the alert and the export, so they always agree
   const money = useMemo(() => {
     const subs = (subsQ.data ?? []).filter((s) => !s.isDeleted);
-    const byStudent = new Map(subs.map((s) => [s.studentId, s]));
-    const rows = students
-      .map((s) => {
-        const sub = byStudent.get(s.id);
-        return {
-          name: s.fullName, group: s.groupName, status: sub?.status,
-          due: sub?.amount ?? s.monthlyFee, paid: sub?.paidAmount ?? 0,
-        };
-      })
-      .filter((r) => r.due > 0);
-    const listed = new Set(students.map((s) => s.id));
+    const byStudent = chargesByStudent(subs);
+    const rows = students.flatMap((s) => {
+      const c = chargeOf(s, monthKey, byStudent.get(s.id));
+      return c && c.due > 0 ? [{ id: c.id, name: s.fullName, group: groupNamesOf(s).join('، '), status: c.status, due: c.due, paid: c.paid }] : [];
+    });
+    const listed = new Set(rows.map((r) => r.id));
     // money already taken from students who left is still this month's income
-    const former = subs.filter((s) => !listed.has(s.studentId) && s.paidAmount > 0);
+    const former = subs.filter((s) => !listed.has(s.id) && s.paidAmount > 0);
     const paid = rows.filter((r) => r.status === 'PAID').length;
-    const partial = rows.filter((r) => r.status === 'PARTIAL').length;
-    const remaining = rows.reduce((a, r) => a + (r.status === 'PAID' ? 0 : Math.max(0, r.due - r.paid)), 0);
+    const remaining = rows.reduce((a, r) => a + (r.status === 'PAID' ? 0 : r.due), 0);
     const collectedListed = rows.reduce((a, r) => a + r.paid, 0);
     return {
-      rows, former, paid, partial, unpaid: rows.length - paid - partial, billable: rows.length,
+      rows, former, paid, unpaid: rows.length - paid, billable: rows.length,
       collected: collectedListed + former.reduce((a, s) => a + s.paidAmount, 0),
       remaining,
       pct: pctOf(collectedListed, collectedListed + remaining),
     };
-  }, [subsQ.data, students]);
+  }, [subsQ.data, students, monthKey]);
   const moneyReady = canFinance && subsQ.isSuccess;
 
   const revenue = useMemo(
@@ -252,11 +248,10 @@ export function TeacherDashboard({
   const chartData = mode === 'groups' ? attendance.groups.filter((g) => g.present + g.absent > 0) : attendance.days;
   const t = attendance.todayTotals;
   const recorded = t.present + t.absent > 0;
-  const overdue = moneyReady ? money.unpaid + money.partial : 0;
+  const overdue = moneyReady ? money.unpaid : 0;
   const axis = { fontSize: 11, fill: isDark ? '#94A3B8' : '#64748B' };
   const donut = [
     { name: 'تم السداد', value: money.paid, color: isDark ? '#3B82F6' : '#1D4ED8' },
-    { name: 'سداد جزئي', value: money.partial, color: '#F59E0B' },
     { name: 'غير مسدد', value: money.unpaid, color: '#EF4444' },
   ];
   const alerts: { tone: 'red' | 'amber'; icon: ReactNode; text: string; to: DashboardTarget }[] = [];
@@ -268,7 +263,7 @@ export function TeacherDashboard({
   if (!students.length && !studentsQ.isError) alerts.push({ tone: 'amber', icon: <Users className="w-4 h-4 shrink-0" />, text: 'أضف طلابك لتظهر الإحصائيات', to: 'students' });
 
   const exportSubs = () => {
-    const state = (status?: string) => (status === 'PAID' ? 'تم السداد' : status === 'PARTIAL' ? 'سداد جزئي' : 'غير مسدد');
+    const state = (status?: string) => (status === 'PAID' ? 'تم السداد' : 'غير مسدد');
     void exportXlsx(
       `subscriptions_${monthKey}.xlsx`,
       ['الطالب', 'المجموعة', 'المطلوب', 'المدفوع', 'الحالة'],

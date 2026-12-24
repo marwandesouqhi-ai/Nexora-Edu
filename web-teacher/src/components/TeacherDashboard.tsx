@@ -62,6 +62,7 @@ const Empty = ({ children }: { children: ReactNode }) => (
 );
 
 export function TeacherDashboard({
+  canExport,
   teacherId,
   cryptoKey,
   keyReady,
@@ -72,6 +73,8 @@ export function TeacherDashboard({
   canFinance,
   canManageStudents,
   canExams,
+  canGrades,
+  namesOnly,
   onAddStudent,
   onScanQr,
   onNavigate,
@@ -87,8 +90,13 @@ export function TeacherDashboard({
   canAttendance: boolean;
   canFinance: boolean;
   showRevenueHistory: boolean;
+  canExport: boolean;
   canManageStudents?: boolean;
   canExams?: boolean;
+  /** Grades are open to the teacher and to assistants for students or exams. */
+  canGrades: boolean;
+  /** An assistant who only takes attendance: names come from the server, the full records stay closed. */
+  namesOnly: boolean;
   onAddStudent?: () => void;
   onScanQr?: () => void;
   onNavigate: (tab: DashboardTarget, group?: string) => void;
@@ -100,7 +108,7 @@ export function TeacherDashboard({
   // past days and exam averages rarely change; today's sheet is live through `todaySession`
   const fresh = { staleTime: SHARED_STALE_MS, gcTime: 3 * SHARED_STALE_MS };
 
-  const studentsQ = useQuery({ ...rosterQuery(teacherId, cryptoKey), enabled: keyReady });
+  const studentsQ = useQuery({ ...rosterQuery(teacherId, cryptoKey, namesOnly), enabled: keyReady && (!namesOnly || canAttendance) });
   const keys = useMemo(() => recentKeys(today), [today]);
   const weekQ = useQuery({
     queryKey: ['dash-week', teacherId, today],
@@ -116,6 +124,7 @@ export function TeacherDashboard({
   const examsQ = useQuery({
     queryKey: ['dash-exams', teacherId],
     queryFn: () => fetchExams(teacherId),
+    enabled: canGrades,
     ...fresh,
   });
 
@@ -684,6 +693,7 @@ export function TeacherDashboard({
               <span>الإجراءات السريعة</span>
             </h2>
             <div className="space-y-2">
+              {canExport ? (
               <button
                 type="button"
                 disabled={!moneyReady}
@@ -696,6 +706,7 @@ export function TeacherDashboard({
                 </span>
                 <ArrowUpLeft className="w-3.5 h-3.5 text-[var(--text-subtle)]" />
               </button>
+              ) : null}
               <button
                 type="button"
                 onClick={() => {

@@ -47,6 +47,8 @@ export interface PaymentRecord {
   teacherName: string;
   groupId: string;
   groupName: string;
+  /** Online and center can have different prices; a retry keeps the same one. */
+  deliveryMode?: 'ONLINE' | 'OFFLINE' | null;
   amount: number;
   fees: number;
   totalAmount: number;

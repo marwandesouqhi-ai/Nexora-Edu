@@ -290,11 +290,16 @@ function chargeDoc(studentId, student, monthKey) {
   };
 }
 
+const PRIOR_REASON = 'مدفوع قبل كده';
+
+/** `rawDiscount` is everything taken off the fee, so it is never less than what was already paid of the month. */
 function withDiscount(charge, rawDiscount, reason) {
   const original = round2(charge.originalAmount ?? charge.amount);
   const discount = rawDiscount == null || rawDiscount === '' ? 0 : Number(rawDiscount);
   if (!Number.isFinite(discount) || discount < 0) throw fail('invalid-argument', 'قيمة الخصم غير صحيحة');
   if (round2(discount) > original) throw fail('invalid-argument', 'الخصم أكبر من قيمة الاشتراك');
+  const prior = Math.min(Number(charge.priorPaid) || 0, original);
+  if (round2(discount) < prior) throw fail('invalid-argument', `الشهر ده مدفوع منه ${prior} قبل كده، فالخصم مينفعش يقل عن المبلغ ده`);
   return {
     originalAmount: original,
     discount: round2(discount),
@@ -317,14 +322,18 @@ function resolveChargeId(data) {
 
 /** The stored charge, or this month's charge built from the record when it was not issued yet. */
 /**
- * Charges part-paid before full payment became the rule: what was already paid is taken off as a discount, so only the
- * rest is asked for, and `priorPaid` keeps it in the month's income. MUST match web-teacher/src/lib/enrollmentApi.ts.
+ * Charges part-paid before full payment became the rule: what was already paid is taken off as a discount, on top of a
+ * discount agreed earlier, so only the rest is asked for, and `priorPaid` keeps it in the month's income.
+ * MUST match web-teacher/src/lib/enrollmentApi.ts.
  */
 function settlePartPaid(c) {
   if (c.status !== 'PARTIAL') return c;
   const original = round2(c.originalAmount ?? c.amount);
-  const priorPaid = Math.min(round2(c.paidAmount), original);
-  return { ...c, originalAmount: original, discount: priorPaid, discountReason: 'مدفوع قبل كده', amount: round2(original - priorPaid), priorPaid, status: 'UNPAID' };
+  const agreed = Math.min(round2(c.discount), original);
+  const priorPaid = Math.min(round2(c.paidAmount), round2(original - agreed));
+  const discount = round2(agreed + priorPaid);
+  const discountReason = [agreed > 0 ? c.discountReason : '', PRIOR_REASON].filter(Boolean).join(' + ');
+  return { ...c, originalAmount: original, discount, discountReason, amount: round2(original - discount), priorPaid, status: 'UNPAID' };
 }
 
 function chargeOrNew(snap, target, student) {

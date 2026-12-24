@@ -49,7 +49,7 @@ test.describe('3. Enrollment', () => {
     await form.getByPlaceholder(/رقم العملية/).fill('E2E-REF-1');
     await form.getByRole('button', { name: 'إرسال طلب الاشتراك' }).click();
     const req = await poll(async () => (await db.collection('enrollment_requests').where('studentUid', '==', student.uid).get()).docs[0], { timeout: 30_000, what: 'enrollment request' });
-    expect(req.data()).toMatchObject({ status: 'PENDING', paymentMethod: 'INSTAPAY', paymentRef: 'E2E-REF-1', teacherPrice: 300, platformFee: 10, totalAmount: 310 });
+    expect(req.data()).toMatchObject({ status: 'PENDING', paymentMethod: 'INSTAPAY', paymentRef: 'E2E-REF-1', teacherPrice: 300, platformFee: 10, totalAmount: 300 });
 
     await test.step('the teacher accepts from the workspace', async () => {
       const t = await open('teacher', '/?login=1');
@@ -96,7 +96,7 @@ test.describe('3. Enrollment', () => {
     const hidden = await createOffering(teacher, { teacherPublished: false });
 
     const first = await call('submitEnrollmentRequest', body(open_.id, { teacherPrice: 1, platformFee: 0, totalAmount: 1 }), token);
-    expect(first.data).toMatchObject({ status: 'PENDING', teacherPrice: 300, platformFee: 10, totalAmount: 310 });
+    expect(first.data).toMatchObject({ status: 'PENDING', teacherPrice: 300, platformFee: 10, totalAmount: 300 });
     expect(await call('submitEnrollmentRequest', body(open_.id), token)).toMatchObject({ ok: false, code: 'ALREADY_EXISTS' });
     expect(await call('submitEnrollmentRequest', body(full.id), token)).toMatchObject({ ok: false, code: 'RESOURCE_EXHAUSTED' });
     expect(await call('submitEnrollmentRequest', body(closed.id), token)).toMatchObject({ ok: false, code: 'FAILED_PRECONDITION' });

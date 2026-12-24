@@ -111,6 +111,34 @@
       ],
       "rewrites": [
         {
+          "source": "/explore",
+          "destination": "/explore.html"
+        },
+        {
+          "source": "/portal",
+          "destination": "/portal.html"
+        },
+        {
+          "source": "/pricing",
+          "destination": "/pricing.html"
+        },
+        {
+          "source": "/terms",
+          "destination": "/terms.html"
+        },
+        {
+          "source": "/refund",
+          "destination": "/refund.html"
+        },
+        {
+          "source": "/contact",
+          "destination": "/contact.html"
+        },
+        {
+          "source": "/privacy",
+          "destination": "/privacy.html"
+        },
+        {
           "source": "**",
           "destination": "/index.html"
         }
@@ -278,9 +306,10 @@
       "ignore": [
         "node_modules",
         ".git",
-        "firebase-debug.log",
+        "*.log",
         "*.local",
-        "test"
+        "test",
+        "tools"
       ]
     }
   ]

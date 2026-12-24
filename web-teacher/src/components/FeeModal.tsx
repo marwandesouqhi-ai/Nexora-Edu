@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { DialogGuard } from './DialogGuard';
 import { X } from 'lucide-react';
 import type { Student } from '../types/models';
 import { setMonthlyFee } from '../lib/enrollmentApi';
@@ -49,6 +50,7 @@ export function FeeModal({
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-sm glass-card rounded-3xl p-5 space-y-4"
       >
+        <DialogGuard onClose={onClose} locked={busy} />
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
             <h3 className="font-black text-base">تغيير قيمة الاشتراك</h3>

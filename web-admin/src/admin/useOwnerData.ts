@@ -135,7 +135,8 @@ export function useOwnerData(access?: AdminAccessContext, activePage: AdminPage 
     queryKey: ['owner', 'teacherContacts', ownerUids.join(',')],
     queryFn: () => fetchTeacherContactsByUid(ownerUids),
     enabled: needTeacherContacts && ownerUids.length > 0,
-    staleTime: STALE,
+    staleTime: 60 * 60 * 1000, // one read per teacher, and contacts rarely change
+    gcTime: 60 * 60 * 1000,
   });
 
 

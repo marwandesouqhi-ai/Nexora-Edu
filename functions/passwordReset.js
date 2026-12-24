@@ -13,9 +13,12 @@
  * exactly the same reply as a known one, and the throttle is applied before the account lookup.
  */
 
-const COOLDOWN_MS = 60 * 1000; // minimum gap between two emails for the same address
+const { Timestamp } = require('firebase-admin/firestore');
+
+const COOLDOWN_MS = 60 * 1000; // minimum gap between two emails for the same address, per caller
 const WINDOW_MS = 24 * 60 * 60 * 1000;
-const MAX_PER_WINDOW = 5;
+const MAX_PER_WINDOW = 5; // per address and caller: a stranger can use up only their own attempts
+const MAX_TOTAL_PER_WINDOW = 20; // per address, whoever asks: keeps a mailbox from being flooded
 const THROTTLE_COLLECTION = 'password_reset_throttle';
 const EXPIRY_MINUTES = '60'; // Firebase password-reset codes live for one hour
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -48,38 +51,46 @@ function normalizeEmail(raw) {
   return typeof raw === 'string' ? raw.trim().toLowerCase() : '';
 }
 
-function throttleDocId(crypto, email) {
-  return crypto.createHash('sha256').update(email).digest('hex').slice(0, 40);
+function throttleDocId(crypto, email, caller) {
+  return crypto.createHash('sha256').update(caller === undefined ? email : `${email}|${caller}`).digest('hex').slice(0, 40);
 }
 
-/** Takes the next slot for this address or throws resource-exhausted. Returns a function that gives the slot back. */
-async function reserveSlot(db, crypto, email, now) {
-  const ref = db.collection(THROTTLE_COLLECTION).doc(throttleDocId(crypto, email));
+/**
+ * Takes the next slot for this caller and address, or throws resource-exhausted. Returns a function that gives it back.
+ * The callers are anonymous, so their own attempts are counted apart: asking for someone else's address does not stop
+ * its owner from asking.
+ */
+async function reserveSlot(db, crypto, email, caller, now) {
+  const col = db.collection(THROTTLE_COLLECTION);
+  const refs = [col.doc(throttleDocId(crypto, email, caller || 'unknown')), col.doc(throttleDocId(crypto, email))];
+  const limits = [MAX_PER_WINDOW, MAX_TOTAL_PER_WINDOW];
   await db.runTransaction(async (tx) => {
-    const snap = await tx.get(ref);
-    const d = snap.exists ? snap.data() : {};
-    const lastSentAt = Number(d.lastSentAt || 0);
-    if (lastSentAt && now - lastSentAt < COOLDOWN_MS) {
-      const wait = Math.ceil((COOLDOWN_MS - (now - lastSentAt)) / 1000);
+    const states = (await Promise.all(refs.map((r) => tx.get(r)))).map((snap) => {
+      const d = snap.exists ? snap.data() : {};
+      const sameWindow = d.windowStart && now - Number(d.windowStart) < WINDOW_MS;
+      return { lastSentAt: Number(d.lastSentAt || 0), windowStart: sameWindow ? Number(d.windowStart) : now, count: sameWindow ? Number(d.count || 0) : 0 };
+    });
+    const last = states[0].lastSentAt;
+    if (last && now - last < COOLDOWN_MS) {
+      const wait = Math.ceil((COOLDOWN_MS - (now - last)) / 1000);
       throw makeError('resource-exhausted', `انتظر ${wait} ثانية ثم أعد المحاولة.`, { reason: 'cooldown', retryAfterSeconds: wait });
     }
-    const sameWindow = d.windowStart && now - Number(d.windowStart) < WINDOW_MS;
-    const windowStart = sameWindow ? Number(d.windowStart) : now;
-    const count = sameWindow ? Number(d.count || 0) : 0;
-    if (count >= MAX_PER_WINDOW) {
+    if (states.some((s, i) => s.count >= limits[i])) {
       throw makeError('resource-exhausted', 'وصلت للحد اليومي لطلبات استعادة كلمة المرور. حاول غداً أو تواصل مع الدعم.', {
         reason: 'daily-limit',
       });
     }
-    tx.set(ref, { lastSentAt: now, windowStart, count: count + 1 });
+    states.forEach((s, i) =>
+      tx.set(refs[i], { lastSentAt: now, windowStart: s.windowStart, count: s.count + 1, expireAt: Timestamp.fromMillis(s.windowStart + 2 * WINDOW_MS) })
+    );
   });
   return async () => {
     // The email was never queued: let the user try again straight away.
     await db.runTransaction(async (tx) => {
-      const snap = await tx.get(ref);
-      if (!snap.exists) return;
-      const d = snap.data();
-      tx.set(ref, { lastSentAt: 0, windowStart: d.windowStart, count: Math.max(0, Number(d.count || 1) - 1) });
+      const snaps = await Promise.all(refs.map((r) => tx.get(r)));
+      snaps.forEach((snap, i) => {
+        if (snap.exists) tx.update(refs[i], { lastSentAt: 0, count: Math.max(0, Number(snap.data().count || 1) - 1) });
+      });
     }).catch(() => undefined);
   };
 }
@@ -89,7 +100,7 @@ async function reserveSlot(db, crypto, email, now) {
  * @param db        Firestore (Admin SDK)
  * @param authAdmin Admin Auth (getUserByEmail, generatePasswordResetLink)
  */
-async function requestPasswordReset(db, authAdmin, { FieldValue }, { email, audience, origin, emulator = false, now = Date.now() }) {
+async function requestPasswordReset(db, authAdmin, { FieldValue }, { email, caller, audience, origin, emulator = false, now = Date.now() }) {
   const crypto = require('crypto');
   const to = normalizeEmail(email);
   if (!to || to.length > 160 || !EMAIL_RE.test(to)) {
@@ -98,7 +109,7 @@ async function requestPasswordReset(db, authAdmin, { FieldValue }, { email, audi
   const who = audience === 'student' || audience === 'admin' ? audience : 'teacher';
 
   // Throttle first, for known and unknown addresses alike.
-  const release = await reserveSlot(db, crypto, to, now);
+  const release = await reserveSlot(db, crypto, to, caller, now);
   const reply = { ok: true, cooldownSeconds: COOLDOWN_MS / 1000 };
 
   let user = null;
@@ -128,6 +139,8 @@ async function requestPasswordReset(db, authAdmin, { FieldValue }, { email, audi
         },
       },
       createdAt: FieldValue.serverTimestamp(),
+      // the link works for an hour; the queue entry goes when it is delivered (inboxMailDelivery) or by the TTL policy
+      expireAt: Timestamp.fromMillis(Date.now() + 60 * 60 * 1000),
     });
   } catch (err) {
     await release();
@@ -143,6 +156,7 @@ module.exports = {
   normalizeEmail,
   COOLDOWN_MS,
   MAX_PER_WINDOW,
+  MAX_TOTAL_PER_WINDOW,
   WINDOW_MS,
   THROTTLE_COLLECTION,
   EXPIRY_MINUTES,

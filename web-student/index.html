@@ -3,16 +3,16 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#1D4ED8" />
+    <meta name="theme-color" content="#F8FAFC" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="NexoraEDU" />
+    <meta name="apple-mobile-web-app-title" content="Nexora EDU" />
     <meta name="mobile-web-app-capable" content="yes" />
-    <meta name="description" content="نيكسورا إديوكيشن NexoraEdu دليل المدرسين والدروس الخصوصية في مصر. تصفح المواد والمراحل والمجموعات الحضورية والأونلاين، وقدم طلب الاشتراك وتابع دراستك." />
+    <meta name="description" content="نيكسورا إديوكيشن Nexora EDU دليل المدرسين والدروس الخصوصية في مصر. تصفح المواد والمراحل والمجموعات الحضورية والأونلاين، وقدم طلب الاشتراك وتابع دراستك." />
     <meta name="robots" content="index, follow, max-image-preview:large" />
     <link rel="canonical" href="https://nexoraedu.app/" />
-    <meta name="application-name" content="NexoraEDU" />
-    <title>NexoraEdu | دليل المدرسين والدروس الخصوصية في مصر</title>
+    <meta name="application-name" content="Nexora EDU" />
+    <title>Nexora EDU | دليل المدرسين والدروس الخصوصية في مصر</title>
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
@@ -20,8 +20,8 @@
           {
             "@type": "Organization",
             "@id": "https://nexoraedu.app/#org",
-            "name": "NexoraEDU",
-            "alternateName": ["نيكسورا إديوكيشن", "نيكسورا ايديوكيشن", "نكسورا ايديوكيشن", "Nexora Edu", "Nexora Education"],
+            "name": "Nexora EDU",
+            "alternateName": ["نيكسورا إديوكيشن", "نيكسورا ايديوكيشن", "نكسورا ايديوكيشن", "Nexora Education"],
             "url": "https://nexoraedu.app/",
             "logo": "https://nexoraedu.app/icon-512.png"
           },
@@ -30,7 +30,7 @@
             "@id": "https://nexoraedu.app/#website",
             "url": "https://nexoraedu.app/",
             "name": "نيكسورا إديوكيشن",
-            "alternateName": ["NexoraEDU", "Nexora Edu"],
+            "alternateName": ["Nexora EDU"],
             "inLanguage": "ar",
             "publisher": { "@id": "https://nexoraedu.app/#org" }
           }
@@ -43,10 +43,10 @@
     <link rel="apple-touch-icon" href="/student-icon-192.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <meta property="og:type" content="website" />
-    <meta property="og:site_name" content="نيكسورا إديوكيشن | NexoraEDU" />
+    <meta property="og:site_name" content="نيكسورا إديوكيشن | Nexora EDU" />
     <meta property="og:locale" content="ar_AR" />
     <meta property="og:url" content="https://nexoraedu.app/" />
-    <meta property="og:title" content="نيكسورا إديوكيشن | NexoraEDU" />
+    <meta property="og:title" content="Nexora EDU | دليل المدرسين والدروس الخصوصية في مصر" />
     <meta property="og:description" content="منصة تعليمية عربية تجمع المدرسين والطلاب: حجز المجموعات، الحضور، الامتحانات والاشتراكات." />
     <meta property="og:image" content="https://nexoraedu.app/og-image.png" />
     <meta name="twitter:card" content="summary_large_image" />
@@ -58,23 +58,20 @@
       rel="stylesheet"
     />
     <script>
-      /* Theme before the first paint: same keys and default as src/hooks/useDarkMode.ts */
+      /* Theme before the first paint. Light unless the visitor chose dark; same key as src/hooks/useDarkMode.ts */
       (function () {
-        var dark = true;
-        try {
-          var m = localStorage.getItem('nexora_web_theme_mode') || (localStorage.getItem('nexora_web_dark') === '0' ? 'light' : 'dark');
-          dark = m === 'system' ? matchMedia('(prefers-color-scheme: dark)').matches : m !== 'light';
-        } catch (e) {}
+        var dark = false;
+        try { dark = localStorage.getItem('nexora_theme') === 'dark'; } catch (e) {}
         document.documentElement.classList.toggle('dark', dark);
-        document.querySelector('meta[name="theme-color"]').content = dark ? '#0A0F1C' : '#F8FAFC';
+        document.querySelector('meta[name="theme-color"]').content = dark ? '#0B1120' : '#F8FAFC';
       })();
     </script>
     <style>
       /* One loading skeleton for the whole visit: this markup before the app starts, and the same markup inside it (src/components/BootSkeleton.tsx). */
       html { --bt-bg: #F8FAFC; --bt-card: #FFFFFF; --bt-line: rgba(15,23,42,.10); --bt-b: rgba(15,23,42,.06); --bt-hi: rgba(29,78,216,.12); }
-      html.dark { --bt-bg: #0A0F1C; --bt-card: #111827; --bt-line: rgba(148,163,184,.14); --bt-b: rgba(255,255,255,.05); --bt-hi: rgba(59,130,246,.16); }
+      html.dark { --bt-bg: #0B1120; --bt-card: #0F172A; --bt-line: rgba(148,163,184,.14); --bt-b: rgba(255,255,255,.05); --bt-hi: rgba(59,130,246,.16); }
       html, body { margin: 0; background: var(--bt-bg); }
-      .nx-boot { position: fixed; inset: 0; z-index: 40; overflow: hidden; direction: rtl; background: var(--bt-bg); box-sizing: border-box; }
+      .nx-boot { position: fixed; inset: 0; z-index: 40; overflow: hidden; direction: rtl; background: var(--bt-bg); box-sizing: border-box; opacity: 0; animation: nx-boot-show .15s .3s forwards; }
       .nx-boot * { box-sizing: border-box; }
       .nx-boot > div { display: none; }
       .nx-boot.nx-is-hero > .nx-v-hero, .nx-boot.nx-is-content > .nx-v-content, .nx-boot.nx-is-form > .nx-v-form, .nx-boot.nx-is-app > .nx-v-app { display: block; height: 100%; }
@@ -91,6 +88,7 @@
       .nx-app { display: flex; gap: 16px; height: 100%; padding: 12px; }
       .nx-side { display: none; width: 264px; flex-shrink: 0; flex-direction: column; gap: 8px; border-radius: 28px; background: var(--bt-card); border: 1px solid var(--bt-line); padding: 16px; }
       .nx-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 16px; padding: 8px 4px; }
+      @keyframes nx-boot-show { to { opacity: 1; } }
       @keyframes nx-boot-move { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
       @media (min-width: 768px) { .nx-grid { grid-template-columns: repeat(3, 1fr); } }
       @media (min-width: 1024px) { .nx-side { display: flex; } .nx-two { grid-template-columns: 1fr 1fr; } }
@@ -99,7 +97,7 @@
   </head>
   <body class="bg-[var(--bg-base)] text-[var(--text-main)] antialiased">
     <div id="root">
-      <div class="nx-boot" aria-busy="true" aria-label="جارٍ تحميل NexoraEDU">
+      <div class="nx-boot" aria-busy="true" aria-label="جارٍ تحميل Nexora EDU">
         <div class="nx-v-hero"><div class="nx-head"><div><div class="nx-b" style="width:36px;height:36px;border-radius:12px"></div><div class="nx-b" style="width:96px;height:14px"></div><span style="flex:1"></span><div class="nx-b" style="width:96px;height:34px;border-radius:12px"></div><div class="nx-b" style="width:40px;height:40px;border-radius:12px"></div></div></div><div class="nx-wrap"><div class="nx-center"><div class="nx-b" style="width:min(560px,90%);height:38px"></div><div class="nx-b" style="width:min(420px,70%);height:38px"></div><div class="nx-b" style="width:min(360px,80%);height:13px;margin-top:8px"></div><div class="nx-b nx-hi" style="width:170px;height:46px;border-radius:16px;margin-top:8px"></div></div><div class="nx-grid"><div class="nx-card"><div class="nx-b" style="width:44px;height:44px;border-radius:14px"></div><div class="nx-b" style="width:60%;height:16px"></div><div class="nx-b" style="width:100%;height:11px"></div><div class="nx-b" style="width:85%;height:11px"></div></div><div class="nx-card"><div class="nx-b" style="width:44px;height:44px;border-radius:14px"></div><div class="nx-b" style="width:60%;height:16px"></div><div class="nx-b" style="width:100%;height:11px"></div><div class="nx-b" style="width:85%;height:11px"></div></div><div class="nx-card"><div class="nx-b" style="width:44px;height:44px;border-radius:14px"></div><div class="nx-b" style="width:60%;height:16px"></div><div class="nx-b" style="width:100%;height:11px"></div><div class="nx-b" style="width:85%;height:11px"></div></div></div></div></div>
         <div class="nx-v-content"><div class="nx-head"><div><div class="nx-b" style="width:36px;height:36px;border-radius:12px"></div><div class="nx-b" style="width:96px;height:14px"></div><span style="flex:1"></span><div class="nx-b" style="width:96px;height:34px;border-radius:12px"></div><div class="nx-b" style="width:40px;height:40px;border-radius:12px"></div></div></div><div class="nx-wrap"><div class="nx-b" style="width:min(300px,70%);height:26px"></div><div class="nx-b" style="width:min(420px,90%);height:13px"></div><div class="nx-grid" style="margin-top:12px"><div class="nx-card"><div class="nx-b" style="width:44px;height:44px;border-radius:14px"></div><div class="nx-b" style="width:60%;height:16px"></div><div class="nx-b" style="width:100%;height:11px"></div><div class="nx-b" style="width:85%;height:11px"></div></div><div class="nx-card"><div class="nx-b" style="width:44px;height:44px;border-radius:14px"></div><div class="nx-b" style="width:60%;height:16px"></div><div class="nx-b" style="width:100%;height:11px"></div><div class="nx-b" style="width:85%;height:11px"></div></div><div class="nx-card"><div class="nx-b" style="width:44px;height:44px;border-radius:14px"></div><div class="nx-b" style="width:60%;height:16px"></div><div class="nx-b" style="width:100%;height:11px"></div><div class="nx-b" style="width:85%;height:11px"></div></div></div></div></div>
         <div class="nx-v-form"><div class="nx-wrap nx-mid"><div class="nx-card" style="width:min(420px,100%);padding:28px"><div class="nx-b" style="width:56px;height:56px;border-radius:16px;margin:0 auto"></div><div class="nx-b" style="width:55%;height:18px;margin:4px auto 12px"></div><div class="nx-b" style="height:44px;border-radius:14px"></div><div class="nx-b" style="height:44px;border-radius:14px"></div><div class="nx-b nx-hi" style="height:46px;border-radius:14px;margin-top:6px"></div></div></div></div>
@@ -114,7 +112,7 @@
       </script>
     </div>
     <noscript>
-      <h1>نيكسورا إديوكيشن (NexoraEDU)</h1>
+      <h1>نيكسورا إديوكيشن (Nexora EDU)</h1>
       <p>منصة تعليمية عربية لإدارة المجموعات والطلاب والحضور والامتحانات والاشتراكات، وللطلاب البحث عن المدرسين والحجز.</p>
     </noscript>
     <script type="module" src="/src/main.tsx"></script>

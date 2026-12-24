@@ -63,7 +63,10 @@ export function TeacherReviewsSection({
     setLocalCount(ratingsCount);
   }, [averageRating, ratingsCount]);
 
+  const [loadFailed, setLoadFailed] = useState(false);
+
   async function loadReviews(reset = true) {
+    setLoadFailed(false);
     if (reset) setLoading(true);
     else setLoadingMore(true);
     try {
@@ -77,8 +80,7 @@ export function TeacherReviewsSection({
       setLastDoc(snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null);
       setHasMore(snap.docs.length === PAGE_SIZE);
     } catch {
-      if (reset) setReviews([]);
-      setHasMore(false);
+      setLoadFailed(true);
     } finally {
       setLoading(false);
       setLoadingMore(false);
@@ -185,7 +187,7 @@ export function TeacherReviewsSection({
       {canReview ? (
         <form
           onSubmit={handleSubmit}
-          className="rounded-2xl bg-white dark:bg-[#111827] border border-[#1D4ED8]/30 p-5 space-y-3"
+          className="rounded-2xl bg-white dark:bg-[#0F172A] border border-[#1D4ED8]/30 p-5 space-y-3"
         >
           <div className="font-bold text-sm text-slate-900 dark:text-white">
             {hasExistingReview ? 'تعديل تقييمك للمدرس' : 'قيّم تجربتك مع المدرس'}
@@ -213,7 +215,7 @@ export function TeacherReviewsSection({
                 </button>
               );
             })}
-            <span className="text-xs font-bold text-slate-500 mr-2">{rating} من 5</span>
+            <span className="text-xs font-bold text-slate-500 dark:text-slate-400 mr-2">{rating} من 5</span>
           </div>
           <div>
             <textarea
@@ -222,9 +224,9 @@ export function TeacherReviewsSection({
               value={comment}
               onChange={(e) => setComment(e.target.value)}
               placeholder="اكتب رأيك باختصار لمساعدة زملائك (اختياري — بحد أقصى 400 حرف)..."
-              className="w-full rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50 dark:bg-[#0A0F1C] px-3 py-2 text-xs text-slate-900 dark:text-white outline-none focus:border-[#1D4ED8]"
+              className="w-full rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50 dark:bg-[#0B1120] px-3 py-2 text-xs text-slate-900 dark:text-white outline-none focus:border-[#1D4ED8]"
             />
-            <div className="text-[10px] text-slate-400 text-left mt-0.5">{comment.length} / 400</div>
+            <div className="text-[10px] text-slate-500 dark:text-slate-400 text-left mt-0.5">{comment.length} / 400</div>
           </div>
 
           {msg ? (
@@ -254,7 +256,14 @@ export function TeacherReviewsSection({
       {/* Paginated Reviews List */}
       {loading ? (
         <div className="py-8 flex justify-center">
-          <Loader2 className="w-5 h-5 animate-spin text-[#1D4ED8]" />
+          <Loader2 className="w-5 h-5 animate-spin text-[#1D4ED8] dark:text-[#60A5FA]" />
+        </div>
+      ) : loadFailed && reviews.length === 0 ? (
+        <div role="alert" className="rounded-2xl border border-dashed border-red-300 dark:border-red-500/40 p-6 text-center text-xs text-red-700 dark:text-red-300 space-y-2">
+          <p className="font-bold">تعذر تحميل التقييمات.</p>
+          <button type="button" onClick={() => void loadReviews(true)} className="min-h-11 px-4 rounded-xl border border-current font-bold cursor-pointer">
+            إعادة المحاولة
+          </button>
         </div>
       ) : reviews.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-300 dark:border-[#1F2937] p-8 text-center text-xs text-slate-500 dark:text-slate-400">
@@ -265,7 +274,7 @@ export function TeacherReviewsSection({
           {reviews.map((rev) => (
             <article
               key={rev.id}
-              className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-4 space-y-2"
+              className="rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-[#1F2937] p-4 space-y-2"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
@@ -286,7 +295,7 @@ export function TeacherReviewsSection({
                       }`}
                     />
                   ))}
-                  <span className="text-[11px] text-slate-400 mr-2">{formatDateAr(rev.updatedAt || rev.createdAt)}</span>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400 mr-2">{formatDateAr(rev.updatedAt || rev.createdAt)}</span>
                 </div>
               </div>
               {rev.comment ? (

@@ -9,6 +9,11 @@ test('a charge part-paid before full payment became the rule asks only for the r
   assert.deepEqual(settlePartPaid(c), c);
 });
 
+test('a discount agreed before the part payment is kept', () => {
+  const c = settlePartPaid({ status: 'PARTIAL', originalAmount: 400, discount: 50, discountReason: 'أخوات', amount: 350, paidAmount: 200 });
+  assert.deepEqual([c.discount, c.amount, c.priorPaid, c.discountReason], [250, 150, 200, 'أخوات + مدفوع قبل كده']);
+});
+
 test('other charges are left as they are', () => {
   const paid = { status: 'PAID', amount: 300, paidAmount: 300 };
   assert.equal(settlePartPaid(paid), paid);

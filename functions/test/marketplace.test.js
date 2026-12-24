@@ -6,13 +6,9 @@ const crypto = require('node:crypto');
 const MKT = require('../marketplace');
 const PAY = require('../payments/provider');
 
-test('calculateFee adds platform fee when feeMode is ADD_TO_PRICE', () => {
+test('calculateFee never adds a fee to what the student pays, even with an old ADD_TO_PRICE setting', () => {
   const res = MKT.calculateFee(200, { platformFeePerStudent: 15, feeMode: 'ADD_TO_PRICE', currency: 'EGP' });
-  assert.equal(res.teacherPrice, 200);
-  assert.equal(res.platformFee, 15);
-  assert.equal(res.totalAmount, 215);
-  assert.equal(res.teacherNetAmount, 200);
-  assert.equal(res.currency, 'EGP');
+  assert.deepEqual([res.teacherPrice, res.totalAmount, res.platformFee, res.teacherNetAmount, res.currency], [200, 200, 15, 185, 'EGP']);
 });
 
 test('calculateFee deducts platform fee when feeMode is DEDUCT_FROM_TEACHER', () => {
@@ -317,7 +313,7 @@ test('submitEnrollmentRequest charges separate onlinePrice vs offlinePrice for H
     paymentMethod: 'INSTAPAY',
   }, {});
   assert.equal(onlineRes.teacherPrice, 150);
-  assert.equal(onlineRes.totalAmount, 165);
+  assert.equal(onlineRes.totalAmount, 150);
   assert.equal(store.get(`enrollment_requests/${onlineRes.requestId}`).deliveryMode, 'ONLINE');
 
   // Clear previous request to test OFFLINE selection on the same student
@@ -329,7 +325,7 @@ test('submitEnrollmentRequest charges separate onlinePrice vs offlinePrice for H
     paymentMethod: 'CASH_AT_CENTER',
   }, {});
   assert.equal(offlineRes.teacherPrice, 250);
-  assert.equal(offlineRes.totalAmount, 265);
+  assert.equal(offlineRes.totalAmount, 250);
   assert.equal(store.get(`enrollment_requests/${offlineRes.requestId}`).deliveryMode, 'OFFLINE');
 });
 
@@ -354,8 +350,10 @@ test('requestTeacherPayout auto-offsets unpaid offline commissions and lifts sus
       where: (field, _op, val) => ({ __query: { col, field, val } }),
     }),
     runTransaction: async (fn) => {
+      let wrote = false; // like Firestore: no read after a write
       const tx = {
         get: async (ref) => {
+          assert.equal(wrote, false, 'read after write');
           if (ref.__query) {
             const docs = [];
             for (const [k, v] of store.entries()) {
@@ -367,8 +365,8 @@ test('requestTeacherPayout auto-offsets unpaid offline commissions and lifts sus
           }
           return { exists: store.has(ref.path), data: () => store.get(ref.path) };
         },
-        set: (ref, data) => store.set(ref.path, data),
-        update: (ref, patch) => store.set(ref.path, { ...store.get(ref.path), ...patch }),
+        set: (ref, data) => { wrote = true; store.set(ref.path, data); },
+        update: (ref, patch) => { wrote = true; store.set(ref.path, { ...store.get(ref.path), ...patch }); },
       };
       return fn(tx);
     },
@@ -386,6 +384,12 @@ test('requestTeacherPayout auto-offsets unpaid offline commissions and lifts sus
   assert.equal(ok.remainingAvailable, 0);
   assert.equal(store.get('enrollment_requests/e_cash').commissionStatus, 'COLLECTED');
   assert.equal(store.get('public_teachers/t1').commissionSuspended, false);
+
+  // rejected: nothing was paid, so the cash commission is due again
+  store.set('platform_owners/o', { active: true });
+  await MKT.processTeacherPayout(fakeDb, { FieldValue: fv }, 'o', { payoutId: ok.payoutId, status: 'REJECTED' });
+  assert.equal(store.get(`payout_requests/${ok.payoutId}`).status, 'REJECTED');
+  assert.equal(store.get('enrollment_requests/e_cash').commissionStatus, 'UNPAID');
 });
 
 test('approveEnrollmentRequest blocks new approvals when offlineCommissionDue >= offlineCommissionLimit', async () => {
@@ -484,11 +488,11 @@ test('H. approving a request for one more group reuses the record: same fee, one
   assert.equal((await db.doc(`enrollment_requests/${free.requestId}`).get()).data().paymentMethod, 'NONE');
   const stranger = await send(`stranger${t}`);
   assert.equal(stranger.forExistingStudent, false);
-  assert.ok(stranger.platformFee > 0 && stranger.totalAmount >= 300);
+  assert.deepEqual([stranger.platformFee, stranger.totalAmount], [0, 300]); // no commission unless the stored settings bring one
   await db.doc(`students/${first.studentId}`).update({ isDeleted: true });
   const back = await MKT.approveEnrollmentRequest(db, { FieldValue }, t, free.requestId, {});
   assert.deepEqual([back.reusedRecord, back.commission], [false, stranger.platformFee]);
-  assert.equal((await db.doc(`enrollment_requests/${free.requestId}`).get()).data().commissionStatus, 'UNPAID');
+  assert.equal((await db.doc(`enrollment_requests/${free.requestId}`).get()).data().commissionStatus, 'WAIVED');
 
   // a new student who paid the whole price gets one receipt
   const fresh = await approve('السبت', { uid: `new${t}`, markPaidNow: true });

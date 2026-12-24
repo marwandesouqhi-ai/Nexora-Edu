@@ -98,7 +98,7 @@ export function AuthGateScreen({
 
       <main className="relative z-10 my-auto w-full max-w-md glass-card rounded-[28px] p-7 sm:p-8 text-center">
         <AdminBrandMark size={72} className="mx-auto mb-5" />
-        <h1 className="text-2xl font-bold text-[var(--text-main)]">NexoraEDU</h1>
+        <h1 className="text-2xl font-bold text-[var(--text-main)]">Nexora EDU</h1>
         <AdminControlBadge className="mt-2" />
         <p className="text-sm text-[var(--text-muted)] mt-1.5">{subtitle}</p>
 

@@ -94,12 +94,23 @@ async function createInvite(db, { Timestamp }, callerUid, data, kind, hashField)
 const createStudentInviteLink = (db, sdk, callerUid, data = {}) => createInvite(db, sdk, callerUid, data, 'student_invite', 'studentInviteHash');
 const createGuardianInviteLink = (db, sdk, callerUid, data = {}) => createInvite(db, sdk, callerUid, data, 'guardian_invite', 'guardianInviteHash');
 
-/** Why a stored invitation cannot be used, or null. The person who already used it may open it again. */
-function inviteProblem(link, callerUid, nowMs = Date.now()) {
+const HASH_FIELDS = { student_invite: 'studentInviteHash', guardian_invite: 'guardianInviteHash' };
+const isLinkedBy = (kind, student, uid) => Boolean(uid) && (kind === 'student_invite' ? student.studentUid === uid : guardiansOf(student).includes(uid));
+
+/**
+ * Why a stored invitation cannot be used, or null. A used link opens again only for the account that used it, and only
+ * while that account is still linked: after an unlink it must not bring the account back.
+ */
+function inviteProblem(link, tokenHash, student, callerUid, nowMs = Date.now()) {
   if (link.revokedAt) return 'تم إلغاء هذا الرابط. اطلب رابطاً جديداً من مدرسك';
-  if (link.usedAt && link.usedByUid) return link.usedByUid === callerUid ? null : 'تم استخدام رابط الدعوة هذا بالفعل من حساب آخر';
   const expMs = typeof link.expiresAt?.toMillis === 'function' ? link.expiresAt.toMillis() : Number(link.expiresAt || 0);
-  if (expMs && nowMs > expMs) return 'انتهت صلاحية رابط الدعوة. اطلب رابطاً جديداً من مدرسك';
+  if (!expMs || nowMs > expMs) return 'انتهت صلاحية رابط الدعوة. اطلب رابطاً جديداً من مدرسك';
+  if (link.usedAt && link.usedByUid) {
+    if (link.usedByUid !== callerUid) return 'تم استخدام رابط الدعوة هذا بالفعل من حساب آخر';
+    return isLinkedBy(link.kind, student, callerUid) ? null : 'تم فك ربط حسابك من هذا الملف. اطلب رابطاً جديداً من مدرسك';
+  }
+  // the record names its newest invitation: an older one is dead even if two were created at the same moment
+  if (student[HASH_FIELDS[link.kind]] !== tokenHash) return 'فيه رابط أحدث من ده. افتح آخر رابط بعته المدرس';
   return null;
 }
 
@@ -111,18 +122,18 @@ async function previewInvite(db, callerUid, data = {}) {
   if (!link || !['student_invite', 'guardian_invite'].includes(link.kind)) {
     throw httpError('not-found', 'رابط الدعوة غير موجود. تأكد إنك فتحت الرابط كاملاً');
   }
-  const problem = inviteProblem(link, callerUid);
-  if (problem) throw httpError('failed-precondition', problem);
   const snap = await db.collection('students').doc(link.studentId).get();
   const s = snap.exists ? snap.data() : null;
   if (!s || s.isDeleted === true || s.teacherId !== link.teacherId) throw httpError('not-found', 'ملف الطالب غير موجود');
+  const problem = inviteProblem(link, tokenHash, s, callerUid);
+  if (problem) throw httpError('failed-precondition', problem);
   return {
     kind: link.kind === 'student_invite' ? 'STUDENT' : 'GUARDIAN',
     studentName: s.fullName || '',
     teacherName: s.teacherName || '',
     subject: s.subject || '',
     groups: groupNamesOf(s),
-    alreadyLinked: Boolean(callerUid && (link.kind === 'student_invite' ? s.studentUid === callerUid : guardiansOf(s).includes(callerUid))),
+    alreadyLinked: isLinkedBy(link.kind, s, callerUid),
   };
 }
 
@@ -138,14 +149,14 @@ async function readInvite(tx, db, token, kind, callerUid) {
   if (!linkSnap.exists) throw httpError('not-found', 'رابط الدعوة غير موجود أو منتهي الصلاحية');
   const link = linkSnap.data() || {};
   if (link.kind !== kind) throw httpError('invalid-argument', 'نوع الرابط غير صحيح');
-  const problem = inviteProblem(link, callerUid);
-  if (problem) throw httpError('failed-precondition', problem);
 
   const stuRef = db.collection('students').doc(link.studentId);
   const stuSnap = await tx.get(stuRef);
   if (!stuSnap.exists || stuSnap.data()?.isDeleted === true) throw httpError('not-found', 'ملف الطالب غير موجود');
   const student = stuSnap.data() || {};
   if (student.teacherId !== link.teacherId) throw httpError('failed-precondition', 'تعذر التحقق من ملكية الملف');
+  const problem = inviteProblem(link, tokenHash, student, callerUid);
+  if (problem) throw httpError('failed-precondition', problem);
 
   const userRef = db.collection('users').doc(callerUid);
   const userSnap = await tx.get(userRef);
@@ -238,27 +249,64 @@ async function redeemGuardianInviteLink(db, sdk, callerUid, data = {}, account =
   });
 }
 
-/** The teacher detaches a wrong account from a record. The record itself, its grades and payments are untouched. */
+/** Records that carry a copy of the linked account's id, which firestore.rules lets that account read directly. */
+const UID_COPIES = ['subscriptions', 'attendance', 'exam_results', 'homework_submissions', 'exam_attempts'];
+const BATCH_LIMIT = 400;
+
+/** Takes `uids` off every record of one student. Finds only records that still carry them, so running it again is safe. */
+async function clearUidCopies(db, studentId, field, uids) {
+  let cleared = 0;
+  for (const uid of uids) {
+    const snaps = await Promise.all(UID_COPIES.map((col) => db.collection(col).where('studentId', '==', studentId).where(field, '==', uid).get()));
+    const refs = snaps.flatMap((s) => s.docs.map((d) => d.ref));
+    for (let i = 0; i < refs.length; i += BATCH_LIMIT) {
+      const batch = db.batch();
+      for (const ref of refs.slice(i, i + BATCH_LIMIT)) batch.update(ref, { [field]: null });
+      await batch.commit();
+    }
+    cleared += refs.length;
+  }
+  return cleared;
+}
+
+/**
+ * The teacher detaches a wrong account from a record. The grades, attendance and payments stay; the detached account
+ * loses every way back to them: its id is taken off the records and its invitations stop working.
+ */
 async function unlinkAccount(db, { Timestamp }, callerUid, data = {}) {
   const studentId = String(data.studentId || '').trim();
-  await assertCanManageStudent(db, callerUid, studentId);
+  const { student: found } = await assertCanManageStudent(db, callerUid, studentId);
+  if (data.kind !== 'STUDENT' && data.kind !== 'GUARDIAN') throw httpError('invalid-argument', 'نوع الحساب غير صحيح');
+  const isStudent = data.kind === 'STUDENT';
+  const field = isStudent ? 'studentUid' : 'guardianUid';
+  const inviteKind = isStudent ? 'student_invite' : 'guardian_invite';
+  const accountsOf = (s) => (isStudent ? [s.studentUid].filter(Boolean) : guardiansOf(s));
   const stuRef = db.collection('students').doc(studentId);
-  return db.runTransaction(async (tx) => {
+
+  // Before the link itself goes: if this fails nothing has changed yet and the teacher can simply try again.
+  await clearUidCopies(db, studentId, field, accountsOf(found));
+
+  const removed = await db.runTransaction(async (tx) => {
     const student = (await tx.get(stuRef)).data();
-    if (data.kind === 'STUDENT') {
-      if (!student.studentUid) return { ok: true, changed: false };
-      tx.set(stuRef, { studentUid: null }, { merge: true });
-      return { ok: true, changed: true };
+    const uids = accountsOf(student);
+    if (!uids.length) return [];
+    const now = Timestamp.fromMillis(Date.now());
+    const links = await tx.get(db.collection(MAGIC_COL).where('studentId', '==', studentId));
+    for (const d of links.docs) {
+      const link = d.data();
+      if (link.kind === inviteKind && !link.revokedAt) tx.set(db.collection(MAGIC_COL).doc(d.id), { revokedAt: now }, { merge: true });
     }
-    if (data.kind !== 'GUARDIAN') throw httpError('invalid-argument', 'نوع الحساب غير صحيح');
-    const guardians = guardiansOf(student);
-    if (!guardians.length) return { ok: true, changed: false };
-    tx.set(stuRef, { guardianUids: [], guardianUid: null }, { merge: true });
-    for (const uid of guardians) {
-      tx.set(db.collection('guardian_students').doc(`${uid}_${studentId}`), { status: 'ENDED', endedAt: Timestamp.fromMillis(Date.now()) }, { merge: true });
+    tx.set(stuRef, { ...(isStudent ? { studentUid: null } : { guardianUids: [], guardianUid: null }), [HASH_FIELDS[inviteKind]]: null }, { merge: true });
+    if (!isStudent) {
+      for (const uid of uids) tx.set(db.collection('guardian_students').doc(`${uid}_${studentId}`), { status: 'ENDED', endedAt: now }, { merge: true });
     }
-    return { ok: true, changed: true };
+    return uids;
   });
+  if (!removed.length) return { ok: true, changed: false };
+
+  // Records saved while the link was being removed. The triggers in index.js also correct a late copy.
+  await clearUidCopies(db, studentId, field, removed).catch((e) => console.error('unlink second pass failed:', e?.code || 'unknown'));
+  return { ok: true, changed: true };
 }
 
 /** Teacher creates/regenerates a long-lived view-only magic link for the student's parent. */
@@ -337,6 +385,8 @@ module.exports = {
   previewInvite,
   redeemGuardianInviteLink,
   unlinkAccount,
+  clearUidCopies,
+  UID_COPIES,
   redeemStudentInviteLink,
   createParentMagicLink,
   revokeParentMagicLink,

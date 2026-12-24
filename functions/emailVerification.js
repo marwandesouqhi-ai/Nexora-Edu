@@ -13,6 +13,8 @@
 const COOLDOWN_MS = 60 * 1000; // minimum gap between two emails to the same account
 const WINDOW_MS = 24 * 60 * 60 * 1000;
 const MAX_PER_WINDOW = 6;
+const { Timestamp } = require('firebase-admin/firestore');
+
 const THROTTLE_COLLECTION = 'email_verification_throttle';
 
 const ORIGINS = {
@@ -96,6 +98,8 @@ async function sendVerificationEmail(db, authAdmin, { FieldValue }, { uid, audie
         },
       },
       createdAt: FieldValue.serverTimestamp(),
+      // the link works for three days; delivered entries are removed by inboxMailDelivery, the rest by the TTL policy
+      expireAt: Timestamp.fromMillis(Date.now() + 3 * 24 * 60 * 60 * 1000),
     });
   } catch (err) {
     await release();

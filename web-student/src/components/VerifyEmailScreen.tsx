@@ -53,7 +53,7 @@ export function VerifyEmailScreen() {
 
   const invite = pendingInvite.get();
   const continueHref = invite ? inviteHref(invite) : '/explore';
-  const continueLabel = invite ? 'المتابعة لدعوة المدرس' : 'العودة إلى NexoraEDU';
+  const continueLabel = invite ? 'المتابعة لدعوة المدرس' : 'العودة إلى Nexora EDU';
 
   return (
     <div dir="rtl" className="min-h-screen flex flex-col items-center justify-center p-6 bg-[var(--bg-base)] relative">
@@ -73,7 +73,7 @@ export function VerifyEmailScreen() {
           </div>
         ) : phase === 'done' ? (
           <div className="mt-6 space-y-4">
-            <div className="mx-auto w-14 h-14 rounded-2xl bg-emerald-50 dark:bg-[var(--accent-soft)] text-emerald-600 dark:text-emerald-300 flex items-center justify-center">
+            <div className="mx-auto w-14 h-14 rounded-2xl bg-emerald-50 dark:bg-[var(--accent-soft)] text-emerald-700 dark:text-emerald-300 flex items-center justify-center">
               <CheckCircle2 className="w-8 h-8" aria-hidden="true" />
             </div>
             <h2 className="text-lg font-black text-slate-900 dark:text-white">تم تفعيل بريدك الإلكتروني</h2>
@@ -100,7 +100,7 @@ export function VerifyEmailScreen() {
               href={continueHref}
               className="min-h-11 inline-flex items-center justify-center px-6 py-2.5 rounded-2xl accent-btn text-sm font-bold"
             >
-              العودة إلى NexoraEDU
+              العودة إلى Nexora EDU
             </a>
           </div>
         )}

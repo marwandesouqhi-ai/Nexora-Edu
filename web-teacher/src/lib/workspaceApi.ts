@@ -93,11 +93,20 @@ export async function fetchActivity(teacherId: string, after: QueryDocumentSnaps
   };
 }
 
+// ---------- the list for an assistant who only takes attendance ----------
+/** Names, groups and card numbers only; the rules keep the full records closed to them (functions/attendanceRoster.js). */
+export async function fetchAttendanceRoster(card?: { cardId: string | null; studentUid?: string | null; studentId?: string | null }): Promise<Student[]> {
+  const { students } = await run<{ students: Student[] }>('attendanceRoster', card ? { card } : {});
+  return Promise.all(
+    students.map(async (s) => ({ ...(await withGroups(s)), id: s.id, teacherName: '', currency: '', joinCode: '', monthlyFee: 0, namesOnly: true }) as Student)
+  );
+}
+
 // ---------- cards ----------
 export type CardLookup = { student: Student } | { problem: 'NOT_FOUND' | 'AMBIGUOUS' };
 
 /** The one student of this teacher a card belongs to. The loaded list answers first, so most scans read nothing. */
-export async function findByCard(teacherId: string, card: ParsedFaslyQr, loaded: Student[]): Promise<CardLookup> {
+export async function findByCard(teacherId: string, card: ParsedFaslyQr, loaded: Student[], namesOnly = false): Promise<CardLookup> {
   const cardId = card.cardId ?? (card.studentId ? await cardIdFor(card.studentId) : null);
   const pick = (list: Student[]): CardLookup | null => {
     if (!list.length) return null;
@@ -112,6 +121,7 @@ export async function findByCard(teacherId: string, card: ParsedFaslyQr, loaded:
   const flags = await Promise.all(loaded.map(opens));
   const local = pick(loaded.filter((_, i) => flags[i]));
   if (local) return local;
+  if (namesOnly) return pick(await fetchAttendanceRoster({ cardId, studentUid: card.studentUid, studentId: card.studentId })) ?? { problem: 'NOT_FOUND' };
 
   const mine = collection(db, 'students');
   const read = async (q: Parameters<typeof getDocs>[0]) => {

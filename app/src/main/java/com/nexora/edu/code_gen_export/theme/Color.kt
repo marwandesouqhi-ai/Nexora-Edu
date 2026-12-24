@@ -1,0 +1,31 @@
+package com.nexora.edu.code_gen_export.theme
+
+import androidx.compose.ui.graphics.Color
+
+// Custom semantic colors
+val color_121212Light = Color(0xFF000000)
+val color_121212Dark = Color(0xFF121212)
+val color_222222Light = Color(0xFF222222)
+val color_222222Dark = Color(0xFF000000)
+val color_d6592eLight = Color(0xFF000000)
+val color_d6592eDark = Color(0xFFD6592E)
+val color_d85a30Light = Color(0xFFD85A30)
+val color_d85a30Dark = Color(0xFF000000)
+val color_e5e5e5Light = Color(0xFF000000)
+val color_e5e5e5Dark = Color(0xFFE5E5E5)
+val color_f_logout_buttonLight = Color(0xFFD85A30)
+val color_f_logout_buttonDark = Color(0xFFD6592E)
+val color_f_userLight = Color(0xFFFFFFFF)
+val color_f_userDark = Color(0xFF121212)
+val color_ffffffLight = Color(0xFFFFFFFF)
+val color_ffffffDark = Color(0xFF000000)
+val color_text_tv_coupon_managementLight = Color(0xFF222222)
+val color_text_tv_coupon_managementDark = Color(0xFFE5E5E5)
+val color_text_tv_demoLight = Color(0xFF222222)
+val color_text_tv_demoDark = Color(0xFFE5E5E5)
+val color_text_tv_logoutLight = Color(0xFFFFFFFF)
+val color_text_tv_logoutDark = Color(0xFF121212)
+val color_text_tv_order_trackingLight = Color(0xFF222222)
+val color_text_tv_order_trackingDark = Color(0xFFE5E5E5)
+val color_text_tv_product_footprintLight = Color(0xFF222222)
+val color_text_tv_product_footprintDark = Color(0xFFE5E5E5)

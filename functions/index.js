@@ -19,6 +19,8 @@ const T = require('./telegramApi');
 const A = require('./adminTelegramBot');
 const { allowAlert } = require('./alertThrottle');
 const AUTO = require('./automations');
+const RL = require('./rateLimit');
+const REC = require('./recordSync');
 const EV = require('./emailVerification');
 const PR = require('./passwordReset');
 
@@ -79,9 +81,7 @@ exports.portalOnAttendanceWritten = onDocumentWritten(opts('attendance/{id}'), a
   const after = event.data?.after?.exists ? event.data.after.data() : null;
   const ref = after || before;
   if (!ref) return;
-  const key = `attendance.${P.attKey(ref)}`;
-  const { student } = await P.patchStudentCards(db, ref.studentId, { [key]: after ? P.attEntry(after) : FieldValue.delete() });
-  await DASH.patchDashboard(db, ref.studentId, student, 'attendance', event.params.id, after && DASH.attendanceEntry(after));
+  if ((await REC.followRecord(db, 'attendance', event.params.id, before, after)).skipped) return;
   await ACT.followAttendance(db, before, after);
   await bumpTelemetry(ref.teacherId);
 });
@@ -92,10 +92,7 @@ exports.portalOnSubscriptionWritten = onDocumentWritten(opts('subscriptions/{id}
   const after = event.data?.after?.exists ? event.data.after.data() : null;
   const ref = after || before;
   if (!ref) return;
-  const counts = after && ENR.countsForStudent(after);
-  const key = `subs.${P.subKey(ref)}`;
-  const { student } = await P.patchStudentCards(db, ref.studentId, { [key]: counts ? P.subEntry(after) : FieldValue.delete() });
-  await DASH.patchDashboard(db, ref.studentId, student, 'charges', event.params.id, counts && DASH.chargeEntry(after));
+  if ((await REC.followRecord(db, 'subscriptions', event.params.id, before, after)).skipped) return;
   await bumpTelemetry(ref.teacherId);
 });
 
@@ -105,9 +102,7 @@ exports.portalOnExamWritten = onDocumentWritten(opts('exam_results/{id}'), async
   const after = event.data?.after?.exists ? event.data.after.data() : null;
   const ref = after || before;
   if (!ref) return;
-  const key = `exams.${event.params.id}`;
-  const { student } = await P.patchStudentCards(db, ref.studentId, { [key]: after ? P.examEntry(after) : FieldValue.delete() });
-  await DASH.patchDashboard(db, ref.studentId, student, 'exams', event.params.id, after && DASH.examEntry(after));
+  if ((await REC.followRecord(db, 'exam_results', event.params.id, before, after)).skipped) return;
   await ACT.followExam(db, before, after);
   await bumpTelemetry(ref.teacherId);
 });
@@ -119,7 +114,17 @@ const ALLOWED_ADMIN_ORIGINS = [
   'http://localhost:5174',
   'http://127.0.0.1:5174',
 ];
-const usageHitsByUid = new Map();
+
+/** Refuses the call once `key` passed `max` calls in the window. A limiter failure never blocks a real user. */
+async function rateLimit(key, max, windowMs = 60_000) {
+  const wait = await RL.take(db, key, max, windowMs).catch((e) => {
+    console.error('rate limit check failed:', e?.code || 'unknown');
+    return 0;
+  });
+  if (wait) throw new HttpsError('resource-exhausted', 'محاولات كثيرة، انتظر قليلاً');
+}
+/** Same for HTTP endpoints: false when over the limit. */
+const withinLimit = (key, max) => rateLimit(key, max).then(() => true, () => false);
 
 // ---- Online exams (student web portal: Firebase Auth session `request.auth.uid`, or legacy STUDENT code + phone, see onlineExam.js) ----
 const EXAM = require('./onlineExam');
@@ -134,24 +139,13 @@ const PORTAL_ORIGINS = [
   'http://localhost:5175',
   'http://127.0.0.1:5175',
 ];
-const examHits = new Map();
-/** Soft per-instance limiter (code+IP-agnostic): 60 calls/min per student code. */
-function examRateLimit(key) {
-  const now = Date.now();
-  const recent = (examHits.get(key) || []).filter((t) => now - t < 60_000);
-  if (recent.length >= 60) throw new HttpsError('resource-exhausted', 'محاولات كثيرة، انتظر قليلاً');
-  recent.push(now);
-  examHits.set(key, recent);
-  // prune stale keys so the in-memory map cannot grow without bound
-  if (examHits.size > 10_000) {
-    for (const [k, ts] of examHits) if (ts.every((t) => now - t >= 60_000)) examHits.delete(k);
-  }
-}
+/** 60 calls a minute per student (account, or code on the older code + phone portal). */
+const examRateLimit = (key) => rateLimit(`exam:${key}`, 60);
 function examCall(handler) {
   // App Check tokens are attached by the web app; enforcement stays off like the other callables until the
   // reCAPTCHA key is confirmed on the portal domain (set enforceAppCheck: true then).
   return onCall({ region: REGION, timeoutSeconds: 60, cors: PORTAL_ORIGINS, enforceAppCheck: false }, async (request) => {
-    examRateLimit(request.auth?.uid || String(request.data?.code ?? '').toUpperCase().slice(0, 40) || 'anon');
+    await examRateLimit(request.auth?.uid || String(request.data?.code ?? '').toUpperCase().slice(0, 40) || 'anon');
     try {
       return await handler(request);
     } catch (e) {
@@ -160,33 +154,14 @@ function examCall(handler) {
     }
   });
 }
-const portalLookupHits = new Map();
-function portalLookupRateLimit(keys) {
-  const now = Date.now();
-  const windowMs = 60_000;
-  for (const [key, maxRequests] of keys) {
-    const recent = (portalLookupHits.get(key) || []).filter((t) => now - t < windowMs);
-    if (recent.length >= maxRequests) throw new HttpsError('resource-exhausted', 'محاولات كثيرة، انتظر قليلاً');
-    recent.push(now);
-    portalLookupHits.set(key, recent);
-  }
-  if (portalLookupHits.size > 10_000) {
-    for (const [entry, timestamps] of portalLookupHits) {
-      if (timestamps.every((t) => now - t >= windowMs)) portalLookupHits.delete(entry);
-    }
-  }
-}
 
 exports.lookupStudentPortal = onCall(
   { region: REGION, timeoutSeconds: 30, cors: PORTAL_ORIGINS, enforceAppCheck: false },
   async (request) => {
     const code = typeof request.data?.code === 'string' ? request.data.code.trim().toUpperCase() : '';
     const phone = typeof request.data?.phone === 'string' ? request.data.phone : '';
-    const ip = String(request.rawRequest?.ip || 'unknown').slice(0, 64);
-    portalLookupRateLimit([
-      [`portal-ip:${ip}`, 60],
-      [`portal-code:${code}`, 12],
-    ]);
+    await rateLimit(`portal-ip:${RL.clientIp(request.rawRequest)}`, 60);
+    await rateLimit(`portal-code:${code.slice(0, 40)}`, 12);
     try {
       const card = await P.lookupStudentPortal(db, code, phone);
       if (!card) throw new HttpsError('not-found', 'البيانات غير مطابقة');
@@ -260,16 +235,7 @@ exports.importGoogleFormQuestions = onCall({ region: REGION, timeoutSeconds: 30,
   }
 });
 
-function checkUsageRateLimit(uid) {
-  const now = Date.now();
-  const windowMs = 60_000;
-  const maxRequests = 10;
-  const recent = (usageHitsByUid.get(uid) || []).filter((t) => now - t < windowMs);
-  if (recent.length >= maxRequests) return false;
-  recent.push(now);
-  usageHitsByUid.set(uid, recent);
-  return true;
-}
+const checkUsageRateLimit = (uid) => withinLimit(`admin:${uid}`, 10);
 
 /** Owner-only: Firestore usage (Cloud Monitoring) + cost estimate / real bill (BigQuery export, if configured). */
 exports.platformUsage = onCall({ region: REGION, timeoutSeconds: 60, cors: ALLOWED_ADMIN_ORIGINS }, async (request) => {
@@ -277,7 +243,7 @@ exports.platformUsage = onCall({ region: REGION, timeoutSeconds: 60, cors: ALLOW
   if (!uid) {
     throw new HttpsError('permission-denied', 'owner only');
   }
-  if (!checkUsageRateLimit(uid)) {
+  if (!(await checkUsageRateLimit(uid))) {
     throw new HttpsError('resource-exhausted', 'rate limit exceeded');
   }
   const [ownerSnap, userSnap, teamSnap] = await Promise.all([
@@ -474,7 +440,7 @@ exports.runAutomation = onCall(
   async (request) => {
     const uid = request.auth?.uid;
     if (!uid) throw new HttpsError('permission-denied', 'owner only');
-    if (!checkUsageRateLimit(uid)) throw new HttpsError('resource-exhausted', 'rate limit exceeded');
+    if (!(await checkUsageRateLimit(uid))) throw new HttpsError('resource-exhausted', 'rate limit exceeded');
     const [ownerSnap, userSnap, teamSnap] = await Promise.all([
       db.collection('platform_owners').doc(uid).get(),
       db.collection('users').doc(uid).get(),
@@ -525,7 +491,7 @@ exports.inboxSync = onSchedule(
 exports.inboxReply = onCall({ region: REGION, timeoutSeconds: 60, cors: ALLOWED_ADMIN_ORIGINS }, async (request) => {
   const uid = request.auth?.uid;
   if (!uid) throw new HttpsError('permission-denied', 'sign in first');
-  if (!checkUsageRateLimit(uid)) throw new HttpsError('resource-exhausted', 'rate limit exceeded');
+  if (!(await checkUsageRateLimit(uid))) throw new HttpsError('resource-exhausted', 'rate limit exceeded');
   const agent = await INBOX.inboxActor(db, uid, ['canReplyInbox']);
   if (!agent) throw new HttpsError('permission-denied', 'no permission to reply');
   const threadId = String(request.data?.threadId || '');
@@ -539,7 +505,7 @@ exports.inboxReply = onCall({ region: REGION, timeoutSeconds: 60, cors: ALLOWED_
     });
   } catch (e) {
     if (e?.code === 'invalid-argument' || e?.code === 'not-found') throw new HttpsError(e.code, e.message);
-    console.error('inboxReply failed', e);
+    console.error('inboxReply failed', redactForLog(e?.message));
     throw new HttpsError('internal', 'could not queue the reply');
   }
 });
@@ -589,14 +555,6 @@ exports.whatsappMediaOnCreated = onDocumentCreated(
   }
 );
 
-const waHits = new Map();
-/** Soft per-instance limiter, per signed-in user and action. */
-function waRateLimit(key, max) {
-  const now = Date.now();
-  const recent = (waHits.get(key) || []).filter((t) => now - t < 60_000);
-  if (recent.length >= max) throw new HttpsError('resource-exhausted', 'عدد كبير من الطلبات. انتظر دقيقة وحاول تاني.');
-  waHits.set(key, [...recent, now]);
-}
 /** The owner, or an active team member with the support permission. */
 async function whatsappAgent(request) {
   const uid = request.auth?.uid;
@@ -610,7 +568,7 @@ exports.sendWhatsappMessage = onCall(
   { region: REGION, timeoutSeconds: 60, cors: ALLOWED_ADMIN_ORIGINS, secrets: [WHATSAPP_TOKEN, WHATSAPP_PHONE_NUMBER_ID] },
   async (request) => {
     const agent = await whatsappAgent(request);
-    waRateLimit(`send:${agent.uid}`, 20);
+    await rateLimit(`wa-send:${agent.uid}`, 20);
     try {
       return await WA.sendMessage(db, waFb, {
         data: request.data,
@@ -631,7 +589,7 @@ exports.getWhatsappStatus = onCall(
   { region: REGION, timeoutSeconds: 60, cors: ALLOWED_ADMIN_ORIGINS, secrets: [WHATSAPP_TOKEN, WHATSAPP_PHONE_NUMBER_ID] },
   async (request) => {
     const agent = await whatsappAgent(request);
-    waRateLimit(`status:${agent.uid}`, 15);
+    await rateLimit(`wa-status:${agent.uid}`, 15);
     const [status, claimsChanged] = await Promise.all([
       WA.readStatus(db, { token: secretValue(WHATSAPP_TOKEN), phoneNumberId: secretValue(WHATSAPP_PHONE_NUMBER_ID), fresh: request.data?.fresh === true }),
       WA.applyInboxClaim(getAuth(), agent.uid, true),
@@ -650,6 +608,11 @@ exports.inboxMailDelivery = onDocumentWritten(opts('mail/{mailId}'), async (even
   const after = event.data?.after?.exists ? event.data.after.data() : null;
   const ref = after?.inbox;
   const state = after?.delivery?.state;
+  // sign-in links are not kept once the email is on its way
+  if (state === 'SUCCESS' && ['password_reset', 'verify_email'].includes(after.template?.name)) {
+    await event.data.after.ref.delete();
+    return;
+  }
   if (!ref?.threadId || !ref?.messageKey || !['SUCCESS', 'ERROR'].includes(state)) return;
   await db
     .collection('inbox_threads')
@@ -709,11 +672,12 @@ exports.requestPasswordReset = onCall(
     enforceAppCheck: false,
   },
   async (request) => {
-    const ip = String(request.rawRequest?.ip || 'unknown').slice(0, 64);
-    portalLookupRateLimit([[`pwreset-ip:${ip}`, 10]]);
+    const ip = RL.clientIp(request.rawRequest);
+    await rateLimit(`pwreset-ip:${ip}`, 10);
     try {
       return await PR.requestPasswordReset(db, getAuth(), { FieldValue }, {
         email: request.data?.email,
+        caller: ip,
         audience: ['student', 'admin'].includes(request.data?.audience) ? request.data.audience : 'teacher',
         origin: typeof request.data?.origin === 'string' ? request.data.origin : '',
         emulator: process.env.FUNCTIONS_EMULATOR === 'true',
@@ -723,6 +687,32 @@ exports.requestPasswordReset = onCall(
       if (e?.code && known.has(e.code)) throw new HttpsError(e.code, e.message, e.details);
       console.error('requestPasswordReset error:', e?.message || 'unknown');
       throw new HttpsError('internal', 'تعذر إرسال رسالة الاستعادة حالياً.');
+    }
+  }
+);
+
+/** The admin and teacher sites report a refused sign-in here: nobody is signed in, so they cannot write the log themselves. */
+exports.reportLoginFailure = onCall(
+  { region: REGION, timeoutSeconds: 15, cors: Array.from(new Set([...PORTAL_ORIGINS, ...ALLOWED_ADMIN_ORIGINS])), enforceAppCheck: false },
+  async (request) => {
+    await rateLimit(`login-fail-ip:${RL.clientIp(request.rawRequest)}`, 10);
+    await rateLimit('login-fail-all', 200, 60 * 60_000); // nobody can fill the log
+    return require('./authFailures').recordLoginFailure(db, request.data || {});
+  }
+);
+
+/** The contact page of the student site: open to visitors, so it is limited per address and overall. */
+exports.submitContactMessage = onCall(
+  { region: REGION, timeoutSeconds: 15, cors: PORTAL_ORIGINS, enforceAppCheck: false },
+  async (request) => {
+    await rateLimit(`contact-ip:${RL.clientIp(request.rawRequest)}`, 5, 60 * 60_000);
+    await rateLimit('contact-all', 100, 60 * 60_000);
+    try {
+      return await require('./contact').createContactTicket(db, request.data || {});
+    } catch (e) {
+      if (e?.code === 'invalid-argument') throw new HttpsError('invalid-argument', e.message);
+      console.error('submitContactMessage error:', e?.message || 'unknown');
+      throw new HttpsError('internal', 'تعذر إرسال الرسالة حالياً.');
     }
   }
 );
@@ -745,7 +735,7 @@ function mapMktError(err) {
   if (err?.code && allowed.has(err.code)) {
     return new HttpsError(err.code, err.message);
   }
-  console.error('marketplace error', err);
+  console.error('marketplace error', redactForLog(err?.code), redactForLog(err?.stack || err?.message));
   return new HttpsError('internal', 'حدث خطأ غير متوقع، حاول مرة أخرى');
 }
 
@@ -872,16 +862,7 @@ exports.processTeacherPayout = onCall(
   }
 );
 
-const webhookHits = new Map();
-function checkWebhookRateLimit(ip) {
-  const now = Date.now();
-  const key = String(ip || 'unknown');
-  const recent = (webhookHits.get(key) || []).filter((t) => now - t < 60_000);
-  if (recent.length >= 120) return false;
-  recent.push(now);
-  webhookHits.set(key, recent);
-  return true;
-}
+const checkWebhookRateLimit = (req) => withinLimit(`webhook:${RL.clientIp(req)}`, 120);
 
 /**
  * Payment gateway webhook (Paymob / Fawry / Kashier).
@@ -893,8 +874,7 @@ exports.marketplacePaymentWebhook = onRequest({ region: REGION, timeoutSeconds: 
     res.status(405).json({ ok: false, error: 'METHOD_NOT_ALLOWED' });
     return;
   }
-  const ip = req.headers['x-forwarded-for'] || req.ip || 'unknown';
-  if (!checkWebhookRateLimit(ip)) {
+  if (!(await checkWebhookRateLimit(req))) {
     res.status(429).json({ ok: false, error: 'RATE_LIMITED' });
     return;
   }
@@ -928,7 +908,7 @@ exports.marketplacePaymentWebhook = onRequest({ region: REGION, timeoutSeconds: 
     });
     res.status(result.httpStatus || 200).json(result);
   } catch (e) {
-    console.error('payment webhook error', e);
+    console.error('payment webhook error', redactForLog(e?.message));
     res.status(500).json({ ok: false, error: 'INTERNAL_ERROR' });
   }
 });
@@ -941,7 +921,7 @@ exports.listStudentLessons = onCall(
   { region: REGION, timeoutSeconds: 30, cors: PORTAL_ORIGINS },
   async (request) => {
     const code = String(request.data?.code || '').trim().toUpperCase();
-    examRateLimit(`lessons_list_${code || 'anon'}`);
+    await examRateLimit(`lessons_list_${request.auth?.uid || code || 'anon'}`);
     try {
       return await LESSONS.listStudentLessons(db, request.data || {}, Date.now(), request.auth?.uid || null);
     } catch (e) {
@@ -955,7 +935,7 @@ exports.getLessonAccess = onCall(
   { region: REGION, timeoutSeconds: 30, cors: PORTAL_ORIGINS },
   async (request) => {
     const code = String(request.data?.code || '').trim().toUpperCase();
-    examRateLimit(`lessons_access_${code || 'anon'}`);
+    await examRateLimit(`lessons_access_${request.auth?.uid || code || 'anon'}`);
     try {
       return await LESSONS.getLessonAccess(db, { FieldValue }, request.data || {}, Date.now(), request.auth?.uid || null);
     } catch (e) {
@@ -969,7 +949,7 @@ exports.registerStudentPushToken = onCall(
   { region: REGION, timeoutSeconds: 30, cors: PORTAL_ORIGINS },
   async (request) => {
     const code = String(request.data?.code || '').trim().toUpperCase();
-    examRateLimit(`lessons_push_${code || 'anon'}`);
+    await examRateLimit(`lessons_push_${request.auth?.uid || code || 'anon'}`);
     try {
       return await LESSONS.registerStudentPushToken(db, { FieldValue }, request.data || {}, request.auth?.uid || null);
     } catch (e) {
@@ -1034,7 +1014,7 @@ exports.lessonOnWritten = onDocumentWritten(opts('online_lessons/{lessonId}'), a
 // ---- Hosted Checkout Payments & Monthly Subscriptions (EasyKash / Kashier) ----
 const HOSTED = require('./payments/hostedCheckout');
 
-/** Callable: verifies student & computes subscriptionAmount + gatewayFee server-side, returns Hosted Checkout URL. */
+/** Callable: verifies student & reads the group's price server-side, returns Hosted Checkout URL. */
 exports.createPaymentSession = onCall(
   {
     region: REGION,
@@ -1065,8 +1045,7 @@ exports.paymentWebhook = onRequest(
       res.status(405).json({ ok: false, error: 'METHOD_NOT_ALLOWED' });
       return;
     }
-    const ip = req.headers['x-forwarded-for'] || req.ip || 'unknown';
-    if (!checkWebhookRateLimit(ip)) {
+    if (!(await checkWebhookRateLimit(req))) {
       res.status(429).json({ ok: false, error: 'RATE_LIMITED' });
       return;
     }
@@ -1101,7 +1080,7 @@ exports.paymentWebhook = onRequest(
       });
       res.status(result.httpStatus || 200).json(result);
     } catch (e) {
-      console.error('paymentWebhook error', e);
+      console.error('paymentWebhook error', redactForLog(e?.message));
       res.status(500).json({ ok: false, error: 'INTERNAL_ERROR' });
     }
   }
@@ -1116,7 +1095,7 @@ exports.checkExpiredSubscriptions = onSchedule(
   }
 );
 
-// ---- Teacher Wallet & Admin Payout Settlement (15 EGP flat platform fee per paid student) ----
+// ---- Teacher Wallet & Admin Payout Settlement ----
 const WALLET = require('./payments/wallet');
 
 // ---- Dedicated EasyKash Zero-Trust Checkout (/checkout) ----
@@ -1167,8 +1146,7 @@ exports.easyKashWebhook = onRequest(
       res.status(405).json({ ok: false, error: 'METHOD_NOT_ALLOWED' });
       return;
     }
-    const ip = req.headers['x-forwarded-for'] || req.ip || 'unknown';
-    if (!checkWebhookRateLimit(ip)) {
+    if (!(await checkWebhookRateLimit(req))) {
       res.status(429).json({ ok: false, error: 'RATE_LIMITED' });
       return;
     }
@@ -1181,7 +1159,7 @@ exports.easyKashWebhook = onRequest(
       return;
     }
     try {
-      const result = await EASYKASH.processEasyKashWebhook(db, {
+      const result = await EASYKASH.processEasyKashWebhook(db, { FieldValue }, {
         rawBody,
         headers: req.headers,
         body,
@@ -1253,7 +1231,7 @@ const MAGIC = require('./magicLinks');
 /** A callable that maps module errors to their Arabic message. */
 function accountCall(handler) {
   return onCall({ region: REGION, timeoutSeconds: 30, cors: PORTAL_ORIGINS }, async (request) => {
-    if (request.auth?.uid) examRateLimit(`account_${request.auth.uid}`);
+    if (request.auth?.uid) await examRateLimit(`account_${request.auth.uid}`);
     try {
       return await handler(request.auth?.uid, request.data || {}, request);
     } catch (e) {
@@ -1294,8 +1272,8 @@ exports.redeemGuardianInviteLink = accountCall((uid, data, request) => {
 });
 exports.unlinkStudentAccount = accountCall((uid, data) => MAGIC.unlinkAccount(db, { Timestamp }, uid, data));
 /** Public: the holder of an invitation sees who invited whom before signing in. */
-exports.previewInvite = accountCall((uid, data, request) => {
-  portalLookupRateLimit([[`invite-ip:${String(request.rawRequest?.ip || 'unknown').slice(0, 64)}`, 40]]);
+exports.previewInvite = accountCall(async (uid, data, request) => {
+  await rateLimit(`invite-ip:${RL.clientIp(request.rawRequest)}`, 40);
   return MAGIC.previewInvite(db, uid, data);
 });
 
@@ -1312,6 +1290,7 @@ exports.setMonthlyFee = accountCall((uid, data) => ENR.setMonthlyFee(db, uid, da
 exports.setChargeDiscount = accountCall((uid, data) => ENR.setChargeDiscount(db, uid, data));
 exports.payCharge = accountCall((uid, data) => ENR.payCharge(db, uid, data));
 exports.cancelPayment = accountCall((uid, data) => ENR.cancelPayment(db, uid, data));
+exports.attendanceRoster = accountCall((uid, data) => require('./attendanceRoster').attendanceRoster(db, uid, data));
 exports.getStudentAgenda = accountCall((uid, data) => DASH.getStudentAgenda(db, uid, data));
 
 /** 00:15 Cairo on the 1st: one unpaid charge per active student of each teacher, whatever the number of groups. */
@@ -1348,7 +1327,8 @@ exports.resolveParentMagicLink = onCall(
   { region: REGION, timeoutSeconds: 30, cors: PORTAL_ORIGINS },
   async (request) => {
     const token = String(request.data?.token || '').trim();
-    examRateLimit(`parent:${token.slice(0, 16)}`);
+    await examRateLimit(`parent:${token.slice(0, 16)}`);
+    await rateLimit(`parent-ip:${RL.clientIp(request.rawRequest)}`, 60);
     const card = await MAGIC.resolveParentMagicLink(db, { token });
     if (!card) {
       throw new HttpsError('not-found', 'رابط المتابعة غير صالح أو تم إيقافه');

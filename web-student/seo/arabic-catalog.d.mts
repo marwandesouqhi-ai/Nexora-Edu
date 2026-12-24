@@ -1,6 +1,8 @@
-export interface Stage { id: string; name: string; grades: string[]; focus: string }
-export interface Subject { id: string; name: string; aliases: string[]; stages: string[]; tip: string }
+export interface StageClass { name: string; label: string; subjects: string[] }
+export interface Stage { id: string; name: string; grades: string[]; focus: string; classes: StageClass[] }
+export interface Subject { id: string; name: string; aliases: string[]; also?: string[]; stages: string[]; tip: string }
 export const stages: Stage[];
+export const secondLanguages: string[];
 export const subjects: Subject[];
 export function normalize(value: unknown): string;
 export function matchesSubject(value: string, id: string): boolean;

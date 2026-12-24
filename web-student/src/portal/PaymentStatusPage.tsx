@@ -23,7 +23,7 @@ export function PaymentStatusPage() {
   const [error, setError] = useState<string | null>(validRef ? null : 'رقم المرجع غير صالح.');
 
   useEffect(() => {
-    document.title = 'حالة الدفع والإيصال | NexoraEDU';
+    document.title = 'حالة الدفع والإيصال | Nexora EDU';
   }, []);
 
   useEffect(() => {
@@ -54,7 +54,7 @@ export function PaymentStatusPage() {
   return (
     <div dir="rtl" className="min-h-screen bg-[var(--bg-base)] text-[var(--text-main)]">
       <EducationBackground screen="exams" />
-      <header className="nexora-no-print sticky top-0 z-20 bg-white/90 dark:bg-[#111827]/90 backdrop-blur border-b border-slate-200 dark:border-[#1F2937]">
+      <header className="nexora-no-print sticky top-0 z-20 bg-white/90 dark:bg-[#0F172A]/90 backdrop-blur border-b border-slate-200 dark:border-[#1F2937]">
         <div className="max-w-3xl mx-auto px-4 h-14 flex items-center justify-between gap-2">
           <a href="/portal" className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600 dark:text-slate-300 hover:text-[#1D4ED8]">
             <ArrowRight className="w-4 h-4" />
@@ -74,8 +74,8 @@ export function PaymentStatusPage() {
 
       <main className="max-w-3xl mx-auto px-4 py-8 space-y-6">
         {loading ? (
-          <div className="py-20 flex flex-col items-center gap-3 text-slate-500">
-            <Loader2 className="w-8 h-8 animate-spin text-[#1D4ED8]" />
+          <div className="py-20 flex flex-col items-center gap-3 text-slate-500 dark:text-slate-400">
+            <Loader2 className="w-8 h-8 animate-spin text-[#1D4ED8] dark:text-[#60A5FA]" />
             <span className="text-xs font-bold">جارٍ التحقق من حالة الدفع...</span>
           </div>
         ) : error ? (
@@ -89,7 +89,7 @@ export function PaymentStatusPage() {
         ) : payment?.status === 'paid' ? (
           <div className="space-y-5">
             <div className="nexora-no-print rounded-3xl bg-emerald-50 dark:bg-emerald-950/35 border border-emerald-200 dark:border-emerald-800/50 p-5 text-center space-y-2">
-              <CheckCircle2 className="w-10 h-10 text-emerald-600 dark:text-emerald-400 mx-auto" />
+              <CheckCircle2 className="w-10 h-10 text-emerald-700 dark:text-emerald-400 mx-auto" />
               <h1 className="text-xl font-black text-emerald-900 dark:text-emerald-200">تم الدفع وتفعيل اشتراكك بنجاح</h1>
               <p className="text-xs text-emerald-800 dark:text-emerald-300">
                 يمكنك طباعة الإيصال أو حفظه كـ PDF في أي وقت من سجل المدفوعات.
@@ -133,7 +133,7 @@ export function PaymentStatusPage() {
             </div>
           </div>
         ) : payment?.status === 'pending' ? (
-          <div className="max-w-md mx-auto p-6 rounded-3xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] text-center space-y-4">
+          <div className="max-w-md mx-auto p-6 rounded-3xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-[#1F2937] text-center space-y-4">
             <Clock3 className="w-10 h-10 text-amber-500 mx-auto" />
             <h1 className="text-lg font-black">جاري تأكيد عملية الدفع</h1>
             <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -141,7 +141,7 @@ export function PaymentStatusPage() {
             </p>
             {payment.referenceCode ? (
               <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-dashed border-amber-400">
-                <div className="text-[11px] text-slate-500 mb-1">كود الدفع عبر فوري</div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 mb-1">كود الدفع عبر فوري</div>
                 <div dir="ltr" className="text-2xl font-black font-mono text-[#1D4ED8] dark:text-[#60A5FA]">
                   {payment.referenceCode}
                 </div>
@@ -153,7 +153,7 @@ export function PaymentStatusPage() {
             </div>
           </div>
         ) : (
-          <div className="max-w-md mx-auto p-6 rounded-3xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] text-center space-y-4">
+          <div className="max-w-md mx-auto p-6 rounded-3xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-[#1F2937] text-center space-y-4">
             <XCircle className="w-10 h-10 text-red-500 mx-auto" />
             <h1 className="text-lg font-black">
               {payment?.status === 'expired' ? 'انتهت صلاحية طلب الدفع' : 'لم تكتمل عملية الدفع'}
@@ -164,7 +164,7 @@ export function PaymentStatusPage() {
             <a
               href={
                 payment
-                  ? `/checkout?teacherId=${encodeURIComponent(payment.teacherId)}&groupId=${encodeURIComponent(payment.groupId)}`
+                  ? `/checkout?teacherId=${encodeURIComponent(payment.teacherId)}&groupId=${encodeURIComponent(payment.groupId)}${payment.deliveryMode ? `&mode=${payment.deliveryMode}` : ''}`
                   : '/explore'
               }
               className="inline-flex min-h-11 px-6 rounded-2xl accent-btn text-xs font-bold items-center"

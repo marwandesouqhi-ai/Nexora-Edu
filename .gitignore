@@ -20,6 +20,9 @@ local.properties
 debug.keystore
 .android-preview/
 *-debug.log
+# Java crash reports
+hs_err_pid*.log
+replay_pid*.log
 scripts/*
 
 

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
+import { DialogGuard } from '../components/DialogGuard';
 import {
   collection,
   doc,
@@ -148,6 +149,7 @@ function createdAtMs(t: StudentTicket): number {
 
 export function StudentSupportSection({ user, person }: { user: User; person?: Person | null }) {
   const [tickets, setTickets] = useState<StudentTicket[] | null>(null);
+  const [ticketsFailed, setTicketsFailed] = useState(false);
   const [profile, setProfile] = useState<ProfileContacts>({});
   const [category, setCategory] = useState<TicketCategory>('TECHNICAL');
   const [subject, setSubject] = useState('');
@@ -180,8 +182,9 @@ export function StudentSupportSection({ user, person }: { user: User; person?: P
         .map((d) => ({ id: d.id, ...(d.data() as Omit<StudentTicket, 'id'>) }))
         .sort((a, b) => createdAtMs(b) - createdAtMs(a));
       setTickets(list);
+      setTicketsFailed(false);
     } catch {
-      setTickets([]);
+      setTicketsFailed(true); // a list already on screen stays
     }
   }, [user.uid]);
 
@@ -418,7 +421,7 @@ export function StudentSupportSection({ user, person }: { user: User; person?: P
                 />
                 <div className="min-w-0 flex-1">
                   <div className="text-xs font-bold truncate">{attachment.name}</div>
-                  <div className="text-[11px] text-emerald-600 dark:text-emerald-400">تم تجهيز الصورة للإرسال</div>
+                  <div className="text-[11px] text-emerald-700 dark:text-emerald-400">تم تجهيز الصورة للإرسال</div>
                 </div>
                 <button
                   type="button"
@@ -482,7 +485,15 @@ export function StudentSupportSection({ user, person }: { user: User; person?: P
           طلباتي السابقة وردود فريق الدعم
         </h3>
 
-        {tickets === null ? (
+        {ticketsFailed ? (
+          <div role="alert" className="py-4 text-center text-xs text-red-700 dark:text-red-300 space-y-2">
+            <p className="font-bold">تعذر تحميل طلبات الدعم.</p>
+            <button type="button" onClick={() => void loadTickets()} className="min-h-11 px-4 rounded-xl border border-current font-bold cursor-pointer">
+              إعادة المحاولة
+            </button>
+          </div>
+        ) : null}
+        {tickets === null && ticketsFailed ? null : tickets === null ? (
           <div className="h-20 rounded-xl bg-[var(--glass-bg-soft)] animate-pulse" aria-busy="true" />
         ) : tickets.length === 0 ? (
           <p className="text-xs text-slate-500 dark:text-slate-400 py-4 text-center">
@@ -559,6 +570,7 @@ export function StudentSupportSection({ user, person }: { user: User; person?: P
           className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
           onClick={() => setPreviewImg(null)}
         >
+          <DialogGuard onClose={() => setPreviewImg(null)} label="معاينة الصورة" />
           <img
             src={previewImg}
             alt="معاينة الصورة"

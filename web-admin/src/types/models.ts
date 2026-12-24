@@ -142,7 +142,10 @@ export interface Student {
   fullName: string;
   normalizedFullName?: string;
   gradeLevel: string;
+  /** The main group; every group of the student is in `groupNames`. */
   groupName: string;
+  groupIds?: string[];
+  groupNames?: string[];
   phone?: string | null;
   guardianPhone?: string | null;
   monthlyFee: number;
@@ -162,6 +165,7 @@ export type AttendanceStatus = 'PRESENT' | 'LATE' | 'ABSENT' | 'EXCUSED';
 
 export interface AttendanceSessionEntry {
   studentId: string;
+  groupId?: string | null;
   studentName: string;
   groupName: string;
   status: AttendanceStatus;
@@ -185,6 +189,11 @@ export type PaymentMethod = 'CASH' | 'WALLET' | 'TRANSFER';
 
 export interface Subscription {
   id: string;
+  /** EXTRA_GROUP: retired per-group charge of an earlier design. */
+  kind?: 'MONTHLY' | 'EXTRA_GROUP';
+  /** Before the discount; `amount` is after it. */
+  originalAmount?: number;
+  discount?: number;
   teacherId: string;
   studentId: string;
   studentName: string;

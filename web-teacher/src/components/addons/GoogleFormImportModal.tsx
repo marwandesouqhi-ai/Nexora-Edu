@@ -380,7 +380,7 @@ export function GoogleFormImportModal({
     <AddonModal title="استيراد أسئلة من Google Forms" onClose={onClose} wide>
       <div className="space-y-4">
         <div className="p-3.5 rounded-xl bg-sky-50 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-800/50 text-xs text-sky-900 dark:text-sky-200 leading-relaxed">
-          اختر امتحانك مباشرة من حساب Google بضغطة واحدة ليُضاف إلى محرك NexoraEDU بمزايا <strong>مكافحة الغش (Anti-Cheat)</strong> ومؤقّت السيرفر ورصد الدرجات تلقائياً.
+          اختر امتحانك مباشرة من حساب Google بضغطة واحدة ليُضاف إلى محرك Nexora EDU بمزايا <strong>مكافحة الغش (Anti-Cheat)</strong> ومؤقّت السيرفر ورصد الدرجات تلقائياً.
         </div>
 
         {/* Step 1: One-click Google account picker */}

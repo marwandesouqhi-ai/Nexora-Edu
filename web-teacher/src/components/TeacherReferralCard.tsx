@@ -19,7 +19,7 @@ export function TeacherReferralCard() {
 
   if (loading) {
     return (
-      <div className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-4 flex items-center gap-2 text-xs text-slate-500">
+      <div className="rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-[#1F2937] p-4 flex items-center gap-2 text-xs text-slate-500">
         <Loader2 className="w-4 h-4 animate-spin text-[#1D4ED8]" />
         <span>جاري تحميل برنامج دعوة المدرسين...</span>
       </div>
@@ -28,7 +28,7 @@ export function TeacherReferralCard() {
   if (!data) return null;
 
   const shareMessage = [
-    'السلام عليكم، أرشّح لك منصة NexoraEDU لإدارة المجموعات والحضور بالـ QR والامتحانات الأونلاين ومتابعة أولياء الأمور والمدفوعات بكل سهولة.',
+    'السلام عليكم، أرشّح لك منصة Nexora EDU لإدارة المجموعات والحضور بالـ QR والامتحانات الأونلاين ومتابعة أولياء الأمور والمدفوعات بكل سهولة.',
     `يمكنك التسجيل من رابط الدعوة التالي لتحصل معنا على إعفاء من العمولة لأول ${data.creditsPerReferral} طلاب مجاناً:`,
     data.shareUrl,
   ].join('\n');
@@ -68,13 +68,13 @@ export function TeacherReferralCard() {
           </div>
         </div>
         <div className="flex items-center gap-2 shrink-0">
-          <div className="rounded-xl bg-white/80 dark:bg-[#0A0F1C]/60 border border-slate-200 dark:border-[#1F2937] px-3 py-1.5 text-center">
+          <div className="rounded-xl bg-white/80 dark:bg-[#0B1120]/60 border border-slate-200 dark:border-[#1F2937] px-3 py-1.5 text-center">
             <div className="text-[10px] text-slate-500 flex items-center gap-1 justify-center">
               <Users className="w-3 h-3" /> دعوات
             </div>
             <div className="text-sm font-black text-[#1D4ED8] dark:text-[#60A5FA]">{data.referredCount}</div>
           </div>
-          <div className="rounded-xl bg-white/80 dark:bg-[#0A0F1C]/60 border border-slate-200 dark:border-[#1F2937] px-3 py-1.5 text-center">
+          <div className="rounded-xl bg-white/80 dark:bg-[#0B1120]/60 border border-slate-200 dark:border-[#1F2937] px-3 py-1.5 text-center">
             <div className="text-[10px] text-slate-500">رصيد مجاني</div>
             <div className="text-sm font-black text-amber-600 dark:text-amber-400">{data.freeStudentCredits} طالب</div>
           </div>
@@ -84,14 +84,14 @@ export function TeacherReferralCard() {
       <div className="flex flex-wrap items-center gap-2">
         <code
           dir="ltr"
-          className="flex-1 min-w-[200px] rounded-xl bg-white/90 dark:bg-[#0A0F1C]/80 border border-slate-200 dark:border-[#1F2937] px-3 py-2 text-xs font-mono text-slate-700 dark:text-slate-200 truncate"
+          className="flex-1 min-w-[200px] rounded-xl bg-white/90 dark:bg-[#0B1120]/80 border border-slate-200 dark:border-[#1F2937] px-3 py-2 text-xs font-mono text-slate-700 dark:text-slate-200 truncate"
         >
           {data.shareUrl}
         </code>
         <button
           type="button"
           onClick={() => void handleCopy()}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 dark:border-[#334155] bg-white dark:bg-[#111827] px-3 py-2 text-xs font-bold hover:border-[#1D4ED8]"
+          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 dark:border-[#334155] bg-white dark:bg-[#0F172A] px-3 py-2 text-xs font-bold hover:border-[#1D4ED8]"
         >
           {copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
           <span>{copied ? 'تم النسخ' : 'نسخ الرابط'}</span>

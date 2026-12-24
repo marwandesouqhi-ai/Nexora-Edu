@@ -1,7 +1,9 @@
 ﻿import { useEffect, useMemo, useState } from 'react';
+import { DialogGuard } from '../components/DialogGuard';
 import {
   collection,
   doc,
+  documentId,
   getDoc,
   getDocs,
   limit,
@@ -9,12 +11,29 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  startAfter,
   updateDoc,
+  type QueryDocumentSnapshot,
 } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { BadgeCheck, Check, EyeOff, Loader2, MessageCircle, Save, Star, X } from 'lucide-react';
 import { db, functions } from '../lib/firebase';
 import type { PageProps } from './pageTypes';
+
+const TEACHERS_PAGE = 200;
+/** Every page of the directory: the search and the counters on this screen work on all of it. */
+async function fetchAllListings(): Promise<TeacherListingRow[]> {
+  const rows: TeacherListingRow[] = [];
+  let last: QueryDocumentSnapshot | null = null;
+  for (;;) {
+    const snap: { docs: QueryDocumentSnapshot[] } = await getDocs(
+      query(collection(db, 'public_teachers'), orderBy(documentId()), ...(last ? [startAfter(last)] : []), limit(TEACHERS_PAGE))
+    );
+    rows.push(...snap.docs.map((d) => ({ teacherId: d.id, ...(d.data() as Omit<TeacherListingRow, 'teacherId'>) })));
+    if (snap.docs.length < TEACHERS_PAGE) return rows;
+    last = snap.docs[snap.docs.length - 1];
+  }
+}
 
 interface TeacherListingRow {
   teacherId: string;
@@ -73,7 +92,6 @@ interface MarketplaceSettingsDoc {
   feeType: 'FIXED' | 'PERCENT';
   platformFeePercent: number;
   currency: 'EGP' | 'SAR' | 'USD';
-  feeMode: 'ADD_TO_PRICE' | 'DEDUCT_FROM_TEACHER';
   defaultPaymentMode: 'MANUAL' | 'GATEWAY';
   manualPaymentInstructions: string;
   instapay: string;
@@ -84,11 +102,10 @@ interface MarketplaceSettingsDoc {
 }
 
 const DEFAULT_SETTINGS: MarketplaceSettingsDoc = {
-  platformFeePerStudent: 15,
+  platformFeePerStudent: 0,
   feeType: 'FIXED',
   platformFeePercent: 10,
   currency: 'EGP',
-  feeMode: 'DEDUCT_FROM_TEACHER',
   defaultPaymentMode: 'MANUAL',
   manualPaymentInstructions: '',
   instapay: '',
@@ -138,22 +155,33 @@ export function MarketplacePage({ notify }: PageProps) {
   const [teachers, setTeachers] = useState<TeacherListingRow[]>([]);
   const [enrollments, setEnrollments] = useState<EnrollmentRow[]>([]);
   const [settings, setSettings] = useState<MarketplaceSettingsDoc>(DEFAULT_SETTINGS);
+  const [settingsReady, setSettingsReady] = useState(false);
   const [rejectTarget, setRejectTarget] = useState<TeacherListingRow | null>(null);
   const [rejectNote, setRejectNote] = useState('يرجى استكمال النبذة وأسعار المجموعات');
+
+  /** Read apart from the lists: the form saves every field, so it stays closed until the stored values are in it. */
+  async function loadSettings() {
+    try {
+      const snap = await getDoc(doc(db, 'platform_settings', 'marketplace'));
+      setSettings({ ...DEFAULT_SETTINGS, ...(snap.data() as Partial<MarketplaceSettingsDoc> | undefined) });
+      setSettingsReady(true);
+    } catch {
+      setSettingsReady(false);
+    }
+  }
 
   async function loadAll() {
     setLoading(true);
     try {
-      const [tSnap, eSnap, sSnap] = await Promise.all([
-        getDocs(query(collection(db, 'public_teachers'), limit(100))),
+      const [allTeachers, eSnap] = await Promise.all([
+        fetchAllListings(),
         getDocs(query(collection(db, 'enrollment_requests'), orderBy('createdAt', 'desc'), limit(50))).catch(() =>
           getDocs(query(collection(db, 'enrollment_requests'), limit(50)))
         ),
-        getDoc(doc(db, 'platform_settings', 'marketplace')),
+        loadSettings(),
       ]);
-      setTeachers(tSnap.docs.map((d) => ({ teacherId: d.id, ...(d.data() as Omit<TeacherListingRow, 'teacherId'>) })));
+      setTeachers(allTeachers);
       setEnrollments(eSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<EnrollmentRow, 'id'>) })));
-      if (sSnap.exists()) setSettings({ ...DEFAULT_SETTINGS, ...(sSnap.data() as Partial<MarketplaceSettingsDoc>) });
     } catch {
       notify('تعذر تحميل بيانات دليل المنصة', 'err');
     } finally {
@@ -212,7 +240,7 @@ export function MarketplacePage({ notify }: PageProps) {
         updatedAt: serverTimestamp(),
       });
       notify('تم تحديث حالة المدرس في الدليل', 'ok');
-      await loadAll();
+      setTeachers((prev) => prev.map((x) => (x.teacherId === t.teacherId ? { ...x, ...(patch as Partial<TeacherListingRow>) } : x)));
     } catch {
       notify('تعذر تحديث حالة المدرس', 'err');
     } finally {
@@ -222,6 +250,7 @@ export function MarketplacePage({ notify }: PageProps) {
 
   async function handleSaveSettings(e: React.FormEvent) {
     e.preventDefault();
+    if (!settingsReady) return;
     setBusy(true);
     try {
       await setDoc(
@@ -231,7 +260,7 @@ export function MarketplacePage({ notify }: PageProps) {
           feeType: settings.feeType,
           platformFeePercent: Math.min(100, Math.max(0, Number(settings.platformFeePercent) || 0)),
           currency: settings.currency,
-          feeMode: settings.feeMode,
+          feeMode: 'DEDUCT_FROM_TEACHER', // the student pays the teacher's exact price
           defaultPaymentMode: settings.defaultPaymentMode,
           manualPaymentInstructions: settings.manualPaymentInstructions.trim(),
           instapay: settings.instapay.trim(),
@@ -285,21 +314,21 @@ export function MarketplacePage({ notify }: PageProps) {
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-4">
+        <div className="rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-[#1F2937] p-4">
           <div className="text-xs text-slate-500">بانتظار الموافقة</div>
           <div className="text-2xl font-black text-amber-600 mt-1">{stats.pendingTeachers}</div>
         </div>
-        <div className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-4">
+        <div className="rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-[#1F2937] p-4">
           <div className="text-xs text-slate-500">مدرسون منشورون</div>
           <div className="text-2xl font-black text-[#1D4ED8] mt-1">{stats.publishedTeachers}</div>
         </div>
-        <div className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-4">
+        <div className="rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-[#1F2937] p-4">
           <div className="text-xs text-slate-500">عمولات محصلة</div>
           <div className="text-2xl font-black text-emerald-600 mt-1">
             {stats.collectedCommission} {currencyLabel(settings.currency)}
           </div>
         </div>
-        <div className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-4">
+        <div className="rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-[#1F2937] p-4">
           <div className="text-xs text-slate-500">عمولات معلقة (طلبات مقبولة)</div>
           <div className="text-2xl font-black text-rose-600 mt-1">
             {stats.pendingCommission} {currencyLabel(settings.currency)}
@@ -312,7 +341,7 @@ export function MarketplacePage({ notify }: PageProps) {
           type="button"
           onClick={() => setTab('teachers')}
           className={`rounded-xl px-4 py-2 text-xs font-bold ${
-            tab === 'teachers' ? 'bg-[#1D4ED8] text-white' : 'bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937]'
+            tab === 'teachers' ? 'bg-[#1D4ED8] text-white' : 'bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-[#1F2937]'
           }`}
         >
           مراجعة المدرسين ({teachers.length})
@@ -321,7 +350,7 @@ export function MarketplacePage({ notify }: PageProps) {
           type="button"
           onClick={() => setTab('commissions')}
           className={`rounded-xl px-4 py-2 text-xs font-bold ${
-            tab === 'commissions' ? 'bg-[#1D4ED8] text-white' : 'bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937]'
+            tab === 'commissions' ? 'bg-[#1D4ED8] text-white' : 'bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-[#1F2937]'
           }`}
         >
           الطلبات والعمولات ({enrollments.length})
@@ -330,7 +359,7 @@ export function MarketplacePage({ notify }: PageProps) {
           type="button"
           onClick={() => setTab('settings')}
           className={`rounded-xl px-4 py-2 text-xs font-bold ${
-            tab === 'settings' ? 'bg-[#1D4ED8] text-white' : 'bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937]'
+            tab === 'settings' ? 'bg-[#1D4ED8] text-white' : 'bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-[#1F2937]'
           }`}
         >
           إعدادات العمولة وبوابة الدفع
@@ -361,18 +390,18 @@ export function MarketplacePage({ notify }: PageProps) {
             </select>
           </div>
           {teachers.length === 0 ? (
-            <div className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-8 text-center text-xs text-slate-500">
+            <div className="rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-[#1F2937] p-8 text-center text-xs text-slate-500">
               لا توجد طلبات نشر مدرسين بعد.
             </div>
           ) : visibleTeachers.length === 0 ? (
-            <div className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-8 text-center text-xs text-slate-500">
+            <div className="rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-[#1F2937] p-8 text-center text-xs text-slate-500">
               لا توجد نتائج مطابقة للبحث.
             </div>
           ) : (
             visibleTeachers.map((t) => (
               <div
                 key={t.teacherId}
-                className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-4 flex flex-col xl:flex-row xl:items-center justify-between gap-3 text-xs"
+                className="rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-[#1F2937] p-4 flex flex-col xl:flex-row xl:items-center justify-between gap-3 text-xs"
               >
                 <div className="space-y-1 min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
@@ -400,7 +429,7 @@ export function MarketplacePage({ notify }: PageProps) {
                       )}`}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 rounded-xl bg-[#22C55E] hover:bg-[#16A34A] text-white px-3 py-1.5 font-bold"
+                      className="inline-flex items-center gap-1 rounded-xl bg-[#15803D] hover:bg-[#166534] text-white px-3 py-1.5 font-bold"
                     >
                       <MessageCircle className="w-3.5 h-3.5" />
                       <span>تواصل واتساب</span>
@@ -465,7 +494,7 @@ export function MarketplacePage({ notify }: PageProps) {
       ) : null}
 
       {tab === 'commissions' ? (
-        <div className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] overflow-x-auto">
+        <div className="rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-[#1F2937] overflow-x-auto">
           <table className="w-full text-xs text-right">
             <thead className="bg-slate-50 dark:bg-[#1B253A] text-slate-500">
               <tr>
@@ -530,8 +559,16 @@ export function MarketplacePage({ notify }: PageProps) {
       {tab === 'settings' ? (
         <form
           onSubmit={handleSaveSettings}
-          className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] p-5 space-y-4 text-xs"
+          className="rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-[#1F2937] p-5 space-y-4 text-xs"
         >
+          {!settingsReady ? (
+            <div role="alert" className="p-3 rounded-xl bg-red-50 dark:bg-red-500/15 text-red-700 dark:text-red-200 font-bold flex flex-wrap items-center justify-between gap-2">
+              <span>تعذر تحميل الإعدادات المحفوظة. الأرقام المعروضة مش الحقيقية، والحفظ مقفول لحد ما تتحمّل.</span>
+              <button type="button" onClick={() => void loadSettings()} className="min-h-11 px-4 rounded-xl border border-current">
+                إعادة المحاولة
+              </button>
+            </div>
+          ) : null}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className="font-bold block mb-1">نوع عمولة المنصة</label>
@@ -580,17 +617,6 @@ export function MarketplacePage({ notify }: PageProps) {
                 <option value="EGP">EGP (جنيه مصري)</option>
                 <option value="SAR">SAR (ريال سعودي)</option>
                 <option value="USD">USD</option>
-              </select>
-            </div>
-            <div>
-              <label className="font-bold block mb-1">طريقة احتساب العمولة</label>
-              <select
-                value={settings.feeMode}
-                onChange={(e) => setSettings({ ...settings, feeMode: e.target.value as 'ADD_TO_PRICE' | 'DEDUCT_FROM_TEACHER' })}
-                className="w-full rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] px-3 py-2 outline-none"
-              >
-                <option value="ADD_TO_PRICE">تُضاف فوق سعر المدرس (يدفعها الطالب)</option>
-                <option value="DEDUCT_FROM_TEACHER">تُخصم من سعر المدرس</option>
               </select>
             </div>
           </div>
@@ -668,7 +694,7 @@ export function MarketplacePage({ notify }: PageProps) {
           <div className="flex justify-end">
             <button
               type="submit"
-              disabled={busy}
+              disabled={busy || !settingsReady}
               className="inline-flex items-center gap-1.5 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white px-5 py-2.5 font-bold disabled:opacity-60"
             >
               <Save className="w-4 h-4" />
@@ -686,8 +712,9 @@ export function MarketplacePage({ notify }: PageProps) {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] shadow-2xl p-5 space-y-4 text-xs"
+            className="w-full max-w-md rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-[#1F2937] shadow-2xl p-5 space-y-4 text-xs"
           >
+            <DialogGuard onClose={() => setRejectTarget(null)} />
             <h3 className="text-base font-black text-slate-900 dark:text-white">
               رفض نشر المدرس: {rejectTarget.displayName}
             </h3>

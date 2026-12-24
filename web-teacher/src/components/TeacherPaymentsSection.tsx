@@ -62,7 +62,7 @@ export function TeacherPaymentsSection({ teacherId }: { teacherId: string }) {
   return (
     <div className="space-y-4" dir="rtl">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <div className="rounded-2xl border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#111827] p-4 flex items-center gap-3">
+        <div className="rounded-2xl border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#0F172A] p-4 flex items-center gap-3">
           <div className="w-11 h-11 rounded-xl bg-[#1D4ED8]/10 text-[#1D4ED8] dark:text-[#3B82F6] flex items-center justify-center">
             <Users className="w-5 h-5" />
           </div>
@@ -71,7 +71,7 @@ export function TeacherPaymentsSection({ teacherId }: { teacherId: string }) {
             <div className="text-2xl font-black text-slate-900 dark:text-white">{filtered.length}</div>
           </div>
         </div>
-        <div className="rounded-2xl border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#111827] p-4 flex items-center gap-3">
+        <div className="rounded-2xl border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#0F172A] p-4 flex items-center gap-3">
           <div className="w-11 h-11 rounded-xl bg-amber-500/15 text-[#D97706] dark:text-[#FBBF24] flex items-center justify-center">
             <Wallet className="w-5 h-5" />
           </div>
@@ -90,13 +90,13 @@ export function TeacherPaymentsSection({ teacherId }: { teacherId: string }) {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="ابحث باسم الطالب أو المجموعة أو رقم المرجع..."
-            className="w-full rounded-xl border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#0A0F1C] pr-9 pl-3 py-2 text-xs text-slate-900 dark:text-white"
+            className="w-full rounded-xl border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#0B1120] pr-9 pl-3 py-2 text-xs text-slate-900 dark:text-white"
           />
         </div>
         <select
           value={groupFilter}
           onChange={(e) => setGroupFilter(e.target.value)}
-          className="rounded-xl border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#0A0F1C] px-3 py-2 text-xs font-bold text-slate-800 dark:text-slate-100"
+          className="rounded-xl border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#0B1120] px-3 py-2 text-xs font-bold text-slate-800 dark:text-slate-100"
         >
           <option value="ALL">كل المجموعات</option>
           {groups.map((g) => (
@@ -120,9 +120,9 @@ export function TeacherPaymentsSection({ teacherId }: { teacherId: string }) {
           لا توجد اشتراكات إلكترونية مدفوعة حتى الآن.
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-2xl border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#111827]">
+        <div className="overflow-x-auto rounded-2xl border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#0F172A]">
           <table className="w-full text-xs text-right">
-            <thead className="bg-[#F8FAFC] dark:bg-[#0A0F1C] text-slate-600 dark:text-slate-300 border-b border-slate-200 dark:border-[#1F2937]">
+            <thead className="bg-[#F8FAFC] dark:bg-[#0B1120] text-slate-600 dark:text-slate-300 border-b border-slate-200 dark:border-[#1F2937]">
               <tr>
                 <th className="py-3 px-4 font-bold">اسم الطالب</th>
                 <th className="py-3 px-4 font-bold">المجموعة</th>

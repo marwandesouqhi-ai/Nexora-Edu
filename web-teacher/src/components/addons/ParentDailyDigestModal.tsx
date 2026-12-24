@@ -204,7 +204,7 @@ export function ParentDailyDigestModal({
                   type="button"
                   aria-label={`إرسال واتساب لولي أمر ${s.fullName}`}
                   disabled={!canSend}
-                  className="min-h-11 px-4 py-2.5 rounded-xl font-bold text-sm bg-[#22C55E] text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+                  className="min-h-11 px-4 py-2.5 rounded-xl font-bold text-sm bg-[#15803D] text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
                   onClick={() => void send(s, message)}
                 >
                   <MessageCircle className="w-4 h-4" />

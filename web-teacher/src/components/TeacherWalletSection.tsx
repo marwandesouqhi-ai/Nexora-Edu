@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { DialogGuard } from './DialogGuard';
 import {
   collection,
   doc,
@@ -225,7 +226,7 @@ export function TeacherWalletSection({ teacherId }: { teacherId: string }) {
       <div className="space-y-5" dir="rtl" aria-busy="true">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
           {[0, 1, 2].map((i) => (
-            <div key={i} className="rounded-2xl border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#111827] p-4 space-y-2.5">
+            <div key={i} className="rounded-2xl border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#0F172A] p-4 space-y-2.5">
               <div className="h-3.5 w-28 rounded bg-slate-200 dark:bg-slate-800/70 animate-pulse" />
               <div className="h-7 w-24 rounded bg-slate-200 dark:bg-slate-800/70 animate-pulse" />
               <div className="h-3 w-36 rounded bg-slate-200 dark:bg-slate-800/70 animate-pulse" />
@@ -253,7 +254,7 @@ export function TeacherWalletSection({ teacherId }: { teacherId: string }) {
 
       {/* 1. Atomic KPI Cards (single Firestore read) */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-        <div className="rounded-2xl border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#111827] p-4 space-y-1">
+        <div className="rounded-2xl border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#0F172A] p-4 space-y-1">
           <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
             <BadgeDollarSign className="w-4 h-4 text-[#1D4ED8] dark:text-[#3B82F6]" />
             <span>إجمالي المبيعات</span>
@@ -262,7 +263,7 @@ export function TeacherWalletSection({ teacherId }: { teacherId: string }) {
           <div className="text-[11px] text-slate-500 dark:text-slate-400">من {paidCount} طالب دافع</div>
         </div>
 
-        <div className="rounded-2xl border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#111827] p-4 space-y-1">
+        <div className="rounded-2xl border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#0F172A] p-4 space-y-1">
           <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
             <MinusCircle className="w-4 h-4 text-[#D97706] dark:text-[#FBBF24]" />
             <span>{platformFee > 0 ? `خصم المنصة (${platformFee} ج.م / طالب)` : 'خصم المنصة'}</span>
@@ -271,7 +272,7 @@ export function TeacherWalletSection({ teacherId }: { teacherId: string }) {
           <div className="text-[11px] text-slate-500 dark:text-slate-400">{platformFee > 0 ? 'عمولة ثابتة لكل اشتراك مدفوع' : 'من غير عمولة على الاشتراكات الجديدة'}</div>
         </div>
 
-        <div className="rounded-2xl border border-[#1D4ED8]/30 bg-gradient-to-l from-[#1D4ED8]/10 to-white dark:from-[#1D4ED8]/20 dark:to-[#111827] p-4 space-y-1">
+        <div className="rounded-2xl border border-[#1D4ED8]/30 bg-gradient-to-l from-[#1D4ED8]/10 to-white dark:from-[#1D4ED8]/20 dark:to-[#0F172A] p-4 space-y-1">
           <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 font-bold">
             <Wallet className="w-4 h-4 text-[#1D4ED8] dark:text-[#60A5FA]" />
             <span>صافي الرصيد المتاح للسحب</span>
@@ -284,7 +285,7 @@ export function TeacherWalletSection({ teacherId }: { teacherId: string }) {
       </div>
 
       {/* 4. Payout Action Card */}
-      <div className="rounded-2xl border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#111827] p-4 flex flex-wrap items-center justify-between gap-3">
+      <div className="rounded-2xl border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#0F172A] p-4 flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="font-black text-sm text-slate-900 dark:text-white">تسوية الرصيد وتحويل الأرباح</div>
           <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
@@ -339,7 +340,7 @@ export function TeacherWalletSection({ teacherId }: { teacherId: string }) {
             className={`rounded-xl px-3.5 py-1.5 text-xs font-bold border transition ${
               preset === item.id
                 ? 'bg-[#1D4ED8] text-white border-transparent'
-                : 'bg-white dark:bg-[#111827] border-slate-200 dark:border-[#1F2937] text-slate-600 dark:text-slate-300'
+                : 'bg-white dark:bg-[#0F172A] border-slate-200 dark:border-[#1F2937] text-slate-600 dark:text-slate-300'
             }`}
           >
             {item.label}
@@ -352,14 +353,14 @@ export function TeacherWalletSection({ teacherId }: { teacherId: string }) {
               type="date"
               value={customFrom}
               onChange={(e) => setCustomFrom(e.target.value)}
-              className="rounded-xl border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#0A0F1C] px-3 py-1.5"
+              className="rounded-xl border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#0B1120] px-3 py-1.5"
             />
             <span className="text-slate-400">إلى</span>
             <input
               type="date"
               value={customTo}
               onChange={(e) => setCustomTo(e.target.value)}
-              className="rounded-xl border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#0A0F1C] px-3 py-1.5"
+              className="rounded-xl border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#0B1120] px-3 py-1.5"
             />
           </div>
         ) : null}
@@ -375,9 +376,9 @@ export function TeacherWalletSection({ teacherId }: { teacherId: string }) {
           لا توجد حركات مالية في الفترة المحددة بعد.
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-2xl border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#111827]">
+        <div className="overflow-x-auto rounded-2xl border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#0F172A]">
           <table className="w-full text-xs text-right whitespace-nowrap">
-            <thead className="bg-[#F8FAFC] dark:bg-[#0A0F1C] text-slate-600 dark:text-slate-300 border-b border-slate-200 dark:border-[#1F2937]">
+            <thead className="bg-[#F8FAFC] dark:bg-[#0B1120] text-slate-600 dark:text-slate-300 border-b border-slate-200 dark:border-[#1F2937]">
               <tr>
                 <th className="py-3 px-4 font-bold">اسم الطالب</th>
                 <th className="py-3 px-4 font-bold">الاشتراك الأصلي</th>
@@ -431,15 +432,16 @@ export function TeacherWalletSection({ teacherId }: { teacherId: string }) {
           <form
             onClick={(e) => e.stopPropagation()}
             onSubmit={handleRequestPayout}
-            className="w-full max-w-md rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#1F2937] shadow-2xl p-5 space-y-3 text-xs"
+            className="w-full max-w-md rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-[#1F2937] shadow-2xl p-5 space-y-3 text-xs"
           >
+            <DialogGuard onClose={() => setModalOpen(false)} />
             <div className="flex items-center justify-between">
               <h3 className="text-base font-black text-slate-900 dark:text-white">طلب تسوية الأرباح</h3>
               <button type="button" onClick={() => setModalOpen(false)} className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-[#1B253A]">
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="rounded-xl bg-[#F8FAFC] dark:bg-[#0A0F1C] p-3 text-xs">
+            <div className="rounded-xl bg-[#F8FAFC] dark:bg-[#0B1120] p-3 text-xs">
               المبلغ المطلوب تسويته: <strong className="text-[#1D4ED8] dark:text-[#60A5FA]">{net} ج.م</strong>
             </div>
             <div>

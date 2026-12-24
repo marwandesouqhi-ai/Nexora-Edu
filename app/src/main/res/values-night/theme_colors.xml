@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <!-- night theme concrete (color_hex) -->
+    <color name="color_121212">#121212</color>
+    <color name="color_e5e5e5">#e5e5e5</color>
+    <color name="color_d6592e">#d6592e</color>
+
+    <!-- night theme semantic -->
+    <color name="color_f_user">@color/color_121212</color>
+    <color name="color_text_tv_order_tracking">@color/color_e5e5e5</color>
+    <color name="color_text_tv_coupon_management">@color/color_e5e5e5</color>
+    <color name="color_text_tv_product_footprint">@color/color_e5e5e5</color>
+    <color name="color_f_logout_button">@color/color_d6592e</color>
+    <color name="color_text_tv_logout">@color/color_121212</color>
+    <color name="color_text_tv_demo">@color/color_e5e5e5</color>
+</resources>

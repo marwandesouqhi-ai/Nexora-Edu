@@ -20,13 +20,13 @@ const {
   maskEgyptianPhone,
   redactForLog,
 } = require('./cryptoUtils');
+const { makeTxDocId, readPlatformFeeRule, writePaidSubscription } = require('./hostedCheckout');
 
 const ALLOWED_METHODS = new Set(['card', 'fawry', 'wallet']);
 const EGYPT_PHONE_RE = /^01[0125]\d{8}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const ID_RE = /^[A-Za-z0-9_-]{2,128}$/;
 const ALLOWED_EASYKASH_HOST_RE = /(^|\.)easykash\.net$/i;
-const DEFAULT_FEE_EGP = 10;
 const MAX_PENDING_PER_WINDOW = 5;
 const PENDING_WINDOW_MS = 15 * 60 * 1000;
 
@@ -105,17 +105,6 @@ function assertAllowedInputKeys(data) {
     if (!allowed.has(key)) {
       throw new EasyKashError('invalid-argument', 'بيانات الطلب غير صالحة.');
     }
-  }
-}
-
-async function readGatewayFee(db) {
-  try {
-    const snap = await db.collection('platform_settings').doc('payments').get();
-    if (!snap.exists) return DEFAULT_FEE_EGP;
-    const raw = Number(snap.data()?.gatewayFeeEgp);
-    return Number.isFinite(raw) && raw >= 0 && raw <= 500 ? round2(raw) : DEFAULT_FEE_EGP;
-  } catch {
-    return DEFAULT_FEE_EGP;
   }
 }
 
@@ -255,8 +244,8 @@ async function createEasyKashPayment(
   }
 
   const resolved = await resolveTeacherAndGroup(db, teacherId, groupId, deliveryMode);
-  const fees = await readGatewayFee(db);
-  const totalAmount = round2(resolved.amount + fees);
+  const fees = 0; // the student pays the teacher's exact price
+  const totalAmount = resolved.amount;
   const paymentId = generatePaymentId();
   const expiresAt = new Date(nowMs + 24 * 60 * 60 * 1000);
   const phoneForMask = paymentMethod === 'wallet' ? walletPhone : studentPhone;
@@ -275,6 +264,7 @@ async function createEasyKashPayment(
     teacherName: resolved.teacherName,
     groupId,
     groupName: resolved.groupName,
+    deliveryMode, // a retry must ask for the same price
     encryptedPhone,
     encryptedWalletPhone,
     maskedPhone,
@@ -364,6 +354,7 @@ async function createEasyKashPayment(
  */
 async function processEasyKashWebhook(
   db,
+  { FieldValue },
   {
     rawBody,
     headers = {},
@@ -399,6 +390,7 @@ async function processEasyKashWebhook(
   const paidAmount = Number(body.Amount ?? body.amount ?? body.paidAmount);
 
   const paymentRef = db.collection('payments').doc(paymentId);
+  const platformFeeOf = isPaid ? await readPlatformFeeRule(db) : null;
 
   return db.runTransaction(async (tx) => {
     const snap = await tx.get(paymentRef);
@@ -417,6 +409,8 @@ async function processEasyKashWebhook(
         return { httpStatus: 400, ok: false, error: 'MISSING_PAID_AMOUNT' };
       }
       if (Math.abs(round2(paidAmount) - round2(payment.totalAmount)) > 0.01) {
+        // money arrived but not the right amount: keep a trace for the admin
+        tx.update(paymentRef, { failureReason: 'AMOUNT_MISMATCH', receivedAmount: round2(paidAmount), updatedAt: now });
         return { httpStatus: 400, ok: false, error: 'AMOUNT_MISMATCH' };
       }
 
@@ -424,6 +418,10 @@ async function processEasyKashWebhook(
       const receiptRef = db.collection('receipts').doc(receiptNumber);
       const enrollmentId = `${payment.studentId}_${payment.groupId}`;
       const enrollmentRef = db.collection('enrollments').doc(enrollmentId);
+      const [enrSnap, offSnap] = await Promise.all([
+        tx.get(enrollmentRef),
+        tx.get(db.collection('public_offerings').doc(String(payment.groupId))),
+      ]);
 
       // Update payment record
       tx.update(paymentRef, {
@@ -455,33 +453,29 @@ async function processEasyKashWebhook(
         createdAt: now,
       });
 
-      // Activate student enrollment
-      const endDate = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
-      tx.set(
-        enrollmentRef,
-        {
+      // The subscription, the ledger row and the teacher's balance, the same as every other gateway
+      writePaidSubscription(tx, db, { FieldValue }, {
+        toTs: (d) => d,
+        gatewayName: 'EasyKash',
+        referenceId: paymentId,
+        txRef: db.collection('transactions').doc(makeTxDocId('EasyKash', paymentId)),
+        enrRef: enrollmentRef,
+        enr: enrSnap.exists ? enrSnap.data() || {} : null,
+        offSnap,
+        details: {
           studentId: payment.studentId,
           studentName: payment.studentName,
           teacherId: payment.teacherId,
           teacherName: payment.teacherName,
           groupId: payment.groupId,
           groupName: payment.groupName,
-          status: 'active',
-          subscriptionAmount: payment.amount,
-          gatewayFee: payment.fees,
-          totalPaid: payment.totalAmount,
-          durationType: 'monthly',
-          gatewayName: 'EasyKash',
-          referenceId: paymentId,
-          receiptNumber,
-          paidAt: now,
-          startDate: now,
-          endDate,
-          nextRenewalDate: endDate,
-          updatedAt: now,
         },
-        { merge: true }
-      );
+        amount: round2(payment.amount),
+        gatewayFee: round2(payment.fees),
+        platformFee: platformFeeOf(round2(payment.amount)),
+        paidAt: now,
+        extra: { receiptNumber },
+      });
 
       return { httpStatus: 200, ok: true, status: 'paid', receiptNumber, enrollmentId };
     }

@@ -1,7 +1,12 @@
 import { useEffect, useState } from 'react';
+import { DialogGuard } from './DialogGuard';
 import { CheckCircle2, X } from 'lucide-react';
 import type { Student } from '../types/models';
 import { userMessage } from '../lib/userMessage';
+import { isMasked } from '../lib/crypto';
+
+/** A value that did not open is left out of the box: an empty box keeps the stored one. */
+const openValue = (v: string | null | undefined) => (isMasked(v) ? '' : v || '');
 
 const fieldCls =
   'w-full px-3.5 py-2.5 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-base sm:text-sm outline-none focus:border-[var(--accent-border)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50';
@@ -10,12 +15,15 @@ export function StudentFormModal({
   initialStudent,
   existingGroups = [],
   startNewGroup = false,
+  keyMissing = false,
   onSave,
   onCreateGroup,
   onClose,
 }: {
   initialStudent: Student | null;
   existingGroups?: string[];
+  /** The workspace key did not load: phones and notes cannot be read or changed now. */
+  keyMissing?: boolean;
   /** Saves the group alone, without a first student. */
   onCreateGroup?: (name: string) => Promise<void>;
   /** Opened from "new group": the group name starts empty and is typed in. */
@@ -37,21 +45,15 @@ export function StudentFormModal({
   const [gradeLevel, setGradeLevel] = useState(initialStudent?.gradeLevel || '');
   const [groupName, setGroupName] = useState(initialStudent?.groupName || (startNewGroup ? '' : cleanGroups[0] || ''));
   const [customGroupMode, setCustomGroupMode] = useState(startNewGroup || cleanGroups.length === 0 || initialIsCustom);
-  const [phone, setPhone] = useState(initialStudent?.phone || '');
-  const [guardianPhone, setGuardianPhone] = useState(initialStudent?.guardianPhone || '');
+  const [phone, setPhone] = useState(openValue(initialStudent?.phone));
+  const [guardianPhone, setGuardianPhone] = useState(openValue(initialStudent?.guardianPhone));
   const [monthlyFee, setMonthlyFee] = useState(String(initialStudent?.monthlyFee ?? 300));
-  const [notes, setNotes] = useState(initialStudent?.notes || '');
+  const [notes, setNotes] = useState(openValue(initialStudent?.notes));
+  const unread = Boolean(initialStudent && [initialStudent.phone, initialStudent.guardianPhone, initialStudent.notes].some(isMasked));
+  const lockSecrets = Boolean(initialStudent && keyMissing);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !busy) onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [busy, onClose]);
 
   const normalizePhone = (v: string) =>
     v
@@ -149,6 +151,7 @@ export function StudentFormModal({
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-lg glass-card rounded-3xl shadow-2xl overflow-hidden"
       >
+        <DialogGuard onClose={onClose} locked={busy} />
         <div className="flex items-center justify-between px-6 py-4 border-b border-[var(--glass-border)]">
           <div>
             <h3 className="font-black text-base">
@@ -189,6 +192,13 @@ export function StudentFormModal({
             />
             {fieldErrors.fullName ? <p className="text-[11px] text-red-600 dark:text-red-400 mt-1 font-bold">{fieldErrors.fullName}</p> : null}
           </div>
+          {lockSecrets || unread ? (
+            <p role="alert" className="p-3 rounded-xl bg-amber-500/15 text-amber-800 dark:text-amber-200 text-xs font-bold">
+              {lockSecrets
+                ? 'مفتاح التشفير لم يُحمَّل، فأرقام الهاتف والملاحظات مقفولة ولن تتغير عند الحفظ. أعد تحميل الصفحة لتعديلها.'
+                : 'بعض البيانات المشفرة لم تُفتح. الخانة الفاضية هتسيب القديم زي ما هو، ولو كتبت رقم جديد هيتسجل مكانه.'}
+            </p>
+          ) : null}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label htmlFor="stu-field-phone" className="block text-xs font-bold mb-1">
@@ -203,7 +213,8 @@ export function StudentFormModal({
                   setPhone(e.target.value);
                   if (fieldErrors.phone) setFieldErrors((p) => ({ ...p, phone: '' }));
                 }}
-                placeholder="010XXXXXXXX"
+                disabled={lockSecrets}
+                placeholder={isMasked(initialStudent?.phone) ? 'مشفر' : '010XXXXXXXX'}
                 className={`${fieldCls} text-right ${fieldErrors.phone ? errRing : ''}`}
               />
               {fieldErrors.phone ? <p className="text-[11px] text-red-600 dark:text-red-400 mt-1 font-bold">{fieldErrors.phone}</p> : null}
@@ -221,7 +232,8 @@ export function StudentFormModal({
                   setGuardianPhone(e.target.value);
                   if (fieldErrors.guardianPhone) setFieldErrors((p) => ({ ...p, guardianPhone: '' }));
                 }}
-                placeholder="011XXXXXXXX"
+                disabled={lockSecrets}
+                placeholder={isMasked(initialStudent?.guardianPhone) ? 'مشفر' : '011XXXXXXXX'}
                 className={`${fieldCls} text-right ${fieldErrors.guardianPhone ? errRing : ''}`}
               />
               {fieldErrors.guardianPhone ? <p className="text-[11px] text-red-600 dark:text-red-400 mt-1 font-bold">{fieldErrors.guardianPhone}</p> : null}
@@ -341,6 +353,8 @@ export function StudentFormModal({
             <textarea
               rows={2}
               value={notes}
+              disabled={lockSecrets}
+              placeholder={isMasked(initialStudent?.notes) ? 'مشفرة' : undefined}
               onChange={(e) => setNotes(e.target.value)}
               className={fieldCls}
             />
@@ -386,14 +400,6 @@ export function ConfirmDialog({
   onConfirm: () => void | Promise<void>;
   onClose: () => void;
 }) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !busy) onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [busy, onClose]);
-
   return (
     <div
       className="fixed inset-0 z-[70] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
@@ -406,6 +412,7 @@ export function ConfirmDialog({
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-md glass-card rounded-3xl p-6 space-y-4 shadow-2xl"
       >
+        <DialogGuard onClose={onClose} locked={busy} />
         <div className="flex items-center justify-between gap-2">
           <h3 className="font-black text-base text-slate-900 dark:text-white">{title}</h3>
           <button

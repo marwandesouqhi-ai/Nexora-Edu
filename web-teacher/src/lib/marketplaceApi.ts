@@ -259,7 +259,10 @@ export async function rejectEnrollmentRequestApi(input: { requestId: string; rea
 export async function fetchTeacherPayouts(teacherId: string): Promise<PayoutRequest[]> {
   const q = query(collection(db, 'payout_requests'), where('teacherId', '==', teacherId), limit(30));
   const snap = await getDocs(q);
-  return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PayoutRequest, 'id'>) }));
+  // the online-payments wallet keeps its requests in the same collection and shows them on its own screen
+  return snap.docs
+    .map((d) => ({ id: d.id, ...(d.data() as Omit<PayoutRequest, 'id'>) }))
+    .filter((p) => ['PENDING', 'PAID', 'REJECTED'].includes(p.status));
 }
 
 export async function requestTeacherPayoutApi(input: {

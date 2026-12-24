@@ -695,7 +695,162 @@
           "order": "DESCENDING"
         }
       ]
+    },
+    {
+      "collectionGroup": "transactions",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "paidAt",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "gatewayFee",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "platformFee",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "teacherNetAmount",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "totalPaid",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "transactions",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "teacherId",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "paidAt",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "gatewayFee",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "platformFee",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "teacherNetAmount",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "totalPaid",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "transactions",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "gatewayName",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "status",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "paidAt",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "gatewayFee",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "platformFee",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "teacherNetAmount",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "totalPaid",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "transactions",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "gatewayName",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "status",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "teacherId",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "paidAt",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "gatewayFee",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "platformFee",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "teacherNetAmount",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "totalPaid",
+          "order": "ASCENDING"
+        }
+      ]
     }
   ],
-  "fieldOverrides": []
+  "fieldOverrides": [
+    {
+      "collectionGroup": "mail",
+      "fieldPath": "expireAt",
+      "ttl": true,
+      "indexes": []
+    },
+    {
+      "collectionGroup": "rate_limits",
+      "fieldPath": "expireAt",
+      "ttl": true,
+      "indexes": []
+    },
+    {
+      "collectionGroup": "password_reset_throttle",
+      "fieldPath": "expireAt",
+      "ttl": true,
+      "indexes": []
+    }
+  ]
 }

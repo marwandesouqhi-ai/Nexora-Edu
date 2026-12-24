@@ -8,12 +8,16 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  startAfter,
   updateDoc,
   where,
+  type QueryDocumentSnapshot,
 } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { db, functions } from './firebase';
 import { withVerifiedEmailRetry } from './emailVerificationApi';
+import { publicOnly, type OfferingSummary } from './offerings';
+import { tidyArabic } from '../../seo/public-text.mjs';
 import {
   DEFAULT_MARKETPLACE_SETTINGS,
   type EnrollmentRequest,
@@ -23,23 +27,104 @@ import {
   type PublicTeacher,
 } from '../types/marketplace';
 
-export async function fetchMarketplaceSettings(): Promise<MarketplaceSettings> {
+const FRESH_MS = 5 * 60_000;
+
+/** Keeps a public answer for a few minutes, so moving between pages neither waits nor reads it again. A failure is not kept. */
+function remember<T>(load: () => Promise<T>): () => Promise<T> {
+  let kept: { at: number; value: Promise<T> } | null = null;
+  return () => {
+    if (!kept || Date.now() - kept.at > FRESH_MS) {
+      const entry = { at: Date.now(), value: load() };
+      kept = entry;
+      entry.value.catch(() => {
+        if (kept === entry) kept = null;
+      });
+    }
+    return kept.value;
+  };
+}
+
+export const fetchMarketplaceSettings = remember(async (): Promise<MarketplaceSettings> => {
   const snap = await getDoc(doc(db, 'platform_settings', 'marketplace'));
   if (!snap.exists()) return { ...DEFAULT_MARKETPLACE_SETTINGS };
   return { ...DEFAULT_MARKETPLACE_SETTINGS, ...(snap.data() as Partial<MarketplaceSettings>) };
-}
+});
 
-export async function fetchPublishedTeachers(): Promise<PublicTeacher[]> {
+const DIRECTORY_PAGE = 60;
+type DirectoryPage = { teachers: PublicTeacher[]; next: QueryDocumentSnapshot | null };
+
+/** Corrects common spelling slips in the subjects a teacher typed. */
+const tidyTeacher = (t: PublicTeacher): PublicTeacher => ({ ...t, subjects: Array.from(new Set((t.subjects || []).map(tidyArabic))) });
+
+/** One page of the directory; `next` starts the following one and is null after the last. */
+async function loadTeachers(after?: QueryDocumentSnapshot): Promise<DirectoryPage> {
   const q = query(
     collection(db, 'public_teachers'),
     where('approvalStatus', '==', 'approved'),
     where('isPubliclyVisible', '==', true),
     // a teacher who hides the page only changes listingStatus
     where('listingStatus', '==', 'PUBLISHED'),
-    limit(100)
+    ...(after ? [startAfter(after)] : []),
+    limit(DIRECTORY_PAGE)
   );
   const snap = await getDocs(q);
-  return snap.docs.map((d) => ({ teacherId: d.id, ...(d.data() as Omit<PublicTeacher, 'teacherId'>) }));
+  return {
+    teachers: publicOnly(snap.docs.map((d) => tidyTeacher({ teacherId: d.id, ...(d.data() as Omit<PublicTeacher, 'teacherId'>) }))),
+    next: snap.docs.length === DIRECTORY_PAGE ? snap.docs[snap.docs.length - 1] : null,
+  };
+}
+const firstTeachers = remember(() => loadTeachers());
+export const fetchPublishedTeachers = (after?: QueryDocumentSnapshot | null) => (after ? loadTeachers(after) : firstTeachers());
+
+const OFFERINGS_KEY = 'nexora_open_groups';
+type SavedOfferings = Record<string, { at: number; rows: OfferingSummary[] }>;
+function savedOfferings(): SavedOfferings {
+  try {
+    return JSON.parse(sessionStorage.getItem(OFFERINGS_KEY) || '{}') as SavedOfferings;
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * The open groups of the listed teachers, for "starts from" prices. One read per open group; the answer is kept
+ * for a few minutes in this tab. The query matches what a visitor may list under firestore.rules.
+ */
+export async function fetchOpenOfferings(teacherIds: string[]): Promise<Record<string, OfferingSummary[]>> {
+  const saved = savedOfferings();
+  const missing = teacherIds.filter((id) => !saved[id] || Date.now() - saved[id].at > FRESH_MS);
+  const chunks: string[][] = [];
+  for (let i = 0; i < missing.length; i += 30) chunks.push(missing.slice(i, i + 30));
+  const snaps = await Promise.all(
+    chunks.map((ids) =>
+      getDocs(
+        query(
+          collection(db, 'public_offerings'),
+          where('teacherId', 'in', ids),
+          where('teacherPublished', '==', true),
+          where('isOpenForEnrollment', '==', true)
+        )
+      )
+    )
+  );
+  for (const id of missing) saved[id] = { at: Date.now(), rows: [] };
+  for (const o of publicOnly(snaps.flatMap((snap) => snap.docs.map((d) => d.data() as PublicOffering)))) {
+    saved[o.teacherId]?.rows.push({
+      teacherId: o.teacherId,
+      deliveryMode: o.deliveryMode,
+      billingCycle: o.billingCycle,
+      price: o.price,
+      onlinePrice: o.onlinePrice ?? null,
+      offlinePrice: o.offlinePrice ?? null,
+      locationLabel: o.locationLabel,
+    });
+  }
+  try {
+    sessionStorage.setItem(OFFERINGS_KEY, JSON.stringify(saved));
+  } catch {
+    // ignore storage restrictions
+  }
+  return Object.fromEntries(teacherIds.map((id) => [id, saved[id].rows]));
 }
 
 export async function fetchPublicTeacherById(teacherId: string): Promise<PublicTeacher | null> {
@@ -49,7 +134,7 @@ export async function fetchPublicTeacherById(teacherId: string): Promise<PublicT
     throw e;
   });
   if (!snap?.exists()) return null;
-  return { teacherId: snap.id, ...(snap.data() as Omit<PublicTeacher, 'teacherId'>) };
+  return tidyTeacher({ teacherId: snap.id, ...(snap.data() as Omit<PublicTeacher, 'teacherId'>) });
 }
 
 export async function fetchTeacherOfferings(teacherId: string, onlyOpenPublic = false): Promise<PublicOffering[]> {
@@ -63,7 +148,8 @@ export async function fetchTeacherOfferings(teacherId: string, onlyOpenPublic = 
       )
     : query(collection(db, 'public_offerings'), where('teacherId', '==', teacherId), limit(50));
   const snap = await getDocs(q);
-  return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PublicOffering, 'id'>) }));
+  const rows = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PublicOffering, 'id'>) }));
+  return onlyOpenPublic ? publicOnly(rows).map((o) => ({ ...o, subject: tidyArabic(o.subject), title: tidyArabic(o.title) })) : rows;
 }
 
 export async function fetchMyEnrollmentRequests(studentUid: string): Promise<EnrollmentRequest[]> {

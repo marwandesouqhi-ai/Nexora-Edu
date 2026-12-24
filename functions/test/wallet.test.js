@@ -80,19 +80,6 @@ const FieldValue = {
   serverTimestamp: () => ({ __op: 'serverTimestamp' }),
 };
 
-test('computeSplit applies 15 EGP fixed platform fee correctly (300 -> 15 / 285)', () => {
-  assert.deepEqual(W.computeSplit(300), {
-    subscriptionAmount: 300,
-    platformFee: 15,
-    teacherNetAmount: 285,
-  });
-  assert.deepEqual(W.computeSplit(10), {
-    subscriptionAmount: 10,
-    platformFee: 10,
-    teacherNetAmount: 0,
-  });
-});
-
 test('requestWalletPayout creates requested payout and marks unpaid transactions requested', async () => {
   const db = makeFakeDb({
     'public_teachers/t1': { displayName: 'أستاذ أحمد' },
@@ -142,8 +129,8 @@ test('settleTeacherPayout is owner-only, atomic, idempotent, updates wallet & tr
       amount: 570,
       status: 'requested',
     },
-    'transactions/tx1': { teacherId: 't1', status: 'paid', payoutStatus: 'requested', teacherNetAmount: 285 },
-    'transactions/tx2': { teacherId: 't1', status: 'paid', payoutStatus: 'requested', teacherNetAmount: 285 },
+    'transactions/tx1': { teacherId: 't1', status: 'paid', payoutStatus: 'requested', payoutId: 'p1', teacherNetAmount: 285 },
+    'transactions/tx2': { teacherId: 't1', status: 'paid', payoutStatus: 'requested', payoutId: 'p1', teacherNetAmount: 285 },
   });
 
   // Non-owner must be rejected
@@ -175,4 +162,31 @@ test('settleTeacherPayout is owner-only, atomic, idempotent, updates wallet & tr
   });
   assert.equal(replay.duplicate, true);
   assert.equal(db.store.get('teacher_wallets/t1').totalPaidOut, 570);
+});
+
+test('settling touches only what the request covers, and never a directory or rejected request', async () => {
+  const db = makeFakeDb({
+    'platform_owners/o': { active: true },
+    'teacher_wallets/t1': { walletBalance: 300 },
+    'payout_requests/p': { teacherId: 't1', amount: 200, status: 'requested' },
+    'payout_requests/dir': { teacherId: 't1', amount: 50, status: 'PENDING' },
+    'payout_requests/no': { teacherId: 't1', amount: 50, status: 'REJECTED' },
+    'transactions/in': { teacherId: 't1', status: 'paid', payoutStatus: 'requested', payoutId: 'p', teacherNetAmount: 200 },
+    'transactions/later': { teacherId: 't1', status: 'paid', payoutStatus: 'unpaid', teacherNetAmount: 100 },
+  });
+  const settle = (input) => W.settleTeacherPayout(db, { FieldValue }, 'o', { transferRef: 'REF-1', ...input });
+  for (const payoutId of ['dir', 'no']) await assert.rejects(settle({ payoutId }), (e) => e.code === 'failed-precondition');
+  await assert.rejects(settle({ teacherId: 't1' }), /طلب تسوية مفتوح/);
+  assert.equal((await settle({ payoutId: 'p' })).settledAmount, 200);
+  assert.equal(db.store.get('transactions/later').payoutStatus, 'unpaid');
+  assert.equal((await settle({ teacherId: 't1' })).settledAmount, 100);
+  assert.equal(db.store.get('transactions/later').payoutStatus, 'settled');
+  assert.equal(db.store.get('teacher_wallets/t1').walletBalance, 0);
+});
+
+test('more payments than one request can hold: it asks for what it links, the rest waits', async () => {
+  const seed = { 'teacher_wallets/t1': { walletBalance: 4050 } };
+  for (let i = 0; i < 405; i += 1) seed[`transactions/x${i}`] = { teacherId: 't1', status: 'paid', payoutStatus: 'unpaid', teacherNetAmount: 10 };
+  const res = await W.requestWalletPayout(makeFakeDb(seed), { FieldValue }, 't1', { destination: '01012345678' });
+  assert.deepEqual([res.amount, res.linkedTransactions], [4000, 400]);
 });

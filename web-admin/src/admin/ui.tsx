@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { DialogGuard } from '../components/DialogGuard';
 import { X } from 'lucide-react';
 import type { PlanTone } from './derive';
 
@@ -39,14 +40,6 @@ export function Modal({
   children: ReactNode;
   wide?: boolean;
 }) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
-
   return (
     <div
       className="fixed inset-0 z-50 bg-black/55 backdrop-blur-sm flex justify-center p-4 overflow-y-auto no-print-bg"
@@ -58,6 +51,7 @@ export function Modal({
         onClick={(e) => e.stopPropagation()}
         className={`my-auto h-fit w-full ${wide ? 'max-w-2xl' : 'max-w-md'} glass-strong rounded-[28px] p-6 space-y-4`}
       >
+        <DialogGuard onClose={onClose} />
         <div className="flex items-center justify-between gap-2">
           <h3 className="font-bold text-base text-[var(--text-main)]">{title}</h3>
           <button

@@ -50,7 +50,7 @@ export interface WhatsAppMessage {
   fileName?: string | null;
   location?: { latitude: number; longitude: number; name: string; address: string };
   timestamp?: Timestamp | null;
-  status: 'received' | 'sending' | 'sent' | 'delivered' | 'read' | 'failed';
+  status: 'received' | 'sending' | 'unknown' | 'sent' | 'delivered' | 'read' | 'failed';
   errorCode?: number | null;
   errorText?: string | null;
   errorDetails?: string | null;

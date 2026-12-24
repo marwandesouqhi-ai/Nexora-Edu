@@ -227,7 +227,7 @@ test('only the owner or an active member with the permission may act', async () 
 });
 
 // ---- mailbox sync -----------------------------------------------------------------------------------------
-function fakeImap(messages, { uidValidity = 7, failOn = [] } = {}) {
+function fakeImap(messages, { uidValidity = 7, failOn = [], envelope } = {}) {
   const client = {
     mailbox: { uidValidity },
     connect: async () => {},
@@ -244,7 +244,8 @@ function fakeImap(messages, { uidValidity = 7, failOn = [] } = {}) {
     },
     fetchOne: async (uid) => {
       if (failOn.includes(Number(uid))) throw new Error('boom');
-      return { source: messages.find((m) => m.uid === Number(uid)).raw };
+      const m = messages.find((x) => x.uid === Number(uid));
+      return m && { source: m.raw, envelope };
     },
   };
   return () => client;
@@ -271,7 +272,38 @@ test('a message that fails does not block the ones after it', async () => {
   const msgs = [{ uid: 1, raw: raw('a') }, { uid: 2, raw: raw('b') }, { uid: 3, raw: raw('c') }];
   const r = await I.syncMailbox({ db, fb, createClient: fakeImap(msgs, { failOn: [2] }), parse: parseFake });
   assert.deepEqual([r.stored, r.failed], [2, 1]);
-  assert.equal((await db.collection('inbox_state').doc('imap').get()).data().lastUid, 3);
+  const state = async () => (await db.collection('inbox_state').doc('imap').get()).data();
+  assert.equal((await state()).lastUid, 3);
+  assert.deepEqual((await state()).retry, [{ uid: 2, tries: 1 }]);
+  await I.syncMailbox({ db, fb, createClient: fakeImap(msgs, { failOn: [2] }), parse: parseFake });
+  assert.deepEqual((await state()).retry, [{ uid: 2, tries: 2 }]);
+  const later = await I.syncMailbox({ db, fb, createClient: fakeImap(msgs), parse: parseFake });
+  assert.equal(later.stored, 1, 'the message that failed is stored once it can be');
+  assert.deepEqual((await state()).retry, []);
+});
+
+test('a message is kept when the database refuses it for a while', async () => {
+  const db = makeDb();
+  const msgs = [{ uid: 1, raw: raw('a') }];
+  const run = db.runTransaction;
+  db.runTransaction = async () => { throw new Error('UNAVAILABLE'); };
+  await I.syncMailbox({ db, fb, createClient: fakeImap(msgs), parse: parseFake });
+  db.runTransaction = run;
+  assert.equal((await I.syncMailbox({ db, fb, createClient: fakeImap(msgs), parse: parseFake })).stored, 1);
+});
+
+test('a message that cannot be read or is too big leaves a notice', async () => {
+  const db = makeDb();
+  const envelope = { from: [{ name: 'سارة', address: 'sara@example.com' }], subject: 'ملف', messageId: '<big@example.com>', date: new Date() };
+  const r = await I.syncMailbox({ db, fb, createClient: fakeImap([{ uid: 1, raw: Buffer.alloc(8 * 1024 * 1024 + 1) }], { envelope }), parse: parseFake });
+  assert.equal(r.stored, 1);
+  const bad = await I.syncMailbox({
+    db, fb, createClient: fakeImap([{ uid: 2, raw: 'x' }], { envelope: { ...envelope, subject: 'تالف', messageId: '<bad@example.com>' } }), parse: async () => { throw new Error('bad mail'); },
+  });
+  assert.deepEqual([bad.stored, bad.failed], [1, 0]);
+  const threads = (await db.collection('inbox_threads').get()).docs.map((d) => d.data());
+  assert.deepEqual(threads.map((t) => [t.contactEmail, t.subject]), [['sara@example.com', 'ملف'], ['sara@example.com', 'تالف']]);
+  assert.match(threads[0].lastMessagePreview, /Gmail/);
 });
 
 test('a changed UIDVALIDITY starts over instead of skipping mail', async () => {

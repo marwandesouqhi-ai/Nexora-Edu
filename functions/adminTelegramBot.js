@@ -77,7 +77,7 @@ async function broadcastToAdmins({ botToken, allowedChatIds, htmlText, replyMark
 async function notifySupportTicket(data, opts) {
   if (!data || typeof data !== 'object') return { skipped: true, sent: 0, failed: 0 };
   const lines = [
-    '🎫 <b>تذكرة دعم فني جديدة — NexoraEDU</b>',
+    '🎫 <b>تذكرة دعم فني جديدة — Nexora EDU</b>',
     '',
     `👤 <b>المرسل:</b> ${escapeHtml(data.reporterName || 'غير محدد')} (${escapeHtml(data.reporterRole || '-')})`,
     data.reporterEmail ? `📧 <b>البريد:</b> ${escapeHtml(data.reporterEmail)}` : '',
@@ -101,7 +101,7 @@ async function notifySecurityLog(data, opts) {
   const badge = data.severity === 'CRITICAL' ? '🔴 CRITICAL' : '🟠 HIGH';
   const actor = data.actorName || data.actorEmail || data.actorUid || 'غير معروف';
   const lines = [
-    `🛡️ <b>تنبيه أمني [${badge}] — NexoraEDU</b>`,
+    `🛡️ <b>تنبيه أمني [${badge}] — Nexora EDU</b>`,
     '',
     `⚡ <b>الحدث:</b> <code>${escapeHtml(data.eventType || 'UNKNOWN')}</code>`,
     data.portal ? `🌐 <b>البوابة:</b> ${escapeHtml(data.portal)}` : '',
@@ -117,7 +117,7 @@ async function notifySecurityLog(data, opts) {
 async function notifyNewTeacher(data, opts) {
   if (!data || typeof data !== 'object') return { skipped: true, sent: 0, failed: 0 };
   const lines = [
-    '🎉 <b>معلم جديد انضم للمنصة — NexoraEDU</b>',
+    '🎉 <b>معلم جديد انضم للمنصة — Nexora EDU</b>',
     '',
     `👨‍🏫 <b>الاسم:</b> ${escapeHtml(data.teacherName || 'غير محدد')}`,
     data.subject ? `📚 <b>المادة:</b> ${escapeHtml(data.subject)}` : '',
@@ -147,7 +147,7 @@ function createAdminBotHandler({ db, botToken, allowedChatIds, fetchImpl = fetch
     }
 
     return [
-      '📊 <b>ملخص منصة NexoraEDU المباشر</b>',
+      '📊 <b>ملخص منصة Nexora EDU المباشر</b>',
       '',
       `👨‍🏫 <b>إجمالي المدرسين:</b> ${teachersAgg.data().count}`,
       `🎫 <b>تذاكر دعم مفتوحة:</b> ${ticketsAgg.data().count}`,
@@ -211,7 +211,7 @@ function createAdminBotHandler({ db, botToken, allowedChatIds, fetchImpl = fetch
     }
     await tg.sendMessage(
       chatId,
-      '🛡️ <b>مرحباً بك في بوت إدارة NexoraEDU</b>\n\n' +
+      '🛡️ <b>مرحباً بك في بوت إدارة Nexora EDU</b>\n\n' +
         'الأوامر المتاحة:\n' +
         '• /stats — ملخص المنصة المباشر\n' +
         '• /tickets — تذاكر الدعم المفتوحة\n' +
@@ -239,7 +239,7 @@ function createAdminBotHandler({ db, botToken, allowedChatIds, fetchImpl = fetch
     if (!msg || !msg.chat || msg.chat.id == null) return;
     const chatId = String(msg.chat.id);
     if (!allowSet.has(chatId)) {
-      await tg.sendMessage(chatId, '⛔ هذا البوت مخصص لإدارة منصة NexoraEDU فقط.');
+      await tg.sendMessage(chatId, '⛔ هذا البوت مخصص لإدارة منصة Nexora EDU فقط.');
       return;
     }
 

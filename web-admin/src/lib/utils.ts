@@ -152,3 +152,13 @@ export async function exportXlsx(
   link.click();
   URL.revokeObjectURL(link.href);
 }
+
+/** The calendar day in Cairo, `YYYY-MM-DD`, whatever the clock of this device says. */
+export const cairoDateKey = (d: Date = new Date()): string => d.toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
+
+/** The instant a Cairo day reaches `time` (HH:MM:SS). Egypt is UTC+2 in winter and UTC+3 in summer. */
+export function cairoInstant(dateKey: string, time = '00:00:00'): Date {
+  const summer = new Date(`${dateKey}T${time}+03:00`);
+  const local = summer.toLocaleString('sv-SE', { timeZone: 'Africa/Cairo' });
+  return local === `${dateKey} ${time}` ? summer : new Date(`${dateKey}T${time}+02:00`);
+}

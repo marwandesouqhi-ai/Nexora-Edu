@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { DialogGuard } from './DialogGuard';
 import { Download, Loader2, Upload, X } from 'lucide-react';
 import type { Student } from '../types/models';
 import { downloadImportTemplate, parseImportFile, planImport, type ImportKind, type PlannedRow } from '../lib/studentImport';
@@ -96,6 +97,7 @@ export function StudentImportModal({
   return (
     <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" dir="rtl">
       <div role="dialog" aria-modal="true" aria-label="استيراد الطلاب من Excel" className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl bg-[var(--bg-base)] border border-[var(--glass-border)] p-5 space-y-3 text-sm">
+        <DialogGuard onClose={onClose} locked={busy} />
         <div className="flex items-center justify-between">
           <h3 className="font-black">استيراد الطلاب من Excel</h3>
           <button type="button" onClick={onClose} disabled={busy} aria-label="إغلاق" className="p-2 text-slate-500 disabled:opacity-40">
