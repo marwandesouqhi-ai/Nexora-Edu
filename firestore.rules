@@ -1589,8 +1589,12 @@ service cloud.firestore {
                        (!('durationMinutes' in incoming()) || incoming().durationMinutes == null || (incoming().durationMinutes is int && incoming().durationMinutes >= 1 && incoming().durationMinutes <= 600)) &&
                        isValidTimestamp(incoming().createdAt);
       // only the online-exam settings can change after generation (publish / stop, window, anti-cheat options)
+      // and the group, as long as students cannot see the exam yet
       allow update: if isValidId(examId) && examsWritable(existing().teacherId) &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['published', 'startsAt', 'endsAt', 'maxViolations', 'antiCheatEnabled', 'shuffleQuestions', 'shuffleOptions', 'showResultsMode', 'showCorrectAnswers']) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['published', 'startsAt', 'endsAt', 'maxViolations', 'antiCheatEnabled', 'shuffleQuestions', 'shuffleOptions', 'showResultsMode', 'showCorrectAnswers', 'group']) &&
+                       (!incoming().diff(existing()).affectedKeys().hasAny(['group']) ||
+                        (!('published' in existing() && existing().published == true) &&
+                         'group' in incoming() && (incoming().group == null || (incoming().group is string && incoming().group.size() <= 80)))) &&
                        isValidExamSettings(incoming());
       allow delete: if isValidId(examId) && examsWritable(existing().teacherId);
     }

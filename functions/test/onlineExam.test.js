@@ -322,3 +322,15 @@ test('listStudentExams queries by teacherId only (no composite index) and filter
   assert.equal(out.exams.find((e) => e.examId === 'e3').questionCount, 2);
   assert.equal(out.exams.find((e) => e.examId === 'e1').mode, 'bank');
 });
+
+test('resultView: the grade of an essay is shown on it only when it is the only essay', () => {
+  const q = (id, type) => ({ id, type, prompt: id, options: null, correctAnswer: 'MODEL', points: 3 });
+  const view = (questions) => X.resultView({
+    status: 'submitted', score: 4, maxScore: 9, essayScore: 2, pendingManualGrading: false, questions,
+    answers: {}, graded: { a: { correct: true, earned: 3 }, e1: { correct: null, earned: 0 }, e2: { correct: null, earned: 0 } },
+  }, { showCorrectAnswers: true }, 1).review;
+  const one = view([q('a', 'mcq'), q('e1', 'essay')]);
+  assert.deepEqual(one.map((r) => r.earned), [3, 2]);
+  assert.deepEqual(view([q('a', 'mcq'), q('e1', 'essay'), q('e2', 'essay')]).map((r) => r.earned), [3, null, null]);
+  assert.equal(one[1].correctAnswer, null, 'the model answer never leaves the server');
+});

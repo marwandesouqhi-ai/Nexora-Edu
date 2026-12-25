@@ -45,7 +45,8 @@ export interface ExamReviewItem {
   correctAnswer: string | null;
   explanation: string | null;
   correct: boolean | null;
-  earned: number;
+  /** null: an essay whose grade is only known as part of all the essays together */
+  earned: number | null;
   points: number;
 }
 
@@ -164,6 +165,8 @@ export interface ImportedGoogleFormQuestion {
   explanation: string | null;
   points: number;
   errors: string[];
+  /** What could not be brought over (pictures, extra options): shown before saving. */
+  warnings?: string[];
 }
 
 export interface ImportedGoogleFormResult {
@@ -172,21 +175,10 @@ export interface ImportedGoogleFormResult {
   description: string;
   questions: ImportedGoogleFormQuestion[];
   skipped: number;
+  notices?: string[];
 }
 
-export interface GoogleFormSummary {
-  id: string;
-  name: string;
-  modifiedTime: string | null;
-}
-
-/** Teacher / assistant: list their recent Google Forms using a short-lived Drive metadata read token. */
-export async function listGoogleFormsApi(accessToken: string) {
-  const r = await call<{ accessToken: string }, { forms: GoogleFormSummary[] }>('listGoogleForms')({ accessToken });
-  return r.data;
-}
-
-/** Teacher / assistant: pull questions from a Google Form using a short-lived `forms.body.readonly` OAuth token. */
+/** Teacher / assistant: pull questions from a Google Form they picked in Google's picker, using a short-lived `drive.file` token. */
 export async function importGoogleFormQuestionsApi(formUrlOrId: string, accessToken: string) {
   const r = await call<{ formUrlOrId: string; accessToken: string }, ImportedGoogleFormResult>('importGoogleFormQuestions')({
     formUrlOrId,

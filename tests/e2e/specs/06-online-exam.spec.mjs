@@ -56,10 +56,14 @@ test.describe('6. Online exam security', () => {
       await page.getByRole('button', { name: 'نشر أونلاين' }).click();
       await page.locator('select').filter({ has: page.locator('option[value=after_close]') }).selectOption('hidden');
       await page.getByRole('button', { name: 'نشر الامتحان', exact: true }).click();
+      await expect(page.getByText('اختار المجموعة اللي هتشوف الامتحان الأول')).toBeVisible();
+      await page.getByLabel('مين يشوف الامتحان؟').selectOption(GROUP);
+      await page.getByRole('button', { name: 'نشر الامتحان', exact: true }).click();
       await poll(async () => (await db.collection('generated_exams').where('teacherId', '==', teacher.uid).get()).docs[0]?.data().published === true, { what: 'published exam' });
     });
     const exam = (await db.collection('generated_exams').where('teacherId', '==', teacher.uid).get()).docs[0];
-    expect(exam.data()).toMatchObject({ showResultsMode: 'hidden', maxViolations: 3, antiCheatEnabled: true });
+    expect(exam.data()).toMatchObject({ showResultsMode: 'hidden', maxViolations: 3, antiCheatEnabled: true, group: GROUP });
+    await expect(page.getByLabel('مين يشوف الامتحان؟')).toBeDisabled();
 
     const portal = await open('student', '/portal');
     const seen = recordPayloads(portal);
@@ -238,5 +242,83 @@ test.describe('6. Online exam security', () => {
       expect(e.body, `${e.url} leaked an answer`).not.toContain('SECRET-');
       expect(e.body, `${e.url} leaked an answer field`).not.toMatch(KEY_FIELDS);
     }
+  });
+
+  test('6.7 the answer review is on the exam list: after the essay is graded, and after the exam closes', async ({ open }) => {
+    const teacher = await createTeacher();
+    const student = await createStudent(teacher, { group: GROUP });
+    const settings = { showCorrectAnswers: true, showResultsMode: 'immediate' };
+    const graded = await createExam(teacher, { exam: settings });
+    const closing = await createExam(teacher, { exam: { ...settings, showResultsMode: 'after_close', endsAt: Timestamp.fromMillis(Date.now() + 3_600_000) } });
+    const teacherToken = await idToken(teacher.email);
+    for (const e of [graded, closing]) {
+      const body = { ...who(student), examId: e.id };
+      expect((await call('startExamAttempt', body)).ok).toBe(true);
+      expect((await call('submitExamAttempt', { ...body, answers: { [e.mcq]: 'جول', [e.essay]: 'إجابتي المقالية' } })).ok).toBe(true);
+    }
+    const portal = await open('student', '/portal');
+    const list = async () => {
+      await portalLogin(portal, student.joinCode, student.phone);
+      await portal.getByRole('button', { name: 'عرض الامتحانات المتاحة' }).click({ timeout: 60_000 });
+      await expect(portal.getByText(closing.title)).toBeVisible();
+    };
+    const review = portal.getByText('عرض إجاباتي والإجابات الصحيحة');
+    await list();
+    await expect(review, 'nothing before the essay is graded').toHaveCount(0);
+    for (const e of [graded, closing]) expect((await call('approveExamAttempt', { attemptId: `${e.id}_${student.id}`, essayScore: 2 }, teacherToken)).ok).toBe(true);
+    await portal.reload();
+    await list();
+    await expect(review, 'only the exam whose results are out').toHaveCount(1);
+    await review.click();
+    await expect(portal.getByText('الإجابة الصحيحة: نيوتن')).toBeVisible();
+    await expect(portal.getByText('إجابتي المقالية')).toBeVisible();
+    await expect(portal.getByText('2 / 3')).toBeVisible();
+    expect(await portal.content(), 'the model answer of the essay').not.toContain('SECRET-ESSAY');
+    await db.doc(`generated_exams/${closing.id}`).update({ endsAt: Timestamp.fromMillis(Date.now() - 1000) });
+    await portal.reload();
+    await list();
+    await expect(review).toHaveCount(2);
+  });
+
+  test('6.8 a browser that never answers the fullscreen request still starts the exam', async ({ open }) => {
+    const teacher = await createTeacher();
+    const student = await createStudent(teacher, { group: GROUP });
+    const exam = await createExam(teacher);
+    const portal = await open('student', '/portal');
+    await portal.addInitScript(() => { Element.prototype.requestFullscreen = () => new Promise(() => {}); });
+    await portal.reload();
+    await openExam(portal, student, exam.title);
+    expect((await db.doc(`exam_attempts/${exam.id}_${student.id}`).get()).data()).toMatchObject({ status: 'in_progress', violationsCount: 0 });
+  });
+
+  test('6.9 the group list has older groups without a record, and a dialog covers the sidebar', async ({ open }) => {
+    const teacher = await createTeacher();
+    const names = ['أ', 'ب', 'ج'].map((x) => `${PREFIX}${x} ${uniq()}`);
+    for (const group of names) await createStudent(teacher, { group });
+    const records = () => db.collection('groups').where('teacherId', '==', teacher.uid).get();
+    await poll(async () => (await records()).size === 3, { what: 'group records' });
+    for (const d of (await records()).docs) if (d.data().name !== names[1]) await d.ref.delete(); // as in accounts older than group records
+    // enough students to push the older groups off the first page of 25
+    const batch = db.batch();
+    for (let i = 0; i < 26; i++) batch.set(db.collection('students').doc(), { teacherId: teacher.uid, fullName: `!${PREFIX}${i}`, normalizedFullName: `!${PREFIX}${i}`, gradeLevel: 'تالتة ثانوي', groupName: names[1], monthlyFee: 0, currency: 'ج.م', status: 'ACTIVE', isDeleted: false });
+    await batch.commit();
+    const exam = await createExam(teacher, { exam: { published: false } });
+    const page = await open('teacher', '/?login=1');
+    await page.setViewportSize({ width: 1100, height: 800 });
+    await loginStaff(page, teacher.email);
+    await nav(page, 'الامتحانات والجدول');
+    await page.getByRole('tab', { name: 'بنك الأسئلة والامتحان الذكي' }).click();
+    await page.getByRole('button', { name: 'توليد الامتحانات' }).click();
+    await expect(page.getByText(exam.title)).toBeVisible();
+    await page.getByRole('button', { name: 'نشر أونلاين' }).click();
+    const options = page.getByLabel('مين يشوف الامتحان؟').locator('option');
+    for (const n of names) await expect(options.filter({ hasText: n })).toHaveCount(1);
+    const covered = await page.evaluate(() => {
+      const r = document.querySelector('aside').getBoundingClientRect();
+      const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+      const shade = document.querySelector('[role=dialog]').parentElement.getBoundingClientRect();
+      return { sidebar: r.width > 0, onTop: Boolean(top?.closest('aside')), wholeScreen: shade.top === 0 && shade.bottom === window.innerHeight };
+    });
+    expect(covered).toEqual({ sidebar: true, onTop: false, wholeScreen: true });
   });
 });

@@ -384,6 +384,8 @@ function resultView(a, exam, now = Date.now()) {
     review: null,
   };
   if (visible && exam?.showCorrectAnswers === true && a.status === 'submitted' && Array.isArray(a.questions)) {
+    // the teacher gives one grade for all the essays together, so it belongs to a question only when there is one essay
+    const essays = a.questions.filter((q) => q.type === 'essay').length;
     base.review = a.questions.map((q) => {
       const g = (a.graded && a.graded[q.id]) || {};
       return {
@@ -397,7 +399,7 @@ function resultView(a, exam, now = Date.now()) {
         correctAnswer: q.type === 'essay' ? null : q.correctAnswer,
         explanation: q.explanation ?? null,
         correct: g.correct ?? null,
-        earned: g.earned ?? 0,
+        earned: q.type === 'essay' ? (essays === 1 ? a.essayScore ?? null : null) : g.earned ?? 0,
         points: q.points,
       };
     });

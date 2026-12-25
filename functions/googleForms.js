@@ -1,7 +1,7 @@
 'use strict';
 /**
  * Imports questions from a Google Form (via Google Forms API v1) into the Nexora EDU Question Bank / Exam engine.
- * The teacher supplies a short-lived OAuth access token scoped to `forms.body.readonly`.
+ * The teacher picks one form in Google's own picker, and the short-lived access token (`drive.file`) opens only that form.
  * Access tokens are NEVER logged or stored.
  */
 
@@ -51,6 +51,16 @@ function extractGoogleFormId(raw) {
   );
 }
 
+const MAX_OPTIONS = 6; // the question bank holds no more
+
+/** At most MAX_OPTIONS in their own order, always with the correct one. */
+function fitOptions(all, correct) {
+  if (all.length <= MAX_OPTIONS) return all;
+  const kept = all.slice(0, MAX_OPTIONS);
+  if (correct && !kept.includes(correct)) kept[MAX_OPTIONS - 1] = correct;
+  return kept;
+}
+
 /**
  * Converts a Google Forms API v1 JSON payload into normalized Nexora EDU question drafts.
  */
@@ -61,6 +71,10 @@ function parseGoogleFormPayload(formJson) {
 
   const questions = [];
   let skipped = 0;
+  // what the form holds and the question bank cannot take: the teacher must know before saving
+  const lost = { passages: 0, media: 0 };
+  let warnings = [];
+  const add = (q) => questions.push({ ...q, warnings });
 
   for (const item of items) {
     const qItem = item?.questionItem;
@@ -68,6 +82,9 @@ function parseGoogleFormPayload(formJson) {
     if (!q) {
       // Section header / page break / image / video / questionGroupItem (matrix)
       if (item?.questionGroupItem) skipped += 1;
+      else if (item?.imageItem || item?.videoItem) lost.media += 1;
+      else if (item?.textItem && (item.title || item.description)) lost.passages += 1;
+      else if (item?.pageBreakItem && item.description) lost.passages += 1;
       continue;
     }
 
@@ -76,6 +93,10 @@ function parseGoogleFormPayload(formJson) {
       skipped += 1;
       continue;
     }
+
+    warnings = [];
+    if (qItem.image) warnings.push('السؤال فيه صورة لم تُنقل. أضفها بعد الحفظ من بنك الأسئلة.');
+    if (String(item.description ?? '').trim()) warnings.push('السؤال تحته وصف لم يُنقل. راجعه في النموذج الأصلي.');
 
     const grading = q.grading || {};
     const points = Math.max(1, Math.min(100, Number(grading.pointValue) || 1));
@@ -90,13 +111,20 @@ function parseGoogleFormPayload(formJson) {
         skipped += 1;
         continue;
       }
-      const options = Array.from(
+      const rawOptions = Array.isArray(q.choiceQuestion.options) ? q.choiceQuestion.options : [];
+      if (rawOptions.some((o) => o?.image)) warnings.push('بعض الاختيارات فيها صور لم تُنقل.');
+      if (rawOptions.some((o) => o?.isOther)) warnings.push('اختيار «غير ذلك» لم يُنقل.');
+      const allOptions = Array.from(
         new Set(
-          (Array.isArray(q.choiceQuestion.options) ? q.choiceQuestion.options : [])
+          rawOptions
             .map((o) => String(o?.value ?? '').trim())
             .filter(Boolean)
         )
-      ).slice(0, 6);
+      );
+      const options = fitOptions(allOptions, answerValues.find((v) => allOptions.includes(v)));
+      if (allOptions.length > options.length) {
+        warnings.push(`السؤال فيه ${allOptions.length} اختيارات، والحد الأقصى ${MAX_OPTIONS}. راجع الاختيارات الباقية.`);
+      }
 
       if (options.length < 2) {
         skipped += 1;
@@ -118,7 +146,7 @@ function parseGoogleFormPayload(formJson) {
           else if (TF_FALSE.has(na)) correctAnswer = 'خطأ';
         }
         const errors = correctAnswer ? [] : ['اختر الإجابة الصحيحة (صح / خطأ)'];
-        questions.push({
+        add({
           type: 'tf',
           prompt,
           options: null,
@@ -131,7 +159,7 @@ function parseGoogleFormPayload(formJson) {
       } else {
         const matched = answerValues.find((v) => options.includes(v)) || '';
         const errors = matched ? [] : ['اختر الإجابة الصحيحة'];
-        questions.push({
+        add({
           type: 'mcq',
           prompt,
           options,
@@ -147,7 +175,7 @@ function parseGoogleFormPayload(formJson) {
 
     if (q.textQuestion) {
       if (q.textQuestion.paragraph === true) {
-        questions.push({
+        add({
           type: 'essay',
           prompt,
           options: null,
@@ -160,7 +188,7 @@ function parseGoogleFormPayload(formJson) {
       } else {
         const primary = answerValues[0] || '';
         const accepted = answerValues.slice(1, 20);
-        questions.push({
+        add({
           type: 'short_answer',
           prompt,
           options: null,
@@ -177,7 +205,10 @@ function parseGoogleFormPayload(formJson) {
     skipped += 1;
   }
 
-  return { title, description, questions, skipped };
+  const notices = [];
+  if (lost.passages) notices.push(`النموذج فيه ${lost.passages} قطعة أو نص بين الأسئلة لم يُنقل. لو في أسئلة معتمدة عليه، أضفه لنص السؤال.`);
+  if (lost.media) notices.push(`النموذج فيه ${lost.media} صورة أو فيديو بين الأسئلة لم يُنقل.`);
+  return { title, description, questions, skipped, notices };
 }
 
 async function assertAuthorizedStaff(db, uid) {
@@ -213,16 +244,16 @@ async function importGoogleFormQuestions(db, uid, data = {}, fetchImpl = globalT
   }
 
   if (res.status === 401) {
-    throw new GoogleFormError('unauthenticated', 'انتهت صلاحية إذن Google. اضغط «ربط حساب Google وسحب الأسئلة» مرة أخرى.');
+    throw new GoogleFormError('unauthenticated', 'انتهت صلاحية إذن Google. اضغط «اختيار نموذج من Google» مرة أخرى.');
   }
   if (res.status === 403) {
     throw new GoogleFormError(
       'permission-denied',
-      'لا يملك حساب Google هذا صلاحية قراءة النموذج، أو أن Google Forms API غير مفعّلة في المشروع.'
+      'حساب Google ده مش مسموح له يقرأ النموذج. اختار النموذج من نافذة Google، أو جرّب الحساب اللي عمل النموذج.'
     );
   }
   if (res.status === 404) {
-    throw new GoogleFormError('not-found', 'النموذج غير موجود. تأكد من صحة رابط التعديل.');
+    throw new GoogleFormError('not-found', 'النموذج مش موجود أو لسه ما اخترتوش. اضغط «اختيار نموذج من Google» واختاره من القايمة.');
   }
   if (!res.ok) {
     throw new GoogleFormError('internal', 'تعذر قراءة النموذج من Google Forms.');
@@ -233,63 +264,9 @@ async function importGoogleFormQuestions(db, uid, data = {}, fetchImpl = globalT
   return { formId, ...parsed };
 }
 
-/**
- * Lists the teacher's recent Google Forms using Drive API metadata-only read scope.
- * Requires `https://www.googleapis.com/auth/drive.metadata.readonly`.
- * Access tokens are NEVER logged or stored.
- */
-async function listGoogleForms(db, uid, data = {}, fetchImpl = globalThis.fetch) {
-  await assertAuthorizedStaff(db, uid);
-  const accessToken = String(data.accessToken ?? '').trim();
-  if (!accessToken || accessToken.length < 20) {
-    throw new GoogleFormError('unauthenticated', 'انتهت جلسة ربط Google. أعد ربط حسابك للمتابعة.');
-  }
-
-  const q = "mimeType='application/vnd.google-apps.form' and trashed=false";
-  const url = `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(q)}&orderBy=modifiedTime%20desc&pageSize=30&fields=files(id,name,modifiedTime)`;
-  let res;
-  try {
-    res = await fetchImpl(url, {
-      method: 'GET',
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        Accept: 'application/json',
-      },
-    });
-  } catch {
-    throw new GoogleFormError('unavailable', 'تعذر الاتصال بخدمة Google Drive حالياً.');
-  }
-
-  if (res.status === 401) {
-    throw new GoogleFormError('unauthenticated', 'انتهت صلاحية إذن Google. اضغط «عرض نماذجي بحساب Google» مرة أخرى.');
-  }
-  if (res.status === 403) {
-    throw new GoogleFormError(
-      'permission-denied',
-      'تعذر قراءة قائمة النماذج. تأكد من تفعيل Google Drive API في Google Cloud Console ومنح إذن القراءة.'
-    );
-  }
-  if (!res.ok) {
-    throw new GoogleFormError('internal', 'تعذر جلب قائمة النماذج من Google.');
-  }
-
-  const json = await res.json();
-  const files = Array.isArray(json?.files) ? json.files : [];
-  return {
-    forms: files
-      .filter((f) => f && typeof f.id === 'string' && f.id.length > 0)
-      .map((f) => ({
-        id: f.id,
-        name: String(f.name || 'نموذج بدون عنوان').slice(0, 120),
-        modifiedTime: typeof f.modifiedTime === 'string' ? f.modifiedTime : null,
-      })),
-  };
-}
-
 module.exports = {
   GoogleFormError,
   extractGoogleFormId,
   parseGoogleFormPayload,
   importGoogleFormQuestions,
-  listGoogleForms,
 };

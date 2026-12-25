@@ -172,7 +172,8 @@ export function installExamGuard(opts: ExamGuardOptions): ExamGuard {
 
 export async function enterExamFullscreen(): Promise<boolean> {
   try {
-    await document.documentElement.requestFullscreen?.();
+    // some in-app browsers never answer the request: the exam must start anyway
+    await Promise.race([document.documentElement.requestFullscreen?.(), new Promise((r) => setTimeout(r, 3000))]);
     return Boolean(document.fullscreenElement);
   } catch {
     return false; // iOS Safari / some PWAs: fullscreen unsupported, rely on the other signals.

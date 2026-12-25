@@ -9,6 +9,7 @@ import {
   type ExamIdentity,
   type ExamQuestion,
   type ExamResultView,
+  type ExamReviewItem,
   type ExamSheetFile,
   type StartedExam,
 } from '../lib/examApi';
@@ -523,6 +524,40 @@ function BubblePanel({
 
 // ---------------- result ----------------
 
+/** Every question with the student's answer and the right one. The server sends it only when the teacher allows it. */
+export function AnswerReview({ items }: { items: ExamReviewItem[] }) {
+  return (
+    <div className="text-start space-y-2 pt-2">
+      <h3 className="font-black text-sm">مراجعة الإجابات</h3>
+      {items.map((r, i) => (
+        <div
+          key={r.id}
+          className={`rounded-xl border p-3 space-y-1 text-xs ${
+            r.correct === true ? 'border-[var(--accent-border)]/50 bg-[var(--accent)]/5' : r.correct === false ? 'border-red-500/40 bg-red-500/5' : 'border-[var(--glass-border)]'
+          }`}
+        >
+          <div className="font-bold text-sm whitespace-pre-wrap">
+            {r.number ?? i + 1}. {r.prompt}
+          </div>
+          {r.imageUrl ? <img src={r.imageUrl} alt="" draggable={false} className="max-h-40 object-contain rounded-lg bg-white" /> : null}
+          <div>
+            إجابتك: <b>{r.given ? TF_LABEL(r.given) : '—'}</b>
+          </div>
+          {r.correctAnswer != null && r.correct !== true ? (
+            <div className="text-[var(--accent)]">
+              الإجابة الصحيحة: <b>{TF_LABEL(r.correctAnswer)}</b>
+            </div>
+          ) : null}
+          {r.explanation ? <div className="text-slate-500 dark:text-slate-400">الشرح: {r.explanation}</div> : null}
+          <div className="text-slate-500 dark:text-slate-400">
+            {r.earned == null ? 'درجته محسوبة ضمن درجة الأسئلة المقالية' : <bdi dir="ltr">{r.earned} / {r.points}</bdi>}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function ResultScreen({ result, onDone }: { result: ExamResultView; onDone: () => void }) {
   const when = result.resultsAvailableAt ? new Date(result.resultsAvailableAt).toLocaleString('ar-EG-u-nu-latn', { timeZone: 'Africa/Cairo' }) : null;
   return (
@@ -543,36 +578,7 @@ function ResultScreen({ result, onDone }: { result: ExamResultView; onDone: () =
         ) : null}
         {result.flagged ? <p className="text-xs text-red-600 dark:text-red-300">تم تسجيل مخالفات في محاولتك وسيراجعها المدرس.</p> : null}
 
-        {result.review?.length ? (
-          <div className="text-start space-y-2 pt-2">
-            <h3 className="font-black text-sm">مراجعة الإجابات</h3>
-            {result.review.map((r, i) => (
-              <div
-                key={r.id}
-                className={`rounded-xl border p-3 space-y-1 text-xs ${
-                  r.correct === true ? 'border-[var(--accent-border)]/50 bg-[var(--accent)]/5' : r.correct === false ? 'border-red-500/40 bg-red-500/5' : 'border-[var(--glass-border)]'
-                }`}
-              >
-                <div className="font-bold text-sm whitespace-pre-wrap">
-                  {r.number ?? i + 1}. {r.prompt}
-                </div>
-                {r.imageUrl ? <img src={r.imageUrl} alt="" draggable={false} className="max-h-40 object-contain rounded-lg bg-white" /> : null}
-                <div>
-                  إجابتك: <b>{r.given ? TF_LABEL(r.given) : '—'}</b>
-                </div>
-                {r.correctAnswer != null && r.correct !== true ? (
-                  <div className="text-[var(--accent)]">
-                    الإجابة الصحيحة: <b>{TF_LABEL(r.correctAnswer)}</b>
-                  </div>
-                ) : null}
-                {r.explanation ? <div className="text-slate-500 dark:text-slate-400">الشرح: {r.explanation}</div> : null}
-                <div className="text-slate-500 dark:text-slate-400">
-                  <bdi dir="ltr">{r.earned} / {r.points}</bdi>
-                </div>
-              </div>
-            ))}
-          </div>
-        ) : null}
+        {result.review?.length ? <AnswerReview items={result.review} /> : null}
 
         <button type="button" onClick={onDone} className="w-full min-h-11 rounded-xl accent-btn font-black text-sm cursor-pointer">
           رجوع

@@ -1,22 +1,11 @@
 import { useEffect, useState } from 'react';
-import { deleteApp, initializeApp } from 'firebase/app';
-import {
-  browserPopupRedirectResolver,
-  GoogleAuthProvider,
-  inMemoryPersistence,
-  initializeAuth,
-  signInWithPopup,
-  signOut,
-} from 'firebase/auth';
-import { AlertCircle, CheckCircle2, FileInput, FileText, Loader2, Search, Trash2 } from 'lucide-react';
+import { AlertCircle, CheckCircle2, FileInput, Loader2, Trash2 } from 'lucide-react';
 import type { QuestionDifficulty } from '../../types/models';
-import { auth, firebaseConfig } from '../../lib/firebase';
+import { GooglePickerError, googleFormIdFromLink, pickGoogleForm, prepareGooglePicker, requestGoogleGrant, type GoogleGrant } from '../../lib/googlePicker';
 import { importQuestionsBatch } from '../../lib/addonsApi';
 import {
   examErrorMessage,
   importGoogleFormQuestionsApi,
-  listGoogleFormsApi,
-  type GoogleFormSummary,
   type ImportedGoogleFormQuestion,
 } from '../../lib/examApi';
 import { userMessage } from '../../lib/userMessage';
@@ -29,79 +18,9 @@ const DIFF: { id: QuestionDifficulty; label: string }[] = [
   { id: 'hard', label: 'صعب' },
 ];
 
-const formatDateAr = (iso: string | null) => {
-  if (!iso) return '';
-  try {
-    return new Date(iso).toLocaleDateString('ar-EG-u-nu-latn', { dateStyle: 'medium' });
-  } catch {
-    return '';
-  }
-};
-
-interface CachedGFormsSession {
-  token: string;
-  email: string | null;
-  expiresAt: number;
-  forms: GoogleFormSummary[] | null;
-}
-
-const GFORMS_CACHE_TTL_MS = 50 * 60 * 1000;
-const memorySessionCache = new Map<string, CachedGFormsSession>();
-
-const cacheKey = (teacherId: string) => `nexora_gforms_cache_${teacherId}`;
-
-function readCachedSession(teacherId: string): CachedGFormsSession | null {
-  const key = cacheKey(teacherId);
-  const now = Date.now();
-  try {
-    const raw = window.sessionStorage.getItem(key);
-    if (raw) {
-      const parsed = JSON.parse(raw) as CachedGFormsSession;
-      if (parsed && typeof parsed.token === 'string' && typeof parsed.expiresAt === 'number') {
-        if (parsed.expiresAt > now + 60_000) {
-          memorySessionCache.set(key, parsed);
-          return parsed;
-        }
-      }
-      window.sessionStorage.removeItem(key);
-    }
-  } catch {
-    // sessionStorage unavailable; fall back to in-memory cache
-  }
-  const mem = memorySessionCache.get(key);
-  if (mem && mem.expiresAt > now + 60_000) {
-    return mem;
-  }
-  if (mem) {
-    memorySessionCache.delete(key);
-  }
-  return null;
-}
-
-function writeCachedSession(teacherId: string, entry: CachedGFormsSession): void {
-  const key = cacheKey(teacherId);
-  memorySessionCache.set(key, entry);
-  try {
-    window.sessionStorage.setItem(key, JSON.stringify(entry));
-  } catch {
-    // ignore storage quota/privacy errors; in-memory cache still works
-  }
-}
-
-function clearCachedSession(teacherId: string): void {
-  const key = cacheKey(teacherId);
-  memorySessionCache.delete(key);
-  try {
-    window.sessionStorage.removeItem(key);
-  } catch {
-    // ignore storage errors
-  }
-}
-
 /**
- * Lets teachers connect their Google account once (cached for ~50 minutes per teacher session),
- * pick any of their recent Google Forms from a searchable list (or paste a link manually),
- * review/fix any missing answer keys, and import straight into the Question Bank / Exam engine.
+ * The teacher picks a form in Google's own picker (from the list, or by its edit link), reviews and fixes the answer keys,
+ * and imports straight into the Question Bank / Exam engine. The site can read only the picked form.
  */
 export function GoogleFormImportModal({
   teacherId,
@@ -118,15 +37,12 @@ export function GoogleFormImportModal({
   onDone: (madeExam: boolean) => void;
   onToast: (msg: string) => void;
 }) {
-  const [initialCache] = useState<CachedGFormsSession | null>(() => readCachedSession(teacherId));
-  const [accessToken, setAccessToken] = useState<string | null>(initialCache?.token ?? null);
-  const [connectedEmail, setConnectedEmail] = useState<string | null>(initialCache?.email ?? null);
-  const [formsList, setFormsList] = useState<GoogleFormSummary[] | null>(initialCache?.forms ?? null);
-  const [formSearch, setFormSearch] = useState('');
+  const [grant, setGrant] = useState<GoogleGrant | null>(null);
   const [showManualUrl, setShowManualUrl] = useState(false);
   const [formUrl, setFormUrl] = useState('');
   const [rows, setRows] = useState<ImportedGoogleFormQuestion[] | null>(null);
   const [skipped, setSkipped] = useState(0);
+  const [notices, setNotices] = useState<string[]>([]);
   const [topic, setTopic] = useState('');
   const [difficulty, setDifficulty] = useState<QuestionDifficulty>('medium');
   const [group, setGroup] = useState('');
@@ -134,7 +50,6 @@ export function GoogleFormImportModal({
   const [examTitle, setExamTitle] = useState('');
   const [duration, setDuration] = useState('60');
   const [loading, setLoading] = useState(false);
-  const [loadingFormId, setLoadingFormId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
@@ -149,176 +64,43 @@ export function GoogleFormImportModal({
   const goodCount = (rows?.length ?? 0) - badCount;
   const examTooBig = target === 'bank_exam' && goodCount > 200;
 
-  const acquireGoogleToken = async (
-    forceSwitch = false
-  ): Promise<{ token: string; email: string | null }> => {
-    const secondaryApp = initializeApp(firebaseConfig, `gforms-import-${Date.now()}`);
-    const secondaryAuth = initializeAuth(secondaryApp, {
-      persistence: inMemoryPersistence,
-      popupRedirectResolver: browserPopupRedirectResolver,
-    });
-    try {
-      const provider = new GoogleAuthProvider();
-      provider.addScope('https://www.googleapis.com/auth/drive.metadata.readonly');
-      provider.addScope('https://www.googleapis.com/auth/forms.body.readonly');
-      if (forceSwitch) {
-        provider.setCustomParameters({ prompt: 'select_account' });
-      } else if (auth.currentUser?.email) {
-        provider.setCustomParameters({ login_hint: auth.currentUser.email });
-      }
-      const res = await signInWithPopup(secondaryAuth, provider);
-      const cred = GoogleAuthProvider.credentialFromResult(res);
-      if (!cred?.accessToken) {
-        throw new Error('لم يتم الحصول على إذن قراءة من Google.');
-      }
-      return { token: cred.accessToken, email: res.user?.email ?? null };
-    } finally {
-      void signOut(secondaryAuth)
-        .catch(() => undefined)
-        .finally(() => {
-          window.setTimeout(() => {
-            void deleteApp(secondaryApp).catch(() => undefined);
-          }, 1000);
-        });
-    }
-  };
-
-  const connectAndListForms = async (forceSwitch = false, retried = false): Promise<void> => {
-    setLoading(true);
-    setErr(null);
-    try {
-      let token = forceSwitch ? null : accessToken;
-      let email = forceSwitch ? null : connectedEmail;
-      if (forceSwitch) {
-        clearCachedSession(teacherId);
-        setAccessToken(null);
-        setConnectedEmail(null);
-        setFormsList(null);
-      }
-      if (!token) {
-        const fresh = await acquireGoogleToken(forceSwitch);
-        token = fresh.token;
-        email = fresh.email;
-        setAccessToken(token);
-        setConnectedEmail(email);
-      }
-      let res: { forms: GoogleFormSummary[] };
-      try {
-        res = await listGoogleFormsApi(token);
-      } catch (apiErr) {
-        const apiCode = (apiErr as { code?: string })?.code || '';
-        if (apiCode === 'functions/unauthenticated' && !retried && !forceSwitch) {
-          clearCachedSession(teacherId);
-          setAccessToken(null);
-          setConnectedEmail(null);
-          setFormsList(null);
-          const fresh = await acquireGoogleToken(false);
-          token = fresh.token;
-          email = fresh.email;
-          setAccessToken(token);
-          setConnectedEmail(email);
-          res = await listGoogleFormsApi(token);
-        } else {
-          throw apiErr;
-        }
-      }
-      setFormsList(res.forms);
-      writeCachedSession(teacherId, {
-        token,
-        email,
-        expiresAt: Date.now() + GFORMS_CACHE_TTL_MS,
-        forms: res.forms,
-      });
-      if (res.forms.length === 0) {
-        setErr('لا توجد نماذج Google Forms في هذا الحساب. يمكنك لصق رابط نموذج يدوياً أو اختيار حساب Google آخر.');
-      }
-    } catch (e) {
-      const code = (e as { code?: string })?.code || '';
-      if (code === 'auth/popup-closed-by-user') {
-        setErr('تم إغلاق نافذة تسجيل الدخول بحساب Google.');
-      } else if (code === 'auth/popup-blocked') {
-        setErr('المتصفح منع فتح نافذة تسجيل الدخول. اسمح بالنوافذ المنبثقة (Pop-ups) لهذا الموقع ثم أعد المحاولة.');
-      } else if (code === 'auth/unauthorized-domain') {
-        setErr('هذا النطاق غير مضاف في قائمة Authorized Domains داخل Firebase Authentication.');
-      } else {
-        if (code === 'functions/unauthenticated') {
-          clearCachedSession(teacherId);
-          setAccessToken(null);
-          setConnectedEmail(null);
-          setFormsList(null);
-        }
-        setErr(examErrorMessage(e));
-      }
-    } finally {
-      setLoading(false);
-    }
-  };
-
   useEffect(() => {
-    if (initialCache?.token && initialCache.forms === null) {
-      void connectAndListForms(false, true);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    prepareGooglePicker().catch(() => undefined); // a failure is explained on the click
   }, []);
 
-  const importByIdOrUrl = async (targetUrlOrId: string, existingToken?: string | null) => {
-    if (!targetUrlOrId.trim()) {
-      setErr('الصق رابط التعديل (Edit) الخاص بـ Google Form أولاً.');
-      return;
-    }
-    setLoadingFormId(targetUrlOrId);
+  /** Permission (once, while this dialog is open), then the picker, then the questions of the picked form. */
+  const chooseForm = async ({ link, chooseAccount = false }: { link?: string; chooseAccount?: boolean } = {}) => {
     setErr(null);
+    setLoading(true);
     try {
-      let token = existingToken ?? accessToken;
-      let email = connectedEmail;
-      if (!token) {
-        const fresh = await acquireGoogleToken(false);
-        token = fresh.token;
-        email = fresh.email;
-        setAccessToken(token);
-        setConnectedEmail(email);
-        writeCachedSession(teacherId, {
-          token,
-          email,
-          expiresAt: Date.now() + GFORMS_CACHE_TTL_MS,
-          forms: formsList,
-        });
+      const fileId = link === undefined ? undefined : googleFormIdFromLink(link);
+      let g = chooseAccount || !grant || grant.expiresAt < Date.now() + 60_000 ? null : grant;
+      if (!g) {
+        g = await requestGoogleGrant();
+        if (!g) return;
+        setGrant(g);
       }
-      const data = await importGoogleFormQuestionsApi(targetUrlOrId.trim(), token);
+      const picked = await pickGoogleForm(g.token, fileId);
+      if (!picked) return;
+      const data = await importGoogleFormQuestionsApi(picked, g.token);
+      if (data.questions.length === 0) {
+        setErr('لم يتم العثور على أسئلة مدعومة في هذا النموذج.');
+        return;
+      }
       setRows(data.questions);
       setSkipped(data.skipped || 0);
+      setNotices(data.notices ?? []);
       if (data.title) {
         setExamTitle(data.title);
         setTopic(data.title);
       }
-      if (data.questions.length === 0) {
-        setErr('لم يتم العثور على أسئلة مدعومة في هذا النموذج.');
-      }
     } catch (e) {
-      const code = (e as { code?: string })?.code || '';
-      if (code === 'auth/popup-closed-by-user') {
-        setErr('تم إغلاق نافذة تسجيل الدخول بحساب Google.');
-      } else if (code === 'auth/popup-blocked') {
-        setErr('المتصفح منع فتح نافذة تسجيل الدخول. اسمح بالنوافذ المنبثقة (Pop-ups) لهذا الموقع ثم أعد المحاولة.');
-      } else if (code === 'auth/unauthorized-domain') {
-        setErr('هذا النطاق غير مضاف في قائمة Authorized Domains داخل Firebase Authentication.');
-      } else {
-        if (code === 'functions/unauthenticated') {
-          clearCachedSession(teacherId);
-          setAccessToken(null);
-          setConnectedEmail(null);
-          setFormsList(null);
-        }
-        setErr(examErrorMessage(e));
-      }
+      if ((e as { code?: string })?.code === 'functions/unauthenticated') setGrant(null);
+      setErr(e instanceof GooglePickerError ? e.message : examErrorMessage(e));
     } finally {
-      setLoadingFormId(null);
+      setLoading(false);
     }
   };
-
-  const filteredForms = (formsList ?? []).filter(
-    (f) => !formSearch.trim() || f.name.toLowerCase().includes(formSearch.trim().toLowerCase())
-  );
 
   const updateRow = (index: number, patch: Partial<ImportedGoogleFormQuestion>) => {
     setRows((prev) => (prev ? prev.map((r, i) => (i === index ? { ...r, ...patch } : r)) : prev));
@@ -380,7 +162,7 @@ export function GoogleFormImportModal({
     <AddonModal title="استيراد أسئلة من Google Forms" onClose={onClose} wide>
       <div className="space-y-4">
         <div className="p-3.5 rounded-xl bg-sky-50 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-800/50 text-xs text-sky-900 dark:text-sky-200 leading-relaxed">
-          اختر امتحانك مباشرة من حساب Google بضغطة واحدة ليُضاف إلى محرك Nexora EDU بمزايا <strong>مكافحة الغش (Anti-Cheat)</strong> ومؤقّت السيرفر ورصد الدرجات تلقائياً.
+          اختار نموذج من حسابك على Google، وراجع أسئلته، واحفظها في بنك الأسئلة أو اعمل منها امتحان. الموقع بيقرأ النموذج اللي تختاره بس، ومش بيشوف باقي ملفاتك.
         </div>
 
         {/* Step 1: One-click Google account picker */}
@@ -390,7 +172,7 @@ export function GoogleFormImportModal({
               <button
                 type="button"
                 disabled={loading}
-                onClick={() => void connectAndListForms()}
+                onClick={() => void chooseForm()}
                 className="min-h-11 px-4 rounded-xl bg-white dark:bg-[#1B253A] border border-slate-300 dark:border-[#334155] text-slate-800 dark:text-white font-bold text-sm inline-flex items-center justify-center gap-2.5 hover:bg-slate-50 dark:hover:bg-[#24324B] transition cursor-pointer disabled:opacity-60"
               >
                 {loading ? (
@@ -403,27 +185,17 @@ export function GoogleFormImportModal({
                     <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z" />
                   </svg>
                 )}
-                <span>{formsList ? 'تحديث نماذجي من Google' : 'عرض نماذجي بحساب Google'}</span>
+                <span>اختيار نموذج من Google</span>
               </button>
 
-              {connectedEmail ? (
-                <span
-                  dir="ltr"
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/50 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300"
-                >
-                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                  <span>متصل: {connectedEmail}</span>
-                </span>
-              ) : null}
-
-              {formsList || connectedEmail ? (
+              {grant ? (
                 <button
                   type="button"
                   disabled={loading}
-                  onClick={() => void connectAndListForms(true)}
+                  onClick={() => void chooseForm({ chooseAccount: true })}
                   className="text-xs font-bold text-slate-500 hover:text-[var(--accent)] cursor-pointer px-2 py-1 disabled:opacity-60"
                 >
-                  تغيير الحساب
+                  النموذج مش ظاهر؟ غيّر حساب Google
                 </button>
               ) : null}
 
@@ -437,7 +209,8 @@ export function GoogleFormImportModal({
             </div>
 
             {showManualUrl ? (
-              <div className="flex flex-col sm:flex-row gap-2 pt-1">
+              <div className="space-y-1.5 pt-1">
+              <div className="flex flex-col sm:flex-row gap-2">
                 <input
                   dir="ltr"
                   value={formUrl}
@@ -451,62 +224,18 @@ export function GoogleFormImportModal({
                 />
                 <button
                   type="button"
-                  disabled={Boolean(loadingFormId)}
-                  onClick={() => void importByIdOrUrl(formUrl)}
+                  disabled={loading || !formUrl.trim()}
+                  onClick={() => void chooseForm({ link: formUrl })}
                   className={`${addonPrimaryBtn} min-h-11 shrink-0 disabled:opacity-60`}
                 >
-                  {loadingFormId ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileInput className="w-4 h-4" />}
-                  <span>سحب الأسئلة</span>
+                  {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileInput className="w-4 h-4" />}
+                  <span>فتح النموذج</span>
                 </button>
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">هتظهرلك نافذة Google وفيها النموذج ده. اضغط عليه عشان تأكد الاختيار.</p>
               </div>
             ) : null}
 
-            {formsList && formsList.length > 0 ? (
-              <div className="space-y-2 pt-1">
-                <div className="relative">
-                  <Search className="w-4 h-4 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    value={formSearch}
-                    onChange={(e) => setFormSearch(e.target.value)}
-                    placeholder="ابحث باسم النموذج..."
-                    aria-label="بحث في نماذج Google Forms"
-                    className={`${addonInput} ps-9`}
-                  />
-                </div>
-                <div className="max-h-64 overflow-y-auto divide-y divide-[var(--glass-border)] rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)]">
-                  {filteredForms.map((f) => {
-                    const busyThis = loadingFormId === f.id;
-                    return (
-                      <button
-                        key={f.id}
-                        type="button"
-                        disabled={Boolean(loadingFormId)}
-                        onClick={() => void importByIdOrUrl(f.id, accessToken)}
-                        className="w-full px-3.5 py-3 flex items-center justify-between gap-3 text-start hover:bg-[var(--accent)]/10 transition cursor-pointer disabled:opacity-50"
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <FileText className="w-4 h-4 text-[var(--accent)] shrink-0" />
-                          <div className="min-w-0">
-                            <div className="font-bold text-xs sm:text-sm truncate">{f.name}</div>
-                            {f.modifiedTime ? (
-                              <div className="text-[10px] text-slate-500 dark:text-slate-400">
-                                آخر تعديل: {formatDateAr(f.modifiedTime)}
-                              </div>
-                            ) : null}
-                          </div>
-                        </div>
-                        <span className="text-xs font-bold text-[var(--accent)] shrink-0 inline-flex items-center gap-1">
-                          {busyThis ? <Loader2 className="w-4 h-4 animate-spin" /> : 'استيراد'}
-                        </span>
-                      </button>
-                    );
-                  })}
-                  {filteredForms.length === 0 ? (
-                    <div className="p-4 text-center text-xs text-slate-500">لا توجد نماذج مطابقة للبحث.</div>
-                  ) : null}
-                </div>
-              </div>
-            ) : null}
           </div>
         ) : null}
 
@@ -526,6 +255,7 @@ export function GoogleFormImportModal({
                 onClick={() => {
                   setRows(null);
                   setSkipped(0);
+                  setNotices([]);
                   setErr(null);
                 }}
                 className="text-xs font-bold text-[var(--accent)] hover:underline cursor-pointer me-2"
@@ -546,6 +276,17 @@ export function GoogleFormImportModal({
                 </span>
               ) : null}
             </div>
+
+            {notices.length > 0 ? (
+              <ul className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-800/60 text-xs text-amber-900 dark:text-amber-200 space-y-1">
+                {notices.map((n) => (
+                  <li key={n} className="flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                    <span>{n}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
 
             <div className="max-h-72 overflow-y-auto space-y-2.5 pe-1">
               {rows.map((r, i) => {
@@ -575,6 +316,13 @@ export function GoogleFormImportModal({
                         <Trash2 className="w-4 h-4" />
                       </button>
                     </div>
+
+                    {(r.warnings ?? []).map((n) => (
+                      <p key={n} className="flex items-start gap-1.5 text-[11px] font-bold text-amber-700 dark:text-amber-300">
+                        <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-px" />
+                        <span>{n}</span>
+                      </p>
+                    ))}
 
                     <div className="flex flex-wrap items-center gap-2">
                       {r.type === 'mcq' ? (

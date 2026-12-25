@@ -230,6 +230,8 @@ export async function importQuestionsBatch(
 }
 
 export interface ExamPublishSettings {
+  /** Who sees the exam (null = every group). Left out when it does not change; refused while the exam is published. */
+  group?: string | null;
   published: boolean;
   startsAt: Date | null;
   endsAt: Date | null;
@@ -247,6 +249,7 @@ export async function updateExamPublishing(examId: string, s: ExamPublishSetting
     showResultsMode: s.showResultsMode,
     showCorrectAnswers: s.showCorrectAnswers,
     published: s.published,
+    ...(s.group === undefined ? {} : { group: s.group }),
     startsAt: s.startsAt ? Timestamp.fromDate(s.startsAt) : null,
     endsAt: s.endsAt ? Timestamp.fromDate(s.endsAt) : null,
     maxViolations: s.maxViolations,

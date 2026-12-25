@@ -1583,7 +1583,7 @@ export function TeacherPortal({
       {/* Desktop Floating Glass Sidebar (laptops/desktops only) */}
       <aside
         aria-label="القائمة الجانبية"
-        className={`no-print hidden lg:flex relative z-20 shrink-0 flex-col justify-between m-3 me-0 rounded-[28px] glass-strong p-3.5 overflow-y-auto overflow-x-hidden transition-[width] duration-200 ${
+        className={`no-print hidden lg:flex relative z-10 shrink-0 flex-col justify-between m-3 me-0 rounded-[28px] glass-strong p-3.5 overflow-y-auto overflow-x-hidden transition-[width] duration-200 ${
           sidebarCollapsed ? 'w-[78px]' : 'w-[264px]'
         }`}
       >
@@ -1591,7 +1591,8 @@ export function TeacherPortal({
       </aside>
 
       {/* Main Column */}
-      <div className="relative z-10 flex-1 flex flex-col min-w-0 overflow-y-auto overflow-x-hidden">
+      {/* above the sidebar, so that dialogs opened inside this column cover it */}
+      <div className="relative z-20 flex-1 flex flex-col min-w-0 overflow-y-auto overflow-x-hidden">
         <EducationBackground screen={backgroundForTab(tab)} />
         {isOwnerInspecting && onExitInspection ? (
           <div className="no-print bg-[var(--accent-soft)] text-[var(--accent)] border-b border-[var(--accent-border)] px-5 py-2.5 flex items-center justify-between text-xs font-bold backdrop-blur-md">

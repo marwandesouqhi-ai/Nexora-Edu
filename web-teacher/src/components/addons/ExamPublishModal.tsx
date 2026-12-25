@@ -18,6 +18,8 @@ const toLocalInput = (ms: number | null) => {
   const d = new Date(ms - new Date(ms).getTimezoneOffset() * 60_000);
   return d.toISOString().slice(0, 16);
 };
+/** The "every group" choice; '' means nothing was chosen yet. */
+const ALL_GROUPS = '*';
 const fromLocalInput = (s: string) => (s ? new Date(s) : null);
 
 function attemptState(a: ExamAttempt): { text: string; cls: string } {
@@ -30,6 +32,7 @@ function attemptState(a: ExamAttempt): { text: string; cls: string } {
 /** Publish / stop an online exam, tune anti-cheat options, and review every student's attempt. */
 export function ExamPublishModal({
   exam,
+  groups,
   teacherId,
   canWrite,
   onChanged,
@@ -37,6 +40,7 @@ export function ExamPublishModal({
   onToast,
 }: {
   exam: GeneratedExam;
+  groups: string[];
   teacherId: string;
   canWrite: boolean;
   onChanged: () => void;
@@ -66,7 +70,17 @@ export function ExamPublishModal({
   });
   const attempts = (attemptsQ.data ?? []).slice().sort((a, b) => (toMs(b.startedAt) ?? 0) - (toMs(a.startedAt) ?? 0));
 
+  // the exam prop is not refreshed while this window is open
+  const [savedGroup, setSavedGroup] = useState<string | null>(exam.group ?? null);
+  const [picked, setPicked] = useState(exam.group ?? (exam.published || groups.length === 0 ? ALL_GROUPS : ''));
+  /** Students who already have the exam must not lose it, so its group is fixed from then on. */
+  const groupLocked = published || attempts.length > 0;
+  const audience = groupLocked ? savedGroup ?? ALL_GROUPS : picked;
+
   const save = async (nextPublished: boolean) => {
+    if (nextPublished && !audience) return onToast('اختار المجموعة اللي هتشوف الامتحان الأول');
+    const nextGroup = audience === ALL_GROUPS ? null : audience;
+    const groupChanges = nextPublished && !groupLocked && nextGroup !== savedGroup;
     const mv = Number(maxViolations);
     const s = fromLocalInput(startsAt);
     const e = fromLocalInput(endsAt);
@@ -76,6 +90,7 @@ export function ExamPublishModal({
     try {
       await updateExamPublishing(exam.id, {
         published: nextPublished,
+        ...(groupChanges ? { group: nextGroup } : {}),
         startsAt: s,
         endsAt: e,
         maxViolations: mv,
@@ -87,6 +102,7 @@ export function ExamPublishModal({
         showCorrectAnswers: showCorrect,
       });
       setPublished(nextPublished);
+      if (groupChanges) setSavedGroup(nextGroup);
       setSavedMode(resultsMode);
       onChanged();
       onToast(nextPublished ? 'تم نشر الامتحان للطلاب' : 'تم إيقاف النشر');
@@ -146,8 +162,22 @@ export function ExamPublishModal({
         <span className={`px-3 py-1 rounded-full ${published ? 'bg-[var(--accent)]/15 text-[var(--accent)]' : 'bg-slate-200 dark:bg-[var(--glass-bg)]'}`}>
           {published ? 'منشور للطلاب' : 'غير منشور'}
         </span>
-        {exam.group ? <span className="text-slate-500">المجموعة: {exam.group}</span> : <span className="text-slate-500">كل المجموعات</span>}
       </div>
+      <label className="block space-y-1">
+        <span className={lbl}>مين يشوف الامتحان؟</span>
+        <select className={addonInput} value={audience} disabled={!canWrite || groupLocked || attemptsQ.isLoading} onChange={(e) => setPicked(e.target.value)}>
+          {audience ? null : <option value="">اختار المجموعة</option>}
+          <option value={ALL_GROUPS}>كل المجموعات (كل طلابك)</option>
+          {Array.from(new Set([...groups, ...(savedGroup ? [savedGroup] : [])])).map((g) => (
+            <option key={g} value={g}>{g}</option>
+          ))}
+        </select>
+        {groupLocked ? (
+          <span className="block text-[11px] text-slate-500">
+            {attempts.length > 0 ? 'فيه طلاب بدأوا الامتحان، فالمجموعة ثابتة.' : 'لتغيير المجموعة أوقف النشر الأول.'}
+          </span>
+        ) : null}
+      </label>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
         <label className="space-y-1">
@@ -182,6 +212,11 @@ export function ExamPublishModal({
         </label>
         {check('إظهار الإجابات الصحيحة والشرح بعد التسليم', showCorrect, setShowCorrect)}
       </div>
+      {showCorrect && resultsMode === 'immediate' ? (
+        <p className="text-[11px] font-bold text-amber-700 dark:text-amber-300">
+          أول طالب يسلّم هيشوف الإجابات وممكن يبعتها لزمايله. الأأمن تختار "بعد إغلاق الامتحان" وتحدد وقت النهاية.
+        </p>
+      ) : null}
       {resultsMode !== 'immediate' ? (
         <p className="text-[11px] text-slate-500">
           الدرجة لا تصل لسجل الامتحانات (وبالتالي لولي الأمر) تلقائياً في هذا الوضع. بعد جاهزيتك اضغط "نشر الدرجات" في الأسفل.
@@ -189,7 +224,7 @@ export function ExamPublishModal({
       ) : null}
       {canWrite ? (
         <div className="flex gap-2 flex-wrap">
-          <button type="button" className={addonPrimaryBtn} disabled={busy} onClick={() => void save(true)}>
+          <button type="button" className={addonPrimaryBtn} disabled={busy || attemptsQ.isLoading} onClick={() => void save(true)}>
             {published ? 'حفظ التعديلات' : 'نشر الامتحان'}
           </button>
           {published ? (

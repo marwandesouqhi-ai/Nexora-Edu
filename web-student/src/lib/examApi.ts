@@ -45,7 +45,8 @@ export interface ExamReviewItem {
   correctAnswer: string | null;
   explanation: string | null;
   correct: boolean | null;
-  earned: number;
+  /** null: an essay whose grade is only known as part of all the essays together */
+  earned: number | null;
   points: number;
 }
 

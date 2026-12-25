@@ -1,5 +1,5 @@
 import { dropStalePortalCards, patchPortalCard, publishPortalCard, removePortalCards } from './portalApi';
-import { attendanceDocId, attendanceSlot, inGroup, withGroups, type GroupRow } from './groups';
+import { attendanceDocId, attendanceSlot, inGroup, NO_GROUP, withGroups, type GroupRow } from './groups';
 import { toCharge } from './enrollmentApi';
 import { guardianUidsOf } from './utils';
 import { deleteApp, initializeApp } from 'firebase/app';
@@ -13,6 +13,7 @@ import {
   updateProfile,
   type User,
 } from 'firebase/auth';
+import type { QueryConstraint } from 'firebase/firestore';
 import {
   collection,
   connectFirestoreEmulator,
@@ -250,7 +251,59 @@ export async function fetchAllStudents(teacherId: string, cryptoKey: CryptoKey |
 export async function fetchStudentGroupNames(teacherId: string): Promise<string[]> {
   const snap = await getDocs(query(collection(db, 'groups'), where('teacherId', '==', teacherId), limit(200)));
   trackWorkspaceReads(teacherId, Math.max(1, snap.size));
-  return snap.docs.filter((d) => d.data().status === 'ACTIVE').map((d) => String(d.data().name));
+  const active = snap.docs.filter((d) => d.data().status === 'ACTIVE').map((d) => String(d.data().name));
+  const known = snap.docs.map((d) => String(d.data().name));
+  // an assistant who cannot read students still gets the groups that have their own record
+  const older = await olderGroupNames(teacherId, known).catch(() => []);
+  return [...active, ...older];
+}
+
+/**
+ * Groups of students saved before groups had their own records. The names between two known ones are looked up directly,
+ * about one read each. Every student write now records its groups, so once nothing is missing this device stops looking.
+ */
+async function olderGroupNames(teacherId: string, known: string[]): Promise<string[]> {
+  const doneKey = `nx-groups-complete:${teacherId}`;
+  try {
+    if (localStorage.getItem(doneKey)) return [];
+  } catch {
+    // no storage: look again
+  }
+  const students = collection(db, 'students');
+  const mine = where('teacherId', '==', teacherId);
+  const find = async (...range: QueryConstraint[]) => {
+    const snap = await getDocs(query(students, mine, ...range));
+    trackWorkspaceReads(teacherId, Math.max(1, snap.size));
+    return snap;
+  };
+  const found: string[] = [];
+  const names = Array.from(new Set(known)).sort((a, b) => (a < b ? -1 : 1));
+  await Promise.all(
+    ['', ...names].map(async (from, i) => {
+      const until = names[i];
+      for (let after = from; found.length < 200; ) {
+        const snap = await find(where('groupName', '>', after), ...(until ? [where('groupName', '<', until)] : []), orderBy('groupName'), limit(1));
+        if (snap.empty) return;
+        const name = String(snap.docs[0].data().groupName);
+        after = name;
+        if (name === NO_GROUP) continue;
+        const live = (d: DocumentSnapshot) => d.data()?.isDeleted !== true;
+        if (!live(snap.docs[0])) {
+          const some = await find(where('groupName', '==', name), limit(10));
+          if (some.size < 10 && !some.docs.some(live)) continue;
+        }
+        found.push(name);
+      }
+    })
+  );
+  if (!found.length) {
+    try {
+      localStorage.setItem(doneKey, '1');
+    } catch {
+      // looked up again next time
+    }
+  }
+  return found;
 }
 
 /** The students of one group only, so filtering by a group does not download the whole roster. */

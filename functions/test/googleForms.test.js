@@ -155,41 +155,29 @@ test('importGoogleFormQuestions checks teacher auth and maps Google API errors',
   );
 });
 
-test('listGoogleForms enforces auth, returns recent forms, and maps 403 errors', async () => {
-  const fakeDb = (accountMode) => ({
-    collection: (col) => ({
-      doc: () => ({
-        get: async () => (col === 'users' && accountMode ? { exists: true, data: () => ({ accountMode }) } : { exists: false }),
-      }),
-      where: () => ({ limit: () => ({ get: async () => ({ empty: true }) }) }),
-    }),
+test('what the question bank cannot take is reported, and the correct option is never cut', () => {
+  const q = (title, options, correct, extra = {}, item = {}) => ({
+    title,
+    ...item,
+    questionItem: { ...extra, question: { choiceQuestion: { type: 'RADIO', options: options.map((o) => (typeof o === 'string' ? { value: o } : o)) }, grading: { correctAnswers: { answers: [{ value: correct }] } } } },
   });
-
-  await assert.rejects(
-    () => GF.listGoogleForms(fakeDb('STUDENT'), 's1', { accessToken: 'tok_'.repeat(10) }, async () => ({ ok: true })),
-    (err) => err.code === 'permission-denied'
-  );
-
-  const ok = await GF.listGoogleForms(
-    fakeDb('TEACHER'),
-    't1',
-    { accessToken: 'tok_'.repeat(10) },
-    async () => ({
-      ok: true,
-      status: 200,
-      json: async () => ({
-        files: [
-          { id: 'form_123456789012345', name: 'امتحان الفيزياء', modifiedTime: '2026-12-20T10:00:00Z' },
-        ],
-      }),
-    })
-  );
-  assert.equal(ok.forms.length, 1);
-  assert.equal(ok.forms[0].id, 'form_123456789012345');
-  assert.equal(ok.forms[0].name, 'امتحان الفيزياء');
-
-  await assert.rejects(
-    () => GF.listGoogleForms(fakeDb('TEACHER'), 't1', { accessToken: 'tok_'.repeat(10) }, async () => ({ ok: false, status: 403 })),
-    (err) => err.code === 'permission-denied'
-  );
+  const r = GF.parseGoogleFormPayload({
+    items: [
+      { title: 'اقرأ القطعة', description: 'نص', textItem: {} },
+      { title: 'قسم', pageBreakItem: {} },
+      { title: 'خريطة', imageItem: {} },
+      q('بصورة', ['أ', 'ب'], 'أ', { image: { contentUri: 'x' } }, { description: 'وصف' }),
+      q('ثمانية', ['1', '2', '3', '4', '5', '6', '7', '8'], '8'),
+      q('عادي', ['أ', 'ب'], 'ب'),
+      q('بغير ذلك', ['أ', 'ب', { isOther: true }], 'أ'),
+    ],
+  });
+  assert.equal(r.notices.length, 2);
+  assert.equal(r.questions[0].warnings.length, 2);
+  assert.deepEqual(r.questions[1].options, ['1', '2', '3', '4', '5', '8']);
+  assert.equal(r.questions[1].correctAnswer, '8');
+  assert.equal(r.questions[1].warnings.length, 1);
+  assert.deepEqual(r.questions[2].warnings, []);
+  assert.equal(r.questions[3].warnings.length, 1);
+  assert.deepEqual(GF.parseGoogleFormPayload({ items: [] }).notices, []);
 });

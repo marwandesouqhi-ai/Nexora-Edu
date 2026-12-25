@@ -715,7 +715,7 @@ function ExamsView({
         />
       ) : null}
       {publishing ? (
-        <ExamPublishModal exam={publishing} teacherId={teacherId} canWrite={canWrite} onChanged={onChanged} onClose={() => setPublishing(null)} onToast={onToast} />
+        <ExamPublishModal exam={publishing} groups={groups} teacherId={teacherId} canWrite={canWrite} onChanged={onChanged} onClose={() => setPublishing(null)} onToast={onToast} />
       ) : null}
       {canWrite ? (
         <div className="rounded-2xl border border-[var(--glass-border)] bg-[var(--glass-bg)] backdrop-blur-xl p-4 space-y-3">

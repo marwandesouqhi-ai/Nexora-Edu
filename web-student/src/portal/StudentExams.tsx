@@ -13,7 +13,7 @@ import {
   type StudentExamItem,
 } from '../lib/examApi';
 import { enterExamFullscreen } from '../lib/antiCheat';
-import { OnlineExamRunner } from './OnlineExamRunner';
+import { AnswerReview, OnlineExamRunner } from './OnlineExamRunner';
 
 const cardCls = 'rounded-2xl glass-card p-5';
 const when = (ms: number | null) => (ms ? new Date(ms).toLocaleString('ar-EG-u-nu-latn', { timeZone: 'Africa/Cairo', dateStyle: 'medium', timeStyle: 'short' }) : null);
@@ -216,6 +216,12 @@ export function StudentExams({ card, phone: sessionPhone }: {
                     <button type="button" onClick={() => setIntro(e)} className="min-h-11 px-4 rounded-xl accent-btn font-black text-sm cursor-pointer">
                       {e.status === 'in_progress' ? 'متابعة الامتحان' : 'بدء الامتحان'}
                     </button>
+                  ) : null}
+                  {e.result?.review?.length ? (
+                    <details>
+                      <summary className="cursor-pointer min-h-11 flex items-center font-bold text-sm text-[var(--accent)]">عرض إجاباتي والإجابات الصحيحة</summary>
+                      <AnswerReview items={e.result.review} />
+                    </details>
                   ) : null}
                 </div>
               );

@@ -60,6 +60,21 @@ test('the teacher and the exams assistant read and write questions and exams', a
   }
 });
 
+test('the group of an exam can change only while students cannot see it', async () => {
+  const db = as('T1');
+  const ref = db.doc('generated_exams/G1');
+  await assertSucceeds(ref.set(exam()));
+  await assertSucceeds(ref.update({ group: 'g', published: true }));
+  await assertFails(ref.update({ group: null }));
+  await assertFails(ref.update({ group: 'other', published: false }));
+  await assertSucceeds(ref.update({ published: false }));
+  await assertFails(ref.update({ group: 5 }));
+  await assertFails(ref.update({ group: 'x'.repeat(81) }));
+  await assertSucceeds(ref.update({ group: null }));
+  await assertFails(as('OTHER').doc('generated_exams/G1').update({ group: 'g' }));
+  await assertFails(ref.update({ title: 'changed' }));
+});
+
 test('any assistant without the exams permission is refused, reading and writing', async () => {
   for (const uid of [...Object.keys(STAFF), 'OFF', 'OTHER']) {
     const db = as(uid);

@@ -16,7 +16,7 @@ export function AddonModal({
 }) {
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-3"
+      className="fixed inset-0 !m-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-3"
       dir="rtl"
       onClick={onClose}
     >
