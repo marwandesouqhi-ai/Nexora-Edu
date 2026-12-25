@@ -66,6 +66,7 @@ import type {
   WorkspaceSummary,
 } from '../types/models';
 import { logFirestoreFailure } from './securityLog';
+import { WEAK_PASSWORD, isStrongPassword, isWeakPasswordCode } from './passwordRule';
 
 export async function getOrCreateWorkspaceCryptoKey(teacherId: string): Promise<CryptoKey | null> {
   const keyRef = doc(db, 'workspace_keys', teacherId);
@@ -952,8 +953,8 @@ export async function createAssistantAccount(params: {
     if (code === 'auth/invalid-email') {
       throw new Error('يرجى إدخال بريد إلكتروني صحيح.');
     }
-    if (code === 'auth/weak-password') {
-      throw new Error('كلمة المرور المؤقتة يجب أن تكون 6 أحرف على الأقل.');
+    if (isWeakPasswordCode(code)) {
+      throw new Error(WEAK_PASSWORD);
     }
     throw err;
   } finally {
@@ -1557,7 +1558,7 @@ export async function createAdminTeamMember(params: {
   const phone = (params.phone ?? '').trim().slice(0, 20);
   if (!displayName) throw new Error('يرجى إدخال الاسم الكامل.');
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('يرجى إدخال بريد إلكتروني صحيح.');
-  if (params.tempPassword.length < 6) throw new Error('كلمة المرور المؤقتة يجب أن تكون 6 أحرف على الأقل.');
+  if (!isStrongPassword(params.tempPassword)) throw new Error(WEAK_PASSWORD);
 
   const secondaryApp = initializeApp(
     firebaseConfig,

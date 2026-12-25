@@ -4,7 +4,7 @@ const { getFirestore, FieldValue, Timestamp } = require('firebase-admin/firestor
 const { getAuth } = require('firebase-admin/auth');
 const { onDocumentWritten, onDocumentCreated, onDocumentUpdated } = require('firebase-functions/v2/firestore');
 const { setGlobalOptions } = require('firebase-functions/v2');
-const { onCall, onRequest, HttpsError } = require('firebase-functions/v2/https');
+const { onCall: rawOnCall, onRequest, HttpsError } = require('firebase-functions/v2/https');
 const { onSchedule } = require('firebase-functions/v2/scheduler');
 const { defineString, defineSecret } = require('firebase-functions/params');
 const INBOX = require('./inbox');
@@ -32,6 +32,21 @@ const BILLING_EXPORT_TABLE = defineString('BILLING_EXPORT_TABLE', { default: '' 
 setGlobalOptions({ region: REGION, maxInstances: 10 });
 initializeApp();
 const db = getFirestore(DATABASE_ID);
+
+/**
+ * Every callable passes here first: a flood is refused before the function does any work, without touching the
+ * database. The visitor limit is wide because a whole center, or a mobile network, can share one address.
+ */
+const CALLS_PER_ACCOUNT = 120;
+const CALLS_PER_ADDRESS = 600;
+function onCall(options, handler) {
+  return rawOnCall(options, (request) => {
+    const uid = request.auth?.uid;
+    const wait = uid ? RL.takeLocal(`uid:${uid}`, CALLS_PER_ACCOUNT) : RL.takeLocal(`ip:${RL.clientIp(request.rawRequest)}`, CALLS_PER_ADDRESS);
+    if (wait) throw new HttpsError('resource-exhausted', 'محاولات كثيرة، انتظر قليلاً');
+    return handler(request);
+  });
+}
 
 const opts = (document) => ({ document, database: DATABASE_ID, region: REGION });
 
@@ -141,11 +156,17 @@ const PORTAL_ORIGINS = [
 ];
 /** 60 calls a minute per student (account, or code on the older code + phone portal). */
 const examRateLimit = (key) => rateLimit(`exam:${key}`, 60);
+/** The code is typed by the caller, so a visitor is also counted by address: changing the code does not reset the count. */
+async function studentRateLimit(request, prefix = '') {
+  const uid = request.auth?.uid;
+  if (!uid) await rateLimit(`student-ip:${RL.clientIp(request.rawRequest)}`, CALLS_PER_ADDRESS);
+  await examRateLimit(prefix + (uid || String(request.data?.code ?? '').trim().toUpperCase().slice(0, 40) || 'anon'));
+}
 function examCall(handler) {
   // App Check tokens are attached by the web app; enforcement stays off like the other callables until the
   // reCAPTCHA key is confirmed on the portal domain (set enforceAppCheck: true then).
   return onCall({ region: REGION, timeoutSeconds: 60, cors: PORTAL_ORIGINS, enforceAppCheck: false }, async (request) => {
-    await examRateLimit(request.auth?.uid || String(request.data?.code ?? '').toUpperCase().slice(0, 40) || 'anon');
+    await studentRateLimit(request);
     try {
       return await handler(request);
     } catch (e) {
@@ -753,6 +774,7 @@ exports.submitEnrollmentRequest = onCall(
     const uid = request.auth?.uid;
     if (!uid) throw new HttpsError('unauthenticated', 'سجّل الدخول أولاً');
     requireVerifiedEmail(request);
+    await rateLimit(`enroll:${uid}`, 15, 60 * 60_000); // each request alerts a teacher
     try {
       return await MKT.submitEnrollmentRequest(db, { FieldValue }, uid, request.data || {});
     } catch (e) {
@@ -920,8 +942,7 @@ const LESSONS = require('./lessons');
 exports.listStudentLessons = onCall(
   { region: REGION, timeoutSeconds: 30, cors: PORTAL_ORIGINS },
   async (request) => {
-    const code = String(request.data?.code || '').trim().toUpperCase();
-    await examRateLimit(`lessons_list_${request.auth?.uid || code || 'anon'}`);
+    await studentRateLimit(request, 'lessons_list_');
     try {
       return await LESSONS.listStudentLessons(db, request.data || {}, Date.now(), request.auth?.uid || null);
     } catch (e) {
@@ -934,8 +955,7 @@ exports.listStudentLessons = onCall(
 exports.getLessonAccess = onCall(
   { region: REGION, timeoutSeconds: 30, cors: PORTAL_ORIGINS },
   async (request) => {
-    const code = String(request.data?.code || '').trim().toUpperCase();
-    await examRateLimit(`lessons_access_${request.auth?.uid || code || 'anon'}`);
+    await studentRateLimit(request, 'lessons_access_');
     try {
       return await LESSONS.getLessonAccess(db, { FieldValue }, request.data || {}, Date.now(), request.auth?.uid || null);
     } catch (e) {
@@ -948,8 +968,7 @@ exports.getLessonAccess = onCall(
 exports.registerStudentPushToken = onCall(
   { region: REGION, timeoutSeconds: 30, cors: PORTAL_ORIGINS },
   async (request) => {
-    const code = String(request.data?.code || '').trim().toUpperCase();
-    await examRateLimit(`lessons_push_${request.auth?.uid || code || 'anon'}`);
+    await studentRateLimit(request, 'lessons_push_');
     try {
       return await LESSONS.registerStudentPushToken(db, { FieldValue }, request.data || {}, request.auth?.uid || null);
     } catch (e) {
@@ -983,6 +1002,7 @@ exports.notifyLessonLive = onCall(
     if (!isOwner && !isTeacher && !isAuthorizedAssistant) {
       throw new HttpsError('permission-denied', 'غير مصرح لك بإرسال إشعار لهذه الحصة');
     }
+    await rateLimit(`live-push:${lessonId}`, 3, 10 * 60_000); // each call reaches every phone in the group
     const { getMessaging } = require('firebase-admin/messaging');
     return LESSONS.sendLiveLessonNotifications(
       db,
@@ -1327,8 +1347,8 @@ exports.resolveParentMagicLink = onCall(
   { region: REGION, timeoutSeconds: 30, cors: PORTAL_ORIGINS },
   async (request) => {
     const token = String(request.data?.token || '').trim();
-    await examRateLimit(`parent:${token.slice(0, 16)}`);
     await rateLimit(`parent-ip:${RL.clientIp(request.rawRequest)}`, 60);
+    await examRateLimit(`parent:${token.slice(0, 16)}`);
     const card = await MAGIC.resolveParentMagicLink(db, { token });
     if (!card) {
       throw new HttpsError('not-found', 'رابط المتابعة غير صالح أو تم إيقافه');

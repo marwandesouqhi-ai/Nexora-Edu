@@ -12,6 +12,7 @@ import { PRODUCT_NAME } from '../lib/brand';
 import type { UserProfile } from '../types/models';
 import { userMessage } from '../lib/userMessage';
 import { EducationBackground } from '../backgrounds/EducationBackground';
+import { PASSWORD_HINT, WEAK_PASSWORD, isStrongPassword, isWeakPasswordCode } from '../lib/passwordRule';
 
 interface ForcePasswordChangeScreenProps {
   user: User;
@@ -46,8 +47,8 @@ export function ForcePasswordChangeScreen({
       setFieldError({ field: 'currentPassword', message: 'يرجى إدخال كلمة المرور المؤقتة الحالية.' });
       return;
     }
-    if (newPassword.length < 6) {
-      setFieldError({ field: 'newPassword', message: 'كلمة المرور الجديدة يجب أن تكون 6 أحرف على الأقل.' });
+    if (!isStrongPassword(newPassword)) {
+      setFieldError({ field: 'newPassword', message: WEAK_PASSWORD });
       return;
     }
     if (newPassword === currentPassword) {
@@ -77,8 +78,8 @@ export function ForcePasswordChangeScreen({
       const code = (err as { code?: string })?.code;
       if (code === 'auth/wrong-password' || code === 'auth/invalid-credential') {
         setFieldError({ field: 'currentPassword', message: 'كلمة المرور المؤقتة غير صحيحة.' });
-      } else if (code === 'auth/weak-password') {
-        setFieldError({ field: 'newPassword', message: 'كلمة المرور ضعيفة، اختر 6 أحرف أو أكثر.' });
+      } else if (isWeakPasswordCode(code)) {
+        setFieldError({ field: 'newPassword', message: WEAK_PASSWORD });
       } else if (code === 'auth/too-many-requests') {
         setFormError('محاولات كثيرة متتالية. انتظر قليلاً وحاول مرة أخرى.');
       } else {
@@ -159,7 +160,7 @@ export function ForcePasswordChangeScreen({
                 setFieldError(null);
                 setFormError(null);
               }}
-              placeholder="6 أحرف على الأقل"
+              placeholder={PASSWORD_HINT}
               autoComplete="new-password"
               className={inputClass}
             />

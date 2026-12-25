@@ -3,6 +3,7 @@ import { EmailAuthProvider, reauthenticateWithCredential, updatePassword } from 
 import { AlertCircle, CheckCircle2, KeyRound, Loader2, ShieldCheck } from 'lucide-react';
 import { auth } from '../lib/firebase';
 import { PasswordInput } from './PasswordInput';
+import { PASSWORD_HINT, WEAK_PASSWORD, isStrongPassword } from '../lib/passwordRule';
 
 const inputCls =
   'w-full px-3.5 py-2.5 rounded-2xl glass-input text-base sm:text-sm outline-none focus:border-[var(--accent-border)] transition';
@@ -10,7 +11,8 @@ const inputCls =
 const AUTH_ERRORS: Record<string, string> = {
   'auth/wrong-password': 'كلمة المرور الحالية غير صحيحة.',
   'auth/invalid-credential': 'كلمة المرور الحالية غير صحيحة.',
-  'auth/weak-password': 'كلمة المرور الجديدة ضعيفة، يجب أن تكون 6 أحرف على الأقل.',
+  'auth/weak-password': WEAK_PASSWORD,
+  'auth/password-does-not-meet-requirements': WEAK_PASSWORD,
   'auth/too-many-requests': 'محاولات كثيرة متتالية. انتظر قليلاً ثم حاول مرة أخرى.',
   'auth/requires-recent-login': 'انتهت صلاحية الجلسة. سجّل الدخول مرة أخرى ثم أعد المحاولة.',
 };
@@ -45,8 +47,8 @@ export function ChangePasswordCard({
       setError('أدخل كلمة المرور الحالية.');
       return;
     }
-    if (newPassword.length < 6) {
-      setError('كلمة المرور الجديدة يجب أن تكون 6 أحرف على الأقل.');
+    if (!isStrongPassword(newPassword)) {
+      setError(WEAK_PASSWORD);
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -122,7 +124,7 @@ export function ChangePasswordCard({
                   setError('');
                   setSuccess('');
                 }}
-                placeholder="6 أحرف على الأقل"
+                placeholder={PASSWORD_HINT}
                 className={`${inputCls} text-left`}
               />
             </div>

@@ -95,6 +95,16 @@ test.describe('9. Students, invitations and several teachers', () => {
     expect((await ref(s).get()).data().studentUid).toBe((await auth.getUserByEmail(email)).uid);
   });
 
+  test('C3. inside the Facebook app the student is told to open a real browser, and the owner can see it', async ({ open }) => {
+    const page = await open('student', '/portal');
+    await page.addInitScript(() => Object.defineProperty(navigator, 'userAgent', { get: () => 'Mozilla/5.0 (Linux; Android 14; wv) Chrome/140.0 Mobile [FB_IAB/FB4A;FBAV/480.0;]' }));
+    await page.reload();
+    await page.getByRole('button', { name: 'دخول بحسابي' }).or(page.getByRole('tab', { name: 'دخول بحسابي' })).first().click();
+    await page.getByRole('button', { name: 'المتابعة بحساب Google' }).click();
+    await expect(page.getByRole('alert')).toContainText('افتح القايمة واختار «فتح في المتصفح»');
+    await poll(async () => !(await db.collection('security_logs').where('errorCode', '==', 'app/in-app-browser').get()).empty, { timeout: 30_000, what: 'the logged reason' });
+  });
+
   test('D + I. the same account joins a second teacher, and the student sees both, each on its own', async ({ open }) => {
     const [math, physics] = [await createTeacher(), await createTeacher()];
     const account = await createUser('student');

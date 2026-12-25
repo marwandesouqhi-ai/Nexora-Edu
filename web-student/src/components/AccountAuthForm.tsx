@@ -1,18 +1,18 @@
 import { useEffect, useState } from 'react';
 import {
   createUserWithEmailAndPassword,
-  GoogleAuthProvider,
   onAuthStateChanged,
   signInWithEmailAndPassword,
-  signInWithPopup,
   signOut,
   type User,
 } from 'firebase/auth';
 import { Loader2 } from 'lucide-react';
 import { auth } from '../lib/firebase';
+import { googleErrorMessage, signInWithGoogle } from '../lib/googleSignIn';
 import { refreshVerifiedState, requestVerificationEmail } from '../lib/emailVerificationApi';
 import { VerifyEmailPanel } from './VerifyEmailPanel';
 import { PasswordInput } from './PasswordInput';
+import { PASSWORD_HINT, WEAK_PASSWORD, isStrongPassword } from '../lib/passwordRule';
 
 /** Firebase session plus "the email address is confirmed". `user` is undefined until Auth has answered. */
 export function useAccount() {
@@ -37,12 +37,14 @@ const ERRORS: Record<string, string> = {
   'auth/invalid-credential': 'الإيميل أو كلمة المرور غير صحيحة.',
   'auth/wrong-password': 'الإيميل أو كلمة المرور غير صحيحة.',
   'auth/user-not-found': 'الإيميل أو كلمة المرور غير صحيحة.',
-  'auth/weak-password': 'كلمة المرور لازم تكون 6 حروف على الأقل.',
+  'auth/weak-password': WEAK_PASSWORD,
+  'auth/password-does-not-meet-requirements': WEAK_PASSWORD,
   'auth/invalid-email': 'اكتب إيميل صحيح.',
   'auth/too-many-requests': 'محاولات كتير. استنى شوية وجرّب تاني.',
-  'auth/popup-closed-by-user': 'اتقفلت نافذة جوجل قبل ما تكمّل.',
-  'auth/popup-blocked': 'المتصفح منع نافذة جوجل. اسمح بالنوافذ المنبثقة وجرّب تاني.',
 };
+
+const explainError = (e: unknown): string =>
+  ERRORS[(e as { code?: string })?.code ?? ''] ?? 'تعذر الدخول. راجع البيانات والإنترنت وجرّب تاني.';
 
 /** New account, Google, or an existing account; then the "confirm your email" step when it is needed. */
 export function AccountAuthForm({
@@ -62,13 +64,13 @@ export function AccountAuthForm({
   const [sent, setSent] = useState<{ ok: boolean; message: string } | null>(null);
   const [sending, setSending] = useState(false);
 
-  const run = async (work: () => Promise<unknown>) => {
+  const run = async (work: () => Promise<unknown>, explain = explainError) => {
     setBusy(true);
     setError('');
     try {
       await work();
     } catch (e) {
-      setError(ERRORS[(e as { code?: string })?.code ?? ''] ?? 'تعذر الدخول. راجع البيانات والإنترنت وجرّب تاني.');
+      setError(explain(e));
     } finally {
       setBusy(false);
     }
@@ -99,7 +101,7 @@ export function AccountAuthForm({
       <button
         type="button"
         disabled={busy}
-        onClick={() => void run(() => signInWithPopup(auth, new GoogleAuthProvider()))}
+        onClick={() => void run(signInWithGoogle, googleErrorMessage)}
         className="w-full min-h-12 rounded-xl border border-[var(--glass-border)] bg-white text-slate-800 font-bold text-sm flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-60"
       >
         <svg className="w-5 h-5" viewBox="0 0 24 24" aria-hidden="true">
@@ -141,6 +143,7 @@ export function AccountAuthForm({
               await signInWithEmailAndPassword(auth, email.trim(), password);
               return;
             }
+            if (!isStrongPassword(password)) throw { code: 'auth/weak-password' };
             setSending(true);
             try {
               await createUserWithEmailAndPassword(auth, email.trim(), password);
@@ -160,12 +163,12 @@ export function AccountAuthForm({
           <PasswordInput
             id="account-password"
             required
-            minLength={6}
             autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             className={field}
           />
+          {mode === 'signup' ? <p className="font-normal text-slate-500 dark:text-slate-400">{PASSWORD_HINT}</p> : null}
         </div>
         {error ? <p role="alert" className="text-xs font-bold text-red-600 dark:text-red-400">{error}</p> : null}
         <button disabled={busy} className="w-full min-h-12 rounded-xl accent-btn font-black text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60">

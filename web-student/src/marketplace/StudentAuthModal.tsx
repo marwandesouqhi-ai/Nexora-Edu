@@ -2,20 +2,20 @@
 import { DialogGuard } from '../components/DialogGuard';
 import {
   createUserWithEmailAndPassword,
-  GoogleAuthProvider,
   signInWithEmailAndPassword,
-  signInWithPopup,
   signOut,
   type User,
 } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
 import { Loader2, X } from 'lucide-react';
 import { auth, db } from '../lib/firebase';
+import { googleErrorMessage, signInWithGoogle } from '../lib/googleSignIn';
 import { saveStudentProfile } from '../lib/marketplaceApi';
 import { refreshVerifiedState, requestVerificationEmail } from '../lib/emailVerificationApi';
 import { PasswordInput } from '../components/PasswordInput';
 import { VerifyEmailPanel } from '../components/VerifyEmailPanel';
 import { EGYPT_GOVERNORATES, GRADE_LEVELS } from '../types/marketplace';
+import { PASSWORD_HINT, WEAK_PASSWORD, isStrongPassword, isWeakPasswordCode } from '../lib/passwordRule';
 
 interface StudentAuthModalProps {
   open: boolean;
@@ -140,11 +140,11 @@ export function StudentAuthModal({ open, onClose, onAuthenticated, title = 'سج
     setBusy(true);
     setError('');
     try {
-      const res = await signInWithPopup(auth, new GoogleAuthProvider());
-      await afterAuth(res.user);
+      const res = await signInWithGoogle();
+      // signed in: from here a failure is about loading the profile, not about Google
+      if (res) await afterAuth(res.user).catch(() => setStep('failed'));
     } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : '';
-      setError(msg.includes('popup-closed') ? 'تم إغلاق نافذة تسجيل الدخول' : 'تعذر تسجيل الدخول عبر Google');
+      setError(googleErrorMessage(e));
     } finally {
       setBusy(false);
     }
@@ -152,6 +152,10 @@ export function StudentAuthModal({ open, onClose, onAuthenticated, title = 'سج
 
   async function handleEmailAuth(e: React.FormEvent) {
     e.preventDefault();
+    if (mode === 'signup' && !isStrongPassword(password)) {
+      setError(WEAK_PASSWORD);
+      return;
+    }
     setBusy(true);
     setError('');
     try {
@@ -164,7 +168,7 @@ export function StudentAuthModal({ open, onClose, onAuthenticated, title = 'سج
       const code = (err as { code?: string })?.code || '';
       if (code === 'auth/email-already-in-use') setError('هذا البريد الإلكتروني مسجل بالفعل — جرّب تسجيل الدخول');
       else if (code === 'auth/invalid-credential' || code === 'auth/wrong-password') setError('البريد الإلكتروني أو كلمة المرور غير صحيحة');
-      else if (code === 'auth/weak-password') setError('كلمة المرور يجب أن تكون 6 أحرف على الأقل');
+      else if (isWeakPasswordCode(code)) setError(WEAK_PASSWORD);
       else setError('تعذر إتمام العملية، تأكد من البيانات وحاول مرة أخرى');
     } finally {
       setBusy(false);
@@ -323,12 +327,11 @@ export function StudentAuthModal({ open, onClose, onAuthenticated, title = 'سج
                   />
                   <PasswordInput
                     required
-                    minLength={6}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     aria-label="كلمة المرور"
                     autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
-                    placeholder="كلمة المرور (6 أحرف على الأقل)"
+                    placeholder={mode === 'signup' ? `كلمة المرور (${PASSWORD_HINT})` : 'كلمة المرور'}
                     className="w-full rounded-xl border border-slate-300 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] ps-3 py-2.5 text-sm outline-none focus:border-[#1D4ED8]"
                   />
                   <button

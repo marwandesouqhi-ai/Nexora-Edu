@@ -13,6 +13,7 @@ import { fmtDate } from './derive';
 import type { PageProps } from './pageTypes';
 import { Badge, cardCls, ConfirmModal, Empty, Field, ghostBtn, inputCls, Modal, primaryBtn } from './ui';
 import { userMessage } from '../lib/userMessage';
+import { randomTempPassword } from '../lib/tempPassword';
 
 const EMPTY_PERMS: AdminPermissions = {
   canViewOverview: true,
@@ -119,13 +120,6 @@ function credentialsText(card: CreatedCard): string {
   return `مرحباً ${card.displayName}، تم إنشاء حسابك في لوحة إدارة Nexora EDU:\nالرابط: https://nexora-edu-admin.web.app\nالبريد: ${card.email}\nكلمة المرور المؤقتة: ${card.tempPassword}\n(سيُطلب منك تغيير كلمة المرور عند أول دخول)`;
 }
 
-function generateTempPassword(len = 10): string {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789!@#';
-  const bytes = new Uint8Array(len);
-  crypto.getRandomValues(bytes);
-  return Array.from(bytes, (b) => chars[b % chars.length]).join('');
-}
-
 export function TeamPage({ ownerUid, notify }: PageProps) {
   const { data: members = [], isFetching, refetch } = useQuery({
     queryKey: ['owner', 'adminTeam'],
@@ -137,7 +131,7 @@ export function TeamPage({ ownerUid, notify }: PageProps) {
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [roleTitle, setRoleTitle] = useState('مسؤول دعم فني');
-  const [tempPassword, setTempPassword] = useState(() => generateTempPassword());
+  const [tempPassword, setTempPassword] = useState(() => randomTempPassword());
   const [permissions, setPermissions] = useState<AdminPermissions>(() => PRESETS[0].apply());
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
@@ -173,7 +167,7 @@ export function TeamPage({ ownerUid, notify }: PageProps) {
       setDisplayName('');
       setEmail('');
       setPhone('');
-      setTempPassword(generateTempPassword());
+      setTempPassword(randomTempPassword());
       notify(`تم إنشاء حساب ${res.displayName} بنجاح`);
       await refetch();
     } catch (e2) {
@@ -374,7 +368,7 @@ export function TeamPage({ ownerUid, notify }: PageProps) {
                 type="button"
                 title="توليد كلمة مرور عشوائية"
                 aria-label="توليد كلمة مرور عشوائية"
-                onClick={() => setTempPassword(generateTempPassword())}
+                onClick={() => setTempPassword(randomTempPassword())}
                 className={ghostBtn}
               >
                 <KeyRound className="w-4 h-4" />

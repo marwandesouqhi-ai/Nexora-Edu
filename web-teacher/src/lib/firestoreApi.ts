@@ -74,6 +74,7 @@ import type {
   AttendanceSessionEntry,
 } from '../types/models';
 import { teacherOrigin } from './hosts';
+import { WEAK_PASSWORD, isWeakPasswordCode } from './passwordRule';
 
 export async function getOrCreateWorkspaceCryptoKey(teacherId: string): Promise<CryptoKey | null> {
   const keyRef = doc(db, 'workspace_keys', teacherId);
@@ -1220,8 +1221,8 @@ export async function createAssistantAccount(params: {
     if (code === 'auth/invalid-email') {
       throw new Error('يرجى إدخال بريد إلكتروني صحيح.');
     }
-    if (code === 'auth/weak-password') {
-      throw new Error('كلمة المرور المؤقتة يجب أن تكون 6 أحرف على الأقل.');
+    if (isWeakPasswordCode(code)) {
+      throw new Error(WEAK_PASSWORD);
     }
     throw err;
   } finally {

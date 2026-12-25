@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node smoke.mjs",
+    "test": "npm run test:e2e",
     "test:specs": "playwright test",
     "build:apps": "node support/build-apps.mjs",
     "test:e2e": "npm run build:apps && node support/run-all.mjs"

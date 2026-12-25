@@ -49,3 +49,26 @@ test('a failed admin login is logged with words chosen by the server', async () 
   assert.equal(JSON.stringify(admin).includes('injected'), false);
   assert.equal(logs.find((l) => l.portal === 'teacher').errorCode, 'auth/other');
 });
+
+test('the free limit of a running copy refuses a flood without touching the database', () => {
+  const t0 = 5_000_000;
+  for (let i = 0; i < 3; i++) assert.equal(RL.takeLocal('uid:a', 3, 60_000, t0), 0);
+  assert.equal(RL.takeLocal('uid:a', 3, 60_000, t0 + 1000), 59_000);
+  assert.equal(RL.takeLocal('uid:b', 3, 60_000, t0), 0, 'other callers are separate');
+  assert.equal(RL.takeLocal('uid:a', 3, 60_000, t0 + 60_000), 0, 'opens again after the window');
+});
+
+test('a flood of new keys keeps memory bounded and does not slow each call down', () => {
+  RL.resetLocal();
+  const t0 = 9_000_000;
+  const started = Date.now();
+  for (let i = 0; i < 100_000; i++) RL.takeLocal(`ip:${i}`, 5, 60_000, t0);
+  assert.ok(RL.localSize() <= 10_001);
+  assert.ok(Date.now() - started < 5_000);
+});
+
+test('a failed Google sign-in of a student is logged as low severity with a known code', async () => {
+  await recordLoginFailure(db, { portal: 'student', code: 'app/in-app-browser' });
+  const log = (await db.collection('security_logs').where('portal', '==', 'student').get()).docs[0].data();
+  assert.deepEqual([log.severity, log.errorCode, log.actorEmail], ['LOW', 'app/in-app-browser', null]);
+});

@@ -15,10 +15,15 @@ export const FIRESTORE_DATABASE_ID =
   import.meta.env.VITE_FIREBASE_DATABASE_ID ||
   'ai-studio-android-0f4a4d9e-9e81-4fe3-aa3f-f5b62e722633';
 
+// On the public address the sign-in pages are served from the same address, so browsers that block sharing between
+// sites (Safari, private windows) still finish Google sign-in.
+const defaultAuthDomain =
+  typeof window !== 'undefined' && window.location.hostname === 'nexoraedu.app' ? 'nexoraedu.app' : 'nexora-edu-app.web.app';
+
 export const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY || 'AIzaSyAr59pYtBzZJ9g90LSaztmgtnzJfbOAz2I',
   authDomain:
-    import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || 'nexora-edu-app.web.app',
+    import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || defaultAuthDomain,
   projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || 'gen-lang-client-0125290990',
   storageBucket:
     import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || 'gen-lang-client-0125290990.firebasestorage.app',

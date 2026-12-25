@@ -11,17 +11,25 @@ const { Timestamp } = require('firebase-admin/firestore');
 
 const COLLECTION = 'rate_limits';
 const MAX_INSTANCES = 10; // setGlobalOptions in index.js
+const MAX_KEYS = 10_000;
 const local = new Map();
 const blocked = new Map();
 
 const docId = (key) => nodeCrypto.createHash('sha256').update(key).digest('hex').slice(0, 40);
 const freeCalls = (max) => Math.floor(max / (2 * MAX_INSTANCES));
 
+/** Drops what is over; when a flood of new keys leaves nothing over, drops the oldest half, so memory and time stay bounded. */
+function prune(map, over) {
+  for (const [k, v] of map) if (over(v)) map.delete(k);
+  let extra = map.size - MAX_KEYS / 2;
+  if (map.size > MAX_KEYS) for (const k of map.keys()) if (extra-- > 0) map.delete(k); else break;
+}
+
 function localCount(key, windowMs, now) {
   const hit = local.get(key);
   const next = hit && hit.resetAt > now ? { n: hit.n + 1, resetAt: hit.resetAt } : { n: 1, resetAt: now + windowMs };
   local.set(key, next);
-  if (local.size > 10_000) for (const [k, v] of local) if (v.resetAt <= now) local.delete(k);
+  if (local.size > MAX_KEYS) prune(local, (v) => v.resetAt <= now);
   return next.n;
 }
 
@@ -42,8 +50,14 @@ async function take(db, key, max, windowMs = 60_000, now = Date.now()) {
   });
   if (wait) blocked.set(key, now + wait);
   else blocked.delete(key);
-  if (blocked.size > 10_000) for (const [k, until] of blocked) if (until <= now) blocked.delete(k);
+  if (blocked.size > MAX_KEYS) prune(blocked, (until) => until <= now);
   return wait;
+}
+
+/** The same count kept only in this running copy: free, so every callable can have one. Returns the milliseconds to wait. */
+function takeLocal(key, max, windowMs = 60_000, now = Date.now()) {
+  if (localCount(`local:${key}`, windowMs, now) <= max) return 0;
+  return local.get(`local:${key}`).resetAt - now;
 }
 
 /**
@@ -55,4 +69,4 @@ function clientIp(rawRequest) {
   return String(forwarded.at(-1) || rawRequest?.socket?.remoteAddress || 'unknown').slice(0, 64);
 }
 
-module.exports = { take, clientIp, docId, COLLECTION, resetLocal: () => { local.clear(); blocked.clear(); } };
+module.exports = { localSize: () => local.size, take, takeLocal, clientIp, docId, COLLECTION, resetLocal: () => { local.clear(); blocked.clear(); } };

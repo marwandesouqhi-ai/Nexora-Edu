@@ -80,7 +80,8 @@ self.addEventListener('fetch', (event) => {
   }
 
   const parsed = new URL(url);
-  if (parsed.origin !== self.location.origin) {
+  // /__/ holds Firebase's own sign-in pages: they are not part of the app and must not replace its offline shell
+  if (parsed.origin !== self.location.origin || parsed.pathname.startsWith('/__/')) {
     return;
   }
 

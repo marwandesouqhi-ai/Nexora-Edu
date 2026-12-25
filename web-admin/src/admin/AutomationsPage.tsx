@@ -131,7 +131,7 @@ const EXTERNAL: Record<string, { label: string; sub: string; about: string; icon
   e2e: {
     label: 'اختبار E2E ليلي',
     sub: 'محاكي Firebase كل ليلة',
-    about: 'بيشتغل على GitHub كل ليلة: بيبني الموقعين، ويجرب التسجيل وإضافة طالب والمالية وماسح QR ومعاينة الأدمن على المحاكى. للتحكم فيه افتح GitHub Actions.',
+    about: 'بيشتغل على GitHub كل ليلة لو فيه تعديل جديد: بيبني المواقع الثلاثة، ويجرب التسجيل والاشتراكات والدفع والحضور والامتحانات ولوحة الأدمن على المحاكى. للتحكم فيه افتح GitHub Actions.',
     icon: FlaskConical,
     file: 'e2e-nightly.yml',
   },

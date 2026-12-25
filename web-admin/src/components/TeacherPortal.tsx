@@ -100,6 +100,7 @@ import { InstallAndNotifyBanner } from './InstallAndNotifyBanner';
 import { FEATURE_REGISTRY } from '../lib/featureFlags';
 
 import { userMessage } from '../lib/userMessage';
+import { isStrongPassword } from '../lib/passwordRule';
 
 type PortalTab =
   | 'dashboard'
@@ -1635,8 +1636,8 @@ function AssistantsSection({
       setFormError('يرجى إدخال بريد إلكتروني صحيح للمساعد.');
       return;
     }
-    if (tempPassword.length < 10) {
-      setFormError('كلمة المرور المؤقتة يجب أن تكون 10 أحرف على الأقل. اضغط «توليد» لكلمة قوية.');
+    if (tempPassword.length < 10 || !isStrongPassword(tempPassword)) {
+      setFormError('كلمة المرور المؤقتة لازم تكون 10 أحرف على الأقل، فيها حرف كبير وحرف صغير ورقم. اضغط «توليد» لكلمة قوية.');
       return;
     }
 

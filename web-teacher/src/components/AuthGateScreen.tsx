@@ -7,6 +7,7 @@ import { captureReferralFromUrl } from '../lib/referralsApi';
 import { AmbientBg, ThemeSwitch } from './ThemeSwitch';
 import { EducationBackground } from '../backgrounds/EducationBackground';
 import { PasswordInput } from './PasswordInput';
+import { PASSWORD_HINT, WEAK_PASSWORD, isStrongPassword } from '../lib/passwordRule';
 
 interface AuthGateScreenProps {
   loading: boolean;
@@ -102,8 +103,8 @@ export function AuthGateScreen({
     }
 
     if (mode === 'signup') {
-      if (password.length < 6) {
-        setFieldError({ field: 'password', message: 'كلمة المرور يجب أن تكون 6 أحرف على الأقل.' });
+      if (!isStrongPassword(password)) {
+        setFieldError({ field: 'password', message: WEAK_PASSWORD });
         return;
       }
       if (!onRegisterTeacher) return;
@@ -367,7 +368,7 @@ export function AuthGateScreen({
                 setPassword(e.target.value);
                 clearFeedback();
               }}
-              placeholder={mode !== 'login' ? 'كلمة المرور (6 أحرف على الأقل)' : 'كلمة المرور'}
+              placeholder={mode !== 'login' ? `كلمة المرور (${PASSWORD_HINT})` : 'كلمة المرور'}
               className={`${inputClass} text-left`}
             />
             {fieldError?.field === 'password' ? (

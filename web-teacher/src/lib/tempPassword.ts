@@ -1,3 +1,5 @@
+import { isStrongPassword } from './passwordRule';
+
 // No look-alike characters (0/O, 1/l/I): the teacher reads this out or copies it once.
 const CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
 
@@ -10,5 +12,6 @@ export function randomTempPassword(length = 12): string {
       if (b < 256 - (256 % CHARS.length) && out.length < length) out += CHARS[b % CHARS.length];
     }
   }
-  return out;
+  // a draw that misses a kind of character would be refused by the password policy: draw again
+  return isStrongPassword(out) ? out : randomTempPassword(length);
 }

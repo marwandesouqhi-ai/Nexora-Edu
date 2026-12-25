@@ -7,6 +7,7 @@ import { PRODUCT_NAME } from '../lib/brand';
 import { useDarkMode } from '../hooks/useDarkMode';
 import { EducationBackground } from '../backgrounds/EducationBackground';
 import { PasswordInput } from './PasswordInput';
+import { PASSWORD_HINT, WEAK_PASSWORD, isStrongPassword, isWeakPasswordCode } from '../lib/passwordRule';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -99,8 +100,8 @@ export function ResetPasswordScreen({ mode }: { mode: 'request' | 'confirm' }) {
     setPasswordError(null);
     setStatusMessage(null);
 
-    if (newPassword.length < 6) {
-      setPasswordError('كلمة المرور يجب أن تكون 6 أحرف على الأقل.');
+    if (!isStrongPassword(newPassword)) {
+      setPasswordError(WEAK_PASSWORD);
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -118,8 +119,8 @@ export function ResetPasswordScreen({ mode }: { mode: 'request' | 'confirm' }) {
       }, 1800);
     } catch (err) {
       const code = (err as { code?: string })?.code;
-      if (code === 'auth/weak-password') {
-        setPasswordError('كلمة المرور ضعيفة، يجب أن تكون 6 أحرف على الأقل.');
+      if (isWeakPasswordCode(code)) {
+        setPasswordError(WEAK_PASSWORD);
       } else {
         setStatusMessage({
           type: 'err',
@@ -233,7 +234,7 @@ export function ResetPasswordScreen({ mode }: { mode: 'request' | 'confirm' }) {
                   setPasswordError(null);
                   setStatusMessage(null);
                 }}
-                placeholder="6 أحرف على الأقل"
+                placeholder={PASSWORD_HINT}
                 className={`${inputClass} text-left`}
               />
             </div>

@@ -24,6 +24,7 @@ import { teacherOrigin } from '../lib/hosts';
 import { refreshVerifiedState, requestVerificationEmail } from '../lib/emailVerificationApi';
 import { requestPasswordResetEmail } from '../lib/passwordResetApi';
 import { claimReferralCode } from '../lib/referralsApi';
+import { WEAK_PASSWORD, isWeakPasswordCode } from '../lib/passwordRule';
 
 export interface TeacherSignupInput {
   fullName: string;
@@ -516,8 +517,8 @@ export function useAuthPortal(): AuthPortalState {
         setAuthError('هذا البريد مسجّل بالفعل بكلمة مرور مختلفة. سجّل الدخول أو استخدم "نسيت كلمة المرور".');
       } else if (code === 'auth/email-already-in-use') {
         setAuthError('هذا البريد الإلكتروني مسجّل بالفعل. قم بتسجيل الدخول.');
-      } else if (code === 'auth/weak-password') {
-        setAuthError('كلمة المرور ضعيفة، يجب أن تكون 6 أحرف على الأقل.');
+      } else if (isWeakPasswordCode(code)) {
+        setAuthError(WEAK_PASSWORD);
       } else if (code === 'auth/invalid-email') {
         setAuthError('يرجى إدخال بريد إلكتروني صحيح.');
       } else if (code === 'auth/network-request-failed' || code === 'unavailable') {
