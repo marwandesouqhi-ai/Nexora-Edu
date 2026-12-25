@@ -472,9 +472,9 @@ exports.runAutomation = onCall(
 // through the Trigger Email extension. Needs the secret SUPPORT_IMAP_PASSWORD (a Gmail App Password).
 // ---------------------------------------------------------------------------------------------
 
-/** Every 2 minutes: pull new mail from the support mailbox into inbox_threads. */
+/** Every 10 minutes: pull new mail from the support mailbox into inbox_threads. */
 exports.inboxSync = onSchedule(
-  { schedule: 'every 2 minutes', region: REGION, timeoutSeconds: 120, memory: '512MiB', maxInstances: 1, secrets: ['SUPPORT_IMAP_PASSWORD'] },
+  { schedule: 'every 10 minutes', region: REGION, timeoutSeconds: 120, memory: '512MiB', maxInstances: 1, secrets: ['SUPPORT_IMAP_PASSWORD'] },
   async () => {
     const { ImapFlow } = require('imapflow');
     const { simpleParser } = require('mailparser');

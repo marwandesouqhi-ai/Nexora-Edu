@@ -267,6 +267,30 @@ test('sync stores only new mail and remembers where it stopped', async () => {
   assert.equal((await db.collection('inbox_threads').get()).docs.length, 3);
 });
 
+test('a run that finds nothing new writes nothing, except once an hour and after an error', async () => {
+  const db = makeDb();
+  const msgs = [{ uid: 1, raw: raw('a') }];
+  const ref = db.collection('inbox_state').doc('imap');
+  const sync = () => I.syncMailbox({ db, fb, createClient: fakeImap(msgs), parse: parseFake });
+  const seen = async (minutesAgo, more = {}) => ref.set({ lastSyncAt: fb.Timestamp.fromDate(new Date(Date.now() - minutesAgo * 60_000)), ...more }, { merge: true });
+  const wrote = async () => (await ref.get()).data().lastSyncAt === 'SERVER_TS';
+  await sync();
+  assert.equal(await wrote(), true, 'new mail');
+  await seen(10);
+  await sync();
+  assert.equal(await wrote(), false, 'nothing new');
+  await seen(56);
+  await sync();
+  assert.equal(await wrote(), true, 'once an hour');
+  await seen(10, { lastError: 'Invalid credentials' });
+  await sync();
+  assert.equal((await ref.get()).data().lastError, null, 'the error goes away with the first good run');
+  await seen(10);
+  msgs.push({ uid: 2, raw: raw('b') });
+  assert.equal((await sync()).stored, 1);
+  assert.deepEqual([await wrote(), (await ref.get()).data().lastUid], [true, 2]);
+});
+
 test('a message that fails does not block the ones after it', async () => {
   const db = makeDb();
   const msgs = [{ uid: 1, raw: raw('a') }, { uid: 2, raw: raw('b') }, { uid: 3, raw: raw('c') }];

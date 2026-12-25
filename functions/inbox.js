@@ -15,7 +15,8 @@ const MAX_HTML = 200_000;
 const MAX_SOURCE_BYTES = 8 * 1024 * 1024;
 const THREAD_MATCH_DAYS = 30;
 const RUN_BUDGET_MS = 80_000; // the function stops at 120 s; the rest waits for the next run
-const FULL_TRIES = 30; // about an hour, at one run every two minutes
+const FULL_TRIES = 6; // about an hour, at one run every ten minutes
+const HEARTBEAT_MS = 55 * 60_000; // a run that changes nothing is recorded about once an hour, for the admin page
 const MAX_WAITING = 100;
 const NOTE_TOO_BIG = '⚠️ الرسالة دي حجمها كبير ومينفعش تتعرض هنا. افتحها من صندوق بريد الدعم على Gmail.';
 const NOTE_UNREADABLE = '⚠️ تعذرت قراءة محتوى الرسالة دي هنا. افتحها من صندوق بريد الدعم على Gmail.';
@@ -233,6 +234,12 @@ async function syncMailbox({ db, fb, createClient, parse, maxPerRun = 40 }) {
     } finally {
       lock.release();
     }
+    const seenAt = state.lastSyncAt?.toMillis?.() ?? 0;
+    const unchanged =
+      !result.stored && !result.failed && !state.lastError &&
+      state.uidValidity === uidValidity && state.lastUid === lastUid &&
+      !retry.length && !toArray(state.retry).length;
+    if (unchanged && started - seenAt < HEARTBEAT_MS) return result;
     await stateRef.set(
       { uidValidity, lastUid, retry, lastSyncAt: fb.FieldValue.serverTimestamp(), lastError: null, lastResult: result },
       { merge: true }

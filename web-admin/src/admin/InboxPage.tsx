@@ -282,7 +282,8 @@ export function InboxPage({ notify, canReplyInbox }: PageProps) {
   };
 
   const syncAt = toDate(sync?.lastSyncAt);
-  const syncStale = syncAt ? Date.now() - syncAt.getTime() > 15 * 60_000 : false;
+  // the server checks every 10 minutes, and records a check that found nothing about once an hour
+  const syncStale = syncAt ? Date.now() - syncAt.getTime() > 90 * 60_000 : false;
 
   return (
     <div className="space-y-4">
@@ -308,7 +309,7 @@ export function InboxPage({ notify, canReplyInbox }: PageProps) {
         </div>
       ) : (
         <p className={`text-[11px] ${syncStale ? 'text-amber-600' : 'text-slate-500 dark:text-slate-400'}`}>
-          آخر مزامنة: {fullWhen(sync.lastSyncAt)}
+          البريد بيتفحص كل 10 دقايق. آخر تحديث مسجّل: {fullWhen(sync.lastSyncAt)}
           {syncStale ? ' — متأخرة، تحقق من الدالة.' : ''}
         </p>
       )}
