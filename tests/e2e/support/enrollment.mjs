@@ -33,6 +33,8 @@ export async function link(teacher, s, account, guardian = false, childId) {
 export async function signedIn(open, account) {
   const page = await open('student', '/account');
   await accountSignIn(page, account.email);
+  // opening another page before the session is saved would cut the sign-in off
+  await page.waitForFunction(() => Object.keys(localStorage).some((k) => k.startsWith('firebase:authUser:')), null, { timeout: 60_000 });
   return page;
 }
 export const card = (page, teacher) => page.getByRole('region', { name: new RegExp(teacher.name) });

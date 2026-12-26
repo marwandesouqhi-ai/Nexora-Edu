@@ -21,8 +21,11 @@ const { allowAlert } = require('./alertThrottle');
 const AUTO = require('./automations');
 const RL = require('./rateLimit');
 const REC = require('./recordSync');
-const EV = require('./emailVerification');
-const PR = require('./passwordReset');
+const AE = require('./authEmails');
+const ACTIVE = require('./activeStudents');
+const PAID = require('./manualPayments');
+const BILL = require('./billing');
+const PRES = require('./lessonPresence');
 
 const DATABASE_ID = 'ai-studio-android-0f4a4d9e-9e81-4fe3-aa3f-f5b62e722633';
 const REGION = 'europe-west2'; // same location as the Firestore database
@@ -98,6 +101,7 @@ exports.portalOnAttendanceWritten = onDocumentWritten(opts('attendance/{id}'), a
   if (!ref) return;
   if ((await REC.followRecord(db, 'attendance', event.params.id, before, after)).skipped) return;
   await ACT.followAttendance(db, before, after);
+  await ACTIVE.followAttendance(db, after);
   await bumpTelemetry(ref.teacherId);
 });
 
@@ -119,6 +123,8 @@ exports.portalOnExamWritten = onDocumentWritten(opts('exam_results/{id}'), async
   if (!ref) return;
   if ((await REC.followRecord(db, 'exam_results', event.params.id, before, after)).skipped) return;
   await ACT.followExam(db, before, after);
+  // an online exam counted when the student started it
+  if (!event.params.id.startsWith('attempt_')) await ACTIVE.followExam(db, before, after);
   await bumpTelemetry(ref.teacherId);
 });
 
@@ -176,6 +182,7 @@ function examCall(handler) {
   });
 }
 
+const DEV = require('./deviceSessions');
 exports.lookupStudentPortal = onCall(
   { region: REGION, timeoutSeconds: 30, cors: PORTAL_ORIGINS, enforceAppCheck: false },
   async (request) => {
@@ -186,6 +193,7 @@ exports.lookupStudentPortal = onCall(
     try {
       const card = await P.lookupStudentPortal(db, code, phone);
       if (!card) throw new HttpsError('not-found', 'البيانات غير مطابقة');
+      await DEV.logCodeEntry(db, card, code, DEV.originOf(request.rawRequest));
       return card;
     } catch (e) {
       if (e instanceof HttpsError) throw e;
@@ -469,7 +477,7 @@ exports.runAutomation = onCall(
 
 // ---------------------------------------------------------------------------------------------
 // Support inbox (admin web). Mail sent to the support address is pulled over IMAP; replies go out
-// through the Trigger Email extension. Needs the secret SUPPORT_IMAP_PASSWORD (a Gmail App Password).
+// in the team's own mail program (this server sends no email). Needs the secret SUPPORT_IMAP_PASSWORD (a Gmail App Password).
 // ---------------------------------------------------------------------------------------------
 
 /** Every 10 minutes: pull new mail from the support mailbox into inbox_threads. */
@@ -496,29 +504,6 @@ exports.inboxSync = onSchedule(
     if (result.stored || result.failed) console.log('inboxSync', JSON.stringify(result));
   }
 );
-
-/** Team member with canReplyInbox (or the owner): answer a support conversation from the admin web. */
-exports.inboxReply = onCall({ region: REGION, timeoutSeconds: 60, cors: ALLOWED_ADMIN_ORIGINS }, async (request) => {
-  const uid = request.auth?.uid;
-  if (!uid) throw new HttpsError('permission-denied', 'sign in first');
-  if (!(await checkUsageRateLimit(uid))) throw new HttpsError('resource-exhausted', 'rate limit exceeded');
-  const agent = await INBOX.inboxActor(db, uid, ['canReplyInbox']);
-  if (!agent) throw new HttpsError('permission-denied', 'no permission to reply');
-  const threadId = String(request.data?.threadId || '');
-  if (!/^[A-Za-z0-9_-]{10,64}$/.test(threadId)) throw new HttpsError('invalid-argument', 'bad thread');
-  try {
-    return await INBOX.sendReply(db, { FieldValue, Timestamp }, {
-      threadId,
-      body: request.data?.body,
-      agent,
-      closeAfter: request.data?.closeAfter === true,
-    });
-  } catch (e) {
-    if (e?.code === 'invalid-argument' || e?.code === 'not-found') throw new HttpsError(e.code, e.message);
-    console.error('inboxReply failed', redactForLog(e?.message));
-    throw new HttpsError('internal', 'could not queue the reply');
-  }
-});
 
 // ---- WhatsApp Cloud API (admin platform only; logic in whatsapp.js) ----
 const WA = require('./whatsapp');
@@ -613,33 +598,10 @@ exports.whatsappAccessOnTeamWritten = onDocumentWritten(opts('admin_team/{uid}')
   if (!(await INBOX.inboxActor(db, event.params.uid, [WA.SEND_PERMISSION]))) await WA.applyInboxClaim(getAuth(), event.params.uid, false);
 });
 
-/** The Trigger Email extension writes delivery.state on the mail doc; mirror it onto the conversation. */
-exports.inboxMailDelivery = onDocumentWritten(opts('mail/{mailId}'), async (event) => {
-  const after = event.data?.after?.exists ? event.data.after.data() : null;
-  const ref = after?.inbox;
-  const state = after?.delivery?.state;
-  // sign-in links are not kept once the email is on its way
-  if (state === 'SUCCESS' && ['password_reset', 'verify_email'].includes(after.template?.name)) {
-    await event.data.after.ref.delete();
-    return;
-  }
-  if (!ref?.threadId || !ref?.messageKey || !['SUCCESS', 'ERROR'].includes(state)) return;
-  await db
-    .collection('inbox_threads')
-    .doc(ref.threadId)
-    .collection('messages')
-    .doc(ref.messageKey)
-    .update({
-      deliveryState: state,
-      deliveryError: state === 'ERROR' ? String(after.delivery?.error || '').slice(0, 300) : null,
-    })
-    .catch(() => {});
-});
-
 // ---- Email verification for first-time sign-ups (teachers and students who register with email + password) ----
 /** Students must confirm their address before they can enroll or claim an invite (Google accounts arrive verified). */
 function requireVerifiedEmail(request) {
-  if (EV.isEmailVerified(request.auth?.token)) return;
+  if (AE.isEmailVerified(request.auth?.token)) return;
   throw new HttpsError(
     'failed-precondition',
     'فعّل بريدك الإلكتروني أولاً: افتح الرسالة التي وصلتك واضغط على رابط التفعيل.',
@@ -647,56 +609,28 @@ function requireVerifiedEmail(request) {
   );
 }
 
-/** Sends (or re-sends) the verification email for the signed-in account. */
-exports.sendVerificationEmail = onCall(
-  { region: REGION, timeoutSeconds: 30, cors: PORTAL_ORIGINS, enforceAppCheck: false },
-  async (request) => {
-    const uid = request.auth?.uid;
-    if (!uid) throw new HttpsError('unauthenticated', 'سجّل الدخول أولاً');
-    try {
-      return await EV.sendVerificationEmail(db, getAuth(), { FieldValue }, {
-        uid,
-        audience: request.data?.audience === 'student' ? 'student' : 'teacher',
-        origin: typeof request.data?.origin === 'string' ? request.data.origin : '',
-        emulator: process.env.FUNCTIONS_EMULATOR === 'true',
-      });
-    } catch (e) {
-      const known = new Set(['unauthenticated', 'not-found', 'failed-precondition', 'resource-exhausted', 'internal']);
-      if (e?.code && known.has(e.code)) throw new HttpsError(e.code, e.message, e.details);
-      console.error('sendVerificationEmail error:', e?.message || 'unknown');
-      throw new HttpsError('internal', 'تعذر إرسال رسالة التفعيل حالياً.');
-    }
-  }
-);
-
 /**
- * Branded password-reset email for people who forgot their password (so the caller is not signed in).
- * Replaces the client-side sendPasswordResetEmail, whose default message is generic and links to *.firebaseapp.com.
- * The reply is the same whether or not the address has an account.
+ * A turn to send one of the two Firebase emails (functions/authEmails.js): the site sends it with the Firebase SDK after this.
+ * Asked by signed-out visitors too, so the answer is the same whether or not the address has an account.
  */
-exports.requestPasswordReset = onCall(
-  {
-    region: REGION,
-    timeoutSeconds: 30,
-    cors: Array.from(new Set([...PORTAL_ORIGINS, ...ALLOWED_ADMIN_ORIGINS])),
-    enforceAppCheck: false,
-  },
+exports.claimAuthEmail = onCall(
+  { region: REGION, timeoutSeconds: 15, cors: Array.from(new Set([...PORTAL_ORIGINS, ...ALLOWED_ADMIN_ORIGINS])), enforceAppCheck: false },
   async (request) => {
-    const ip = RL.clientIp(request.rawRequest);
-    await rateLimit(`pwreset-ip:${ip}`, 10);
+    await rateLimit(`auth-email-ip:${RL.clientIp(request.rawRequest)}`, 10);
     try {
-      return await PR.requestPasswordReset(db, getAuth(), { FieldValue }, {
-        email: request.data?.email,
-        caller: ip,
-        audience: ['student', 'admin'].includes(request.data?.audience) ? request.data.audience : 'teacher',
-        origin: typeof request.data?.origin === 'string' ? request.data.origin : '',
-        emulator: process.env.FUNCTIONS_EMULATOR === 'true',
-      });
+      const turn = await AE.claimAuthEmail(db, getAuth(), { auth: request.auth, data: request.data || {} });
+      if (!turn.alreadyVerified) {
+        const portal = ['teacher', 'admin'].includes(request.data?.portal) ? request.data.portal : 'student';
+        // a reset is asked for by someone signed out: what they typed is not written down
+        if (request.data.type === 'verify') await DEV.logEvent(db, 'EMAIL_VERIFICATION_SENT', { uid: request.auth.uid, email: request.auth.token?.email, name: request.auth.token?.name, portal }, DEV.originOf(request.rawRequest));
+        else await DEV.logEvent(db, 'PASSWORD_RESET_REQUESTED', { portal }, DEV.originOf(request.rawRequest));
+      }
+      return turn;
     } catch (e) {
-      const known = new Set(['invalid-argument', 'resource-exhausted', 'internal']);
+      const known = new Set(['unauthenticated', 'invalid-argument', 'failed-precondition', 'resource-exhausted']);
       if (e?.code && known.has(e.code)) throw new HttpsError(e.code, e.message, e.details);
-      console.error('requestPasswordReset error:', e?.message || 'unknown');
-      throw new HttpsError('internal', 'تعذر إرسال رسالة الاستعادة حالياً.');
+      console.error('claimAuthEmail error:', e?.message || 'unknown');
+      throw new HttpsError('internal', 'تعذر الإرسال دلوقتي. جرّب تاني بعد شوية.');
     }
   }
 );
@@ -707,7 +641,9 @@ exports.reportLoginFailure = onCall(
   async (request) => {
     await rateLimit(`login-fail-ip:${RL.clientIp(request.rawRequest)}`, 10);
     await rateLimit('login-fail-all', 200, 60 * 60_000); // nobody can fill the log
-    return require('./authFailures').recordLoginFailure(db, request.data || {});
+    const d = request.data || {};
+    await DEV.logEvent(db, 'LOGIN_FAILED', { email: String(d.email || '').trim().toLowerCase().slice(0, 120), portal: d.portal }, DEV.originOf(request.rawRequest));
+    return require('./authFailures').recordLoginFailure(db, d);
   }
 );
 
@@ -946,12 +882,27 @@ exports.getLessonAccess = onCall(
   async (request) => {
     await studentRateLimit(request, 'lessons_access_');
     try {
-      return await LESSONS.getLessonAccess(db, { FieldValue }, request.data || {}, Date.now(), request.auth?.uid || null);
+      const access = await LESSONS.getLessonAccess(db, { FieldValue }, request.data || {}, Date.now(), request.auth?.uid || null);
+      const { teacherId, studentId, studentName, lessonId, type } = access;
+      await ACTIVE.track(db, { teacherId, studentId, studentName, type: type === 'LIVE' ? 'ONLINE_JOIN' : 'LESSON_VIEW', refId: lessonId });
+      return access;
     } catch (e) {
       throw mapMktError(e);
     }
   }
 );
+
+/** The open class page reports once a minute, and sends the check code. The ticket from getLessonAccess identifies it. */
+const presenceCall = (handler) =>
+  onCall({ region: REGION, timeoutSeconds: 20, cors: PORTAL_ORIGINS }, async (request) => {
+    try {
+      return await handler(request.data || {});
+    } catch (e) {
+      throw mapMktError(e);
+    }
+  });
+exports.lessonHeartbeat = presenceCall((data) => PRES.lessonHeartbeat(db, data));
+exports.submitLessonCode = presenceCall((data) => PRES.submitLessonCode(db, data));
 
 /** Registers a verified student's FCM Web Push token strictly scoped to their teacherId + groupName. */
 exports.registerStudentPushToken = onCall(
@@ -1301,6 +1252,60 @@ exports.payCharge = accountCall((uid, data) => ENR.payCharge(db, uid, data));
 exports.cancelPayment = accountCall((uid, data) => ENR.cancelPayment(db, uid, data));
 exports.attendanceRoster = accountCall((uid, data) => require('./attendanceRoster').attendanceRoster(db, uid, data));
 exports.getStudentAgenda = accountCall((uid, data) => DASH.getStudentAgenda(db, uid, data));
+
+exports.removeStudent = accountCall((uid, data) => ENR.removeStudent(db, uid, data));
+exports.generateLessonCode = accountCall((uid, data) => PRES.generateLessonCode(db, uid, data));
+exports.overrideLessonAttendance = accountCall((uid, data) => PRES.overrideLessonAttendance(db, uid, data));
+
+// ---- Direct payments to the teacher (receipt pictures), active students and the platform's monthly invoice ----
+const pushDeps = () => ({ messaging: require('firebase-admin/messaging').getMessaging() });
+exports.savePaymentSettings = accountCall((uid, data) => PAID.savePaymentSettings(db, uid, data));
+exports.submitManualPayment = accountCall((uid, data) =>
+  PAID.submitManualPayment(db, { ...pushDeps(), bucket: require('firebase-admin/storage').getStorage().bucket() }, uid, data)
+);
+exports.reviewManualPayment = accountCall((uid, data) => PAID.reviewManualPayment(db, uid, data));
+exports.openBillingDispute = accountCall((uid, data) => BILL.openBillingDispute(db, uid, data));
+
+/** The same for the admin site. */
+const adminCall = (handler) =>
+  onCall({ region: REGION, timeoutSeconds: 30, cors: ALLOWED_ADMIN_ORIGINS }, async (request) => {
+    try {
+      return await handler(request.auth?.uid, request.data || {});
+    } catch (e) {
+      throw mapMktError(e);
+    }
+  });
+// Signed-in devices and the sign-in log (functions/deviceSessions.js)
+exports.trackDeviceSession = onCall({ region: REGION, timeoutSeconds: 15, cors: MARKETPLACE_ORIGINS }, async (request) => {
+  try {
+    return await DEV.trackSession(db, request.auth, request.data || {}, request.rawRequest);
+  } catch (e) {
+    throw mapMktError(e);
+  }
+});
+exports.endDeviceSession = adminCall((uid, data) => DEV.endSession(db, uid, data));
+exports.endAccountSessions = adminCall((uid, data) => DEV.endAllSessions(db, getAuth(), uid, data));
+
+exports.resolveBillingDispute = adminCall((uid, data) => BILL.resolveBillingDispute(db, uid, data));
+exports.markInvoicePaid = adminCall((uid, data) => BILL.markInvoicePaid(db, uid, data));
+exports.markBillingAlertSeen = adminCall((uid, data) => BILL.markBillingAlertSeen(db, uid, data));
+
+/** Reminds about receipts waiting 12 hours, and confirms the ones the teacher left past the review window. */
+exports.manualPaymentsTick = onSchedule(
+  { schedule: '20 * * * *', timeZone: 'Africa/Cairo', region: REGION, timeoutSeconds: 300 },
+  async () => {
+    const r = await PAID.manualPaymentsTick(db, { ...pushDeps(), bucket: require('firebase-admin/storage').getStorage().bucket() });
+    if (r.autoConfirmed || r.reminded || r.imagesDeleted || r.failed) console.log('manualPaymentsTick', JSON.stringify(r));
+  }
+);
+
+/** 03:00 Cairo on the 1st: closes last month's active students and issues the platform's invoices. */
+exports.closeBillingMonth = onSchedule(
+  { schedule: '0 3 1 * *', timeZone: 'Africa/Cairo', region: REGION, timeoutSeconds: 540, memory: '512MiB', retryCount: 3 },
+  async () => {
+    console.log('closeBillingMonth', JSON.stringify(await BILL.closeMonth(db, pushDeps())));
+  }
+);
 
 /** 00:15 Cairo on the 1st: one unpaid charge per active student of each teacher, whatever the number of groups. */
 exports.issueMonthlyCharges = onSchedule(

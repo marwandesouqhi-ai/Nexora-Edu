@@ -1,3 +1,4 @@
+import { signOutHere } from '../lib/deviceSession';
 import { useEffect, useState } from 'react';
 import {
   onAuthStateChanged,
@@ -8,7 +9,7 @@ import {
 import { doc, getDoc, onSnapshot, serverTimestamp, setDoc } from 'firebase/firestore';
 import { auth, db, PORTAL } from '../lib/firebase';
 import { logFirestoreFailure, logSecurityEvent } from '../lib/securityLog';
-import { requestPasswordResetEmail } from '../lib/passwordResetApi';
+import { requestPasswordResetEmail } from '../lib/authEmail';
 import type { AdminTeamMember, StaffAccess, UserProfile } from '../types/models';
 
 export interface AuthPortalState {
@@ -334,13 +335,13 @@ export function useAuthPortal(): AuthPortalState {
 
   /** Emails a branded password-reset link (also lets an account without a password set one). */
   const resetPassword = async (email: string): Promise<string> => {
-    const outcome = await requestPasswordResetEmail(email);
+    const outcome = await requestPasswordResetEmail(email, 'admin');
     if (outcome.ok) return outcome.message;
     return outcome.invalidEmail ? 'اكتب بريداً إلكترونياً صحيحاً أولاً.' : outcome.message;
   };
 
   const logout = async () => {
-    await signOut(auth);
+    await signOutHere();
   };
 
   return {

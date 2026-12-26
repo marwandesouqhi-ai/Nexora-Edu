@@ -62,4 +62,6 @@ dist-e2e/
 
 # seed script for the local emulators
 !scripts/seed-emulator.mjs
+!scripts/set-auth-email-templates.sh
+!scripts/README-auth-email-templates.md
 !.env.emulators

@@ -6,7 +6,6 @@
  */
 export const STUDENT_ORIGIN = 'https://nexoraedu.app';
 export const TEACHER_ORIGIN = 'https://teachers.nexoraedu.app';
-const LOCAL_STUDENT_ORIGIN = 'http://localhost:5175';
 
 /** Old production address that now only forwards. Localhost and preview channels are untouched. */
 const LEGACY_TEACHER_HOSTS = new Set(['nexora-edu-teachers.web.app']);
@@ -21,7 +20,7 @@ function currentHost(): string {
 
 /** Origin to use in links that students open: the student app, never this one. */
 export function studentOrigin(): string {
-  return isLocalHost(currentHost()) ? LOCAL_STUDENT_ORIGIN : STUDENT_ORIGIN;
+  return isLocalHost(currentHost()) ? `http://localhost:${window.location.port.slice(0, -1)}5` : STUDENT_ORIGIN;
 }
 
 /** Origin to use in links that teachers and assistants open: this very app. */
@@ -48,6 +47,16 @@ export function isStudentPath(path: string): boolean {
   );
 }
 
+/** The links of the emails open one page for all the sites, on the student one. Older links came to addresses here. */
+function authActionHref(path: string): string | null {
+  const q = new URLSearchParams(window.location.search);
+  const mode = path === '/verify-email' ? 'verifyEmail' : path === '/reset/confirm' || (path === '/reset-password' && q.has('oobCode')) ? 'resetPassword' : null;
+  if (!mode && path !== '/auth/action') return null;
+  if (mode && !q.has('mode')) q.set('mode', mode);
+  if (!q.has('next')) q.set('next', 'teacher');
+  return `${studentOrigin()}/auth/action?${q}`;
+}
+
 /**
  * Where the current address must be forwarded to, or null when this app serves it.
  *  - the old *.web.app address forwards to the custom domain, keeping path, query and hash;
@@ -60,5 +69,5 @@ export function crossHostRedirect(path: string): string | null {
     return `${isStudentPath(path) ? STUDENT_ORIGIN : TEACHER_ORIGIN}${tail}`;
   }
   if (isStudentPath(path)) return `${studentOrigin()}${tail}`;
-  return null;
+  return authActionHref(path);
 }

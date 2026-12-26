@@ -39,7 +39,6 @@ export function VerifyEmailGate({ email, justSent, error, isDark, onToggleDark, 
           initialError={error}
           onCheck={onCheck}
           onBack={onBack}
-          backLabel="رجوع / استخدام بريد آخر"
         />
       </main>
     </div>

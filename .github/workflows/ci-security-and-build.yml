@@ -103,4 +103,4 @@ jobs:
         run: npm ci
 
       - name: Run Firestore Security Rules Audit Suite
-        run: firebase emulators:exec --only firestore --project gen-lang-client-0125290990 "node --test tests/firestore-rules/security-audit.test.js"
+        run: firebase emulators:exec --only firestore,storage --project gen-lang-client-0125290990 "node --test --test-concurrency=1 tests/firestore-rules/security-audit.test.js tests/firestore-rules/direct-payments.test.js"

@@ -15,6 +15,7 @@ import {
 } from 'firebase/firestore';
 import {
   Bell,
+  KeyRound,
   CalendarClock,
   Copy,
   ExternalLink,
@@ -31,6 +32,8 @@ import {
 } from 'lucide-react';
 import { httpsCallable } from 'firebase/functions';
 import { db, functions } from '../lib/firebase';
+import { generateLessonCode, overrideLessonAttendance } from '../lib/directPaymentsApi';
+import { userMessage } from '../lib/userMessage';
 
 export type LessonType = 'LIVE' | 'RECORDED';
 export type LessonProvider = 'YOUTUBE' | 'JITSI' | 'ZOOM' | 'GOOGLE_MEET' | 'EXTERNAL';
@@ -53,10 +56,18 @@ interface LessonDoc {
 
 interface AttendanceLog {
   id: string;
+  studentId: string;
+  /** Live lessons; entries from before the 70% rule have none and counted as present. */
+  presence?: 'PARTIAL' | 'PRESENT' | 'ABSENT';
+  minutes?: number;
+  codeOk?: boolean;
+  overriddenBy?: string;
   studentName: string;
   groupId: string;
   joinedAt?: Timestamp | null;
 }
+
+const PRESENCE = { PARTIAL: 'دخل - حضور جزئي', PRESENT: 'حاضر', ABSENT: 'غائب' } as const;
 
 const PROVIDER_LABEL: Record<LessonProvider, string> = {
   YOUTUBE: 'YouTube (مدمج + علامة مائية)',
@@ -116,6 +127,43 @@ export function OnlineLessonsSection({
   const [logs, setLogs] = useState<AttendanceLog[]>([]);
   const [logsLoading, setLogsLoading] = useState(false);
   const [logsError, setLogsError] = useState(false);
+
+  // Check code shown to the class
+  const [code, setCode] = useState<{ lesson: LessonDoc; value: string; expiresMs: number } | null>(null);
+  const [left, setLeft] = useState(0);
+  const codeExpires = code?.expiresMs ?? 0;
+  useEffect(() => {
+    if (!codeExpires) return;
+    const tick = () => setLeft(Math.max(0, Math.round((codeExpires - Date.now()) / 1000)));
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => window.clearInterval(timer);
+  }, [codeExpires]);
+  async function newCode(lesson: LessonDoc) {
+    setBusy(true);
+    try {
+      const r = await generateLessonCode(lesson.id);
+      setCode({ lesson, value: r.code, expiresMs: r.expiresMs });
+    } catch (err) {
+      setCode(null);
+      setToast({ ok: false, text: userMessage(err, 'تعذر إنشاء الكود') });
+    } finally {
+      setBusy(false);
+    }
+  }
+  const [savingRow, setSavingRow] = useState<string | null>(null);
+  async function setPresence(lesson: LessonDoc, row: AttendanceLog, status: 'PRESENT' | 'ABSENT') {
+    setSavingRow(row.id);
+    try {
+      await overrideLessonAttendance(lesson.id, row.studentId, status);
+      setLogs((list) => list.map((r) => (r.id === row.id ? { ...r, presence: status, overriddenBy: 'me' } : r)));
+    } catch (err) {
+      setToast({ ok: false, text: userMessage(err, 'تعذر تعديل الحضور') });
+      setLogsTarget(null);
+    } finally {
+      setSavingRow(null);
+    }
+  }
 
   async function loadLessons() {
     setLoading(true);
@@ -293,7 +341,7 @@ export function OnlineLessonsSection({
         <div>
           <h2 className="text-xl font-black text-slate-900 dark:text-white">الحصص الأونلاين</h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            بث مباشر داخل المنصة أو حصص مسجلة بروابط خاصة مع تسجيل حضور تلقائي للطلاب
+            بث مباشر داخل المنصة أو حصص مسجلة بروابط خاصة مع تسجيل حضور تلقائي للطلاب. في البث المباشر الطالب بيتحسب حاضر لو قعد 70% من وقت الحصة أو كتب كود الحضور
           </p>
         </div>
         <button
@@ -409,6 +457,18 @@ export function OnlineLessonsSection({
                   >
                     <Copy className="w-3.5 h-3.5" />
                   </button>
+                  {l.type === 'LIVE' && l.isPublished ? (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void newCode(l)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-[#1F2937] px-2.5 py-1.5 text-[11px] font-bold hover:border-[#1D4ED8] disabled:opacity-50"
+                      title="كود 4 أرقام يكتبه الطلاب أثناء الحصة"
+                    >
+                      <KeyRound className="w-3.5 h-3.5" />
+                      <span>كود الحضور</span>
+                    </button>
+                  ) : null}
                   {l.type === 'LIVE' && l.isPublished ? (
                     <button
                       type="button"
@@ -657,6 +717,21 @@ export function OnlineLessonsSection({
         </div>
       ) : null}
 
+      {code ? (
+        <div dir="rtl" className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setCode(null)}>
+          <div onClick={(e) => e.stopPropagation()} className="w-full max-w-sm rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-[#1F2937] p-6 space-y-4 text-center text-xs shadow-2xl">
+            <DialogGuard onClose={() => setCode(null)} />
+            <h3 className="text-base font-black">كود حضور: {code.lesson.title}</h3>
+            <div dir="ltr" className={`text-6xl font-black tracking-[0.25em] tabular-nums ${left ? 'text-[#1D4ED8] dark:text-[#60A5FA]' : 'text-slate-400 line-through'}`}>{code.value}</div>
+            <p className="text-slate-500 dark:text-slate-400">{left ? `اعرضه للطلاب دلوقتي. باقي ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : 'الكود خلص وقته'}</p>
+            <div className="flex justify-center gap-2">
+              <button type="button" onClick={() => setCode(null)} className="rounded-xl border border-slate-300 dark:border-[#1F2937] px-4 py-2 font-bold">إغلاق</button>
+              <button type="button" disabled={busy} onClick={() => void newCode(code.lesson)} className="rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white px-4 py-2 font-bold disabled:opacity-60">كود جديد</button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
       {logsTarget ? (
         <div
           dir="rtl"
@@ -685,9 +760,27 @@ export function OnlineLessonsSection({
             ) : (
               <ul className="divide-y divide-slate-100 dark:divide-[#1F2937]">
                 {logs.map((row) => (
-                  <li key={row.id} className="py-2 flex items-center justify-between">
-                    <span className="font-bold">{row.studentName}</span>
-                    <span className="text-slate-500">{row.groupId}</span>
+                  <li key={row.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="font-bold">{row.studentName}</div>
+                      <div className="text-slate-500 dark:text-slate-400">
+                        {row.groupId}
+                        {logsTarget.type === 'LIVE' && row.presence ? ` • ${row.minutes ?? 0} دقيقة${row.codeOk ? ' • كتب الكود' : ''}${row.overriddenBy ? ' • معدّل يدويًا' : ''}` : ''}
+                      </div>
+                    </div>
+                    {logsTarget.type === 'LIVE' && row.presence ? (
+                      <select
+                        aria-label={`حضور ${row.studentName}`}
+                        value={row.presence}
+                        disabled={savingRow === row.id}
+                        onChange={(e) => void setPresence(logsTarget, row, e.target.value as 'PRESENT' | 'ABSENT')}
+                        className="rounded-lg border border-slate-300 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] px-2 py-1.5 font-bold"
+                      >
+                        {row.presence === 'PARTIAL' ? <option value="PARTIAL">{PRESENCE.PARTIAL}</option> : null}
+                        <option value="PRESENT">{PRESENCE.PRESENT}</option>
+                        <option value="ABSENT">{PRESENCE.ABSENT}</option>
+                      </select>
+                    ) : null}
                   </li>
                 ))}
               </ul>

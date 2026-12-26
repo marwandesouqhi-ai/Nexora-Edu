@@ -37,12 +37,13 @@ for (const f of files) {
   await portsFree();
   const report = path.join(out, f.replace('.spec.mjs', '.json'));
   writeFileSync(report, '{}');
-  const start = () => spawnSync(`npx --yes firebase-tools@13.35.1 emulators:exec --only auth,functions,firestore,storage --project ${PROJECT_ID} "npm --prefix tests/e2e run test:specs -- specs/${f}"`, {
+  const start = () => spawnSync(`npx --yes firebase-tools@13.35.1 emulators:exec --only auth,functions,firestore,storage --project ${PROJECT_ID} "npm --prefix tests/e2e run test:specs -- specs/${f}${process.env.E2E_GREP ? ` -g ${process.env.E2E_GREP}` : ""}"`, {
     timeout: 15 * 60_000, cwd: path.resolve(e2e, '..', '..'), shell: true, encoding: 'utf8', maxBuffer: 1 << 28, env: { ...process.env, E2E_REPORT: report, E2E_OUTPUT: path.join(e2e, 'test-results', f.slice(0, 2)) },
   });
   started = true;
   let run = start();
   if (!JSON.parse(readFileSync(report, 'utf8')).suites) { await portsFree(); run = start(); }
+  writeFileSync(report.replace('.json', '.log'), run.stdout + run.stderr); // what the functions printed
   const results = [];
   const walk = (s) => { s.specs?.forEach((x) => results.push([x.ok, x.title + (x.tests[0]?.status === 'flaky' ? ' (passed on the second try)' : ''), x.tests[0]?.results.at(-1)])); s.suites?.forEach(walk); };
   JSON.parse(readFileSync(report, 'utf8')).suites?.forEach(walk);

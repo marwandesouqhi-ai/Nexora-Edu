@@ -13,6 +13,7 @@
 
 const { verifyStudent } = require('./onlineExam');
 const ENR = require('./enrollment');
+const PRES = require('./lessonPresence');
 
 const LIVE_EARLY_MS = 15 * 60_000; // open 15 min before startsAt
 const LIVE_GRACE_MS = 30 * 60_000; // keep open 30 min after durationMinutes
@@ -113,9 +114,9 @@ function computeLessonStatus(lesson, hasActiveSub, nowMs = Date.now()) {
   return 'LIVE_NOW';
 }
 
-/** Is this month paid to this teacher? One answer for all the student's groups. */
+/** Is this month paid to this teacher, or is a receipt for it under review? One answer for all the student's groups. */
 async function hasCurrentSubscription(db, studentId, nowMs = Date.now()) {
-  return ENR.isPaidFor(db, studentId, monthKeyOf(nowMs));
+  return ENR.hasAccessFor(db, studentId, monthKeyOf(nowMs));
 }
 
 /**
@@ -134,7 +135,7 @@ async function listStudentLessons(db, data, nowMs = Date.now(), callerUid = null
     db.collection('lesson_attendance_logs').where('studentId', '==', studentId).get().catch(() => ({ docs: [] })),
   ]);
 
-  const joinedSet = new Set(logsSnap.docs.map((d) => d.data()?.lessonId).filter(Boolean));
+  const joined = new Map(logsSnap.docs.map((d) => [d.data()?.lessonId, d.data()]));
   const lessons = [];
 
   for (const docSnap of lessonsSnap.docs) {
@@ -154,7 +155,10 @@ async function listStudentLessons(db, data, nowMs = Date.now(), callerUid = null
       notes: l.notes || '',
       requiresActiveSubscription: l.requiresActiveSubscription !== false,
       status,
-      alreadyJoined: joinedSet.has(docSnap.id),
+      alreadyJoined: joined.has(docSnap.id),
+      // live lessons only: PARTIAL until 70% of the class or the check code. Logs older than that rule have none.
+      presence: joined.get(docSnap.id)?.presence ?? null,
+      minutes: joined.get(docSnap.id)?.minutes ?? null,
       // SECURITY: `url` is intentionally NEVER included in listStudentLessons
     });
   }
@@ -177,7 +181,11 @@ async function listStudentLessons(db, data, nowMs = Date.now(), callerUid = null
 /**
  * Security gate before revealing a lesson's URL or YouTube/Jitsi embed target.
  * Verifies: student identity, group match, active subscription, LIVE time window,
- * then idempotently records attendance (`PRESENT`) and increments `attendanceCount` once.
+ * then records the entry and increments `attendanceCount` once.
+ *
+ * RECORDED: opening it marks the student PRESENT (long-standing behaviour) and also counts a view in `lesson_views`.
+ *   To stop views from counting as attendance, change `countsAsAttendance` below to `false`.
+ * LIVE: joining is only "partial"; lessonPresence.js marks PRESENT by minutes or by the check code.
  */
 async function getLessonAccess(db, { FieldValue }, data, nowMs = Date.now(), callerUid = null) {
   const lessonId = String(data?.lessonId || '').trim();
@@ -220,15 +228,41 @@ async function getLessonAccess(db, { FieldValue }, data, nowMs = Date.now(), cal
     throw makeErr('failed-precondition', 'رابط الحصة غير صالح حالياً');
   }
 
+  const live = lesson.type === 'LIVE';
+  const countsAsAttendance = !live;
   const dateKey = dateKeyOf(nowMs);
-  const logRef = db.collection('lesson_attendance_logs').doc(`${lessonId}_${studentId}`);
+  const logRef = PRES.logRef(db, lessonId, studentId);
+  const viewRef = PRES.viewRef(db, lessonId, studentId);
   const attRef = db.collection('attendance').doc(ENR.attendanceId(studentId, dateKey, group.id));
+  const { ticket, ticketHash } = PRES.newTicket();
+  const at = FieldValue.serverTimestamp();
+  const klass = { startMs: toMillis(lesson.startsAt) || nowMs, durationMs: Math.max(5, Number(lesson.durationMinutes || 60)) * 60_000 };
 
-  // Idempotent auto-attendance inside a single Firestore transaction
   const attendanceResult = await db.runTransaction(async (tx) => {
-    const [logSnap, attSnap] = await Promise.all([tx.get(logRef), tx.get(attRef)]);
-    if (logSnap.exists) {
-      return { newlyLogged: false };
+    const [logSnap, attSnap, viewSnap] = await Promise.all([tx.get(logRef), tx.get(attRef), live ? null : tx.get(viewRef)]);
+    const log = logSnap.exists ? logSnap.data() : null;
+
+    if (!live) {
+      if (viewSnap.exists) {
+        tx.update(viewRef, { views: FieldValue.increment(1), ticketHash, lastBeatMs: nowMs, lastViewAt: at });
+      } else {
+        tx.set(viewRef, {
+          teacherId, lessonId, lessonTitle: lesson.title || '', studentId, studentName: student.fullName || '', groupId: studentGroup,
+          views: 1, watchedMs: 0, watchedMinutes: 0, ticketHash, lastBeatMs: nowMs, firstViewAt: at, lastViewAt: at,
+        });
+      }
+    }
+    if (log) {
+      // a new ticket for this page; time already counted stays. Entries older than the 70% rule were PRESENT on joining.
+      if (live) {
+        tx.update(logRef, {
+          ticketHash,
+          lastBeatMs: nowMs,
+          ...(log.presence ? {} : { presence: 'PRESENT', presentMs: 0, minutes: 0 }),
+          ...(log.startMs && !lesson.startsAt ? {} : klass),
+        });
+      }
+      return { newlyLogged: false, presence: live ? log.presence || 'PRESENT' : 'PRESENT', minutes: log.minutes || 0 };
     }
 
     tx.set(logRef, {
@@ -238,62 +272,20 @@ async function getLessonAccess(db, { FieldValue }, data, nowMs = Date.now(), cal
       studentId,
       studentName: student.fullName || '',
       groupId: studentGroup,
-      joinedAt: FieldValue.serverTimestamp(),
+      joinedAt: at,
+      ...(live ? { groupKey: group.id, ...klass, presence: 'PARTIAL', presentMs: 0, minutes: 0, codeOk: false, ticketHash, lastBeatMs: nowMs } : {}),
     });
 
     tx.update(lessonRef, {
       attendanceCount: FieldValue.increment(1),
-      updatedAt: FieldValue.serverTimestamp(),
+      updatedAt: at,
     });
 
-    if (!attSnap.exists) {
-      const timeLabel = timeLabelOf(nowMs);
-      tx.set(attRef, {
-        teacherId,
-        studentId,
-        studentName: student.fullName || '',
-        groupName: studentGroup,
-        groupId: group.id,
-        studentUid: student.studentUid || null,
-        guardianUid: student.guardianUid || null,
-        dateKey,
-        status: 'PRESENT',
-        source: 'ONLINE_LESSON',
-        lessonId,
-        checkInTime: timeLabel,
-        recordedBy: 'STUDENT', // required by firestore.rules when the teacher corrects the status later
-        createdAt: FieldValue.serverTimestamp(),
-        updatedAt: FieldValue.serverTimestamp(),
-      });
-      // the teacher's day sheet reads this document, not the per-student one
-      tx.set(
-        db.collection('attendance_sessions').doc(`${teacherId}_${dateKey}`),
-        {
-          teacherId,
-          dateKey,
-          entries: {
-            [ENR.sessionKey(studentId, group.id)]: {
-              studentId,
-              groupId: group.id,
-              studentName: student.fullName || '',
-              groupName: studentGroup,
-              status: 'PRESENT',
-              checkInMillis: nowMs,
-              checkOutMillis: null,
-              checkInTime: timeLabel,
-              checkOutTime: null,
-              recordedViaQr: false,
-              recordedByUid: student.studentUid || null,
-              recordedByRole: 'STUDENT',
-            },
-          },
-          updatedAt: FieldValue.serverTimestamp(),
-        },
-        { merge: true }
-      );
+    if (countsAsAttendance && !attSnap.exists) {
+      PRES.writeAttendance(tx, db, { teacherId, studentId, student, group, lessonId, dateKey, timeLabel: timeLabelOf(nowMs), nowMs, status: 'PRESENT', role: 'STUDENT' });
     }
 
-    return { newlyLogged: true };
+    return { newlyLogged: true, presence: live ? 'PARTIAL' : 'PRESENT', minutes: 0 };
   });
 
   const provider = lesson.provider || 'EXTERNAL';
@@ -309,8 +301,16 @@ async function getLessonAccess(db, { FieldValue }, data, nowMs = Date.now(), cal
     youtubeVideoId,
     jitsiEmbedUrl,
     watermarkText: `${student.fullName || 'طالب'} • ${student.joinCode || ''}`.trim(),
-    attendanceRecorded: true,
+    attendanceRecorded: attendanceResult.presence === 'PRESENT',
     newlyLogged: attendanceResult.newlyLogged,
+    // for the once-a-minute report of the open page (lessonHeartbeat)
+    studentId,
+    teacherId,
+    studentName: student.fullName || '',
+    ticket,
+    presence: attendanceResult.presence,
+    minutes: attendanceResult.minutes,
+    beatEveryMs: PRES.BEAT_MS,
   };
 }
 

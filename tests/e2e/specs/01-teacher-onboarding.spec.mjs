@@ -1,7 +1,7 @@
 import ExcelJS from 'exceljs';
-import { auth, createTeacher, db, phone, poll, rules, idToken, uniq, verificationCode } from '../support/backend.mjs';
+import { auth, createTeacher, db, phone, poll, rules, idToken, uniq } from '../support/backend.mjs';
 import { APPS, PASSWORD, PREFIX } from '../support/env.mjs';
-import { expect, loginStaff, nav, test } from '../support/ui.mjs';
+import { confirmEmail, expect, loginStaff, nav, test } from '../support/ui.mjs';
 
 const HEADERS = ['اسم الطالب', 'الصف', 'المجموعة', 'هاتف الطالب', 'هاتف ولي الأمر', 'المصروفات الشهرية', 'ملاحظات'];
 async function xlsx(rows, { headers = HEADERS, sheet = 'الطلاب' } = {}) {
@@ -24,7 +24,7 @@ test.describe('1. Teacher onboarding', () => {
     await page.locator('#auth-email').fill(email);
     await page.locator('#auth-password').fill(PASSWORD);
     await page.locator('button[type=submit]').click();
-    await expect(page.getByRole('heading', { name: 'فعّل بريدك الإلكتروني' })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('heading', { name: 'بعتنالك رابط على إيميلك' })).toBeVisible({ timeout: 30_000 });
 
     const { uid } = await auth.getUserByEmail(email);
     await test.step('no workspace exists and the rules refuse to create one', async () => {
@@ -33,18 +33,13 @@ test.describe('1. Teacher onboarding', () => {
       expect(r.status).toBe(403);
     });
     await test.step('pressing continue early, or reloading, keeps the gate closed', async () => {
-      await page.getByRole('button', { name: 'تم التفعيل — متابعة' }).click();
-      await expect(page.getByText('لم يصلنا التفعيل بعد')).toBeVisible();
+      await page.getByRole('button', { name: 'دوست على الرابط، كمّل' }).click();
+      await expect(page.getByText('لسه الإيميل متفعّلش')).toBeVisible();
       await page.goto(`${APPS.teacher}/dashboard`);
-      await expect(page.getByRole('heading', { name: 'فعّل بريدك الإلكتروني' })).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByRole('heading', { name: 'بعتنالك رابط على إيميلك' })).toBeVisible({ timeout: 30_000 });
     });
     await test.step('the emailed link confirms the address and the workspace opens', async () => {
-      const link = await page.context().newPage();
-      await link.goto(`${APPS.teacher}/verify-email?oobCode=${encodeURIComponent(await verificationCode(email))}&aud=teacher`);
-      await expect(link.getByText('تم تفعيل بريدك الإلكتروني')).toBeVisible();
-      await link.close();
-      const go = page.getByRole('button', { name: 'تم التفعيل — متابعة' });
-      if (await go.isVisible().catch(() => false)) await go.click().catch(() => undefined);
+      await confirmEmail(page, email);
       await expect(page.getByRole('button', { name: 'الطلاب والمجموعات' }).first()).toBeVisible({ timeout: 30_000 });
       const user = (await db.doc(`users/${uid}`).get()).data();
       expect(user.accountMode).toBe('TEACHER');

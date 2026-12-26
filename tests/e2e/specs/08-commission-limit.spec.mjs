@@ -1,5 +1,5 @@
 import { call, createOffering, createOwner, createTeacher, createUser, db, idToken, phone, poll, rules } from '../support/backend.mjs';
-import { PREFIX } from '../support/env.mjs';
+import { APPS, PREFIX } from '../support/env.mjs';
 import { expect, loginStaff, test } from '../support/ui.mjs';
 
 const SETTINGS = 'platform_settings/marketplace';
@@ -72,5 +72,29 @@ test.describe('8. Cash commission limit', () => {
     await visitor.waitForTimeout(2500);
     const bookable = await visitor.getByRole('button', { name: 'احجز مكانك الآن' }).count();
     expect({ serverAccepted: r.ok, bookButtons: bookable }).toEqual({ serverAccepted: false, bookButtons: 0 });
+  });
+
+  test('8.4 the bill screen says why requests stopped, and the old wallet screens are gone', async ({ open }) => {
+    const { teacher } = await atLimit();
+    const free = await createTeacher();
+    const desk = await open('teacher', '/?login=1');
+    await loginStaff(desk, teacher.email);
+    await expect(desk.getByText('الطلاب النشطين الشهر ده:')).toBeVisible({ timeout: 60_000 });
+    await desk.goto(`${APPS.teacher}/wallet`); // an old saved link
+    const alert = desk.getByRole('alert').filter({ hasText: 'استقبال الطلبات الجديدة واقف' });
+    await expect(alert).toContainText('20 ج.م من حد 20 ج.م', { timeout: 60_000 });
+    await expect(desk.getByRole('tab', { name: 'رسوم المنصة' })).toHaveAttribute('aria-selected', 'true');
+    for (const name of ['المحفظة والسحب', 'أرباح الدليل والتسويات', 'مدفوعات ومشتركو الدليل']) await expect(desk.getByRole('tab', { name })).toHaveCount(0);
+    await desk.goto(`${APPS.teacher}/money/online-payments`);
+    await expect(desk.getByRole('tab', { name: 'التحصيل من الطلاب' })).toHaveAttribute('aria-selected', 'true', { timeout: 60_000 });
+    await desk.context().close();
+
+    const other = await open('teacher', '/?login=1');
+    await loginStaff(other, free.email);
+    await expect(other.getByText('الطلاب النشطين الشهر ده:')).toBeVisible({ timeout: 60_000 });
+    await other.goto(`${APPS.teacher}/money/platform-bill`);
+    await expect(other.getByText('لسه مفيش فواتير', { exact: false })).toBeVisible({ timeout: 60_000 });
+    await other.waitForTimeout(2000);
+    await expect(other.getByText(/عمولات قديمة/)).toHaveCount(0);
   });
 });

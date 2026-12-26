@@ -1,3 +1,5 @@
+import type { Timestamp } from 'firebase/firestore';
+
 export type AccountMode =
   | 'PLATFORM_OWNER'
   | 'ADMIN_STAFF'
@@ -30,6 +32,9 @@ export interface UserProfile {
   assistantCode?: string | null;
   username?: string | null;
   mustChangePassword?: boolean;
+  /** When the welcome inside the app was closed. */
+  welcomeSeenAt?: Timestamp | null;
+  createdAt?: Timestamp | null;
 }
 
 export interface WorkspaceBranding {
@@ -84,6 +89,7 @@ export interface StaffAccess {
   canManageExams?: boolean;
   canManageLessons?: boolean;
   canManageRequests?: boolean;
+  canReviewPayments?: boolean;
 }
 
 export interface AssistantInviteCode {
@@ -100,6 +106,7 @@ export interface AssistantInviteCode {
   canManageExams?: boolean;
   canManageLessons?: boolean;
   canManageRequests?: boolean;
+  canReviewPayments?: boolean;
   claimedByUid?: string | null;
 }
 

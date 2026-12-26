@@ -2,6 +2,7 @@ import type { SessionChange } from './sessions';
 import { httpsCallable } from 'firebase/functions';
 import { collection, getDocs, query, where } from 'firebase/firestore';
 import { db, functions } from './firebase';
+import type { ReviewStatus } from './directPayApi';
 import { withVerifiedEmailRetry } from './emailVerificationApi';
 
 /**
@@ -21,6 +22,8 @@ export interface DashCharge {
   method: string | null;
   paidDate: string | null;
   receiptNumber: string | null;
+  /** The receipt the student sent for this month, if any. */
+  review?: { id: string; status: ReviewStatus; reason: string | null };
 }
 export interface DashAttendance {
   dateKey: string;

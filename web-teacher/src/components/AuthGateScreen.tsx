@@ -1,13 +1,16 @@
 import { useState, type FormEvent } from 'react';
+import { normalizeEgyptPhone } from '../lib/marketplaceApi';
 import { ShieldAlert, ShieldCheck, Smartphone, UserPlus } from 'lucide-react';
-import type { TeacherSignupInput } from '../hooks/useAuthPortal';
+import type { GoogleSetupInput, GoogleSetupState, TeacherSignupInput } from '../hooks/useAuthPortal';
 import { PRODUCT_NAME } from '../lib/brand';
 import { studentOrigin } from '../lib/hosts';
 import { captureReferralFromUrl } from '../lib/referralsApi';
 import { AmbientBg, ThemeSwitch } from './ThemeSwitch';
 import { EducationBackground } from '../backgrounds/EducationBackground';
+import { GoogleButton } from './GoogleButton';
 import { PasswordInput } from './PasswordInput';
-import { PASSWORD_HINT, WEAK_PASSWORD, isStrongPassword } from '../lib/passwordRule';
+import { PasswordRules } from './PasswordRules';
+import { WEAK_PASSWORD, isStrongPassword } from '../lib/passwordRule';
 
 interface AuthGateScreenProps {
   loading: boolean;
@@ -17,6 +20,9 @@ interface AuthGateScreenProps {
   onToggleDark: () => void;
   onSignIn: (email: string, password: string) => void;
   onRegisterTeacher?: (input: TeacherSignupInput) => Promise<void>;
+  onGoogle?: () => Promise<void>;
+  /** A new Google account that still needs the details of its workspace: only those fields are shown. */
+  googleSetup?: GoogleSetupState & { onFinish: (input: GoogleSetupInput) => Promise<void>; onCancel: () => Promise<void> };
   subtitle?: string;
   footer?: string;
 }
@@ -31,10 +37,13 @@ export function AuthGateScreen({
   onToggleDark,
   onSignIn,
   onRegisterTeacher,
+  onGoogle,
+  googleSetup,
   subtitle = 'بوابة المعلم ومساعد المعلم',
   footer = 'مسموح فقط لحسابات: المعلم • مساعد المعلم',
 }: AuthGateScreenProps) {
   const initialMode =
+    googleSetup ? 'signup' :
     onRegisterTeacher &&
     typeof window !== 'undefined' &&
     window.location.pathname.replace(/\/+$/, '') === '/signup'
@@ -45,9 +54,9 @@ export function AuthGateScreen({
   const [referralCode] = useState<string | null>(() =>
     typeof window !== 'undefined' ? captureReferralFromUrl() : null
   );
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(googleSetup?.email ?? '');
   const [password, setPassword] = useState('');
-  const [fullName, setFullName] = useState('');
+  const [fullName, setFullName] = useState(googleSetup?.name ?? '');
   const [subject, setSubject] = useState('');
   const [educationalStage, setEducationalStage] = useState('');
   const [phone, setPhone] = useState('');
@@ -86,6 +95,15 @@ export function AuthGateScreen({
         setFieldError({ field: 'phone', message: 'يرجى إدخال رقم الموبايل / واتساب.' });
         return;
       }
+      if (!/^01[0125]\d{8}$/.test(normalizeEgyptPhone(phone))) {
+        setFieldError({ field: 'phone', message: 'اكتب رقم موبايل مصري صحيح من 11 رقم يبدأ بـ 01.' });
+        return;
+      }
+    }
+
+    if (googleSetup) {
+      await googleSetup.onFinish({ fullName, subject, educationalStage, phone, referralCode });
+      return;
     }
 
     if (!trimmedEmail) {
@@ -247,15 +265,36 @@ export function AuthGateScreen({
           </div>
         ) : null}
 
+        {googleSetup ? (
+          <div className="mt-5 text-start">
+            <h2 className="font-black text-base">كمّل بيانات حساب المدرس</h2>
+            <p className="text-xs text-[var(--text-muted)] mt-1">
+              داخل بحساب جوجل <b dir="ltr">{googleSetup.email}</b>. خطوة واحدة ومساحتك تبقى جاهزة.
+            </p>
+          </div>
+        ) : onGoogle ? (
+          <div className="mt-5 space-y-3">
+            <GoogleButton signup={mode === 'signup'} busy={loading} onClick={() => void onGoogle()} />
+            <div className="flex items-center gap-2 text-[11px] text-[var(--text-muted)]">
+              <span className="flex-1 h-px bg-[var(--glass-border)]" />
+              <span>أو بالبريد الإلكتروني</span>
+              <span className="flex-1 h-px bg-[var(--glass-border)]" />
+            </div>
+          </div>
+        ) : null}
+
         <form noValidate onSubmit={handleSubmit} className="mt-5 space-y-3 text-start">
           {mode === 'signup' ? (
             <>
               <div className="space-y-1">
                 <label htmlFor="signup-fullname" className="block text-xs font-bold text-slate-700 dark:text-slate-300">
-                  اسم المدرس / السنتر
+                  اسم المستخدم (اسم المدرس / السنتر)
                 </label>
                 <input
                   id="signup-fullname"
+                  aria-required="true"
+                  name="name"
+                  autoComplete="name"
                   type="text"
                   value={fullName}
                   onChange={(e) => {
@@ -277,6 +316,7 @@ export function AuthGateScreen({
                   </label>
                   <input
                     id="signup-subject"
+                  aria-required="true"
                     type="text"
                     value={subject}
                     onChange={(e) => {
@@ -296,6 +336,7 @@ export function AuthGateScreen({
                   </label>
                   <input
                     id="signup-stage"
+                  aria-required="true"
                     type="text"
                     value={educationalStage}
                     onChange={(e) => {
@@ -317,6 +358,9 @@ export function AuthGateScreen({
                 </label>
                 <input
                   id="signup-phone"
+                  aria-required="true"
+                  name="tel"
+                  autoComplete="tel"
                   type="tel"
                   dir="ltr"
                   value={phone}
@@ -334,6 +378,7 @@ export function AuthGateScreen({
             </>
           ) : null}
 
+          {googleSetup ? null : (<>
           <div className="space-y-1">
             <label htmlFor="auth-email" className="block text-xs font-bold text-slate-700 dark:text-slate-300">
               البريد الإلكتروني
@@ -342,7 +387,8 @@ export function AuthGateScreen({
               id="auth-email"
               type="email"
               dir="ltr"
-              autoComplete="email"
+              name="email"
+              autoComplete={mode === 'login' ? 'username' : 'email'}
               value={email}
               onChange={(e) => {
                 setEmail(e.target.value);
@@ -362,19 +408,22 @@ export function AuthGateScreen({
             </label>
             <PasswordInput
               id="auth-password"
+              name="password"
               autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
               value={password}
               onChange={(e) => {
                 setPassword(e.target.value);
                 clearFeedback();
               }}
-              placeholder={mode !== 'login' ? `كلمة المرور (${PASSWORD_HINT})` : 'كلمة المرور'}
+              placeholder="كلمة المرور"
               className={`${inputClass} text-left`}
             />
+            {mode === 'signup' ? <PasswordRules password={password} /> : null}
             {fieldError?.field === 'password' ? (
               <p className="text-xs font-bold text-red-600 dark:text-red-400">{fieldError.message}</p>
             ) : null}
           </div>
+          </>)}
 
           <button
             type="submit"
@@ -396,13 +445,18 @@ export function AuthGateScreen({
             )}
           </button>
 
+          {googleSetup ? (
+            <button type="button" disabled={loading} onClick={() => void googleSetup.onCancel()} className="w-full min-h-11 text-xs font-bold text-[var(--accent)] hover:underline cursor-pointer disabled:opacity-60">
+              مش إنت المدرس؟ ارجع واختار حساب تاني
+            </button>
+          ) : null}
           {mode === 'login' ? (
             <div className="text-center">
               <a
                 href="/reset"
                 className="min-h-11 inline-flex items-center justify-center px-3 text-xs font-bold text-[var(--accent)] hover:underline"
               >
-                نسيت كلمة المرور / تعيين كلمة مرور
+                نسيت الباسورد؟
               </a>
             </div>
           ) : null}

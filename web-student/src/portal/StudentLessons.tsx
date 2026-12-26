@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
-import { DialogGuard } from '../components/DialogGuard';
 import { httpsCallable } from 'firebase/functions';
 import { getMessaging, getToken, isSupported } from 'firebase/messaging';
-import { Bell, BellRing, CalendarClock, ExternalLink, Loader2, Lock, PlayCircle, Radio, X } from 'lucide-react';
+import { Bell, BellRing, CalendarClock, ExternalLink, Loader2, Lock, PlayCircle, Radio } from 'lucide-react';
 import { app, functions } from '../lib/firebase';
 import { VAPID_KEY } from '../lib/pushNotifications';
 import type { ExamIdentity } from '../lib/examApi';
+import { LessonRoom, type LessonAccess, type Presence } from './LessonRoom';
 
 interface StudentLessonItem {
   id: string;
@@ -19,19 +19,14 @@ interface StudentLessonItem {
   requiresActiveSubscription: boolean;
   status: 'UPCOMING' | 'LIVE_NOW' | 'AVAILABLE' | 'ENDED' | 'LOCKED';
   alreadyJoined?: boolean;
+  presence?: Presence | null;
 }
 
-interface LessonAccessResult {
-  lessonId: string;
-  title: string;
-  type: 'LIVE' | 'RECORDED';
-  provider: string;
-  url: string;
-  youtubeVideoId: string | null;
-  jitsiEmbedUrl: string | null;
-  watermarkText: string;
-  attendanceRecorded: boolean;
-}
+const JOINED: Record<Presence, [string, string]> = {
+  PRESENT: ['تم تسجيل حضورك ✓', 'bg-emerald-100 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'],
+  PARTIAL: ['دخلت - حضور جزئي', 'bg-amber-100 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300'],
+  ABSENT: ['المدرس سجّلك غائب', 'bg-red-100 dark:bg-red-500/15 text-red-700 dark:text-red-300'],
+};
 
 /** `identity`: code + phone from the portal login, or the signed-in account with one teacher record. */
 export function StudentLessons({ identity }: { identity: ExamIdentity }) {
@@ -39,16 +34,8 @@ export function StudentLessons({ identity }: { identity: ExamIdentity }) {
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState('');
-  const [active, setActive] = useState<LessonAccessResult | null>(null);
+  const [active, setActive] = useState<LessonAccess | null>(null);
   const [pushState, setPushState] = useState<'idle' | 'loading' | 'enabled' | 'denied'>('idle');
-  const [wmShift, setWmShift] = useState(0);
-
-  // Periodically move watermark position so cropping/masking it is impractical
-  useEffect(() => {
-    if (!active) return;
-    const t = window.setInterval(() => setWmShift((s) => (s + 1) % 4), 7000);
-    return () => window.clearInterval(t);
-  }, [active]);
 
   async function enableLivePush() {
     if (typeof window === 'undefined' || !('Notification' in window) || !('serviceWorker' in navigator)) {
@@ -128,16 +115,10 @@ export function StudentLessons({ identity }: { identity: ExamIdentity }) {
     try {
       const fn = httpsCallable<
         ExamIdentity & { lessonId: string },
-        LessonAccessResult
+        LessonAccess
       >(functions, 'getLessonAccess');
       const res = await fn({ ...identity, lessonId: lesson.id });
-      const data = res.data;
-      if (data.youtubeVideoId || data.jitsiEmbedUrl) {
-        setActive(data);
-      } else {
-        window.open(data.url, '_blank', 'noopener,noreferrer');
-      }
-      setLessons((prev) => prev.map((x) => (x.id === lesson.id ? { ...x, alreadyJoined: true } : x)));
+      setActive(res.data);
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : 'تعذر فتح الحصة';
       setError(msg.replace(/^(SUBSCRIPTION_REQUIRED|LESSON_NOT_STARTED|LESSON_ENDED):\s*/, ''));
@@ -165,7 +146,7 @@ export function StudentLessons({ identity }: { identity: ExamIdentity }) {
         <div>
           <h2 className="font-black text-base text-slate-900 dark:text-white">حصصي الأونلاين</h2>
           <p className="text-[11px] text-slate-500 dark:text-slate-400">
-            يتم تسجيل حضورك تلقائياً عند دخول الحصة
+            في البث المباشر بتتحسب حاضر لو قعدت 70% من الحصة أو كتبت كود الحضور
           </p>
         </div>
         <button
@@ -229,8 +210,8 @@ export function StudentLessons({ identity }: { identity: ExamIdentity }) {
                   </span>
                   <span className="font-black text-sm text-slate-900 dark:text-white">{l.title}</span>
                   {l.alreadyJoined ? (
-                    <span className="rounded-full bg-emerald-100 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 px-2 py-0.5 text-[10px] font-bold">
-                      تم تسجيل حضورك ✓
+                    <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${JOINED[l.presence ?? 'PRESENT'][1]}`}>
+                      {JOINED[l.presence ?? 'PRESENT'][0]}
                     </span>
                   ) : null}
                 </div>
@@ -245,7 +226,7 @@ export function StudentLessons({ identity }: { identity: ExamIdentity }) {
                 {isLocked ? (
                   <div className="text-[11px] font-bold text-amber-700 dark:text-amber-300 flex items-center gap-1">
                     <Lock className="w-3.5 h-3.5" />
-                    <span>مقفلة — تتطلب سداد اشتراك الشهر الحالي. تواصل مع المدرس للتفعيل.</span>
+                    <span>مقفلة — محتاجة اشتراك الشهر الحالي. ادفع من «الاشتراكات» في حسابك.</span>
                   </div>
                 ) : l.notes ? (
                   <div className="text-[11px] text-slate-500 dark:text-slate-400">{l.notes}</div>
@@ -275,7 +256,7 @@ export function StudentLessons({ identity }: { identity: ExamIdentity }) {
                     : isEnded
                     ? 'انتهت'
                     : l.type === 'LIVE'
-                    ? 'انضم للحصة الآن'
+                    ? 'ادخل الحصة'
                     : 'مشاهدة الحصة'}
                 </span>
               </button>
@@ -285,83 +266,14 @@ export function StudentLessons({ identity }: { identity: ExamIdentity }) {
       </div>
 
       {active ? (
-        <div
-          dir="rtl"
-          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6"
-          onClick={() => setActive(null)}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-4xl rounded-2xl bg-[#0B1120] border border-[#1F2937] overflow-hidden shadow-2xl"
-          >
-            <DialogGuard onClose={() => setActive(null)} label="مشغل الحصة" />
-            <div className="px-4 py-3 flex items-center justify-between border-b border-[#1F2937] text-white">
-              <div className="font-bold text-sm truncate">{active.title}</div>
-              <button
-                type="button"
-                onClick={() => setActive(null)}
-                className="p-1.5 rounded-lg hover:bg-white/10"
-                aria-label="إغلاق المشغل"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <div
-              onContextMenu={(e) => e.preventDefault()}
-              className="relative w-full aspect-video bg-black overflow-hidden select-none"
-            >
-              {active.youtubeVideoId ? (
-                <iframe
-                  src={`https://www.youtube-nocookie.com/embed/${active.youtubeVideoId}?rel=0&modestbranding=1&iv_load_policy=3`}
-                  title={active.title}
-                  className="w-full h-full border-0"
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
-                  allowFullScreen
-                  referrerPolicy="strict-origin-when-cross-origin"
-                />
-              ) : active.jitsiEmbedUrl ? (
-                <iframe
-                  src={active.jitsiEmbedUrl}
-                  title={active.title}
-                  className="w-full h-full border-0"
-                  allow="camera; microphone; fullscreen; display-capture; autoplay"
-                  allowFullScreen
-                  referrerPolicy="strict-origin-when-cross-origin"
-                />
-              ) : null}
-
-              {/* Dynamic repeating diagonal watermark overlay on BOTH YouTube & Jitsi live streams */}
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-0 select-none overflow-hidden z-10"
-              >
-                <div className="absolute -inset-12 grid grid-cols-3 gap-12 place-items-center -rotate-12 opacity-25">
-                  {Array.from({ length: 9 }).map((_, idx) => (
-                    <span
-                      key={idx}
-                      className="text-white font-black text-[11px] sm:text-xs tracking-wider whitespace-nowrap drop-shadow"
-                    >
-                      {active.watermarkText}
-                    </span>
-                  ))}
-                </div>
-                <span
-                  className={`absolute text-white/40 font-black text-xs sm:text-sm tracking-wider px-2 py-0.5 rounded bg-black/20 transition-all duration-1000 ${
-                    wmShift === 0
-                      ? 'top-[14%] right-[10%]'
-                      : wmShift === 1
-                      ? 'bottom-[18%] left-[10%]'
-                      : wmShift === 2
-                      ? 'top-[48%] left-[32%]'
-                      : 'bottom-[16%] right-[14%]'
-                  }`}
-                >
-                  {active.watermarkText}
-                </span>
-              </div>
-            </div>
-          </div>
-        </div>
+        <LessonRoom
+          key={active.ticket}
+          access={active}
+          onClose={(presence) => {
+            setLessons((prev) => prev.map((x) => (x.id === active.lessonId ? { ...x, alreadyJoined: true, presence } : x)));
+            setActive(null);
+          }}
+        />
       ) : null}
     </section>
   );

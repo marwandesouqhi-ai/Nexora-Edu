@@ -1,8 +1,7 @@
 'use strict';
 /**
  * Support inbox: mail that arrives at the support address is pulled over IMAP into Firestore
- * (inbox_threads/{id}/messages/{id}), and replies are sent back through the Trigger Email extension
- * (the `mail` collection), so they leave from the same address and keep the conversation threaded.
+ * (inbox_threads/{id}/messages/{id}), where the admin site reads it. Replies are written in the mailbox itself (Gmail): this server sends no email.
  *
  * The IMAP client and parser are passed in, so the logic runs against fakes in tests.
  */
@@ -62,9 +61,6 @@ function cleanHtml(html) {
 }
 
 const snippetOf = (text) => String(text || '').replace(/\s+/g, ' ').trim().slice(0, 160);
-
-const escapeHtml = (v) =>
-  String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 /**
  * Store one received message. Idempotent: the message doc id is derived from its Message-ID, so a message
@@ -263,84 +259,6 @@ async function syncMailbox({ db, fb, createClient, parse, maxPerRun = 40 }) {
   return result;
 }
 
-/** Build the outgoing `mail` doc for a reply, threaded under the message it answers. */
-function buildReplyMail({ thread, lastInboundId, body, agentName, messageId, supportAddress = SUPPORT_ADDRESS }) {
-  const clean = String(body || '').trim();
-  const subject = /^\s*(re|رد)\s*:/i.test(thread.subject || '') ? thread.subject : `Re: ${thread.subject || ''}`.trim();
-  const signature = `\n\n—\n${agentName ? `${agentName} — ` : ''}فريق دعم Nexora EDU\n${supportAddress}`;
-  const text = clean + signature;
-  const html =
-    `<div dir="auto" style="font-family:Cairo,'Segoe UI',Tahoma,Arial,sans-serif;font-size:15px;line-height:1.8;color:#0F172A">` +
-    escapeHtml(clean).replace(/\n/g, '<br>') +
-    `<br><br><span style="color:#64748B">—<br>${escapeHtml(agentName ? `${agentName} — ` : '')}فريق دعم Nexora EDU<br>${escapeHtml(supportAddress)}</span></div>`;
-  const headers = { 'Message-ID': `<${messageId}>` };
-  if (lastInboundId) {
-    headers['In-Reply-To'] = `<${lastInboundId}>`;
-    headers.References = `<${lastInboundId}>`;
-  }
-  return { to: [thread.contactEmail], headers, message: { subject: subject.slice(0, 300), text, html } };
-}
-
-/**
- * Send a reply on a thread. The caller has already been authorised. The mail goes through the
- * Trigger Email extension; the stored message carries the `mail` doc id so its delivery state can follow.
- */
-async function sendReply(db, { FieldValue, Timestamp }, { threadId, body, agent, closeAfter }) {
-  const clean = String(body || '').trim();
-  if (clean.length < 1 || clean.length > 10_000) {
-    const e = new Error('invalid-body');
-    e.code = 'invalid-argument';
-    throw e;
-  }
-  const threadRef = db.collection('inbox_threads').doc(threadId);
-  const threadSnap = await threadRef.get();
-  if (!threadSnap.exists) {
-    const e = new Error('thread-not-found');
-    e.code = 'not-found';
-    throw e;
-  }
-  const thread = threadSnap.data();
-  // newest received message, found without a composite index
-  const recent = await threadRef.collection('messages').orderBy('date', 'desc').limit(10).get();
-  const lastInboundId = recent.docs.find((d) => d.data().direction === 'in')?.data().messageId || null;
-
-  const messageId = `${crypto.randomUUID()}@nexoraedu.support`;
-  const mail = buildReplyMail({ thread, lastInboundId, body: clean, agentName: agent.name, messageId });
-  const mailRef = db.collection('mail').doc();
-  const key = idKey(messageId);
-  const now = Timestamp.now();
-  const batch = db.batch();
-  batch.set(mailRef, { ...mail, inbox: { threadId, messageKey: key } });
-  batch.set(threadRef.collection('messages').doc(key), {
-    direction: 'out',
-    fromEmail: SUPPORT_ADDRESS,
-    fromName: agent.name || 'فريق الدعم',
-    to: [thread.contactEmail],
-    subject: mail.message.subject,
-    text: clean,
-    html: '',
-    attachments: [],
-    messageId,
-    date: now,
-    sentBy: { uid: agent.uid, name: agent.name || '' },
-    mailDocId: mailRef.id,
-    deliveryState: 'QUEUED',
-    createdAt: FieldValue.serverTimestamp(),
-  });
-  batch.set(db.collection('inbox_message_ids').doc(key), { threadId });
-  batch.update(threadRef, {
-    lastMessageAt: now,
-    lastMessagePreview: snippetOf(clean),
-    lastDirection: 'out',
-    messageCount: FieldValue.increment(1),
-    unread: false,
-    status: closeAfter ? 'closed' : 'open',
-    updatedAt: FieldValue.serverTimestamp(),
-  });
-  await batch.commit();
-  return { mailDocId: mailRef.id };
-}
-
 /** Owner, or an active team member holding one of the given permissions. */
 async function inboxActor(db, uid, perms) {
   if (!uid) return null;
@@ -367,7 +285,5 @@ module.exports = {
   snippetOf,
   storeInbound,
   syncMailbox,
-  buildReplyMail,
-  sendReply,
   inboxActor,
 };

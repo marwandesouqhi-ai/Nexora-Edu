@@ -65,6 +65,9 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
   const [loading, setLoading] = useState(true);
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<StudentProfileDraft | null>(null);
+  /** False until the saved session and its profile are back: before that, a signed-in student looks like a visitor. */
+  const [sessionReady, setSessionReady] = useState(false);
+  const [waitingOffering, setWaitingOffering] = useState<PublicOffering | null>(null);
 
   const [selectedOffering, setSelectedOffering] = useState<PublicOffering | null>(null);
   const [selectedMode, setSelectedMode] = useState<'ONLINE' | 'OFFLINE'>('OFFLINE');
@@ -144,8 +147,17 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
       } else {
         setProfile(null);
       }
+      setSessionReady(true);
     });
   }, []);
+
+  // The button was pressed before the session was back: carry on now.
+  useEffect(() => {
+    if (!sessionReady || !waitingOffering) return;
+    setWaitingOffering(null);
+    openEnroll(waitingOffering);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionReady, waitingOffering]);
 
   useEffect(() => {
     if (teacher?.displayName) {
@@ -185,6 +197,10 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
   }
 
   function openEnroll(off: PublicOffering) {
+    if (!sessionReady) {
+      setWaitingOffering(off);
+      return;
+    }
     setSubmitMsg(null);
     // what was typed for this group stays until the request is sent
     if (draftFor.current !== off.id) startDraft(off);
@@ -443,9 +459,11 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
                         <button
                           type="button"
                           disabled={full}
+                          aria-busy={waitingOffering?.id === off.id}
                           onClick={() => openEnroll(off)}
                           className="shrink-0 whitespace-nowrap rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:bg-slate-300 dark:disabled:bg-slate-700 text-white text-xs font-bold min-h-11 px-4 py-2 transition"
                         >
+                          {waitingOffering?.id === off.id ? <Loader2 aria-hidden className="inline w-3.5 h-3.5 me-1.5 animate-spin" /> : null}
                           {full ? 'مكتمل' : 'احجز مكانك الآن'}
                         </button>
                       )}

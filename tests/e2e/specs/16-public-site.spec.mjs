@@ -1,4 +1,5 @@
 // The public pages: theme, prices in the directory, test groups, portal tabs and the contact form.
+import { signedIn } from '../support/enrollment.mjs';
 import { expect, test } from '../support/ui.mjs';
 import { APPS, PASSWORD, PREFIX } from '../support/env.mjs';
 import { createOffering, createTeacher, createUser, db, phone, poll, uniq } from '../support/backend.mjs';
@@ -76,7 +77,7 @@ test.describe('16. Public site', () => {
 
     await page.getByRole('tab', { name: 'الفلوس والمساعدين' }).click();
     await expect(page.getByRole('heading', { name: 'الدعم الفني والتقارير' })).toBeVisible();
-    await page.getByLabel('عدد طلابك المسجّلين').first().fill('120');
+    await page.getByLabel('عدد طلابك النشطين').first().fill('120');
     await expect(page.getByText('1,200 ج.م')).toBeVisible();
     await expect(bar).toBeVisible();
 
@@ -91,5 +92,60 @@ test.describe('16. Public site', () => {
     await page.keyboard.press('Escape');
     await expect(menu).toHaveCount(0);
     await context.close();
+  });
+
+  test('16.6 a signed-in student who presses the booking button the moment it appears never sees the sign-in dialog', async ({ open }) => {
+    const teacher = await createTeacher({ published: true });
+    await createOffering(teacher);
+    const student = await createUser('student');
+    await db.doc(`users/${student.uid}`).set({ displayName: `${PREFIX}طالب ${uniq()}`, phone: phone(), gradeLevel: 'تالتة ثانوي' }, { merge: true });
+    const page = await signedIn(open, student);
+    // presses the button as soon as it is drawn, before the student's profile has arrived, and notes any sign-in dialog
+    await page.addInitScript(() => {
+      window.__pressed = false;
+      window.__askedToSignIn = false;
+      new MutationObserver(() => {
+        if (document.body?.innerText.includes('سجّل دخولك لإرسال طلب الاشتراك')) window.__askedToSignIn = true;
+        const book = [...document.querySelectorAll('button')].find((b) => b.textContent.includes('احجز مكانك الآن'));
+        if (book && !window.__pressed) { window.__pressed = true; book.click(); }
+      }).observe(document, { childList: true, subtree: true });
+    });
+    const asked = [];
+    for (let i = 0; i < 5; i++) {
+      await page.goto(`${APPS.student}/teacher/${teacher.uid}`);
+      await expect(page.getByRole('heading', { name: 'تأكيد طلب الاشتراك' })).toBeVisible({ timeout: 30_000 });
+      asked.push(await page.evaluate(() => window.__askedToSignIn));
+    }
+    expect(asked).toEqual([false, false, false, false, false]);
+  });
+
+  test('16.7 a visitor gets the sign-in dialog, the fee is a monthly bill, and the policy covers the device log', async ({ open }) => {
+    const teacher = await createTeacher({ published: true });
+    await createOffering(teacher);
+    const page = await open('student', `/teacher/${teacher.uid}`);
+    await page.getByRole('button', { name: 'احجز مكانك الآن' }).click({ timeout: 30_000 });
+    await expect(page.getByRole('heading', { name: 'سجّل دخولك لإرسال طلب الاشتراك' })).toBeVisible();
+    for (const path of ['/pricing', '/terms']) {
+      await page.goto(`${APPS.student}${path}`);
+      await expect(page.getByText(/كشف شهري/).first()).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByText(/من مستحقاته|بعد خصم رسوم/)).toHaveCount(0);
+    }
+    await expect(page.getByText(/للمدرس مباشرة/).first()).toBeVisible(); // still on the terms page
+    await expect(page.getByText(/نيابةً عن المدرسين/)).toHaveCount(0);
+    for (const app of [APPS.student, APPS.teacher]) {
+      await page.goto(`${app}/privacy`);
+      await expect(page.getByText(/سجل الأجهزة وتسجيل الدخول/).first()).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByText(/ولا تمر الأموال عبر المنصة/)).toBeVisible();
+      await expect(page.getByText(/Kashier|EasyKash|سحب الأرباح/)).toHaveCount(0);
+      await page.getByRole('button', { name: 'English' }).click();
+      await expect(page.getByText(/the money never passes through the platform/)).toBeVisible();
+      await expect(page.getByText(/Kashier|EasyKash|payout/)).toHaveCount(0);
+    }
+    await page.goto(`${APPS.student}/refund`);
+    await expect(page.getByText(/يرد المدرس المبلغ بنفسه/)).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(/لنفس وسيلة الدفع/)).toHaveCount(0);
+    await page.goto(`${APPS.teacher}/for-teachers`);
+    await expect(page.getByText(/بكشف شهري/).first()).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(/من مستحقاتك/)).toHaveCount(0);
   });
 });

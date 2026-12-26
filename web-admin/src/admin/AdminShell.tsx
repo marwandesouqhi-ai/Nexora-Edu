@@ -13,6 +13,7 @@ import {
   Megaphone,
   Menu,
   MessageCircle,
+  MonitorSmartphone,
   Pin,
   PinOff,
   Receipt,
@@ -42,9 +43,11 @@ const TransactionsLedgerPage = lazy(() => import('./TransactionsLedgerPage').the
 const AdminPayoutsPage = lazy(() => import('./AdminPayoutsPage').then((m) => ({ default: m.AdminPayoutsPage })));
 import { AssistantsPanel, ReportsPage, StudentsPage, SupportPage } from './InsightPages';
 import { BillingPage } from './BillingPage';
+import { countOpenAlerts } from '../lib/billingApi';
 import { AdsPage } from './AdsPage';
 import { BroadcastsPage } from './BroadcastsPage';
 import { SecurityLogsPage } from './SecurityLogsPage';
+const DevicesPage = lazy(() => import('./DevicesPage').then((m) => ({ default: m.DevicesPage })));
 import { TeamPage } from './TeamPage';
 import { InboxPage } from './InboxPage';
 import { AdminSecuritySettingsPage } from '../components/ChangePasswordCard';
@@ -88,6 +91,7 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
     items: [
       { id: 'team', label: 'فريق الإدارة والصلاحيات', icon: UserCog },
       { id: 'security', label: 'سجل الأمان والمحاولات', icon: ShieldAlert },
+      { id: 'devices', label: 'الأجهزة وسجل الدخول', icon: MonitorSmartphone },
       { id: 'account_security', label: 'الأمان وتغيير كلمة المرور', icon: KeyRound },
       { id: 'status', label: 'حالة النظام', icon: Activity },
       { id: 'automations', label: 'الأوتوميشن', icon: Workflow },
@@ -134,6 +138,7 @@ function canAccessPage(
       return Boolean(permissions.canManageTeachers || permissions.canManageBilling);
     case 'transactions':
     case 'payouts':
+    case 'billing':
       return permissions.canManageBilling;
     case 'students':
       return permissions.canViewStudents;
@@ -147,14 +152,13 @@ function canAccessPage(
     case 'inbox':
       return Boolean(permissions.canViewInbox || permissions.canReplyInbox);
     case 'team':
-    // Reads every workspace's attendance, which the rules allow the owner only.
-    case 'billing':
       return false;
     case 'automations':
       return Boolean(permissions.canManageAutomations);
     case 'landing':
       return isSuperAdmin;
     case 'security':
+    case 'devices':
       return permissions.canViewSecurity;
     case 'account_security':
       return true;
@@ -265,6 +269,14 @@ export function AdminShell({
     toastTimerRef.current = window.setTimeout(() => setToast(null), 3500);
   };
 
+  // Alerts and disputes waiting on the monthly bills; counted again on leaving that page
+  const [billingOpen, setBillingOpen] = useState(0);
+  const mayBill = canAccessPage('billing', isSuperAdmin, perms);
+  const onBilling = page === 'billing';
+  useEffect(() => {
+    if (mayBill && !onBilling) countOpenAlerts().then(setBillingOpen).catch(() => undefined);
+  }, [mayBill, onBilling]);
+
   const unresolvedCritical = data.securityLogs.filter(
     (l) => !l.resolved && (l.severity === 'CRITICAL' || l.severity === 'HIGH')
   ).length;
@@ -361,7 +373,8 @@ export function AdminShell({
               <div className="mx-3 my-1 border-t border-[var(--glass-border)]" />
             )}
             {group.items.map(({ id, label, icon: Icon }) => {
-              const showBadge = id === 'security' && unresolvedCritical > 0;
+              const badge = id === 'security' ? unresolvedCritical : id === 'billing' ? billingOpen : 0;
+              const showBadge = badge > 0;
               const active = page === id || (isMoneyPage(id) && isMoneyPage(page)) || (isSupportPage(id) && isSupportPage(page)) || (isTeacherPage(id) && isTeacherPage(page));
               return (
                 <button
@@ -393,7 +406,7 @@ export function AdminShell({
                   ) : null}
                   {expanded && showBadge ? (
                     <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-bold tabular-nums">
-                      {unresolvedCritical}
+                      {badge}
                     </span>
                   ) : null}
                 </button>
@@ -641,6 +654,10 @@ export function AdminShell({
             <TeamPage {...props} />
           ) : page === 'security' ? (
             <SecurityLogsPage {...props} />
+          ) : page === 'devices' ? (
+            <Suspense fallback={<div className="glass-card rounded-[26px] h-72 animate-pulse" aria-busy="true" />}>
+              <DevicesPage {...props} />
+            </Suspense>
           ) : page === 'account_security' ? (
             <AdminSecuritySettingsPage email={profile.email} displayName={profile.displayName} notify={notify} />
           ) : (

@@ -13,11 +13,13 @@ export function AccountSettingsCard({
   email,
   showPlatformFee,
   notify,
+  onShowWelcome,
 }: {
   profile: UserProfile;
   email: string;
   showPlatformFee: boolean;
   notify: (msg: string) => void;
+  onShowWelcome?: () => void;
 }) {
   const feeQ = useQuery({
     queryKey: ['platform-fee'],
@@ -64,6 +66,12 @@ export function AccountSettingsCard({
 
       <ChangePasswordCard onSuccess={(msg) => notify(msg)} />
 
+      {onShowWelcome ? (
+        <button type="button" onClick={onShowWelcome} className="min-h-11 px-4 rounded-xl border border-[var(--glass-border)] text-xs font-bold text-[var(--accent)] hover:border-[var(--accent-border)] cursor-pointer">
+          عرض الترحيب تاني
+        </button>
+      ) : null}
+
       {showPlatformFee ? (
         <div className="rounded-2xl bg-[var(--glass-bg-soft)] p-3.5 text-xs leading-6">
           <div className="font-black mb-1">رسوم المنصة</div>
@@ -75,7 +83,7 @@ export function AccountSettingsCard({
               تحصّل المنصة <b>{feeQ.data} ج.م</b> عن كل طالب مشترك عبر دليل المنصة.
             </span>
           ) : (
-            <span className="text-[var(--text-muted)]">10 ج.م لكل طالب مسجّل شهرياً، ومن غير عمولة على طلبات الدليل.</span>
+            <span className="text-[var(--text-muted)]">10 ج.م لكل طالب نشط شهرياً، ومن غير عمولة على طلبات الدليل.</span>
           )}
         </div>
       ) : null}

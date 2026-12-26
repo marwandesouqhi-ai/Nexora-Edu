@@ -98,15 +98,15 @@ const FEATURE_TABS: { label: string; cards: { icon: LucideIcon; title: string; d
 
 const PRICING_RULES = [
   'الرسوم على المدرس بس: الطالب وولي الأمر يدفعوا سعرك زي ما هو.',
-  'كل طالب مسجّل عندك بيتحسب مرة واحدة، حتى لو في أكتر من مجموعة.',
-  'الرسوم بتتحسب على حسابك وبتتخصم من مستحقاتك عند التسوية.',
+  'الطالب النشط هو اللي حضر أو دخل حصة أو شاف حصة مسجّلة أو امتحن أو بعت إيصال أو دخل حسابه في الشهر. بيتحسب مرة واحدة، حتى لو في أكتر من مجموعة.',
+  'الرسوم بتدفعها بكشف شهري فيه عدد طلابك النشطين وأساميهم.',
   'أول 30 يوم مجاناً من يوم فتح حسابك، بكل المميزات ومن غير بطاقة بنكية.',
 ];
 
 const FAQS = [
   {
     q: 'الاشتراك بكام؟',
-    a: '10 ج.م لكل طالب مسجّل شهرياً، سواء معاك أوفلاين من الأول أو اشترك من الدليل. من غير باقات ثابتة، وأول 30 يوم مجاناً بكل المميزات. الرسوم عليك أنت بس، والطالب بيدفع سعرك زي ما هو.',
+    a: '10 ج.م لكل طالب نشط شهرياً، سواء معاك أوفلاين من الأول أو اشترك من الدليل. من غير باقات ثابتة، وأول 30 يوم مجاناً بكل المميزات. الرسوم عليك أنت بس، والطالب بيدفع سعرك زي ما هو.',
   },
   {
     q: 'المنصة تنفع للأونلاين والسنتر مع بعض؟',
@@ -134,7 +134,7 @@ const FAQS = [
   },
   {
     q: 'بعد الشهر المجاني بدفع إزاي؟ وبياناتي بيحصل فيها إيه؟',
-    a: 'رسوم المنصة بتتحسب على حسابك وبتتخصم من مستحقاتك عند التسوية. ولو قررت متكمّلش، بياناتك بتفضل محفوظة وتقدر تنزّل كشوف الاشتراكات والحضور Excel.',
+    a: 'أول كل شهر بيظهر في حسابك كشف شهري بعدد طلابك النشطين وأساميهم في الشهر اللي فات، وبتدفع رسوم المنصة على أساسه. ولو قررت متكمّلش، بياناتك بتفضل محفوظة وتقدر تنزّل كشوف الاشتراكات والحضور Excel.',
   },
 ];
 
@@ -247,7 +247,7 @@ function Pricing() {
         <div className="p-5 sm:p-8 lg:p-10 space-y-4">
           <h2 id="pricing-title" className={h2Cls}>سعر واحد واضح</h2>
           <p className="text-base sm:text-lg font-bold leading-relaxed">
-            <span className="text-[#1D4ED8] dark:text-[#60A5FA]">{FEE_EGP} ج.م لكل طالب مسجّل شهرياً</span>، سواء معاك أوفلاين أو اشترك من الدليل.
+            <span className="text-[#1D4ED8] dark:text-[#60A5FA]">{FEE_EGP} ج.م لكل طالب نشط شهرياً</span>، سواء معاك أوفلاين أو اشترك من الدليل.
           </p>
           <ul className="space-y-2.5">
             {PRICING_RULES.map((r) => (
@@ -260,7 +260,7 @@ function Pricing() {
         </div>
         <div className="p-5 sm:p-8 lg:p-10 bg-[#EEF2FF] dark:bg-[#111C33] flex flex-col justify-center gap-5">
           <div className="flex items-center justify-between gap-4">
-            <label htmlFor="student-count" className="font-black text-base">عدد طلابك المسجّلين</label>
+            <label htmlFor="student-count" className="font-black text-base">عدد طلابك النشطين</label>
             <input
               id="student-count"
               type="number"
@@ -275,7 +275,7 @@ function Pricing() {
           </div>
           <input
             type="range"
-            aria-label="عدد طلابك المسجّلين"
+            aria-label="عدد طلابك النشطين"
             min={0}
             max={500}
             step={5}
@@ -421,7 +421,7 @@ export function ForTeachersPage() {
             </div>
             <div className="space-y-1 text-xs sm:text-sm">
               <p className={mutedCls}>بدون بطاقة بنكية • إلغاء في أي وقت</p>
-              <p className="font-bold">{FEE_EGP} ج.م لكل طالب مسجّل شهرياً • بدون باقات ثابتة</p>
+              <p className="font-bold">{FEE_EGP} ج.م لكل طالب نشط شهرياً • بدون باقات ثابتة</p>
             </div>
           </div>
           <div className="max-lg:hidden">

@@ -43,8 +43,8 @@ jobs:
       matrix:
         # each group takes about the same time
         include:
-          - { name: teachers and exams, specs: '01 02 03 04 05 06 08 16 17 18' }
-          - { name: accounts and payments, specs: '07 09 10 11 12 13 14 15' }
+          - { name: teachers and exams, specs: '01 02 03 04 05 06 08 16 17 18 19 20 21' }
+          - { name: accounts and payments, specs: '07 09 10 11 12 13 14 15 22 23' }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

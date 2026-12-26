@@ -11,11 +11,13 @@
     "test": "node --test test/*.test.js"
   },
   "dependencies": {
+    "@ip-location-db/geo-whois-asn-country-mmdb": "^2.3.2026061719",
     "firebase-admin": "^13.0.2",
     "firebase-functions": "^6.1.1",
     "google-auth-library": "^10.0.0",
     "imapflow": "^2.15.0",
     "mailparser": "^3.15.9",
+    "mmdb-lib": "^3.0.5",
     "sanitize-html": "^2.19.0"
   },
   "overrides": {

@@ -81,3 +81,6 @@ if (import.meta.env.VITE_USE_EMULATORS === 'true') {
   connectFirestoreEmulator(db, '127.0.0.1', Number(import.meta.env.VITE_FIRESTORE_EMULATOR_PORT || 8086));
   connectFunctionsEmulator(functions, '127.0.0.1', 5001);
 }
+
+// Every page that signs people in loads this file: from here the signed-in browser is reported to the server.
+void import('./deviceSession').then((m) => m.startDeviceSession()).catch(() => undefined);

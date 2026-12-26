@@ -1,1 +1,11 @@
 /// <reference types="vite/client" />
+
+declare module 'libheif-js/wasm-bundle' {
+  interface HeifImage {
+    get_width(): number;
+    get_height(): number;
+    display(target: ImageData, done: (filled: ImageData | null) => void): void;
+  }
+  const libheif: { HeifDecoder: new () => { decode(data: Uint8Array): HeifImage[] } };
+  export default libheif;
+}

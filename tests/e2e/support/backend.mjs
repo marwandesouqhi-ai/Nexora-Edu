@@ -4,7 +4,10 @@ process.env.FIREBASE_AUTH_EMULATOR_HOST = '127.0.0.1:9099';
 process.env.FIREBASE_STORAGE_EMULATOR_HOST = '127.0.0.1:9199';
 delete process.env.GOOGLE_APPLICATION_CREDENTIALS;
 
+import { spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { FieldValue, Timestamp, getFirestore } from 'firebase-admin/firestore';
@@ -56,7 +59,7 @@ export async function createTeacher({ name = `${PREFIX}مدرس ${uniq()}`, publ
   const workspaceCode = code('TCH');
   await db.doc(`users/${u.uid}`).set({
     userId: u.uid, displayName: name, email: u.email, accountMode: 'TEACHER', webPortalAllowed: true, subject: 'فيزياء',
-    educationalStage: 'الثانوية', phone: phone(), workspaceCode, createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(),
+    educationalStage: 'الثانوية', phone: phone(), workspaceCode, welcomeSeenAt: Timestamp.now(), createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(),
   });
   await db.doc(`teacher_workspaces/${workspaceCode}`).set({
     createdByUid: u.uid, ownerUid: u.uid, teacherName: name, subject: 'فيزياء', educationalStage: 'الثانوية', workspaceCode, status: 'ACTIVE',
@@ -134,6 +137,17 @@ export async function call(name, data, token = null) {
   return { ok: r.ok && !j.error, status: r.status, code: j.error?.status ?? null, message: j.error?.message ?? '', data: j.result ?? null, raw };
 }
 
+const functionsDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'functions');
+/** Runs a scheduled job of functions/ at a chosen moment: the emulator has no scheduler. No messaging: nothing is sent. */
+export function runJob(file, fn, ...args) {
+  const script = `const {initializeApp}=require('firebase-admin/app');const {getFirestore}=require('firebase-admin/firestore');
+    const db=getFirestore(initializeApp({projectId:'${PROJECT_ID}'}),'${DATABASE_ID}');
+    require('./${file}').${fn}(db,{},...${JSON.stringify(args)}).then(r=>{console.log('RESULT'+JSON.stringify(r??null));process.exit(0)},e=>{console.error(e);process.exit(1)})`;
+  const r = spawnSync(process.execPath, ['-e', script], { cwd: functionsDir, encoding: 'utf8', env: process.env });
+  if (r.status !== 0) throw new Error(`${file}.${fn} failed: ${r.stderr}`);
+  return JSON.parse(r.stdout.split('RESULT')[1]);
+}
+
 const docsUrl = `http://${EMU.firestore}/v1/projects/${PROJECT_ID}/databases/${DATABASE_ID}/documents`;
 const headers = (token) => ({ 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) });
 const enc = (v) => v === null ? { nullValue: null } : v instanceof Date ? { timestampValue: v.toISOString() } : Array.isArray(v) ? { arrayValue: { values: v.map(enc) } } : typeof v === 'boolean' ? { booleanValue: v } : Number.isInteger(v) ? { integerValue: String(v) } : typeof v === 'number' ? { doubleValue: v } : { stringValue: String(v) };
@@ -156,17 +170,16 @@ export const rules = {
   },
 };
 
-/** The one-time code from the verification email the platform queued for this address. */
-export async function verificationCode(email) {
-  return poll(async () => {
-    const snap = await db.collection('mail').where('to', '==', email).get();
-    const alt = snap.empty ? await db.collection('mail').where('to', 'array-contains', email).get() : snap;
-    for (const d of alt.docs) {
-      const m = JSON.stringify(d.data()).match(/oobCode=([A-Za-z0-9_-]+)/);
-      if (m) return m[1];
-    }
-    return null;
-  }, { timeout: 30_000, what: `verification email to ${email}` });
+/** The emails the Auth emulator kept instead of sending, oldest first: { email, requestType, oobCode, oobLink }. */
+export async function sentEmails(email) {
+  const r = await fetch(`http://${EMU.auth}/emulator/v1/projects/${PROJECT_ID}/oobCodes`);
+  return ((await r.json()).oobCodes ?? []).filter((m) => m.email === email);
+}
+/** Path and query of the link in the last email of this kind, on our own page. */
+export async function emailLink(email, type = 'VERIFY_EMAIL') {
+  const m = await poll(async () => (await sentEmails(email)).filter((x) => x.requestType === type).at(-1), { timeout: 30_000, what: `${type} email to ${email}` });
+  const q = new URL(m.oobLink).searchParams;
+  return `/auth/action?${new URLSearchParams({ mode: q.get('mode'), oobCode: q.get('oobCode'), continueUrl: q.get('continueUrl') ?? '', lang: q.get('lang') ?? '' })}`;
 }
 
 /** What the portal shows for a code + phone right now (student with STU-, parent with PAR-). */

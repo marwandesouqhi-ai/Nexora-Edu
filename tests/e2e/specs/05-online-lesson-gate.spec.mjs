@@ -4,6 +4,7 @@ import { expect, loginStaff, nav, portalLogin, recordPayloads, test } from '../s
 
 const GROUP = `${PREFIX}أ`;
 const MIN = 60_000;
+const RECORDED = { type: 'RECORDED', provider: 'YOUTUBE', url: 'https://youtu.be/dQw4w9WgXcQ', startsAt: null };
 async function createLesson(teacher, { startsInMin = 5, duration = 60, ...extra } = {}) {
   const room = `e2e-${uniq()}`;
   const ref = db.collection('online_lessons').doc();
@@ -16,7 +17,7 @@ async function createLesson(teacher, { startsInMin = 5, duration = 60, ...extra 
 const enter = (s, lessonId) => call('getLessonAccess', { code: s.joinCode, phone: s.phone, lessonId });
 
 test.describe('5. Online lesson gate', () => {
-  test('5.1 the teacher publishes a paid lesson; a paid student enters and is marked present once', async ({ open }) => {
+  test('5.1 the teacher publishes a paid lesson; a paid student enters once, and joining alone is partial', async ({ open }) => {
     test.setTimeout(180_000);
     const teacher = await createTeacher();
     const student = await createStudent(teacher, { group: GROUP, paid: 300 });
@@ -47,18 +48,19 @@ test.describe('5. Online lesson gate', () => {
     expect(before.filter((e) => e.body.includes(room)).map((e) => e.url), 'the lesson link must not be sent before the server check').toEqual([]);
     expect(await portal.content()).not.toContain(room);
 
-    await portal.getByRole('button', { name: 'انضم للحصة الآن' }).click();
+    await portal.getByRole('button', { name: 'ادخل الحصة' }).click();
     await expect(portal.locator(`iframe[src*="${room}"]`)).toHaveCount(1);
     const log = db.doc(`lesson_attendance_logs/${lesson.id}_${student.id}`);
     expect((await log.get()).exists).toBe(true);
     await test.step('refreshing and entering again does not add a second record', async () => {
       await portal.reload();
       await portalLogin(portal, student.joinCode, student.phone); // the portal asks for the code again after a refresh
-      await portal.getByRole('button', { name: 'انضم للحصة الآن' }).click({ timeout: 60_000 });
+      await portal.getByRole('button', { name: 'ادخل الحصة' }).click({ timeout: 60_000 });
       await expect(portal.locator(`iframe[src*="${room}"]`)).toHaveCount(1);
       await Promise.all([enter(student, lesson.id), enter(student, lesson.id), enter(student, lesson.id)]);
       expect((await db.collection('lesson_attendance_logs').where('lessonId', '==', lesson.id).get()).size).toBe(1);
-      expect((await db.collection('attendance').where('studentId', '==', student.id).get()).size).toBe(1);
+      expect((await db.collection('attendance').where('studentId', '==', student.id).get()).size, 'joining alone is not attendance').toBe(0);
+      expect((await log.get()).data().presence).toBe('PARTIAL');
       expect((await lesson.ref.get()).data().attendanceCount).toBe(1);
     });
   });
@@ -88,7 +90,7 @@ test.describe('5. Online lesson gate', () => {
 
     const portal = await open('student', '/portal');
     await portalLogin(portal, unpaid.joinCode, unpaid.phone);
-    await expect(portal.getByText(/مقفلة — تتطلب سداد/)).toBeVisible({ timeout: 30_000 });
+    await expect(portal.getByText(/مقفلة — محتاجة اشتراك/)).toBeVisible({ timeout: 30_000 });
     await expect(portal.getByRole('button', { name: 'مقفلة', exact: true })).toBeDisabled();
 
     const account = await createUser('student');
@@ -123,7 +125,7 @@ test.describe('5. Online lesson gate', () => {
   test('5.5 automatic lesson attendance reads correctly on the student portal', async ({ open }) => {
     const teacher = await createTeacher();
     const s = await createStudent(teacher, { group: GROUP, paid: 300 });
-    expect((await enter(s, (await createLesson(teacher)).id)).ok).toBe(true);
+    expect((await enter(s, (await createLesson(teacher, RECORDED)).id)).ok).toBe(true);
     const att = await poll(async () => Object.values((await portalCard(s.joinCode, s.phone))?.attendance ?? {})[0], { what: 'attendance on the card' });
     expect(att.status).toBe('PRESENT');
     const portal = await open('student', '/portal');
@@ -135,7 +137,7 @@ test.describe('5. Online lesson gate', () => {
   test("5.6 automatic lesson attendance shows in the teacher's own attendance sheet", async ({ open }) => {
     const teacher = await createTeacher();
     const s = await createStudent(teacher, { group: GROUP, paid: 300 });
-    expect((await enter(s, (await createLesson(teacher)).id)).ok).toBe(true);
+    expect((await enter(s, (await createLesson(teacher, RECORDED)).id)).ok).toBe(true);
     const page = await open('teacher', '/?login=1');
     await loginStaff(page, teacher.email);
     await nav(page, 'كشف الحضور السريع');

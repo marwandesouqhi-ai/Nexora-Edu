@@ -1,15 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Loader2, Mail, RefreshCw, AlertTriangle } from 'lucide-react';
-import { requestVerificationEmail, type VerificationAudience } from '../lib/emailVerificationApi';
+import { RESEND_COOLDOWN_SECONDS, VERIFY_SENT_MESSAGE, requestVerificationEmail, type Portal } from '../lib/authEmail';
 
-/** Seconds the server makes a user wait between two verification emails. */
-const RESEND_COOLDOWN_SECONDS = 60;
 /** How often the open screen quietly asks Auth whether the link has been clicked (on any device). */
 const POLL_MS = 6000;
 
 interface VerifyEmailPanelProps {
   email: string;
-  audience: VerificationAudience;
+  audience: Portal;
   /** True right after sign-up, when the first message has just been sent. */
   justSent?: boolean;
   /** Shown when sending the first message failed: the user can still ask for another one. */
@@ -26,8 +24,6 @@ interface VerifyEmailPanelProps {
 
 type Notice = { kind: 'ok' | 'err'; text: string };
 
-const SENT_TEXT = 'أرسلنا رسالة التفعيل. افتح بريدك (وتفقد الرسائل غير المرغوبة) واضغط على رابط التفعيل.';
-
 /** "Check your inbox" step shared by the teacher gate and the student sign-in dialog. */
 export function VerifyEmailPanel({
   email,
@@ -36,11 +32,11 @@ export function VerifyEmailPanel({
   initialError = null,
   onCheck,
   onBack,
-  backLabel = 'تغيير البريد الإلكتروني',
+  backLabel = 'غيّرت الإيميل؟ سجّل بإيميل تاني',
 }: VerifyEmailPanelProps) {
   const [busy, setBusy] = useState<'check' | 'resend' | 'back' | null>(null);
   const [notice, setNotice] = useState<Notice | null>(
-    initialError ? { kind: 'err', text: initialError } : justSent ? { kind: 'ok', text: SENT_TEXT } : null
+    initialError ? { kind: 'err', text: initialError } : justSent ? { kind: 'ok', text: VERIFY_SENT_MESSAGE } : null
   );
   const [cooldown, setCooldown] = useState(justSent && !initialError ? RESEND_COOLDOWN_SECONDS : 0);
 
@@ -85,12 +81,12 @@ export function VerifyEmailPanel({
       if (!done && manual && aliveRef.current) {
         setNotice({
           kind: 'err',
-          text: 'لم يصلنا التفعيل بعد. تأكد أنك ضغطت على رابط التفعيل في الرسالة، ثم جرّب مرة أخرى.',
+          text: 'لسه الإيميل متفعّلش. دوس على الرابط اللي في الرسالة وجرّب تاني.',
         });
       }
     } catch {
       if (manual && aliveRef.current) {
-        setNotice({ kind: 'err', text: 'تعذر التحقق الآن. تأكد من الاتصال وحاول مرة أخرى.' });
+        setNotice({ kind: 'err', text: 'تعذر التحقق دلوقتي. راجع الإنترنت وجرّب تاني.' });
       }
     } finally {
       if (manual && aliveRef.current) setBusy(null);
@@ -146,14 +142,15 @@ export function VerifyEmailPanel({
       </div>
 
       <div>
-        <h2 className="text-lg font-black text-slate-900 dark:text-white">فعّل بريدك الإلكتروني</h2>
+        <h2 className="text-lg font-black text-slate-900 dark:text-white">بعتنالك رابط على إيميلك</h2>
         <p className="text-xs text-slate-500 dark:text-slate-400 mt-2 leading-relaxed">
-          لحماية حسابك، أرسلنا رسالة تفعيل إلى{' '}
+          افتح الرسالة اللي وصلت على{' '}
           <span dir="ltr" className="font-bold text-slate-700 dark:text-slate-200 break-all">
             {email}
-          </span>
-          . افتح الرسالة واضغط على رابط التفعيل ثم ارجع إلى هنا.
+          </span>{' '}
+          ودوس على الرابط، وارجع هنا هنكمّل لوحدنا.
         </p>
+        <p className="text-xs font-bold text-slate-600 dark:text-slate-300 mt-2">مش لاقي الإيميل؟ بص في Spam</p>
       </div>
 
       {notice ? (
@@ -181,7 +178,7 @@ export function VerifyEmailPanel({
         className="w-full min-h-11 py-3 px-5 rounded-2xl accent-btn font-bold text-sm flex items-center justify-center gap-2 shadow-md transition disabled:opacity-60 cursor-pointer"
       >
         {busy === 'check' ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : null}
-        <span>{busy === 'check' ? 'جارٍ التحقق...' : 'تم التفعيل — متابعة'}</span>
+        <span>{busy === 'check' ? 'جارٍ التحقق...' : 'دوست على الرابط، كمّل'}</span>
       </button>
 
       <button
@@ -199,8 +196,8 @@ export function VerifyEmailPanel({
           {busy === 'resend'
             ? 'جارٍ الإرسال...'
             : cooldown > 0
-            ? `إعادة الإرسال بعد ${cooldown} ثانية`
-            : 'إعادة إرسال رسالة التفعيل'}
+            ? `ابعت الرابط تاني بعد ${cooldown} ثانية`
+            : 'ابعت الرابط تاني'}
         </span>
       </button>
 

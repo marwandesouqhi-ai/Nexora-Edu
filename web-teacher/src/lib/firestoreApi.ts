@@ -38,7 +38,8 @@ import {
   Timestamp,
   type DocumentSnapshot,
 } from 'firebase/firestore';
-import { db, storage, firebaseConfig, FIRESTORE_DATABASE_ID, attachAppCheck } from './firebase';
+import { httpsCallable } from 'firebase/functions';
+import { db, functions, storage, firebaseConfig, FIRESTORE_DATABASE_ID, attachAppCheck } from './firebase';
 import { getDownloadURL, ref as storageRef } from 'firebase/storage';
 import { compressImage } from './imageCompressor';
 import { sanitizeFileName, validateSafePdf } from './fileSecurity';
@@ -587,41 +588,15 @@ export async function createOrUpdateStudent(params: {
   return true;
 }
 
+/** Goes through the server, which records who deleted the student (functions/enrollment.js removeStudent). */
 export async function deleteStudentRecord(student: Student): Promise<void> {
-  const ws = await findTeacherWorkspaceDoc(student.teacherId);
-  const batch = writeBatch(db);
-  batch.update(doc(db, 'students', student.id), {
-    isDeleted: true,
-    deletedAt: serverTimestamp(),
-    status: 'INACTIVE',
-    updatedAt: serverTimestamp(),
-  });
-  batch.set(
-    doc(db, 'workspace_summaries', student.teacherId),
-    {
-      teacherId: student.teacherId,
-      // a stopped student left these totals when they stopped
-      activeStudentsCount: increment(student.status === 'INACTIVE' ? 0 : -1),
-      totalExpectedMonthlyFee: increment(student.status === 'INACTIVE' ? 0 : -student.monthlyFee),
-      writesCount: increment(3),
-      updatedAt: serverTimestamp(),
-    },
-    { merge: true }
-  );
-  if (ws && ws.studentsCount > 0 && student.status !== 'INACTIVE') {
-    batch.update(doc(db, 'teacher_workspaces', ws.workspaceCode), {
-      studentsCount: increment(-1),
-      lastCounterEventId: student.id,
-      updatedAt: serverTimestamp(),
-    });
-  }
   await withAudit(
     {
       action: 'حذف / أرشفة سجل طالب',
       targetResource: 'students',
       extraDetails: `الطالب: ${student.fullName}`,
     },
-    () => batch.commit()
+    () => httpsCallable(functions, 'removeStudent')({ studentId: student.id })
   );
   await removePortalCards(student);
 }
@@ -1093,6 +1068,7 @@ export async function createAssistantInvite(params: {
   canManageExams?: boolean;
   canManageLessons?: boolean;
   canManageRequests?: boolean;
+  canReviewPayments?: boolean;
 }): Promise<string> {
   const assistantCode = generateCode('AST');
   const ws = await findTeacherWorkspaceDoc(params.teacherId);
@@ -1110,6 +1086,7 @@ export async function createAssistantInvite(params: {
     canManageExams: Boolean(params.canManageExams),
     canManageLessons: Boolean(params.canManageLessons),
     canManageRequests: Boolean(params.canManageRequests),
+    canReviewPayments: Boolean(params.canReviewPayments),
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
@@ -1145,6 +1122,7 @@ export async function createAssistantAccount(params: {
   canManageExams?: boolean;
   canManageLessons?: boolean;
   canManageRequests?: boolean;
+  canReviewPayments?: boolean;
 }): Promise<{ assistantUid: string; assistantCode: string; email: string; username: string }> {
   const username = params.assistantUsername.trim();
   const email = params.assistantEmail.trim().toLowerCase();
@@ -1168,6 +1146,7 @@ export async function createAssistantAccount(params: {
     canManageExams: Boolean(params.canManageExams),
     canManageLessons: Boolean(params.canManageLessons),
     canManageRequests: Boolean(params.canManageRequests),
+    canReviewPayments: Boolean(params.canReviewPayments),
   });
 
   const secondaryApp = initializeApp(
@@ -1205,6 +1184,7 @@ export async function createAssistantAccount(params: {
       canManageExams: Boolean(params.canManageExams),
       canManageLessons: Boolean(params.canManageLessons),
       canManageRequests: Boolean(params.canManageRequests),
+    canReviewPayments: Boolean(params.canReviewPayments),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
@@ -1289,7 +1269,7 @@ export async function updateStaffPermissions(
   updates: Partial<
     Pick<
       StaffAccess,
-      'active' | 'canScanQr' | 'canManageStudents' | 'canManageSubscriptions' | 'canSendGroupMessages' | 'canManageExams' | 'canManageLessons' | 'canManageRequests'
+      'active' | 'canScanQr' | 'canManageStudents' | 'canManageSubscriptions' | 'canSendGroupMessages' | 'canManageExams' | 'canManageLessons' | 'canManageRequests' | 'canReviewPayments'
     >
   >
 ): Promise<void> {

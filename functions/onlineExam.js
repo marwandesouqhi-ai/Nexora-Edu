@@ -519,6 +519,7 @@ async function startExamAttempt(db, data, now = Date.now(), callerUid = null) {
     if (again.exists && again.data().status === 'in_progress') return startPayload(exam, again.data(), now);
     throw new ExamError('failed-precondition', 'تعذر بدء الامتحان');
   }
+  await require('./activeStudents').track(db, { teacherId: card.teacherId, studentId: card.studentId, studentName: card.studentName, type: 'EXAM', refId: exam.id }, new Date(now));
   return startPayload(exam, attempt, now);
 }
 
