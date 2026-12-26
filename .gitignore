@@ -64,4 +64,6 @@ dist-e2e/
 !scripts/seed-emulator.mjs
 !scripts/set-auth-email-templates.sh
 !scripts/README-auth-email-templates.md
+!scripts/check-student-dashboards.cjs
+!scripts/repair-student-dashboards.cjs
 !.env.emulators
