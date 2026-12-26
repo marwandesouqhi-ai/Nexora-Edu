@@ -103,7 +103,7 @@ async function patchDashboard(db, studentId, student, field, id, value) {
     });
 }
 
-/** Weekly schedule and homework of one record, read only when the page asks for them. */
+/** Weekly schedule, homework and group messages of one record, read only when the page asks for them. */
 async function getStudentAgenda(db, uid, data = {}) {
   if (!uid) throw E.fail('unauthenticated', 'سجّل الدخول أولاً');
   const studentId = String(data.studentId || '');
@@ -115,13 +115,15 @@ async function getStudentAgenda(db, uid, data = {}) {
   const forGroups = (col, max) => db.collection(col).where('teacherId', '==', d.teacherId).where('groupName', 'in', names).limit(max).get();
   // the signed-in portal asks for this when it opens: the student is using it
   if (d.studentUid === uid && d.active !== false) await require('./activeStudents').track(db, { teacherId: d.teacherId, studentId, studentName: d.studentName, type: 'LOGIN' });
-  if (d.active === false) return { schedule: [], materials: [], changes: [] };
-  const [schedules, materials, changes] = await Promise.all([
+  if (d.active === false) return { schedule: [], materials: [], changes: [], messages: [] };
+  const [schedules, materials, changes, messages] = await Promise.all([
     forGroups('class_schedules', 60),
     forGroups('study_materials', 60),
     db.collection('session_changes').where('teacherId', '==', d.teacherId).where('dateKey', '>=', E.cairoDateKey()).orderBy('dateKey').limit(60).get(),
+    require('./groupMessages').recentMessages(db, d.teacherId, names),
   ]);
   return {
+    messages,
     changes: changes.docs
       .map((x) => ({ id: x.id, ...x.data() }))
       .filter((c) => names.includes(c.groupName))

@@ -1,5 +1,6 @@
 import { functions } from './firebase';
 import { httpsCallable } from 'firebase/functions';
+import type { TeacherMessage } from './accountApi';
 
 /**
  * Student / parent portal read-model.
@@ -54,6 +55,7 @@ export interface PortalCard {
   subs?: Record<string, PortalSub>;
   attendance?: Record<string, PortalAttendance>;
   exams?: Record<string, PortalExam>;
+  messages?: TeacherMessage[];
   role?: 'STUDENT' | 'PARENT';
   readOnly?: boolean;
   updatedAt?: { toDate?: () => Date } | null;

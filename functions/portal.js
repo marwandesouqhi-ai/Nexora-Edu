@@ -71,7 +71,7 @@ async function lookupStudentPortal(db, code, phone) {
     await require('./activeStudents').track(db, { teacherId: codeData.teacherId, studentId: codeData.studentId, studentName: student.fullName, type: 'LOGIN' });
   }
   const { studentUid: _studentUid, ...studentPortalCard } = card;
-  return studentPortalCard;
+  return { ...studentPortalCard, messages: await require('./groupMessages').messagesFor(db, student) };
 }
 
 function decrypt(value, keyBuf) {

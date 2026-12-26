@@ -925,6 +925,25 @@ exports.registerStudentPushToken = onCall(
   }
 );
 
+// Group messages: shown on the student and parent pages, and sent to the devices that allowed notifications (functions/groupMessages.js)
+const GROUP_MSG = require('./groupMessages');
+exports.registerAccountPush = onCall({ region: REGION, timeoutSeconds: 30, cors: PORTAL_ORIGINS }, async (request) => {
+  const uid = request.auth?.uid;
+  if (!uid) throw new HttpsError('unauthenticated', 'سجّل الدخول أولاً');
+  await rateLimit(`account-push:${uid}`, 20);
+  try {
+    return await GROUP_MSG.registerAccountPush(db, { FieldValue }, uid, request.data || {});
+  } catch (e) {
+    throw mapMktError(e);
+  }
+});
+exports.groupMessageOnCreated = onDocumentCreated(opts('group_announcements/{messageId}'), async (event) => {
+  if (!event.data) return;
+  const { getMessaging } = require('firebase-admin/messaging');
+  const r = await GROUP_MSG.notifyGroupMessage(db, { messaging: getMessaging() }, event.params.messageId, event.data.data());
+  console.log('group message', event.params.messageId, JSON.stringify(r));
+});
+
 /** Teacher / authorized assistant / owner manually sends a live-lesson Web Push reminder to subscribed group students. */
 exports.notifyLessonLive = onCall(
   { region: REGION, timeoutSeconds: 60, cors: PORTAL_ORIGINS },

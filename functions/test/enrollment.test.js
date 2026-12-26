@@ -308,7 +308,7 @@ test('one student account, two teachers; one parent, two children; nothing is ma
   await refuses(M.redeemStudentInviteLink(db, sdk, parent, { token: await invite(t1, sister) }), 'failed-precondition');
 
   const agenda = await D.getStudentAgenda(db, parent, { studentId: math.id });
-  assert.deepEqual(agenda, { schedule: [], materials: [], changes: [] });
+  assert.deepEqual(agenda, { schedule: [], materials: [], changes: [], messages: [] });
   await refuses(D.getStudentAgenda(db, uniq('stranger'), { studentId: math.id }), 'permission-denied');
 
   await withTrigger(math, () => M.unlinkAccount(db, sdk, t1, { studentId: math.id, kind: 'GUARDIAN' }));

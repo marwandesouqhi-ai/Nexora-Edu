@@ -349,6 +349,8 @@ async function registerStudentPushToken(db, { FieldValue }, data, callerUid = nu
     groupNames,
     joinCode: student.joinCode || '',
     token,
+    // a signed-in student: signing out on this device stops its alerts (groupMessages.js)
+    ...(callerUid && student.studentUid === callerUid ? { uid: callerUid, role: 'STUDENT', deviceId } : {}),
     updatedAt: FieldValue.serverTimestamp(),
   });
 
@@ -386,7 +388,8 @@ async function sendLiveLessonNotifications(
     .where('teacherId', '==', teacherId)
     .get();
 
-  const matchingDocs = tokensSnap.docs.filter((d) =>
+  // parents get the group messages, not the live-lesson alerts
+  const matchingDocs = tokensSnap.docs.filter((d) => d.data()?.role !== 'GUARDIAN' &&
     groupMatches(lesson.groupId, d.data()?.groupNames || d.data()?.groupName)
   );
   if (matchingDocs.length === 0) {

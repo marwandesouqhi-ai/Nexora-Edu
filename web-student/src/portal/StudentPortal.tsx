@@ -9,6 +9,7 @@ import {
   GraduationCap,
   Loader2,
   LogOut,
+  MessageSquare,
   Plus,
   RefreshCw,
 } from 'lucide-react';
@@ -25,6 +26,7 @@ import { HelpCircle } from 'lucide-react';
 import { StudentExams } from './StudentExams';
 import { StudentRequestsSection } from '../marketplace/StudentRequestsSection';
 import { StudentLessons } from './StudentLessons';
+import { MessageList } from './TeacherMessages';
 import { EducationBackground } from '../backgrounds/EducationBackground';
 import { AccountAuthForm, useAccount } from '../components/AccountAuthForm';
 import { SiteHeader } from '../components/SiteHeader';
@@ -530,6 +532,16 @@ function Dashboard({ card, phone }: { card: PortalCard; phone?: string }) {
           </a>
         </div>
       </section>
+
+      {/* Messages from the teacher */}
+      {card.messages?.length ? (
+        <section className={`${cardCls} space-y-2`} aria-label="رسايل المدرس">
+          <h3 className="font-black text-sm flex items-center gap-2">
+            <MessageSquare className="w-4 h-4 text-[var(--accent)]" /> رسايل المدرس
+          </h3>
+          <MessageList items={card.messages} />
+        </section>
+      ) : null}
 
       {/* Attendance */}
       <section className={`${cardCls} space-y-3`}>

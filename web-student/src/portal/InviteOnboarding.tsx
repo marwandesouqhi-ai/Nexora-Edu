@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { signOutHere } from '../lib/deviceSession';
+import { signOutAccount } from '../lib/accountPush';
 import { CheckCircle2, GraduationCap, Loader2 } from 'lucide-react';
 import { fetchChildren, pendingInvite, previewInvite, redeemInvite, type InvitePreview } from '../lib/accountApi';
 import { examErrorMessage } from '../lib/examApi';
@@ -147,7 +147,7 @@ export function InviteOnboarding() {
                 {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
                 {guardian ? 'تأكيد إني ولي الأمر وربط الحساب' : 'تأكيد وربط الحساب'}
               </button>
-              <button type="button" disabled={busy} onClick={() => void signOutHere()} className="w-full min-h-11 text-xs font-bold text-[var(--accent)] cursor-pointer">
+              <button type="button" disabled={busy} onClick={() => void signOutAccount()} className="w-full min-h-11 text-xs font-bold text-[var(--accent)] cursor-pointer">
                 استخدام حساب تاني
               </button>
             </div>
