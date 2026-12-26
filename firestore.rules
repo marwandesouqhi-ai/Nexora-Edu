@@ -1050,6 +1050,7 @@ service cloud.firestore {
 
     // --- 4. STUDENTS COLLECTION (MULTI-TENANT ISOLATION + RBAC ASSISTANTS + OWNER SUPPORT) ---
     match /students/{studentId} {
+      // Teacher side and admins only. Students and parents read student_dashboards: this record holds the teacher's private notes and phones.
       allow get: if isSignedIn() &&
                     isValidId(studentId) &&
                     (canInspectWs() ||
@@ -1058,9 +1059,7 @@ service cloud.firestore {
                      adminHasPerm('canViewOverview') ||
                      adminHasPerm('canViewReports') ||
                      existing().teacherId == request.auth.uid ||
-                     assistantCanReadStudents(existing().teacherId) ||
-                     ('studentUid' in existing() && existing().studentUid == request.auth.uid) ||
-                     ('guardianUid' in existing() && existing().guardianUid == request.auth.uid));
+                     assistantCanReadStudents(existing().teacherId));
 
       allow list: if isSignedIn() &&
                      (canInspectWs() ||
@@ -1069,9 +1068,7 @@ service cloud.firestore {
                       adminHasPerm('canViewOverview') ||
                       adminHasPerm('canViewReports') ||
                       existing().teacherId == request.auth.uid ||
-                      assistantCanReadStudents(existing().teacherId) ||
-                      ('studentUid' in existing() && existing().studentUid == request.auth.uid) ||
-                      ('guardianUid' in existing() && existing().guardianUid == request.auth.uid));
+                      assistantCanReadStudents(existing().teacherId));
 
       allow create: if isSignedIn() &&
                        isValidId(studentId) &&
@@ -1211,24 +1208,21 @@ service cloud.firestore {
 
     // --- 7. SUBSCRIPTIONS COLLECTION ---
     match /subscriptions/{subscriptionId} {
+      // Students and parents read their copy in student_dashboards, never this record.
       allow get: if isSignedIn() &&
                     isValidId(subscriptionId) &&
                     (canInspectWs() ||
                      adminHasPerm('canViewOverview') ||
                      adminHasPerm('canViewReports') ||
                      existing().teacherId == request.auth.uid ||
-                     assistantCanManageSubscriptions(existing().teacherId) ||
-                     ('studentUid' in existing() && existing().studentUid == request.auth.uid) ||
-                     ('guardianUid' in existing() && existing().guardianUid == request.auth.uid));
+                     assistantCanManageSubscriptions(existing().teacherId));
 
       allow list: if isSignedIn() &&
                      (canInspectWs() ||
                       adminHasPerm('canViewOverview') ||
                       adminHasPerm('canViewReports') ||
                       existing().teacherId == request.auth.uid ||
-                      assistantCanManageSubscriptions(existing().teacherId) ||
-                      ('studentUid' in existing() && existing().studentUid == request.auth.uid) ||
-                      ('guardianUid' in existing() && existing().guardianUid == request.auth.uid));
+                      assistantCanManageSubscriptions(existing().teacherId));
 
       // A monthly charge is UNPAID or PAID and changes only with its payment and receipt: server functions only.
       allow create, update, delete: if false;
@@ -1236,6 +1230,7 @@ service cloud.firestore {
 
     // --- 8. ATTENDANCE & QR DEPARTURE COLLECTION ---
     match /attendance/{attendanceId} {
+      // Students and parents read their copy in student_dashboards, never this record.
       allow get: if isSignedIn() &&
                     isValidId(attendanceId) &&
                     (canInspectWs() ||
@@ -1246,16 +1241,12 @@ service cloud.firestore {
                        assistantCanScanQr(get(/databases/$(database)/documents/students/$(attendanceId.split('_')[0])).data.teacherId))) ||
                      (resource != null &&
                       (existing().teacherId == request.auth.uid ||
-                       assistantCanScanQr(existing().teacherId) ||
-                       ('studentUid' in existing() && existing().studentUid == request.auth.uid) ||
-                       ('guardianUid' in existing() && existing().guardianUid == request.auth.uid))));
+                       assistantCanScanQr(existing().teacherId))));
 
       allow list: if isSignedIn() &&
                      (canInspectWs() ||
                       existing().teacherId == request.auth.uid ||
-                      assistantCanScanQr(existing().teacherId) ||
-                      ('studentUid' in existing() && existing().studentUid == request.auth.uid) ||
-                      ('guardianUid' in existing() && existing().guardianUid == request.auth.uid));
+                      assistantCanScanQr(existing().teacherId));
 
       allow create: if isSignedIn() &&
                        isValidId(attendanceId) &&
@@ -1384,20 +1375,17 @@ service cloud.firestore {
 
     // --- 11. EXAM RESULTS & GRADES ---
     match /exam_results/{resultId} {
+      // Students and parents read their copy in student_dashboards, never this record.
       allow get: if isSignedIn() &&
                     isValidId(resultId) &&
                     (canInspectWs() ||
                      existing().teacherId == request.auth.uid ||
-                     assistantCanReadGrades(existing().teacherId) ||
-                     ('studentUid' in existing() && existing().studentUid == request.auth.uid) ||
-                     ('guardianUid' in existing() && existing().guardianUid == request.auth.uid));
+                     assistantCanReadGrades(existing().teacherId));
 
       allow list: if isSignedIn() &&
                      (canInspectWs() ||
                       existing().teacherId == request.auth.uid ||
-                      assistantCanReadGrades(existing().teacherId) ||
-                      ('studentUid' in existing() && existing().studentUid == request.auth.uid) ||
-                      ('guardianUid' in existing() && existing().guardianUid == request.auth.uid));
+                      assistantCanReadGrades(existing().teacherId));
 
       allow create: if isSignedIn() &&
                        isValidId(resultId) &&

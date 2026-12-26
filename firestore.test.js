@@ -425,9 +425,9 @@ describe("Fasly Zero-Trust Multi-Tenant, RBAC Assistants, Web Gate & Support Rul
       })
     );
 
-    // Student & Guardian can read exam result; Teacher 2 & Outsider are DENIED
-    await assertSucceeds(student1.collection("exam_results").where("studentUid", "==", "student_1").get());
-    await assertSucceeds(guardian1.collection("exam_results").where("guardianUid", "==", "guardian_1").get());
+    // The record is the teacher's: Student & Guardian read student_dashboards instead; Teacher 2 & Outsider are DENIED
+    await assertFails(student1.collection("exam_results").where("studentUid", "==", "student_1").get());
+    await assertFails(guardian1.collection("exam_results").where("guardianUid", "==", "guardian_1").get());
     await assertFails(teacher2.collection("exam_results").doc("ex_1").get());
     await assertFails(outsider.collection("exam_results").doc("ex_1").get());
 
