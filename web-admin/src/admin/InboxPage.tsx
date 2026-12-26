@@ -10,9 +10,8 @@ import {
   updateDoc,
   type Timestamp,
 } from 'firebase/firestore';
-import { httpsCallable } from 'firebase/functions';
 import { ArrowRight, CheckCheck, Mail, MailOpen, Paperclip, RotateCcw, Search, Send } from 'lucide-react';
-import { db, functions } from '../lib/firebase';
+import { db } from '../lib/firebase';
 import { userMessage } from '../lib/userMessage';
 import type { PageProps } from './pageTypes';
 import { Badge, cardCls, Empty, ghostBtn, inputCls, primaryBtn } from './ui';
@@ -39,6 +38,7 @@ interface InboxMessage {
   subject: string;
   text: string;
   html: string;
+  messageId?: string;
   attachments?: { name: string; type: string; size: number }[];
   date?: Timestamp | null;
   sentBy?: { uid: string; name: string };
@@ -50,6 +50,14 @@ interface SyncState {
   lastSyncAt?: Timestamp | null;
   lastError?: string | null;
   lastErrorAt?: Timestamp | null;
+}
+
+const SUPPORT_MAILBOX = 'nexoraedu.support@gmail.com';
+/** Opens the conversation in the support mailbox, at the last message received. */
+function gmailHref(t: Thread, messages: InboxMessage[]): string {
+  const id = messages.filter((m) => m.direction === 'in').at(-1)?.messageId;
+  const search = id?.includes('@') ? `rfc822msgid:${id}` : `from:${t.contactEmail}`;
+  return `https://mail.google.com/mail/?authuser=${encodeURIComponent(SUPPORT_MAILBOX)}#search/${encodeURIComponent(search)}`;
 }
 
 type Filter = 'all' | 'unread' | 'open' | 'closed';
@@ -175,9 +183,6 @@ export function InboxPage({ notify, canReplyInbox }: PageProps) {
   const [q, setQ] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [messages, setMessages] = useState<InboxMessage[]>([]);
-  const [body, setBody] = useState('');
-  const [closeAfter, setCloseAfter] = useState(false);
-  const [busy, setBusy] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
 
   useEffect(
@@ -263,24 +268,6 @@ export function InboxPage({ notify, canReplyInbox }: PageProps) {
     }
   };
 
-  const send = async () => {
-    if (!selected || !body.trim() || busy) return;
-    setBusy(true);
-    try {
-      await httpsCallable<{ threadId: string; body: string; closeAfter: boolean }, { mailDocId: string }>(
-        functions,
-        'inboxReply'
-      )({ threadId: selected.id, body: body.trim(), closeAfter });
-      setBody('');
-      setCloseAfter(false);
-      notify('تم إرسال الرد.');
-    } catch (e) {
-      notify(userMessage(e, 'تعذر إرسال الرد'), 'err');
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const syncAt = toDate(sync?.lastSyncAt);
   // the server checks every 10 minutes, and records a check that found nothing about once an hour
   const syncStale = syncAt ? Date.now() - syncAt.getTime() > 90 * 60_000 : false;
@@ -293,7 +280,7 @@ export function InboxPage({ notify, canReplyInbox }: PageProps) {
           {unreadCount > 0 ? <Badge tone="warn">{unreadCount} غير مقروء</Badge> : null}
         </h1>
         <p dir="ltr" className="text-[11px] text-slate-500 dark:text-slate-400">
-          nexoraedu.support@gmail.com
+          {SUPPORT_MAILBOX}
         </p>
       </div>
 
@@ -431,31 +418,15 @@ export function InboxPage({ notify, canReplyInbox }: PageProps) {
 
               <div className="p-4 border-t border-slate-100 dark:border-[#243447] space-y-3">
                 {canReplyInbox ? (
-                  <>
-                    <label className="block space-y-1.5">
-                      <span className="text-xs font-bold text-slate-600 dark:text-slate-300">
-                        الرد على <span dir="ltr">{selected.contactEmail}</span>
-                      </span>
-                      <textarea
-                        className={`${inputCls} min-h-[120px] resize-y`}
-                        dir="auto"
-                        value={body}
-                        maxLength={10000}
-                        onChange={(e) => setBody(e.target.value)}
-                        placeholder="اكتب ردك هنا. يُضاف توقيع فريق الدعم تلقائياً."
-                      />
-                    </label>
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer">
-                        <input type="checkbox" checked={closeAfter} onChange={(e) => setCloseAfter(e.target.checked)} />
-                        إغلاق المحادثة بعد الرد
-                      </label>
-                      <button type="button" className={primaryBtn} disabled={busy || !body.trim()} onClick={() => void send()}>
-                        <Send className="w-4 h-4" />
-                        {busy ? 'جارٍ الإرسال…' : 'إرسال الرد'}
-                      </button>
-                    </div>
-                  </>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed max-w-md">
+                      المنصة مبتبعتش إيميلات. الرد بيتكتب من بريد الدعم نفسه على Gmail، وبعدها اقفل المحادثة من هنا.
+                    </p>
+                    <a href={gmailHref(selected, messages)} target="_blank" rel="noopener noreferrer" className={primaryBtn}>
+                      <Send className="w-4 h-4" />
+                      رد من Gmail
+                    </a>
+                  </div>
                 ) : (
                   <p className="text-xs text-slate-500 dark:text-slate-400">
                     صلاحيتك تسمح بالقراءة فقط. للرد اطلب صلاحية «صندوق بريد الدعم (قراءة + رد)» من المالك.

@@ -118,7 +118,7 @@ test('B. paid 500, then moved and joined another group: still paid, same receipt
   assert.deepEqual(all.map((c) => [c.status, c.paidAmount, c.receiptNumber]), [['PAID', 500, paid.receiptNumber]]);
   assert.equal(await receiptsOf(t), 1);
   assert.equal((await db.doc(`tuition_payments/${paid.paymentId}`).get()).data().status, 'ACTIVE');
-  assert.equal(await E.isPaidFor(db, s.id, month), true);
+  assert.equal(await E.hasAccessFor(db, s.id, month), true);
   assert.equal((await db.doc(`workspace_summaries/${t}`).get()).data().paidByMonth[month], 500, 'collected once');
 });
 
@@ -127,7 +127,7 @@ test('C. an unpaid student who moves stays unpaid with the same amount', async (
   const s = await addStudent(t);
   await move(t, s, 'السبت', 'الخميس');
   assert.deepEqual((await chargesOf(s)).map((c) => [c.status, c.amount]), [['UNPAID', 500]]);
-  assert.equal(await E.isPaidFor(db, s.id, month), false);
+  assert.equal(await E.hasAccessFor(db, s.id, month), false);
   assert.equal(await receiptsOf(t), 0);
 });
 

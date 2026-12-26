@@ -125,7 +125,7 @@ test.describe('12. Problems found on the live site', () => {
     await page.goto(`${APPS.student}/teacher/${teacher.uid}`);
     await page.getByRole('button', { name: 'احجز مكانك الآن' }).click({ timeout: 30_000 });
     await expect(page.getByRole('button', { name: 'حفظ البيانات والمتابعة' })).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByText('المتابعة بحساب Google')).toHaveCount(0);
+    await expect(page.getByText(/بحساب جوجل/)).toHaveCount(0);
   });
 
   test('the online lesson attendance list shows who entered', async ({ open }) => {

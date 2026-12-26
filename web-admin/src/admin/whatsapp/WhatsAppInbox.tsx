@@ -64,6 +64,7 @@ function Media({ m, ready }: { m: WhatsAppMessage; ready: boolean }) {
     };
   }, [m.mediaPath, ready]);
 
+  if (m.mediaStatus === 'deleted') return <p className="text-xs text-[var(--text-muted)]">الملف اتمسح في تنظيف التخزين.</p>;
   if (m.mediaStatus === 'failed') return <p className="text-xs text-rose-500 font-bold">تعذر تحميل الملف من واتساب.</p>;
   if (failed) return <p className="text-xs text-rose-500 font-bold">تعذر فتح الملف.</p>;
   if (!url) return <div className="h-24 w-48 rounded-xl nx-skel opacity-60" role="status" aria-label="جارٍ تحميل الملف" />;

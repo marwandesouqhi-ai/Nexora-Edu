@@ -1,0 +1,8 @@
+{
+  "firestore": [
+    {
+      "database": "ai-studio-android-0f4a4d9e-9e81-4fe3-aa3f-f5b62e722633",
+      "indexes": "firestore.indexes.json"
+    }
+  ]
+}

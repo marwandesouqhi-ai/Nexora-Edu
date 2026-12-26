@@ -1,17 +1,18 @@
 'use strict';
 /**
- * Failed sign-ins on the admin and teacher sites, and failed Google sign-ins on the student site. The person is not signed in, so firestore.rules cannot let the browser
+ * Failed sign-ins on the admin and teacher sites, and failed Google sign-ins on the student and teacher sites. The person is not signed in, so firestore.rules cannot let the browser
  * write security_logs itself: this keeps only what it can check and words the entry on the server.
  */
 const { FieldValue } = require('firebase-admin/firestore');
 
 const CODES = new Set(['auth/too-many-requests', 'auth/invalid-credential', 'auth/wrong-password', 'auth/user-not-found', 'auth/invalid-email', 'auth/user-disabled', 'auth/network-request-failed',
-  // Google sign-in on the student site
+  // Google sign-in
   'auth/popup-blocked', 'auth/internal-error', 'auth/unauthorized-domain', 'auth/operation-not-allowed', 'auth/web-storage-unsupported', 'auth/account-exists-with-different-credential', 'app/in-app-browser']);
 
 async function recordLoginFailure(db, data = {}) {
   const admin = data.portal === 'admin';
   const student = data.portal === 'student';
+  const google = student || data.provider === 'google';
   const code = CODES.has(data.code) ? data.code : 'auth/other';
   const email = String(data.email || '').replace(/\s+/g, '').slice(0, 120);
   const limited = code === 'auth/too-many-requests';
@@ -24,8 +25,8 @@ async function recordLoginFailure(db, data = {}) {
     actorName: null,
     actorRole: null,
     targetResource: admin ? 'web-admin' : 'auth',
-    action: student ? 'تعذر دخول طالب بحساب جوجل' : limited ? 'تجاوز حد محاولات تسجيل الدخول' : 'محاولة تسجيل دخول فاشلة',
-    details: student ? 'موقع الطلاب: زر المتابعة بحساب جوجل' : `${admin ? 'لوحة الأدمن' : 'موقع المدرس'}: البريد المكتوب ${email || 'فارغ'}`,
+    action: google ? `تعذر دخول ${student ? 'طالب' : 'مدرس'} بحساب جوجل` : limited ? 'تجاوز حد محاولات تسجيل الدخول' : 'محاولة تسجيل دخول فاشلة',
+    details: google ? `${student ? 'موقع الطلاب' : 'موقع المدرس'}: زر جوجل` : `${admin ? 'لوحة الأدمن' : 'موقع المدرس'}: البريد المكتوب ${email || 'فارغ'}`,
     errorCode: code,
     path: null,
     userAgent: null,

@@ -15,6 +15,7 @@ import {
 } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { db, functions } from './firebase';
+import { welcomeSeenHere } from './welcome';
 import { withVerifiedEmailRetry } from './emailVerificationApi';
 import { publicOnly, type OfferingSummary } from './offerings';
 import { tidyArabic } from '../../seo/public-text.mjs';
@@ -232,6 +233,7 @@ export async function saveStudentProfile(
       // Student accounts never open the teacher portal; firestore.rules require false here (isValidUserProfile).
       webPortalAllowed: false,
       ...base,
+      ...(welcomeSeenHere(uid) ? { welcomeSeenAt: serverTimestamp() } : {}),
       createdAt: serverTimestamp(),
     });
   } else {

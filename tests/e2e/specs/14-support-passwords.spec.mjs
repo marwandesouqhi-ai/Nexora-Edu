@@ -103,7 +103,7 @@ test.describe('14. Support tickets and passwords', () => {
       const page = await open('student', '/reset-password');
       await page.locator('input[type=email]').fill(email);
       await page.locator('button[type=submit]').click();
-      const line = page.getByText(/إذا كان هذا البريد مسجّل/).first();
+      const line = page.getByText(/لو الإيميل ده مسجّل/).first();
       await expect(line).toBeVisible({ timeout: 30_000 });
       said.push(await line.innerText());
     }

@@ -63,7 +63,7 @@ test.describe('9. Students, invitations and several teachers', () => {
     const path = await sentInvite(page, 'إرسال دعوة للطالب');
     const student = await open('student', path);
     for (const text of [s.fullName, teacher.name, 'فيزياء', s.groupName]) await expect(student.getByText(text).first()).toBeVisible({ timeout: 90_000 });
-    await expect(student.getByRole('button', { name: 'المتابعة بحساب Google' })).toBeVisible();
+    await expect(student.getByRole('button', { name: /بحساب جوجل/ })).toBeVisible();
     await expect(student.getByRole('tab', { name: 'عندي حساب' })).toBeVisible();
     const acc = await accountSignUp(student);
     expect((await ref(s).get()).data().studentUid, 'nothing is linked before the confirmation').toBeNull();
@@ -84,7 +84,7 @@ test.describe('9. Students, invitations and several teachers', () => {
     // Firebase loads Google's public script before it opens the window; the window itself is the local emulator's.
     await page.context().route('https://apis.google.com/**', (r) => r.continue());
     await page.reload();
-    const [popup] = await Promise.all([page.waitForEvent('popup'), page.getByRole('button', { name: 'المتابعة بحساب Google' }).click()]);
+    const [popup] = await Promise.all([page.waitForEvent('popup'), page.getByRole('button', { name: /بحساب جوجل/ }).click()]);
     await popup.getByText('Add new account').click();
     const email = `${PREFIX}google_${uniq()}@nexora.test`;
     await popup.locator('#email-input').fill(email);
@@ -100,7 +100,7 @@ test.describe('9. Students, invitations and several teachers', () => {
     await page.addInitScript(() => Object.defineProperty(navigator, 'userAgent', { get: () => 'Mozilla/5.0 (Linux; Android 14; wv) Chrome/140.0 Mobile [FB_IAB/FB4A;FBAV/480.0;]' }));
     await page.reload();
     await page.getByRole('button', { name: 'دخول بحسابي' }).or(page.getByRole('tab', { name: 'دخول بحسابي' })).first().click();
-    await page.getByRole('button', { name: 'المتابعة بحساب Google' }).click();
+    await page.getByRole('button', { name: /بحساب جوجل/ }).click();
     await expect(page.getByRole('alert')).toContainText('افتح القايمة واختار «فتح في المتصفح»');
     await poll(async () => !(await db.collection('security_logs').where('errorCode', '==', 'app/in-app-browser').get()).empty, { timeout: 30_000, what: 'the logged reason' });
   });

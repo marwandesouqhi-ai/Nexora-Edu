@@ -20,9 +20,6 @@ const ForTeachersPage = lazy(() =>
 const ResetPasswordScreen = lazy(() =>
   import('./components/ResetPasswordScreen').then((m) => ({ default: m.ResetPasswordScreen }))
 );
-const VerifyEmailScreen = lazy(() =>
-  import('./components/VerifyEmailScreen').then((m) => ({ default: m.VerifyEmailScreen }))
-);
 const ForcePasswordChangeScreen = lazy(() =>
   import('./components/ForcePasswordChangeScreen').then((m) => ({
     default: m.ForcePasswordChangeScreen,
@@ -152,6 +149,9 @@ function PortalRoot() {
     blockedReason,
     authError,
     verifyGate,
+    googleSetup,
+    signInGoogle,
+    finishGoogleSetup,
     signInWithEmail,
     registerTeacher,
     checkVerification,
@@ -197,6 +197,23 @@ function PortalRoot() {
     );
   }
 
+  // A new Google account: the details of the workspace, without any email.
+  if (googleSetup) {
+    return (
+      <AuthGateScreen
+        // its own form: the sign-in screen that was open must not hand over its empty fields
+        key="google-setup"
+        loading={loading}
+        blockedReason={null}
+        authError={authError}
+        isDark={isDark}
+        onToggleDark={toggleDark}
+        onSignIn={signInWithEmail}
+        googleSetup={{ ...googleSetup, onFinish: finishGoogleSetup, onCancel: cancelVerification }}
+      />
+    );
+  }
+
   if (loading || !user || !profile) {
     // First-time visitors opening the root link see the services page; returning teachers go straight to login.
     if (showLandingFirst()) {
@@ -215,6 +232,7 @@ function PortalRoot() {
         onToggleDark={toggleDark}
         onSignIn={signInWithEmail}
         onRegisterTeacher={registerTeacher}
+        onGoogle={signInGoogle}
       />
     );
   }
@@ -268,6 +286,7 @@ function PortalRoot() {
   );
 }
 
+/** MUST list every address in PATH_TO_TAB (TeacherPortal.tsx): anything else opens as "page not found". */
 const TEACHER_ROUTES = new Set([
   '/',
   '/signup',
@@ -283,6 +302,13 @@ const TEACHER_ROUTES = new Set([
   '/online-classes',
   '/academics',
   '/exams',
+  '/money',
+  '/money/earnings',
+  '/money/online-payments',
+  '/money/payment-methods',
+  '/money/platform-bill',
+  '/payment-review',
+  '/wallet',
   '/finance',
   '/expenses',
   '/myplan',
@@ -317,15 +343,9 @@ export function App() {
       <Suspense fallback={<RouteFallback kind="hero" />}>
         <ForTeachersPage />
       </Suspense>
-    ) : path === '/verify-email' ? (
+    ) : path === '/reset' || path === '/reset-password' ? (
       <Suspense fallback={<RouteFallback kind="form" />}>
-        <VerifyEmailScreen />
-      </Suspense>
-    ) : path === '/reset' || path === '/reset/confirm' || path === '/reset-password' ? (
-      <Suspense fallback={<RouteFallback kind="form" />}>
-        <ResetPasswordScreen
-          mode={path === '/reset/confirm' || (path === '/reset-password' && new URLSearchParams(window.location.search).has('oobCode')) ? 'confirm' : 'request'}
-        />
+        <ResetPasswordScreen />
       </Suspense>
     ) : TEACHER_ROUTES.has(path) ? (
       <QueryClientProvider client={queryClient}>

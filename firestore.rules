@@ -188,6 +188,11 @@ service cloud.firestore {
       return isActiveAssistantOf(tId) && staffData().get('canManageRequests', false) == true;
     }
 
+    // Receipts students send for money paid straight to the teacher (functions/manualPayments.js)
+    function reviewsPaymentsOf(tId) {
+      return tId == request.auth.uid || (isActiveAssistantOf(tId) && staffData().get('canReviewPayments', false) == true);
+    }
+
     // Teacher Workspace Plan, Feature Flags & Quota Helpers
     function ownsWorkspace(code, tId) {
       return code is string &&
@@ -369,6 +374,7 @@ service cloud.firestore {
              (!('assignedTeacherName' in data) || data.assignedTeacherName == null || (data.assignedTeacherName is string && data.assignedTeacherName.size() <= 80)) &&
              (!('assistantCode' in data) || data.assistantCode == null || (data.assistantCode is string && data.assistantCode.size() <= 24)) &&
              (!('mustChangePassword' in data) || data.mustChangePassword == null || data.mustChangePassword is bool) &&
+             (!('welcomeSeenAt' in data) || data.welcomeSeenAt == null || isValidTimestamp(data.welcomeSeenAt)) &&
              (!('username' in data) || data.username == null || (data.username is string && data.username.size() <= 60)) &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
@@ -413,6 +419,7 @@ service cloud.firestore {
              (!('canManageExams' in data) || data.canManageExams is bool) &&
              (!('canManageLessons' in data) || data.canManageLessons is bool) &&
              (!('canManageRequests' in data) || data.canManageRequests is bool) &&
+             (!('canReviewPayments' in data) || data.canReviewPayments is bool) &&
              (!('claimedByUid' in data) || data.claimedByUid == null || (data.claimedByUid is string && data.claimedByUid.size() >= 1 && data.claimedByUid.size() <= 128)) &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
@@ -435,6 +442,7 @@ service cloud.firestore {
              (!('canManageExams' in data) || data.canManageExams is bool) &&
              (!('canManageLessons' in data) || data.canManageLessons is bool) &&
              (!('canManageRequests' in data) || data.canManageRequests is bool) &&
+             (!('canReviewPayments' in data) || data.canReviewPayments is bool) &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
     }
@@ -694,7 +702,7 @@ service cloud.firestore {
                        ((request.auth.uid == userId && incoming().userId == request.auth.uid) ||
                         (isPlatformOwner() && incoming().accountMode == 'ADMIN_STAFF' && incoming().userId == userId)) &&
                        incoming().keys().hasAll(['userId', 'displayName', 'accountMode', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'accountMode', 'webPortalAllowed', 'subject', 'educationalStage', 'phone', 'gradeLevel', 'guardianPhone', 'governorate', 'city', 'workspaceCode', 'assignedTeacherId', 'assignedTeacherName', 'assistantCode', 'mustChangePassword', 'username', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'accountMode', 'webPortalAllowed', 'subject', 'educationalStage', 'phone', 'gradeLevel', 'guardianPhone', 'governorate', 'city', 'workspaceCode', 'assignedTeacherId', 'assignedTeacherName', 'assistantCode', 'mustChangePassword', 'username', 'welcomeSeenAt', 'createdAt', 'updatedAt']) &&
                        (incoming().get('workspaceCode', null) == null || isPlatformOwner() ||
                         getAfter(/databases/$(database)/documents/teacher_workspaces/$(incoming().workspaceCode)).data.get('ownerUid', null) == request.auth.uid) &&
                        // Teachers sign up with email + password: the address must be confirmed first.
@@ -715,7 +723,7 @@ service cloud.firestore {
                          get(/databases/$(database)/documents/teacher_workspaces/$(incoming().workspaceCode)).data.get('ownerUid', null) == request.auth.uid &&
                          (existing().get('workspaceCode', null) == null ||
                           get(/databases/$(database)/documents/teacher_workspaces/$(incoming().workspaceCode)).data.get('createdByUid', null) != request.auth.uid))) &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'accountMode', 'webPortalAllowed', 'subject', 'educationalStage', 'phone', 'gradeLevel', 'guardianPhone', 'governorate', 'city', 'workspaceCode', 'assignedTeacherId', 'assignedTeacherName', 'assistantCode', 'mustChangePassword', 'username', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'accountMode', 'webPortalAllowed', 'subject', 'educationalStage', 'phone', 'gradeLevel', 'guardianPhone', 'governorate', 'city', 'workspaceCode', 'assignedTeacherId', 'assignedTeacherName', 'assistantCode', 'mustChangePassword', 'username', 'welcomeSeenAt', 'updatedAt']);
 
       allow delete: if isPlatformOwner();
     }
@@ -942,7 +950,7 @@ service cloud.firestore {
                        incoming().assistantCode == assistantCode &&
                        !('claimedByUid' in incoming()) &&
                        incoming().keys().hasAll(['teacherId', 'teacherName', 'assistantName', 'assistantCode', 'canScanQr', 'canManageStudents', 'canManageSubscriptions', 'canSendGroupMessages', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['teacherId', 'teacherName', 'assistantName', 'assistantPhone', 'assistantCode', 'canScanQr', 'canManageStudents', 'canManageSubscriptions', 'canSendGroupMessages', 'canManageExams', 'canManageLessons', 'canManageRequests', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['teacherId', 'teacherName', 'assistantName', 'assistantPhone', 'assistantCode', 'canScanQr', 'canManageStudents', 'canManageSubscriptions', 'canSendGroupMessages', 'canManageExams', 'canManageLessons', 'canManageRequests', 'canReviewPayments', 'createdAt', 'updatedAt']) &&
                        isValidAssistantCode(incoming()) &&
                        (isPlatformOwner() ||
                         (hasTeacherWorkspace(incoming().teacherId) &&
@@ -966,7 +974,7 @@ service cloud.firestore {
                           incoming().diff(existing()).affectedKeys().hasOnly(['claimedByUid', 'updatedAt'])) ||
                          ((existing().teacherId == request.auth.uid || isPlatformOwner()) &&
                           trialAllowsWrite(existing().teacherId) &&
-                          incoming().diff(existing()).affectedKeys().hasOnly(['assistantName', 'assistantPhone', 'canScanQr', 'canManageStudents', 'canManageSubscriptions', 'canSendGroupMessages', 'canManageExams', 'canManageLessons', 'canManageRequests', 'updatedAt']))
+                          incoming().diff(existing()).affectedKeys().hasOnly(['assistantName', 'assistantPhone', 'canScanQr', 'canManageStudents', 'canManageSubscriptions', 'canSendGroupMessages', 'canManageExams', 'canManageLessons', 'canManageRequests', 'canReviewPayments', 'updatedAt']))
                        );
 
       allow delete: if isSignedIn() && isValidId(assistantCode) && (existing().teacherId == request.auth.uid || isPlatformOwner());
@@ -997,7 +1005,7 @@ service cloud.firestore {
                        incoming().assistantUid == request.auth.uid &&
                        incoming().active == true &&
                        incoming().keys().hasAll(['assistantUid', 'teacherId', 'teacherName', 'assistantName', 'assistantCode', 'active', 'canScanQr', 'canManageStudents', 'canManageSubscriptions', 'canSendGroupMessages', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['assistantUid', 'teacherId', 'teacherName', 'assistantName', 'assistantEmail', 'assistantUsername', 'assistantPhone', 'assistantCode', 'active', 'canScanQr', 'canManageStudents', 'canManageSubscriptions', 'canSendGroupMessages', 'canManageExams', 'canManageLessons', 'canManageRequests', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['assistantUid', 'teacherId', 'teacherName', 'assistantName', 'assistantEmail', 'assistantUsername', 'assistantPhone', 'assistantCode', 'active', 'canScanQr', 'canManageStudents', 'canManageSubscriptions', 'canSendGroupMessages', 'canManageExams', 'canManageLessons', 'canManageRequests', 'canReviewPayments', 'createdAt', 'updatedAt']) &&
                        isValidStaffAccess(incoming()) &&
                        exists(/databases/$(database)/documents/assistant_codes/$(incoming().assistantCode)) &&
                        !('claimedByUid' in get(/databases/$(database)/documents/assistant_codes/$(incoming().assistantCode)).data) &&
@@ -1009,7 +1017,8 @@ service cloud.firestore {
                        get(/databases/$(database)/documents/assistant_codes/$(incoming().assistantCode)).data.canSendGroupMessages == incoming().canSendGroupMessages &&
                        incoming().get('canManageExams', false) == get(/databases/$(database)/documents/assistant_codes/$(incoming().assistantCode)).data.get('canManageExams', false) &&
                        incoming().get('canManageLessons', false) == get(/databases/$(database)/documents/assistant_codes/$(incoming().assistantCode)).data.get('canManageLessons', false) &&
-                       incoming().get('canManageRequests', false) == get(/databases/$(database)/documents/assistant_codes/$(incoming().assistantCode)).data.get('canManageRequests', false);
+                       incoming().get('canManageRequests', false) == get(/databases/$(database)/documents/assistant_codes/$(incoming().assistantCode)).data.get('canManageRequests', false) &&
+                       incoming().get('canReviewPayments', false) == get(/databases/$(database)/documents/assistant_codes/$(incoming().assistantCode)).data.get('canReviewPayments', false);
 
       allow update: if isSignedIn() &&
                        isValidId(assistantUid) &&
@@ -1024,7 +1033,7 @@ service cloud.firestore {
                        incoming().createdAt == existing().createdAt &&
                        // Revoking an assistant stays possible after the trial ends.
                        (incoming().active == false || trialAllowsWrite(existing().teacherId)) &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['assistantName', 'assistantUsername', 'assistantPhone', 'active', 'canScanQr', 'canManageStudents', 'canManageSubscriptions', 'canSendGroupMessages', 'canManageExams', 'canManageLessons', 'canManageRequests', 'updatedAt']) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['assistantName', 'assistantUsername', 'assistantPhone', 'active', 'canScanQr', 'canManageStudents', 'canManageSubscriptions', 'canSendGroupMessages', 'canManageExams', 'canManageLessons', 'canManageRequests', 'canReviewPayments', 'updatedAt']) &&
                        (isOwnerOrPerm('canManageSupport') ||
                         existing().active == true ||
                         incoming().active == false ||
@@ -1041,6 +1050,7 @@ service cloud.firestore {
 
     // --- 4. STUDENTS COLLECTION (MULTI-TENANT ISOLATION + RBAC ASSISTANTS + OWNER SUPPORT) ---
     match /students/{studentId} {
+      // Teacher side and admins only. Students and parents read student_dashboards: this record holds the teacher's private notes and phones.
       allow get: if isSignedIn() &&
                     isValidId(studentId) &&
                     (canInspectWs() ||
@@ -1049,9 +1059,7 @@ service cloud.firestore {
                      adminHasPerm('canViewOverview') ||
                      adminHasPerm('canViewReports') ||
                      existing().teacherId == request.auth.uid ||
-                     assistantCanReadStudents(existing().teacherId) ||
-                     ('studentUid' in existing() && existing().studentUid == request.auth.uid) ||
-                     ('guardianUid' in existing() && existing().guardianUid == request.auth.uid));
+                     assistantCanReadStudents(existing().teacherId));
 
       allow list: if isSignedIn() &&
                      (canInspectWs() ||
@@ -1060,9 +1068,7 @@ service cloud.firestore {
                       adminHasPerm('canViewOverview') ||
                       adminHasPerm('canViewReports') ||
                       existing().teacherId == request.auth.uid ||
-                      assistantCanReadStudents(existing().teacherId) ||
-                      ('studentUid' in existing() && existing().studentUid == request.auth.uid) ||
-                      ('guardianUid' in existing() && existing().guardianUid == request.auth.uid));
+                      assistantCanReadStudents(existing().teacherId));
 
       allow create: if isSignedIn() &&
                        isValidId(studentId) &&
@@ -1202,24 +1208,21 @@ service cloud.firestore {
 
     // --- 7. SUBSCRIPTIONS COLLECTION ---
     match /subscriptions/{subscriptionId} {
+      // Students and parents read their copy in student_dashboards, never this record.
       allow get: if isSignedIn() &&
                     isValidId(subscriptionId) &&
                     (canInspectWs() ||
                      adminHasPerm('canViewOverview') ||
                      adminHasPerm('canViewReports') ||
                      existing().teacherId == request.auth.uid ||
-                     assistantCanManageSubscriptions(existing().teacherId) ||
-                     ('studentUid' in existing() && existing().studentUid == request.auth.uid) ||
-                     ('guardianUid' in existing() && existing().guardianUid == request.auth.uid));
+                     assistantCanManageSubscriptions(existing().teacherId));
 
       allow list: if isSignedIn() &&
                      (canInspectWs() ||
                       adminHasPerm('canViewOverview') ||
                       adminHasPerm('canViewReports') ||
                       existing().teacherId == request.auth.uid ||
-                      assistantCanManageSubscriptions(existing().teacherId) ||
-                      ('studentUid' in existing() && existing().studentUid == request.auth.uid) ||
-                      ('guardianUid' in existing() && existing().guardianUid == request.auth.uid));
+                      assistantCanManageSubscriptions(existing().teacherId));
 
       // A monthly charge is UNPAID or PAID and changes only with its payment and receipt: server functions only.
       allow create, update, delete: if false;
@@ -1227,6 +1230,7 @@ service cloud.firestore {
 
     // --- 8. ATTENDANCE & QR DEPARTURE COLLECTION ---
     match /attendance/{attendanceId} {
+      // Students and parents read their copy in student_dashboards, never this record.
       allow get: if isSignedIn() &&
                     isValidId(attendanceId) &&
                     (canInspectWs() ||
@@ -1237,16 +1241,12 @@ service cloud.firestore {
                        assistantCanScanQr(get(/databases/$(database)/documents/students/$(attendanceId.split('_')[0])).data.teacherId))) ||
                      (resource != null &&
                       (existing().teacherId == request.auth.uid ||
-                       assistantCanScanQr(existing().teacherId) ||
-                       ('studentUid' in existing() && existing().studentUid == request.auth.uid) ||
-                       ('guardianUid' in existing() && existing().guardianUid == request.auth.uid))));
+                       assistantCanScanQr(existing().teacherId))));
 
       allow list: if isSignedIn() &&
                      (canInspectWs() ||
                       existing().teacherId == request.auth.uid ||
-                      assistantCanScanQr(existing().teacherId) ||
-                      ('studentUid' in existing() && existing().studentUid == request.auth.uid) ||
-                      ('guardianUid' in existing() && existing().guardianUid == request.auth.uid));
+                      assistantCanScanQr(existing().teacherId));
 
       allow create: if isSignedIn() &&
                        isValidId(attendanceId) &&
@@ -1375,20 +1375,17 @@ service cloud.firestore {
 
     // --- 11. EXAM RESULTS & GRADES ---
     match /exam_results/{resultId} {
+      // Students and parents read their copy in student_dashboards, never this record.
       allow get: if isSignedIn() &&
                     isValidId(resultId) &&
                     (canInspectWs() ||
                      existing().teacherId == request.auth.uid ||
-                     assistantCanReadGrades(existing().teacherId) ||
-                     ('studentUid' in existing() && existing().studentUid == request.auth.uid) ||
-                     ('guardianUid' in existing() && existing().guardianUid == request.auth.uid));
+                     assistantCanReadGrades(existing().teacherId));
 
       allow list: if isSignedIn() &&
                      (canInspectWs() ||
                       existing().teacherId == request.auth.uid ||
-                      assistantCanReadGrades(existing().teacherId) ||
-                      ('studentUid' in existing() && existing().studentUid == request.auth.uid) ||
-                      ('guardianUid' in existing() && existing().guardianUid == request.auth.uid));
+                      assistantCanReadGrades(existing().teacherId));
 
       allow create: if isSignedIn() &&
                        isValidId(resultId) &&
@@ -2147,6 +2144,18 @@ service cloud.firestore {
       allow delete: if isOwnerOrPerm('canManageAds') && isValidId(adId);
     }
 
+    // --- SIGNED-IN DEVICES AND THE SIGN-IN LOG (written by functions/deviceSessions.js only) ---
+    match /device_sessions/{sessionId} {
+      // a browser listens to its own session, to sign out when it is stopped
+      allow get: if isOwnerOrPerm('canViewSecurity') || (isSignedIn() && resource != null && existing().uid == request.auth.uid);
+      allow list: if isOwnerOrPerm('canViewSecurity');
+      allow write: if false;
+    }
+    match /login_events/{eventId} {
+      allow read: if isOwnerOrPerm('canViewSecurity');
+      allow write: if false;
+    }
+
     // --- SECURITY & AUDIT LOGS (Append-only client telemetry, owner or security-admin read/manage) ---
     match /security_logs/{logId} {
       allow get, list: if isOwnerOrPerm('canViewSecurity');
@@ -2247,8 +2256,8 @@ service cloud.firestore {
     }
 
     // --- SUPPORT INBOX (mail received at the support address; filled by Cloud Functions only) ---
-    // Reading needs canViewInbox or canReplyInbox. Replying goes through the inboxReply function, which checks
-    // canReplyInbox on the server. From the client a member may only mark a conversation read, and
+    // Reading needs canViewInbox or canReplyInbox. Replies are written in a mail program, not here.
+    // From the client a member may only mark a conversation read, and
     // close / reopen it when they can reply.
     match /inbox_threads/{threadId} {
       function canReadInbox() {
@@ -2296,10 +2305,22 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
-    // Every email carries the platform's name, so only Cloud Functions queue them, with links they build themselves.
+    // The old queue of emails. Nothing writes to it any more: Firebase Authentication sends the only two emails.
     match /mail/{mailId} {
       allow get, list: if isPlatformOwner();
       allow create, update, delete: if false;
+    }
+    // --- THE TWO FIREBASE EMAILS (functions/authEmails.js): turns, log and daily count. Server writes only. ---
+    match /auth_email_daily/{day} {
+      allow read: if isOwnerOrPerm('canViewSecurity');
+      allow write: if false;
+    }
+    match /auth_email_log/{id} {
+      allow read: if isOwnerOrPerm('canViewSecurity');
+      allow write: if false;
+    }
+    match /auth_email_limits/{id} {
+      allow read, write: if false;
     }
 
     // --- 23. WEB-FIRST MARKETPLACE: PUBLIC TEACHERS, OFFERINGS & ENROLLMENT REQUESTS ---
@@ -2591,6 +2612,19 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
 
+    // Recorded lessons: how many times a student opened one and the minutes watched.
+    match /lesson_views/{viewId} {
+      allow get, list: if isSignedIn() &&
+                          (existing().teacherId == request.auth.uid ||
+                           assistantCanManageStudents(existing().teacherId) ||
+                           assistantCanSendGroupMessages(existing().teacherId) ||
+                           assistantCanManageLessons(existing().teacherId) ||
+                           isPlatformOwner() ||
+                           canInspectWs());
+      // Written exclusively by Cloud Function `getLessonAccess` and `lessonHeartbeat` via Admin SDK.
+      allow create, update, delete: if false;
+    }
+
     match /enrollments/{enrollmentId} {
       function isValidEnrollment(data) {
         return data.keys().hasOnly([
@@ -2715,6 +2749,80 @@ service cloud.firestore {
     // What happened in a workspace. It includes payments, so only the teacher (and the platform owner) reads it.
     match /activity_log/{entryId} {
       allow read: if isSignedIn() && (existing().teacherId == request.auth.uid || canInspectWs());
+      allow write: if false;
+    }
+
+    // ---- Direct payments to the teacher. Every write goes through functions/manualPayments.js. ----
+    match /teacher_payment_settings/{teacherId} {
+      // shown to a student who is about to pay
+      allow get: if isSignedIn() && isValidId(teacherId);
+      allow list: if false;
+      allow write: if false;
+    }
+
+    match /manual_payments/{paymentId} {
+      allow read: if isSignedIn() &&
+                     (existing().studentUid == request.auth.uid || reviewsPaymentsOf(existing().teacherId) || canInspectWs());
+      allow write: if false;
+
+      function paymentTeacher() {
+        return get(/databases/$(database)/documents/manual_payments/$(paymentId)).data.teacherId;
+      }
+      // who changed the status and why, and where else the same picture was sent: never for the student
+      match /events/{eventId} {
+        allow read: if isSignedIn() && (reviewsPaymentsOf(paymentTeacher()) || canInspectWs());
+        allow write: if false;
+      }
+      match /private/{docId} {
+        allow read: if isSignedIn() && (reviewsPaymentsOf(paymentTeacher()) || canInspectWs());
+        allow write: if false;
+      }
+    }
+
+    match /staff_notifications/{noteId} {
+      allow read: if isSignedIn() &&
+                     (existing().teacherId == request.auth.uid ||
+                      (existing().audience == 'REVIEWERS' && reviewsPaymentsOf(existing().teacherId)));
+      allow write: if false;
+    }
+
+    // Server bookkeeping: used transfer numbers, picture fingerprints, daily limits, mail pacing, lesson check codes.
+    match /payment_references/{id} { allow read, write: if false; }
+    match /receipt_images/{id} { allow read, write: if false; }
+    match /payment_day_limits/{id} { allow read, write: if false; }
+    match /notification_state/{id} { allow read, write: if false; }
+    match /lesson_codes/{id} { allow read, write: if false; }
+
+    // ---- Active students and the platform's monthly invoice (functions/activeStudents.js, billing.js). Server-written. ----
+    function readsBillingOf(tId) {
+      return isSignedIn() && (tId == request.auth.uid || isOwnerOrPerm('canManageBilling'));
+    }
+    match /student_activity/{id} {
+      allow read: if readsBillingOf(existing().teacherId);
+      allow write: if false;
+    }
+    match /active_counts/{id} {
+      allow read: if readsBillingOf(existing().teacherId);
+      allow write: if false;
+    }
+    match /billing_snapshots/{id} {
+      allow read: if readsBillingOf(existing().teacherId);
+      allow write: if false;
+    }
+    match /billing_invoices/{id} {
+      allow read: if readsBillingOf(existing().teacherId);
+      allow write: if false;
+      match /events/{eventId} {
+        allow read: if isOwnerOrPerm('canManageBilling');
+        allow write: if false;
+      }
+    }
+    match /billing_disputes/{id} {
+      allow read: if readsBillingOf(existing().teacherId);
+      allow write: if false;
+    }
+    match /billing_alerts/{id} {
+      allow read: if isOwnerOrPerm('canManageBilling');
       allow write: if false;
     }
 

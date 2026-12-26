@@ -67,6 +67,9 @@ async function lookupStudentPortal(db, code, phone) {
   if (!cardSnap.exists) return null;
   const card = cardSnap.data() || {};
   if (card.studentId !== codeData.studentId || card.teacherId !== codeData.teacherId) return null;
+  if (normalizedCode.startsWith('STU-') && student.status !== 'INACTIVE') {
+    await require('./activeStudents').track(db, { teacherId: codeData.teacherId, studentId: codeData.studentId, studentName: student.fullName, type: 'LOGIN' });
+  }
   const { studentUid: _studentUid, ...studentPortalCard } = card;
   return studentPortalCard;
 }

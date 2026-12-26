@@ -1,5 +1,5 @@
 import { test as base, expect } from '@playwright/test';
-import { auth, uniq, verificationCode } from './backend.mjs';
+import { auth, emailLink, uniq } from './backend.mjs';
 import { APPS, PASSWORD, PREFIX } from './env.mjs';
 
 const LOCAL = new Set(['localhost', '127.0.0.1']);
@@ -70,7 +70,7 @@ export const test = base.extend({
     });
     for (const [i, c] of contexts.entries()) {
       if (info.status !== info.expectedStatus) for (const [j, p] of c.pages().entries()) await info.attach(`page-${i}-${j}`, { body: await p.screenshot().catch(() => Buffer.alloc(0)), contentType: 'image/png' });
-      await c.close();
+      await c.close().catch(() => undefined);
     }
   },
 });
@@ -89,21 +89,26 @@ export async function nav(page, label) {
   await page.locator('aside, nav').getByRole('button', { name: label, exact: false }).first().click();
 }
 
+/** Opens the link of the confirmation email in another tab; the first page then continues by itself. */
+export async function confirmEmail(page, email) {
+  await expect(page.getByRole('heading', { name: 'بعتنالك رابط على إيميلك' })).toBeVisible({ timeout: 30_000 });
+  const link = await page.context().newPage();
+  await link.goto(APPS.student + (await emailLink(email)));
+  await expect(link.getByRole('heading', { name: 'إيميلك اتفعّل' })).toBeVisible({ timeout: 30_000 });
+  await link.close();
+  await page.bringToFront();
+  await expect(page.getByRole('heading', { name: 'بعتنالك رابط على إيميلك' })).toHaveCount(0, { timeout: 30_000 });
+}
+
 /** New account from the invitation or account page: email, password, then the emailed confirmation link. */
-export async function accountSignUp(page) {
+export async function accountSignUp(page, name = `${PREFIX}حساب`) {
   const email = `${PREFIX}acc_${uniq()}@nexora.test`;
   await page.getByRole('tab', { name: 'حساب جديد' }).click();
+  await page.getByLabel('الاسم', { exact: true }).fill(name);
   await page.getByLabel('البريد الإلكتروني').fill(email);
   await page.getByLabel('كلمة المرور', { exact: true }).fill(PASSWORD);
   await page.getByRole('button', { name: 'إنشاء الحساب' }).click();
-  await expect(page.getByRole('heading', { name: 'فعّل بريدك الإلكتروني' })).toBeVisible({ timeout: 30_000 });
-  const link = await page.context().newPage();
-  await link.goto(`${APPS.student}/verify-email?oobCode=${encodeURIComponent(await verificationCode(email))}&aud=student`);
-  await expect(link.getByText('تم تفعيل بريدك الإلكتروني')).toBeVisible();
-  await link.close();
-  const go = page.getByRole('button', { name: 'تم التفعيل — متابعة' });
-  if (await go.isVisible().catch(() => false)) await go.click().catch(() => undefined);
-  await expect(page.getByRole('heading', { name: 'فعّل بريدك الإلكتروني' })).toHaveCount(0, { timeout: 30_000 });
+  await confirmEmail(page, email);
   return { email, uid: (await auth.getUserByEmail(email)).uid };
 }
 

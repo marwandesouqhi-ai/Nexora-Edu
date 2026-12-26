@@ -1,4 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { TeacherWelcome } from './TeacherWelcome';
+import { isNewAccount, saveWelcomeSeen, welcomeSeenHere } from '../lib/welcome';
 import { DialogGuard } from './DialogGuard';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { doc, onSnapshot, type DocumentSnapshot } from 'firebase/firestore';
@@ -33,7 +35,7 @@ import {
   Users,
   Wallet,
 } from 'lucide-react';
-import { ChevronDown, LayoutGrid, Monitor, PanelRightClose, PanelRightOpen, Pencil, Settings, X as CloseIcon } from 'lucide-react';
+import { ChevronDown, LayoutGrid, Monitor, PanelRightClose, PanelRightOpen, Pencil, ReceiptText, Settings, X as CloseIcon } from 'lucide-react';
 import { db } from '../lib/firebase';
 import { fetchTeacherOfferings, savePublicOffering } from '../lib/marketplaceApi';
 import type { PublicOffering } from '../types/marketplace';
@@ -106,8 +108,10 @@ const AccountSettingsCard = lazy(() => import('./AccountSettingsCard').then((m) 
 const BulkGradingModal = lazy(() => import('./BulkGradingModal').then((m) => ({ default: m.BulkGradingModal })));
 const StudentDetailPanel = lazy(() => import('./StudentDetailPanel').then((m) => ({ default: m.StudentDetailPanel })));
 const TeacherDashboard = lazy(() => import('./TeacherDashboard').then((m) => ({ default: m.TeacherDashboard })));
-const TeacherPaymentsSection = lazy(() => import('./TeacherPaymentsSection').then((m) => ({ default: m.TeacherPaymentsSection })));
-const TeacherWalletSection = lazy(() => import('./TeacherWalletSection').then((m) => ({ default: m.TeacherWalletSection })));
+const PaymentReviewSection = lazy(() => import('./PaymentReviewSection').then((m) => ({ default: m.PaymentReviewSection })));
+const PaymentMethodsSection = lazy(() => import('./PaymentMethodsSection').then((m) => ({ default: m.PaymentMethodsSection })));
+const PlatformBillSection = lazy(() => import('./PlatformBillSection').then((m) => ({ default: m.PlatformBillSection })));
+const ActiveStudentsCard = lazy(() => import('./PlatformBillSection').then((m) => ({ default: m.ActiveStudentsCard })));
 const QrScannerModal = lazy(() => import('./QrScannerModal').then((m) => ({ default: m.QrScannerModal })));
 const CollectionPie = lazy(() => import('./CollectionPie'));
 import { ConfirmDialog, StudentFormModal } from './TeacherModals';
@@ -129,6 +133,7 @@ import {
 } from '../lib/enrollmentApi';
 import { attendanceSlot, groupIdFor, groupRows, groupsLabel, groupsOf, inGroup, namesOf, rowFor, withGroups, type GroupRef } from '../lib/groups';
 import { printReceipt } from '../lib/receipt';
+import { countToReview } from '../lib/directPaymentsApi';
 import { StudentImportModal, type ImportResult } from './StudentImportModal';
 import { StudentCardModal } from './StudentCardModal';
 import { AddStudentChooser } from './AddStudentChooser';
@@ -196,9 +201,9 @@ type PortalTab =
   | 'lessons'
   | 'academics'
   | 'finance'
-  | 'wallet'
-  | 'earnings'
-  | 'onlinePayments'
+  | 'paymentReview'
+  | 'paymentMethods'
+  | 'platformBill'
 
   | 'activity'
   | 'support'
@@ -235,9 +240,13 @@ const PATH_TO_TAB: Record<string, PortalTab> = {
   '/exams': 'academics',
   '/finance': 'finance',
   '/expenses': 'finance',
-  '/wallet': 'wallet',
-  '/money/earnings': 'earnings',
-  '/money/online-payments': 'onlinePayments',
+  // screens of the old online payments, hidden since students pay the teacher directly: saved links still open something
+  '/wallet': 'platformBill',
+  '/money/earnings': 'platformBill',
+  '/money/online-payments': 'subscriptions',
+  '/payment-review': 'paymentReview',
+  '/money/payment-methods': 'paymentMethods',
+  '/money/platform-bill': 'platformBill',
   '/money': 'subscriptions',
 
   '/activity': 'activity',
@@ -256,9 +265,9 @@ const TAB_TO_PATH: Record<PortalTab, string> = {
   lessons: '/online-classes',
   academics: '/exams',
   finance: '/expenses',
-  wallet: '/wallet',
-  earnings: '/money/earnings',
-  onlinePayments: '/money/online-payments',
+  paymentReview: '/payment-review',
+  paymentMethods: '/money/payment-methods',
+  platformBill: '/money/platform-bill',
 
   activity: '/activity',
   support: '/support',
@@ -277,6 +286,11 @@ const TAB_BACKGROUNDS: Partial<Record<string, EducationScreen>> = {
 const backgroundForTab = (tab: string): EducationScreen => TAB_BACKGROUNDS[tab] ?? 'dashboard';
 
 const ATT_AR: Record<AttendanceStatus, string> = { PRESENT: 'حاضر', LATE: 'متأخر', ABSENT: 'غائب', EXCUSED: 'بعذر' };
+
+/** How many are waiting, beside a menu item. */
+function NavBadge({ n }: { n?: number }) {
+  return n ? <span aria-label={`${n} محتاج مراجعة`} className="min-w-5 h-5 px-1.5 rounded-full bg-red-600 text-white text-[10px] font-bold flex items-center justify-center tabular-nums">{n > 99 ? '99+' : n}</span> : null;
+}
 
 export function TeacherPortal({
   profile,
@@ -307,8 +321,10 @@ export function TeacherPortal({
     try {
       sessionStorage.setItem('nexora_teacher_active_tab', tab);
       const targetPath = TAB_TO_PATH[tab];
-      if (targetPath && window.location.pathname !== targetPath && window.location.pathname !== '/signup') {
-        window.history.pushState({ tab }, '', `${targetPath}${window.location.search}`);
+      if (targetPath && window.location.pathname !== targetPath) {
+        // the sign-up form is behind us: "back" must not land on its address
+        const go = window.location.pathname === '/signup' ? 'replaceState' : 'pushState';
+        window.history[go]({ tab }, '', `${targetPath}${window.location.search}`);
       }
     } catch {
       // ignore storage errors
@@ -417,13 +433,9 @@ export function TeacherPortal({
   const [searchOpen, setSearchOpen] = useState(false);
 
   const [installGuideOpen, setInstallGuideOpen] = useState(false);
-  const [showWelcome, setShowWelcome] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem('nexora_new_teacher_welcome') === '1';
-    } catch {
-      return false;
-    }
-  });
+  const [showWelcome, setShowWelcome] = useState<boolean>(
+    () => profile.accountMode === 'TEACHER' && !isOwnerInspecting && !profile.welcomeSeenAt && !welcomeSeenHere(profile.userId) && isNewAccount(profile.createdAt?.toMillis())
+  );
 
   // RBAC flags
   const isAssistant = profile.accountMode === 'ASSISTANT' && !isOwnerInspecting;
@@ -434,6 +446,7 @@ export function TeacherPortal({
   const canManageExams = !isAssistant || Boolean(staffAccess?.canManageExams);
   const canManageLessons = !isAssistant || (staffAccess?.canManageLessons ?? (canManageStudents || canSendGroupMessages));
   const canManageRequests = !isAssistant || (staffAccess?.canManageRequests ?? canManageStudents);
+  const canReviewPayments = !isAssistant || Boolean(staffAccess?.canReviewPayments);
   const canManageAssistants = !isAssistant;
   // Same split as firestore.rules: an assistant with none of these gets names and cards only, and no grades.
   const namesOnly = !(canManageStudents || canManageSubscriptions || canSendGroupMessages || canManageExams || canManageRequests);
@@ -444,7 +457,8 @@ export function TeacherPortal({
     (tab === 'academics' && !canManageExams) ||
     (tab === 'lessons' && !canManageLessons) ||
     (tab === 'marketplace' && !canManageRequests) ||
-    (tab === 'activity' && isAssistant);
+    (tab === 'paymentReview' && !canReviewPayments) ||
+    ((tab === 'activity' || tab === 'paymentMethods' || tab === 'platformBill') && isAssistant);
   useEffect(() => {
     if (tabClosed) setTab('dashboard');
   }, [tabClosed]);
@@ -452,6 +466,13 @@ export function TeacherPortal({
 
   // Live workspace info: centre branding, workspace code and the suspended flag
   const planUsage = usePlanUsage(workspaceTeacherId, isAssistant);
+
+  const toReview = useQuery({
+    queryKey: ['ws-receipts-count', workspaceTeacherId],
+    queryFn: () => countToReview(workspaceTeacherId),
+    enabled: canReviewPayments && !isOwnerInspecting,
+    staleTime: 5 * 60 * 1000,
+  });
 
   // Track read telemetry cleanly (1 buffered flush/min max, disabled for assistants & inspection)
   useEffect(() => {
@@ -1166,11 +1187,13 @@ export function TeacherPortal({
     label: string;
     icon: React.ReactNode;
     visible: boolean;
+    badge?: number;
   }[] = [
     { id: 'dashboard', label: 'لوحة التحكم', icon: <LayoutDashboard className="w-4 h-4" />, visible: true },
     { id: 'students', label: 'الطلاب والمجموعات', icon: <Users className="w-4 h-4" />, visible: canSeeStudents },
     { id: 'attendance', label: 'كشف الحضور السريع', icon: <UserCheck className="w-4 h-4" />, visible: canSeeStudents },
     { id: 'subscriptions', label: 'الفلوس', icon: <CreditCard className="w-4 h-4" />, visible: canManageSubscriptions },
+    { id: 'paymentReview', label: 'مراجعة المدفوعات', icon: <ReceiptText className="w-4 h-4" />, visible: canReviewPayments, badge: toReview.data },
     {
       id: 'assistants',
       label: 'إدارة المساعدين',
@@ -1192,7 +1215,6 @@ export function TeacherPortal({
       icon: <Wallet className="w-4 h-4" />,
       visible: false,
     },
-    { id: 'wallet', label: 'المحفظة والسحب', icon: <Wallet className="w-4 h-4" />, visible: false },
 
     { id: 'activity', label: 'سجل النشاط', icon: <BookOpen className="w-4 h-4" />, visible: !isAssistant },
     { id: 'support', label: 'الدعم الفني', icon: <LifeBuoy className="w-4 h-4" />, visible: !isOwnerInspecting },
@@ -1400,7 +1422,7 @@ export function TeacherPortal({
     ) : null;
 
   const isMoneyTab =
-    tab === 'subscriptions' || tab === 'finance' || tab === 'wallet' || tab === 'earnings' || tab === 'onlinePayments';
+    tab === 'subscriptions' || tab === 'finance' || tab === 'paymentMethods' || tab === 'platformBill';
   const isNavActive = (id: PortalTab) => (id === 'subscriptions' ? isMoneyTab : tab === id);
 
   const moneyTabsBar = isMoneyTab ? (
@@ -1408,10 +1430,9 @@ export function TeacherPortal({
       {(
         [
           { id: 'subscriptions' as const, label: 'التحصيل من الطلاب', show: canManageSubscriptions },
+          { id: 'paymentMethods' as const, label: 'طرق استلام الدفع', show: !isAssistant },
           { id: 'finance' as const, label: 'المصروفات والربح', show: canViewFinance },
-          { id: 'wallet' as const, label: 'المحفظة والسحب', show: !isAssistant && !isOwnerInspecting },
-          { id: 'earnings' as const, label: 'أرباح الدليل والتسويات', show: !isAssistant && !isOwnerInspecting && canManageRequests },
-          { id: 'onlinePayments' as const, label: 'مدفوعات ومشتركو الدليل', show: !isAssistant && !isOwnerInspecting && canManageRequests },
+          { id: 'platformBill' as const, label: 'رسوم المنصة', show: !isAssistant },
         ]
       )
         .filter((t) => t.show)
@@ -1439,7 +1460,7 @@ export function TeacherPortal({
 
   /** Shared sidebar content. `expanded` = labels visible. */
   const renderSidebarBody = (expanded: boolean) => {
-    const primaryNavIds: PortalTab[] = ['dashboard', 'students', 'attendance', 'subscriptions', 'academics'];
+    const primaryNavIds: PortalTab[] = ['dashboard', 'students', 'attendance', 'subscriptions', 'paymentReview', 'academics'];
     const visibleItems = navItems.filter((n) => n.visible);
     const primaryItems = visibleItems.filter((n) => primaryNavIds.includes(n.id));
     const moreItems = visibleItems.filter((n) => !primaryNavIds.includes(n.id));
@@ -1464,9 +1485,10 @@ export function TeacherPortal({
           }`}
         >
           <span className="flex items-center gap-3 min-w-0">
-            <span className="relative shrink-0">{item.icon}</span>
+            <span className="relative shrink-0">{item.icon}{!expanded && item.badge ? <span className="absolute -top-1 -end-1 w-2 h-2 rounded-full bg-red-600" /> : null}</span>
             {expanded ? <span className="truncate">{item.label}</span> : null}
           </span>
+          {expanded ? <NavBadge n={item.badge} /> : null}
         </button>
       );
     };
@@ -1641,6 +1663,7 @@ export function TeacherPortal({
                 uid={profile.userId}
                 role={isAssistant ? 'ASSISTANT' : 'TEACHER'}
                 ownerUid={workspaceTeacherId}
+                canReviewPayments={canReviewPayments}
                 onNotifyToast={showToast}
                 onOpenInstallGuide={() => setInstallGuideOpen(true)}
               />
@@ -1694,6 +1717,7 @@ export function TeacherPortal({
                   uid={profile.userId}
                   role={isAssistant ? 'ASSISTANT' : 'TEACHER'}
                   ownerUid={workspaceTeacherId}
+                  canReviewPayments={canReviewPayments}
                   onNotifyToast={showToast}
                   onOpenInstallGuide={() => setInstallGuideOpen(true)}
                 />
@@ -1756,35 +1780,28 @@ export function TeacherPortal({
                 : undefined
             }
           />
-          {showWelcome ? (
-            <div className="p-4 rounded-2xl bg-gradient-to-l from-[var(--accent-from)]/15 to-[var(--accent-to)]/10 border border-[var(--accent-border)]/30 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <div className="font-black text-sm text-slate-900 dark:text-white">
-                  مرحباً بك في Nexora EDU، {withTitle(workspaceTeacherName)}!
-                </div>
-                <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
-                  تم تفعيل مساحتك بنجاح — أول 30 يوم مجاناً، وبعدها 10 ج.م لكل طالب مسجّل شهرياً، بدون حد لعدد الطلاب. يمكنك الآن إضافة طلابك وإدارة الحضور والاشتراكات.
-                </p>
-              </div>
-              <button
-                onClick={() => {
-                  setShowWelcome(false);
-                  try {
-                    localStorage.removeItem('nexora_new_teacher_welcome');
-                  } catch {
-                    /* ignore */
-                  }
-                }}
-                className="px-3 py-1.5 rounded-xl accent-btn text-xs font-bold"
-              >
-                بدء الاستخدام
-              </button>
-            </div>
+          {showWelcome && tab === 'dashboard' ? (
+            <TeacherWelcome
+              teacherId={workspaceTeacherId}
+              name={workspaceTeacherName}
+              email={userEmail}
+              onPaymentMethods={() => setTab('paymentMethods')}
+              onNewGroup={openNewGroup}
+              onNewStudent={() => {
+                setTab('students');
+                openAddStudent();
+              }}
+              onClose={() => {
+                setShowWelcome(false);
+                if (!profile.welcomeSeenAt) saveWelcomeSeen(profile.userId);
+              }}
+            />
           ) : null}
           {/* TAB: DASHBOARD */}
           {tab === 'dashboard' ? (
             <div className="space-y-5">
               <Suspense fallback={null}>
+                {isAssistant ? null : <ActiveStudentsCard teacherId={workspaceTeacherId} onOpen={() => setTab('platformBill')} />}
                 <TeacherDashboard
                   cryptoKey={cryptoKey}
                   keyReady={keyReady}
@@ -2742,30 +2759,28 @@ export function TeacherPortal({
             </div>
           ) : null}
 
-          {(tab === 'earnings' || tab === 'onlinePayments') && !isAssistant && !isOwnerInspecting && canManageRequests ? (
-            <div className="space-y-5">
-              {moneyTabsBar}
-              <Suspense fallback={<div className="py-12 text-center text-xs text-slate-400">جارٍ التحميل...</div>}>
-                {tab === 'earnings' ? (
-                  <MarketplaceTeacherSection
-                    teacherId={workspaceTeacherId}
-                    teacherName={workspaceTeacherName}
-                    defaultSubject={workspaceSubject || ''}
-                    isAssistant={isAssistant}
-                    view="earnings"
-                  />
-                ) : (
-                  <TeacherPaymentsSection teacherId={workspaceTeacherId} />
-                )}
-              </Suspense>
-            </div>
+          {tab === 'paymentReview' && canReviewPayments ? (
+            <Suspense fallback={<div className="py-12 text-center text-xs text-slate-400">جارٍ التحميل...</div>}>
+              <PaymentReviewSection
+                teacherId={workspaceTeacherId}
+                groups={groups.filter((g) => g !== 'الكل')}
+                isTeacher={!isAssistant}
+                readOnly={isOwnerInspecting}
+                onToast={showToast}
+                onOpenSettings={() => setTab('paymentMethods')}
+              />
+            </Suspense>
           ) : null}
 
-          {tab === 'wallet' && !isAssistant && !isOwnerInspecting ? (
+          {(tab === 'paymentMethods' || tab === 'platformBill') && !isAssistant ? (
             <div className="space-y-5">
               {moneyTabsBar}
               <Suspense fallback={<div className="py-12 text-center text-xs text-slate-400">جارٍ التحميل...</div>}>
-                <TeacherWalletSection teacherId={workspaceTeacherId} />
+                {tab === 'paymentMethods' ? (
+                  <PaymentMethodsSection teacherId={workspaceTeacherId} readOnly={isOwnerInspecting} onToast={showToast} />
+                ) : (
+                  <PlatformBillSection teacherId={workspaceTeacherId} readOnly={isOwnerInspecting} onToast={showToast} />
+                )}
               </Suspense>
             </div>
           ) : null}
@@ -2788,6 +2803,7 @@ export function TeacherPortal({
                     profile={profile}
                     email={userEmail}
                     showPlatformFee={!isAssistant}
+                    onShowWelcome={isAssistant ? undefined : () => { setShowWelcome(true); setTab('dashboard'); }}
                     notify={showToast}
                   />
                 </Suspense>
@@ -3008,6 +3024,7 @@ export function TeacherPortal({
                         >
                           <span className="[&>svg]:w-6 [&>svg]:h-6">{item.icon}</span>
                           <span className="text-center leading-tight px-1">{item.label}</span>
+                          <NavBadge n={item.badge} />
                         </button>
                       ))}
                     </div>
@@ -3506,6 +3523,7 @@ function AssistantsSection({
   const [pExams, setPExams] = useState(false);
   const [pLessons, setPLessons] = useState(false);
   const [pReq, setPReq] = useState(false);
+  const [pPay, setPPay] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [createdInfo, setCreatedInfo] = useState<{
@@ -3553,6 +3571,7 @@ function AssistantsSection({
         pExams ? 'الامتحانات والجدول والدرجات' : null,
         pLessons ? 'الحصص الأونلاين' : null,
         pReq ? 'طلبات الاشتراك' : null,
+        pPay ? 'مراجعة المدفوعات' : null,
       ].filter((x): x is string => Boolean(x));
 
       const res = await createAssistantAccount({
@@ -3569,6 +3588,7 @@ function AssistantsSection({
         canManageExams: pExams,
         canManageLessons: pLessons,
         canManageRequests: pReq,
+        canReviewPayments: pPay,
       });
       setCreatedInfo({
         username: res.username,
@@ -3607,6 +3627,7 @@ function AssistantsSection({
       st.canManageExams ? 'الامتحانات والجدول والدرجات' : null,
       (st.canManageLessons ?? (st.canManageStudents || st.canSendGroupMessages)) ? 'الحصص الأونلاين' : null,
       (st.canManageRequests ?? st.canManageStudents) ? 'طلبات الاشتراك' : null,
+      st.canReviewPayments ? 'مراجعة المدفوعات' : null,
     ].filter((x): x is string => Boolean(x));
     return (
       `مرحباً ${st.assistantUsername || st.assistantName}، تذكير ببيانات دخولك كمساعد للأستاذ ${teacherName} على منصة Nexora EDU:\n` +
@@ -3749,6 +3770,7 @@ function AssistantsSection({
               ['إدارة الامتحانات والجدول والدرجات', pExams, setPExams],
               ['إدارة الحصص الأونلاين', pLessons, setPLessons],
               ['متابعة طلبات الاشتراك', pReq, setPReq],
+              ['مراجعة المدفوعات', pPay, setPPay],
             ].map(([label, val, setter]) => (
               <label key={label as string} className="flex items-center gap-2 cursor-pointer">
                 <input
@@ -3910,6 +3932,7 @@ function AssistantsSection({
                     ['canManageExams', 'الامتحانات والجدول والدرجات'],
                     ['canManageLessons', 'الحصص الأونلاين'],
                     ['canManageRequests', 'طلبات الاشتراك'],
+                    ['canReviewPayments', 'مراجعة المدفوعات'],
                   ] as const
                 ).map(([field, label]) => {
                   const isOn =

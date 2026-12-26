@@ -6,11 +6,17 @@ service firebase.storage {
       allow read, write: if false;
     }
 
-    // Admins live in Firestore (platform_owners / admin_team); no custom claim is ever set.
-    function isAdmin() {
-      return request.auth != null &&
-             (firestore.exists(/databases/(default)/documents/platform_owners/$(request.auth.uid)) ||
-              firestore.exists(/databases/(default)/documents/admin_team/$(request.auth.uid)));
+    // The owner and the admin team carry their file rights in the sign-in token (functions/adminClaims.js), because
+    // these rules can only read the project's (default) Firestore database and the platform uses a named one.
+    function isOwner() {
+      return request.auth != null && request.auth.token.get('adminOwner', false) == true;
+    }
+    // Looks inside a teacher's files without changing them: the owner, or a member with canInspectWorkspaces.
+    function inspectsFiles() {
+      return isOwner() || (request.auth != null && request.auth.token.get('adminInspect', false) == true);
+    }
+    function managesAds() {
+      return isOwner() || (request.auth != null && request.auth.token.get('adminAds', false) == true);
     }
 
     // Assistants carry their permissions in the sign-in token (functions/staffClaims.js), because these
@@ -44,15 +50,39 @@ service firebase.storage {
 
     // Payment transfer receipts: strictly owner teacher or admin only
     match /receipts/{teacherId}/{fileName} {
-      // Receipts are financial audit evidence: teachers can read/upload but never delete.
-      allow read: if request.auth != null && (request.auth.uid == teacherId || isAdmin());
-      allow delete: if isAdmin();
+      // Receipts are financial audit evidence: teachers can read/upload but never delete. Listing stays closed: a
+      // listing of this folder would also show the students' receipts below it.
+      allow get: if request.auth != null && (request.auth.uid == teacherId || inspectsFiles());
+      allow delete: if isOwner();
       allow create, update: if request.auth != null && request.auth.uid == teacherId && isCompressedImage();
+    }
+
+    // Receipts students send for money paid straight to the teacher. The path holds the student's account id, a receipt
+    // is stored once and never replaced. functions/manualPayments.js removes it after 30 days; the owner may do it sooner. No listing.
+    function isPaymentsAssistantOf(teacherId) {
+      return request.auth != null &&
+             request.auth.token.get('staffOf', '') == teacherId &&
+             request.auth.token.get('staffPayments', false) == true;
+    }
+    match /receipts/{teacherId}/{studentUid}/{fileName} {
+      allow get: if request.auth != null &&
+                    (request.auth.uid == studentUid || request.auth.uid == teacherId || isPaymentsAssistantOf(teacherId) || inspectsFiles());
+      allow list: if false;
+      allow create: if request.auth != null &&
+                       request.auth.uid == studentUid &&
+                       resource == null &&
+                       request.resource.contentType == 'image/webp' &&
+                       request.resource.size > 0 &&
+                       request.resource.size <= 500 * 1024 &&
+                       fileName.matches('^[A-Za-z0-9]{16,40}\\.webp$');
+      allow update: if false;
+      allow delete: if isOwner();
     }
 
     // Profile avatars / center logos: strictly owner user or admin only
     match /avatars/{userId}/{fileName} {
-      allow read, delete: if request.auth != null && (request.auth.uid == userId || isAdmin());
+      allow read: if request.auth != null && (request.auth.uid == userId || inspectsFiles());
+      allow delete: if request.auth != null && (request.auth.uid == userId || isOwner());
       allow create, update: if request.auth != null && request.auth.uid == userId && isCompressedImage();
     }
 
@@ -66,8 +96,8 @@ service firebase.storage {
 
     // Exam question images & compressed study attachments: strictly owner teacher or admin only
     match /materials/{teacherId}/{fileName} {
-      allow read: if request.auth != null && (request.auth.uid == teacherId || isAdmin() || isMaterialsAssistantOf(teacherId));
-      allow delete: if request.auth != null && (request.auth.uid == teacherId || isAdmin());
+      allow read: if request.auth != null && (request.auth.uid == teacherId || inspectsFiles() || isMaterialsAssistantOf(teacherId));
+      allow delete: if request.auth != null && (request.auth.uid == teacherId || isOwner());
       allow create, update: if request.auth != null && (request.auth.uid == teacherId || isMaterialsAssistantOf(teacherId)) && (isCompressedImage() || isSafePdf(10 * 1024 * 1024));
     }
 
@@ -83,23 +113,24 @@ service firebase.storage {
     // Online exam sheets (PDF / page images): owner teacher or admin only. Students have no Firebase Auth:
     // they only ever get the tokenized download URL, returned by the startExamAttempt Cloud Function.
     match /exam_files/{teacherId}/{examId}/{fileName} {
-      allow read: if request.auth != null && (request.auth.uid == teacherId || isAdmin() || isExamAssistantOf(teacherId));
-      allow delete: if request.auth != null && (request.auth.uid == teacherId || isAdmin());
-      allow create, update: if request.auth != null && (request.auth.uid == teacherId || isAdmin() || isExamAssistantOf(teacherId)) && isExamSheetFile();
+      allow read: if request.auth != null && (request.auth.uid == teacherId || inspectsFiles() || isExamAssistantOf(teacherId));
+      allow delete: if request.auth != null && (request.auth.uid == teacherId || isOwner());
+      allow create, update: if request.auth != null && (request.auth.uid == teacherId || isOwner() || isExamAssistantOf(teacherId)) && isExamSheetFile();
     }
 
-    // Files customers sent on WhatsApp: written by whatsappMediaOnCreated only. The owner and support team carry
+    // Files customers sent on WhatsApp: written by whatsappMediaOnCreated only, removed by the owner. The owner and support team carry
     // `waInbox` in their sign-in token (functions/whatsapp.js), because these rules cannot read our named database.
     match /whatsapp_media/{phone}/{fileName} {
       allow read: if request.auth != null && request.auth.token.get('waInbox', false) == true;
-      allow write: if false;
+      allow create, update: if false;
+      allow delete: if isOwner();
     }
 
     // Platform internal ad banners: public read, admin-only write/delete
     match /ads/{adId}/{fileName} {
       allow read: if true;
-      allow create, update: if isAdmin() && isCompressedImage();
-      allow delete: if isAdmin();
+      allow create, update: if managesAds() && isCompressedImage();
+      allow delete: if managesAds();
     }
   }
 }

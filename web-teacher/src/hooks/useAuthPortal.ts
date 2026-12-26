@@ -1,4 +1,6 @@
+import { signOutHere } from '../lib/deviceSession';
 import { useEffect, useRef, useState } from 'react';
+import { normalizeEgyptPhone } from '../lib/marketplaceApi';
 import {
   createUserWithEmailAndPassword,
   onAuthStateChanged,
@@ -21,10 +23,11 @@ import { logFirestoreFailure, logSecurityEvent } from '../lib/securityLog';
 import { generateCode } from '../lib/utils';
 import type { StaffAccess, UserProfile } from '../types/models';
 import { teacherOrigin } from '../lib/hosts';
-import { refreshVerifiedState, requestVerificationEmail } from '../lib/emailVerificationApi';
-import { requestPasswordResetEmail } from '../lib/passwordResetApi';
+import { refreshVerifiedState } from '../lib/emailVerificationApi';
+import { requestVerificationEmail } from '../lib/authEmail';
+import { authErrorMessage } from '../lib/authErrors';
+import { googleErrorMessage, linkWaitingGoogle, signInWithGoogle } from '../lib/googleSignIn';
 import { claimReferralCode } from '../lib/referralsApi';
-import { WEAK_PASSWORD, isWeakPasswordCode } from '../lib/passwordRule';
 
 export interface TeacherSignupInput {
   fullName: string;
@@ -54,6 +57,13 @@ export interface VerifyGateState {
   justSent: boolean;
 }
 
+/** A new Google account: the workspace needs a few details Google does not have. */
+export interface GoogleSetupState {
+  name: string;
+  email: string;
+}
+export type GoogleSetupInput = Pick<TeacherSignupInput, 'fullName' | 'subject' | 'educationalStage' | 'phone' | 'referralCode'>;
+
 type ResumeOutcome = 'none' | 'gate' | 'finished';
 
 export interface AuthPortalState {
@@ -65,13 +75,16 @@ export interface AuthPortalState {
   blockedReason: string | null;
   authError: string | null;
   verifyGate: VerifyGateState | null;
+  googleSetup: GoogleSetupState | null;
+  signInGoogle: () => Promise<void>;
+  /** Creates the workspace of a new Google account. */
+  finishGoogleSetup: (input: GoogleSetupInput) => Promise<void>;
   signInWithEmail: (email: string, password: string) => Promise<void>;
   registerTeacher: (input: TeacherSignupInput) => Promise<void>;
   /** Re-checks the address; once confirmed the account is completed. Resolves true when the gate can close. */
   checkVerification: (manual?: boolean) => Promise<boolean>;
   /** Signs out of an unconfirmed sign-up, keeping the account so it can be resumed. */
   cancelVerification: () => Promise<void>;
-  resetPassword: (email: string) => Promise<string>;
   logout: () => Promise<void>;
 }
 
@@ -94,14 +107,14 @@ function describeSetupError(err: unknown): string {
 
 /**
  * Writes /users + /teacher_workspaces for a teacher whose email address is confirmed, drops the parked form,
- * then sends the welcome email and claims the invite code. The Firestore rules refuse this batch for an unconfirmed address.
+ * then claims the invite code. The Firestore rules refuse this batch for an unconfirmed address.
  */
 async function finishTeacherSetup(fbUser: User, parked: ParkedTeacherSignup): Promise<void> {
   const uid = fbUser.uid;
   const displayName = parked.displayName.trim();
   const subject = parked.subject.trim();
   const educationalStage = (parked.educationalStage ?? '').trim();
-  const phone = (parked.phone ?? '').trim();
+  const phone = normalizeEgyptPhone(parked.phone) || (parked.phone ?? '').trim();
   const normalizedEmail = (fbUser.email || parked.email || '').trim().toLowerCase();
   await updateProfile(fbUser, { displayName }).catch(() => undefined);
 
@@ -145,13 +158,6 @@ async function finishTeacherSetup(fbUser: User, parked: ParkedTeacherSignup): Pr
   batch.delete(doc(db, 'pending_teacher_signups', uid));
   await batch.commit();
 
-  // Welcome emails are disabled to conserve Sender Quota; show in-app welcome banner instead.
-  try {
-    localStorage.setItem('nexora_new_teacher_welcome', '1');
-  } catch {
-    /* ignore */
-  }
-
   if (parked.referralCode) {
     claimReferralCode(parked.referralCode).catch(() => {
       /* best effort: an invite code must never block a new account */
@@ -168,6 +174,7 @@ export function useAuthPortal(): AuthPortalState {
   const [blockedReason, setBlockedReason] = useState<string | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
   const [verifyGate, setVerifyGate] = useState<VerifyGateState | null>(null);
+  const [googleSetup, setGoogleSetup] = useState<GoogleSetupState | null>(null);
   // While self-signup is writing /users + /teacher_workspaces the profile doc legitimately does not exist yet.
   const registeringRef = useRef(false);
   // After a failed attempt to finish the account the background re-checks stop, so a persistent failure cannot loop.
@@ -224,6 +231,7 @@ export function useAuthPortal(): AuthPortalState {
       unsubStaffDoc = null;
 
       if (!firebaseUser) {
+        setGoogleSetup(null);
         setUser(null);
         setProfile(null);
         setStaffAccess(null);
@@ -252,6 +260,14 @@ export function useAuthPortal(): AuthPortalState {
                 registeringRef.current = false;
               }
               if (outcome !== 'none') {
+                setInitializing(false);
+                return;
+              }
+              // signed up with Google: confirmed already, so no email. Only the details of the workspace are missing.
+              if (firebaseUser.emailVerified && firebaseUser.providerData.some((p) => p.providerId === 'google.com')) {
+                setProfile(null);
+                setGoogleSetup({ name: firebaseUser.displayName ?? '', email: firebaseUser.email ?? '' });
+                setLoading(false);
                 setInitializing(false);
                 return;
               }
@@ -317,6 +333,7 @@ export function useAuthPortal(): AuthPortalState {
 
           setBlockedReason(null);
           setVerifyGate(null);
+          setGoogleSetup(null);
           setProfile(data);
 
           // Record web portal session verification in /web_portal_sessions/{uid}
@@ -382,7 +399,7 @@ export function useAuthPortal(): AuthPortalState {
     setBlockedReason(null);
     setLoading(true);
     try {
-      await signInWithEmailAndPassword(auth, email.trim(), password);
+      await linkWaitingGoogle((await signInWithEmailAndPassword(auth, email.trim(), password)).user);
     } catch (err) {
       setLoading(false);
       const code = (err as { code?: string })?.code;
@@ -396,7 +413,7 @@ export function useAuthPortal(): AuthPortalState {
           details: `تم حظر تسجيل الدخول مؤقتاً لكثرة المحاولات الفاشلة (${email.trim()})`,
           errorCode: code,
         });
-        setAuthError('محاولات كثيرة فاشلة. حاول مرة أخرى لاحقاً.');
+        setAuthError(authErrorMessage(err));
       } else if (
         code === 'auth/invalid-credential' ||
         code === 'auth/wrong-password' ||
@@ -412,7 +429,7 @@ export function useAuthPortal(): AuthPortalState {
           details: `فشل تسجيل الدخول بالبريد (${email.trim()})`,
           errorCode: code,
         });
-        setAuthError('البريد الإلكتروني أو كلمة المرور غير صحيحة.');
+        setAuthError(authErrorMessage(err));
       } else {
         void logSecurityEvent({
           eventType: 'LOGIN_FAILED',
@@ -423,7 +440,7 @@ export function useAuthPortal(): AuthPortalState {
           details: err instanceof Error ? err.message : 'تعذر تسجيل الدخول',
           errorCode: code ?? null,
         });
-        setAuthError('تعذر تسجيل الدخول. تحقق من البيانات وحاول مرة أخرى.');
+        setAuthError(authErrorMessage(err, 'تعذر تسجيل الدخول. راجع البيانات وجرّب تاني.'));
       }
     }
   };
@@ -514,26 +531,54 @@ export function useAuthPortal(): AuthPortalState {
         });
       }
       if (code === 'auth/invalid-credential' || code === 'auth/wrong-password') {
-        setAuthError('هذا البريد مسجّل بالفعل بكلمة مرور مختلفة. سجّل الدخول أو استخدم "نسيت كلمة المرور".');
-      } else if (code === 'auth/email-already-in-use') {
-        setAuthError('هذا البريد الإلكتروني مسجّل بالفعل. قم بتسجيل الدخول.');
-      } else if (isWeakPasswordCode(code)) {
-        setAuthError(WEAK_PASSWORD);
-      } else if (code === 'auth/invalid-email') {
-        setAuthError('يرجى إدخال بريد إلكتروني صحيح.');
-      } else if (code === 'auth/network-request-failed' || code === 'unavailable') {
+        setAuthError('هذا البريد مسجّل بالفعل بكلمة مرور مختلفة. سجّل الدخول أو دوس «نسيت الباسورد».');
+      } else if (code === 'unavailable') {
         setAuthError('تعذر الاتصال بالخادم. تأكد من الإنترنت وحاول مرة أخرى.');
-      } else if (code === 'auth/too-many-requests') {
-        setAuthError('محاولات كثيرة. انتظر قليلاً ثم حاول مرة أخرى.');
       } else if (code === 'permission-denied') {
         setAuthError('تعذر إنشاء مساحة العمل (رفض الصلاحية). تواصل مع الدعم.');
       } else if (!code && err instanceof Error && /[\u0600-\u06FF]/.test(err.message)) {
         // Deliberate, user-facing Arabic errors thrown above (e.g. the Starter plan is unavailable).
         setAuthError(err.message);
       } else {
-        setAuthError(`تعذر إنشاء الحساب. تحقق من البيانات وحاول مرة أخرى.${code ? ` (${code})` : ''}`);
+        setAuthError(authErrorMessage(err, `تعذر إنشاء الحساب. راجع البيانات وجرّب تاني.${code ? ` (${code})` : ''}`));
       }
       if (auth.currentUser) await signOut(auth).catch(() => undefined);
+      setLoading(false);
+    } finally {
+      registeringRef.current = false;
+    }
+  };
+
+  /** Google sends no email: the address is confirmed already. The listener above opens the workspace or asks for the missing details. */
+  const signInGoogle = async () => {
+    setAuthError(null);
+    setBlockedReason(null);
+    setLoading(true);
+    try {
+      await signInWithGoogle();
+    } catch (err) {
+      setAuthError(googleErrorMessage(err));
+      setLoading(false);
+    }
+  };
+
+  const finishGoogleSetup = async (input: GoogleSetupInput) => {
+    const fbUser = auth.currentUser;
+    if (!fbUser) return;
+    setAuthError(null);
+    setLoading(true);
+    registeringRef.current = true;
+    try {
+      await finishTeacherSetup(fbUser, {
+        displayName: input.fullName,
+        subject: input.subject,
+        educationalStage: input.educationalStage,
+        phone: input.phone,
+        ...(input.referralCode ? { referralCode: input.referralCode } : {}),
+      });
+      setGoogleSetup(null);
+    } catch (err) {
+      setAuthError(describeSetupError(err));
       setLoading(false);
     } finally {
       registeringRef.current = false;
@@ -582,6 +627,7 @@ export function useAuthPortal(): AuthPortalState {
     registeringRef.current = true;
     try {
       setVerifyGate(null);
+      setGoogleSetup(null);
       setAuthError(null);
       setBlockedReason(null);
       finishFailedRef.current = false;
@@ -593,15 +639,8 @@ export function useAuthPortal(): AuthPortalState {
     }
   };
 
-  /** Emails a branded password-reset link (also lets an account without a password set one). */
-  const resetPassword = async (email: string): Promise<string> => {
-    const outcome = await requestPasswordResetEmail(email);
-    if (outcome.ok) return outcome.message;
-    return outcome.invalidEmail ? 'اكتب بريداً إلكترونياً صحيحاً أولاً.' : outcome.message;
-  };
-
   const logout = async () => {
-    await signOut(auth);
+    await signOutHere();
   };
 
   return {
@@ -613,11 +652,13 @@ export function useAuthPortal(): AuthPortalState {
     blockedReason,
     authError,
     verifyGate,
+    googleSetup,
+    signInGoogle,
+    finishGoogleSetup,
     signInWithEmail,
     registerTeacher,
     checkVerification,
     cancelVerification,
-    resetPassword,
     logout,
   };
 }

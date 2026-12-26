@@ -1,7 +1,7 @@
 import type { FirebaseApp } from 'firebase/app';
 import { initializeAppCheck, ReCaptchaEnterpriseProvider } from 'firebase/app-check';
 import { initializeApp } from 'firebase/app';
-import { connectAuthEmulator, getAuth } from 'firebase/auth';
+import { browserLocalPersistence, browserPopupRedirectResolver, connectAuthEmulator, indexedDBLocalPersistence, initializeAuth } from 'firebase/auth';
 import { connectStorageEmulator, getStorage } from 'firebase/storage';
 import { connectFunctionsEmulator, getFunctions } from 'firebase/functions';
 import {
@@ -64,7 +64,12 @@ export function attachAppCheck(target: FirebaseApp): void {
   }
 }
 attachAppCheck(app);
-export const auth = getAuth(app);
+// Signed in until they sign out, also after the browser is closed. The second place is where sessions were kept before:
+// Firebase finds them there and moves them, so nobody is signed out by this.
+export const auth = initializeAuth(app, {
+  persistence: [browserLocalPersistence, indexedDBLocalPersistence],
+  popupRedirectResolver: browserPopupRedirectResolver,
+});
 export const storage = getStorage(app);
 export const functions = getFunctions(app, 'europe-west2');
 
@@ -84,3 +89,6 @@ if (import.meta.env.VITE_USE_EMULATORS === 'true') {
   connectStorageEmulator(storage, '127.0.0.1', 9199);
   connectFunctionsEmulator(functions, '127.0.0.1', 5001);
 }
+
+// Every page that signs people in loads this file: from here the signed-in browser is reported to the server.
+void import('./deviceSession').then((m) => m.startDeviceSession()).catch(() => undefined);

@@ -37,8 +37,8 @@ const PaymentsHistoryPage = lazy(() =>
 const ResetPasswordScreen = lazy(() =>
   import('./components/ResetPasswordScreen').then((m) => ({ default: m.ResetPasswordScreen }))
 );
-const VerifyEmailScreen = lazy(() =>
-  import('./components/VerifyEmailScreen').then((m) => ({ default: m.VerifyEmailScreen }))
+const AuthActionPage = lazy(() =>
+  import('./components/AuthActionPage').then((m) => ({ default: m.AuthActionPage }))
 );
 
 const isInfoPath = (path: string): path is PublicInfoPath =>
@@ -129,7 +129,7 @@ export function App() {
   // before the page's own effects, so a page may still name itself
   useLayoutEffect(() => describePage(path), [path]);
 
-  const kind: BootKind = path === '/' ? 'hero' : path === '/invite' || path === '/verify-email' || path.startsWith('/reset') ? 'form' : 'content';
+  const kind: BootKind = path === '/' ? 'hero' : path === '/invite' || path === '/verify-email' || path === '/auth/action' || path.startsWith('/reset') ? 'form' : 'content';
   const query = new URLSearchParams(window.location.search);
   const content = redirectTarget ? (
     <RouteFallback />
@@ -155,16 +155,14 @@ export function App() {
     <PaymentStatusPage />
   ) : path === '/payments-history' ? (
     <PaymentsHistoryPage />
-  ) : path === '/verify-email' ? (
-    <VerifyEmailScreen />
-  ) : path === '/reset' || path === '/reset/confirm' || path === '/reset-password' ? (
-    <ResetPasswordScreen
-      mode={
-        path === '/reset/confirm' || (path === '/reset-password' && Boolean(query.get('oobCode') || query.get('token')))
-          ? 'confirm'
-          : 'request'
-      }
-    />
+  ) : path === '/auth/action' ? (
+    <AuthActionPage />
+  ) : path === '/verify-email' ? ( // links of emails sent before the page above existed
+    <AuthActionPage fallbackMode="verifyEmail" />
+  ) : path === '/reset/confirm' || (path === '/reset-password' && query.has('oobCode')) ? (
+    <AuthActionPage fallbackMode="resetPassword" />
+  ) : path === '/reset' || path === '/reset-password' ? (
+    <ResetPasswordScreen />
   ) : (
     <NotFoundScreen path={path} />
   );

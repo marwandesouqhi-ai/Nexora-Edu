@@ -25,6 +25,8 @@ const chargeEntry = (stored) => {
   method: c.status === 'PAID' ? c.paymentMethod ?? null : null,
   paidDate: c.status === 'PAID' ? c.paidDateLabel ?? null : null,
   receiptNumber: c.status === 'PAID' ? c.receiptNumber ?? null : null,
+  // a receipt the student sent: { id, status, reason }. See manualPayments.js.
+  ...(c.manualPayment ? { review: { id: c.manualPayment.id, status: c.manualPayment.status, reason: c.manualPayment.reason ?? null } } : {}),
   };
 };
 const attendanceEntry = (a) => ({ dateKey: a.dateKey, groupName: a.groupName || '', status: a.status, checkIn: a.checkInTime ?? null, checkOut: a.checkOutTime ?? null });
@@ -111,6 +113,8 @@ async function getStudentAgenda(db, uid, data = {}) {
   if (!d || !(d.studentUid === uid || d.guardianUids.includes(uid))) throw E.fail('permission-denied', 'هذا الملف غير مربوط بحسابك');
   const names = [...d.groups.map((g) => g.name), 'الكل'];
   const forGroups = (col, max) => db.collection(col).where('teacherId', '==', d.teacherId).where('groupName', 'in', names).limit(max).get();
+  // the signed-in portal asks for this when it opens: the student is using it
+  if (d.studentUid === uid && d.active !== false) await require('./activeStudents').track(db, { teacherId: d.teacherId, studentId, studentName: d.studentName, type: 'LOGIN' });
   if (d.active === false) return { schedule: [], materials: [], changes: [] };
   const [schedules, materials, changes] = await Promise.all([
     forGroups('class_schedules', 60),

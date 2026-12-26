@@ -17,9 +17,11 @@ export type AdminPage =
   | 'whatsapp'
   | 'assistants'
   | 'security'
+  | 'devices'
   | 'account_security'
   | 'status'
   | 'automations'
+  | 'storage'
   | 'landing'
   | 'reports';
 

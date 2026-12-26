@@ -39,12 +39,14 @@ export function NotificationsInbox({
   uid,
   role,
   ownerUid,
+  canReviewPayments,
   onNotifyToast,
   onOpenInstallGuide,
 }: {
   uid: string;
   role: 'TEACHER' | 'ASSISTANT';
   ownerUid: string;
+  canReviewPayments: boolean;
   onNotifyToast?: (msg: string) => void;
   onOpenInstallGuide?: () => void;
 }) {
@@ -76,7 +78,7 @@ export function NotificationsInbox({
     return Array.from(new Set(keys));
   }, [role, ownerUid]);
 
-  const { data: messages = [], isFetching } = useQuery<BroadcastMessage[]>({
+  const { data: broadcasts = [], isFetching } = useQuery<BroadcastMessage[]>({
     queryKey: ['ws-inbox', uid, audienceKeys],
     enabled: Boolean(uid && ownerUid),
     // a foreground push invalidates it, so polling-like short staleness only costs reads
@@ -105,13 +107,33 @@ export function NotificationsInbox({
     },
   });
 
+  // Receipts to review and the platform's bill (functions/staffNotifications.js)
+  const { data: notes = [] } = useQuery<BroadcastMessage[]>({
+    queryKey: ['ws-inbox', uid, 'notes', ownerUid],
+    enabled: Boolean(uid && ownerUid && canReviewPayments),
+    staleTime: 5 * 60 * 1000,
+    queryFn: async () => {
+      const snap = await getDocs(
+        query(
+          collection(db, 'staff_notifications'),
+          where('teacherId', '==', ownerUid),
+          ...(role === 'ASSISTANT' ? [where('audience', '==', 'REVIEWERS')] : []),
+          orderBy('createdAt', 'desc'),
+          limit(15)
+        )
+      );
+      return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<BroadcastMessage, 'id'>) }));
+    },
+  });
+  const messages = useMemo(() => [...notes, ...broadcasts].sort((a, b) => tsMillis(b.createdAt) - tsMillis(a.createdAt)), [notes, broadcasts]);
+
   useEffect(() => {
     toastCbRef.current = onNotifyToast;
   });
 
   useEffect(() => {
     return subscribeForegroundPush((p) => {
-      void qc.invalidateQueries({ queryKey: ['ws-inbox', uid] });
+      for (const key of [['ws-inbox', uid], ['ws-receipts'], ['ws-receipts-count']]) void qc.invalidateQueries({ queryKey: key });
       toastCbRef.current?.(`${p.title}${p.body ? `: ${p.body}` : ''}`);
     });
   }, [uid, qc]);
@@ -200,7 +222,7 @@ export function NotificationsInbox({
       {open ? (
         <div
           role="dialog"
-          aria-label="الإشعارات الواردة من الإدارة"
+          aria-label="الإشعارات"
           className="fixed sm:absolute inset-x-3 sm:inset-x-auto sm:end-0 top-20 sm:top-13 z-50 sm:w-96 max-h-[75dvh] flex flex-col rounded-[26px] bg-white/95 dark:bg-[#0F172A]/95 backdrop-blur-2xl border border-slate-200 dark:border-[#1F2937] shadow-2xl overflow-hidden"
         >
           <div className="px-4 py-3 border-b border-[var(--glass-border)] flex items-center justify-between gap-2">
@@ -271,7 +293,7 @@ export function NotificationsInbox({
               <div className="p-8 text-center space-y-2">
                 <Bell className="w-8 h-8 mx-auto text-[var(--text-subtle)]" />
                 <p className="text-xs font-medium text-[var(--text-muted)]">
-                  لا توجد إشعارات جديدة من إدارة المنصة.
+                  لا توجد إشعارات جديدة.
                 </p>
               </div>
             ) : (

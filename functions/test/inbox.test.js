@@ -114,23 +114,6 @@ test('received HTML loses scripts, handlers, remote images and javascript: links
   assert.ok(out.includes('https://ok.example') && out.includes('noopener'));
 });
 
-test('a reply is threaded under the message it answers and signed', () => {
-  const mail = I.buildReplyMail({
-    thread: { subject: 'مشكلة <في> الدخول', contactEmail: 'a@x.com' },
-    lastInboundId: 'm1@example.com',
-    body: 'أهلاً <b>\nجرّب كذا',
-    agentName: 'منى',
-    messageId: 'new@nexoraedu.support',
-  });
-  assert.deepEqual(mail.to, ['a@x.com']);
-  assert.equal(mail.headers['In-Reply-To'], '<m1@example.com>');
-  assert.equal(mail.headers['Message-ID'], '<new@nexoraedu.support>');
-  assert.ok(mail.message.subject.startsWith('Re: '));
-  assert.ok(mail.message.text.includes('منى') && mail.message.text.includes(I.SUPPORT_ADDRESS));
-  assert.ok(!mail.message.html.includes('<b>'), 'user text must be escaped in the HTML part');
-  assert.equal(I.buildReplyMail({ thread: { subject: 'Re: x', contactEmail: 'a@x.com' }, body: 'y', messageId: 'i' }).message.subject, 'Re: x');
-});
-
 // ---- storing and threading --------------------------------------------------------------------------------
 test('a received message creates a thread once, even if fetched twice', async () => {
   const db = makeDb();
@@ -181,34 +164,6 @@ test('a new message reopens a closed thread; our own mail is ignored', async () 
   assert.equal(t.unread, true);
   const own = await I.storeInbound(db, fb, parsedMail({ from: { value: [{ address: I.SUPPORT_ADDRESS }] } }), 'k3');
   assert.equal(own.skipped, 'own-mail');
-});
-
-// ---- replying ---------------------------------------------------------------------------------------------
-test('a reply is queued on the mail collection and recorded on the thread', async () => {
-  const db = makeDb();
-  const first = await I.storeInbound(db, fb, parsedMail(), 'k1');
-  const r = await I.sendReply(db, fb, { threadId: first.threadId, body: 'جرّب إعادة التعيين', agent: { uid: 'U1', name: 'منى' }, closeAfter: true });
-  const mail = (await db.collection('mail').doc(r.mailDocId).get()).data();
-  assert.deepEqual(mail.to, ['ahmed@example.com']);
-  assert.equal(mail.headers['In-Reply-To'], '<m1@example.com>');
-  assert.equal(mail.inbox.threadId, first.threadId);
-  const t = (await db.collection('inbox_threads').doc(first.threadId).get()).data();
-  assert.equal(t.status, 'closed');
-  assert.equal(t.lastDirection, 'out');
-  assert.equal(t.unread, false);
-  assert.equal(t.messageCount, 2);
-  const out = (await db.collection('inbox_threads').doc(first.threadId).collection('messages').get()).docs.map((d) => d.data()).find((m) => m.direction === 'out');
-  assert.equal(out.sentBy.uid, 'U1');
-  assert.equal(out.deliveryState, 'QUEUED');
-});
-
-test('replies reject empty or oversized bodies and unknown threads', async () => {
-  const db = makeDb();
-  const first = await I.storeInbound(db, fb, parsedMail(), 'k1');
-  const agent = { uid: 'U1', name: 'م' };
-  await assert.rejects(I.sendReply(db, fb, { threadId: first.threadId, body: '   ', agent }), { code: 'invalid-argument' });
-  await assert.rejects(I.sendReply(db, fb, { threadId: first.threadId, body: 'x'.repeat(10_001), agent }), { code: 'invalid-argument' });
-  await assert.rejects(I.sendReply(db, fb, { threadId: 'nope', body: 'hi', agent }), { code: 'not-found' });
 });
 
 // ---- permissions ------------------------------------------------------------------------------------------

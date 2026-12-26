@@ -33,6 +33,8 @@ before(async () => {
       await d.collection('attendance').doc(id).set({ teacherId: tid, studentId: 'x', studentName: 'ط', groupName: 'أ', studentUid: su, guardianUid: gu, dateKey: '2026-12-15', status: 'PRESENT', recordedBy: 'TEACHER', createdAt: t, updatedAt: t });
     for (const [id, tid, su, gu] of [['EX1', 'T1', 'STU1', 'GUA1'], ['EX1b', 'T1', 'STU1b', 'GUA1b'], ['EX2', 'T2', 'STU2', 'GUA2']])
       await d.collection('exam_results').doc(id).set({ teacherId: tid, studentId: 'x', studentName: 'ط', groupName: 'أ', studentUid: su, guardianUid: gu, examTitle: 'ت', score: 5, maxScore: 10, examDateLabel: '2026-12-01', createdAt: t, updatedAt: t });
+    for (const [id, tid, su, gu] of [['S1', 'T1', 'STU1', 'GUA1'], ['S1b', 'T1', 'STU1b', 'GUA1b']])
+      await d.collection('student_dashboards').doc(id).set({ teacherId: tid, studentId: id, studentUid: su, guardianUids: [gu], charges: {} });
     for (const [id, tid] of [['EXP1', 'T1'], ['EXP2', 'T2']]) await d.collection('teacher_expenses').doc(id).set({ teacherId: tid, monthKey: '2026-12', category: 'OTHER', title: 'x', amount: 1, currency: 'ج.م', expenseDateLabel: '2026-12-01', createdAt: t, updatedAt: t });
     for (const tid of ['T1', 'T2']) {
       await d.collection('workspace_keys').doc(tid).set({ teacherId: tid, keyMaterial: 'AAAA', algorithm: 'AES-GCM', createdAt: t, updatedAt: t });
@@ -139,15 +141,17 @@ test('ASSISTANT ISOLATION', async () => {
   await assertFails(full.collection('portal_cards').doc('c'.repeat(64)).set({ teacherId: 'T2', studentId: 'S2', studentCode: 'STU-S2', studentName: 'x', updatedAt: p })); // other tenant's card
 });
 
-test('STUDENT & GUARDIAN ISOLATION (own records only, read-only)', async () => {
+test('STUDENT & GUARDIAN ISOLATION (own dashboard only, never the teacher records)', async () => {
   const stu = as('STU1'), par = as('GUA1'); const p = past();
   for (const me of [stu, par]) {
     const who = me === stu ? 'studentUid' : 'guardianUid'; const uid = me === stu ? 'STU1' : 'GUA1';
-    await assertSucceeds(me.collection('students').doc('S1').get());
-    await assertSucceeds(q(me, 'students', who, uid));
-    await assertSucceeds(q(me, 'subscriptions', who, uid));
-    await assertSucceeds(q(me, 'attendance', who, uid));
-    await assertSucceeds(q(me, 'exam_results', who, uid));
+    // their own copy opens; the teacher's records stay closed even where they carry this account's id
+    await assertSucceeds(me.collection('student_dashboards').doc('S1').get());
+    await assertFails(me.collection('student_dashboards').doc('S1b').get());
+    for (const [col, id] of [['students', 'S1'], ['subscriptions', 'SUB1'], ['attendance', 'AT1'], ['exam_results', 'EX1']]) {
+      await assertFails(me.collection(col).doc(id).get());
+      await assertFails(q(me, col, who, uid));
+    }
     // siblings in the SAME teacher's class and other tenants stay invisible
     await assertFails(me.collection('students').doc('S1b').get());
     await assertFails(me.collection('students').doc('S2').get());

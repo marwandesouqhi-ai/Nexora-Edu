@@ -137,7 +137,8 @@ export function AuthGateScreen({
               id="auth-email"
               type="email"
               dir="ltr"
-              autoComplete="email"
+              name="email"
+              autoComplete="username"
               value={email}
               onChange={(e) => {
                 setEmail(e.target.value);
@@ -193,7 +194,7 @@ export function AuthGateScreen({
                 className="min-h-11 inline-flex items-center justify-center px-3 text-xs font-bold text-[var(--accent)] hover:underline cursor-pointer"
                 onClick={() => void handleReset()}
               >
-                نسيت كلمة المرور / تعيين كلمة مرور
+                نسيت الباسورد؟
               </button>
             </div>
           ) : null}

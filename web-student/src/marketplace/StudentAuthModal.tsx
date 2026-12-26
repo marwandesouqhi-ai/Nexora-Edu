@@ -4,18 +4,23 @@ import {
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
   signOut,
+  updateProfile,
   type User,
 } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
 import { Loader2, X } from 'lucide-react';
 import { auth, db } from '../lib/firebase';
-import { googleErrorMessage, signInWithGoogle } from '../lib/googleSignIn';
+import { authErrorMessage } from '../lib/authErrors';
+import { requestVerificationEmail } from '../lib/authEmail';
+import { googleErrorMessage, linkWaitingGoogle, signInWithGoogle } from '../lib/googleSignIn';
 import { saveStudentProfile } from '../lib/marketplaceApi';
-import { refreshVerifiedState, requestVerificationEmail } from '../lib/emailVerificationApi';
+import { refreshVerifiedState } from '../lib/emailVerificationApi';
+import { GoogleButton } from '../components/GoogleButton';
 import { PasswordInput } from '../components/PasswordInput';
+import { PasswordRules } from '../components/PasswordRules';
 import { VerifyEmailPanel } from '../components/VerifyEmailPanel';
 import { EGYPT_GOVERNORATES, GRADE_LEVELS } from '../types/marketplace';
-import { PASSWORD_HINT, WEAK_PASSWORD, isStrongPassword, isWeakPasswordCode } from '../lib/passwordRule';
+import { WEAK_PASSWORD, isStrongPassword } from '../lib/passwordRule';
 
 interface StudentAuthModalProps {
   open: boolean;
@@ -38,6 +43,7 @@ export function StudentAuthModal({ open, onClose, onAuthenticated, title = 'سج
   const [step, setStep] = useState<'auth' | 'verify' | 'profile' | 'loading' | 'failed'>('auth');
   const [mode, setMode] = useState<'signin' | 'signup'>('signin');
   const [showEmailForm, setShowEmailForm] = useState(false);
+  const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -163,13 +169,11 @@ export function StudentAuthModal({ open, onClose, onAuthenticated, title = 'سج
         mode === 'signup'
           ? await createUserWithEmailAndPassword(auth, email.trim(), password)
           : await signInWithEmailAndPassword(auth, email.trim(), password);
+      if (mode === 'signup') await updateProfile(res.user, { displayName: name.trim() }).catch(() => undefined);
+      else await linkWaitingGoogle(res.user);
       await afterAuth(res.user, mode === 'signup');
     } catch (err: unknown) {
-      const code = (err as { code?: string })?.code || '';
-      if (code === 'auth/email-already-in-use') setError('هذا البريد الإلكتروني مسجل بالفعل — جرّب تسجيل الدخول');
-      else if (code === 'auth/invalid-credential' || code === 'auth/wrong-password') setError('البريد الإلكتروني أو كلمة المرور غير صحيحة');
-      else if (isWeakPasswordCode(code)) setError(WEAK_PASSWORD);
-      else setError('تعذر إتمام العملية، تأكد من البيانات وحاول مرة أخرى');
+      setError(authErrorMessage(err));
     } finally {
       setBusy(false);
     }
@@ -266,36 +270,7 @@ export function StudentAuthModal({ open, onClose, onAuthenticated, title = 'سج
               </div>
             )}
 
-            <button
-              type="button"
-              disabled={busy}
-              onClick={handleGoogle}
-              className="w-full flex items-center justify-center gap-2.5 rounded-xl border border-slate-300 dark:border-[#1F2937] bg-white dark:bg-[#1B253A] py-2.5 px-4 text-sm font-bold text-slate-800 dark:text-white hover:bg-slate-50 dark:hover:bg-[#223244] transition disabled:opacity-60 cursor-pointer"
-            >
-              {busy ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                  <path
-                    fill="#4285F4"
-                    d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
-                  />
-                  <path
-                    fill="#34A853"
-                    d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
-                  />
-                  <path
-                    fill="#FBBC05"
-                    d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
-                  />
-                  <path
-                    fill="#EA4335"
-                    d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
-                  />
-                </svg>
-              )}
-              <span>المتابعة بحساب Google</span>
-            </button>
+            <GoogleButton signup={mode === 'signup'} busy={busy} onClick={() => void handleGoogle()} />
 
             {!showEmailForm ? (
               <button
@@ -314,14 +289,29 @@ export function StudentAuthModal({ open, onClose, onAuthenticated, title = 'سج
                 </div>
 
                 <form onSubmit={handleEmailAuth} className="space-y-3">
+                  {mode === 'signup' ? (
+                    <input
+                      required
+                      minLength={2}
+                      maxLength={80}
+                      name="name"
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      aria-label="الاسم"
+                      autoComplete="name"
+                      placeholder="الاسم"
+                      className="w-full rounded-xl border border-slate-300 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] px-3 py-2.5 text-sm outline-none focus:border-[#1D4ED8]"
+                    />
+                  ) : null}
                   <input
                     type="email"
                     required
                     dir="ltr"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
+                    name="email"
                     aria-label="البريد الإلكتروني"
-                    autoComplete="email"
+                    autoComplete={mode === 'signup' ? 'email' : 'username'}
                     placeholder="name@example.com"
                     className="w-full rounded-xl border border-slate-300 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] px-3 py-2.5 text-sm outline-none focus:border-[#1D4ED8]"
                   />
@@ -331,9 +321,11 @@ export function StudentAuthModal({ open, onClose, onAuthenticated, title = 'سج
                     onChange={(e) => setPassword(e.target.value)}
                     aria-label="كلمة المرور"
                     autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
-                    placeholder={mode === 'signup' ? `كلمة المرور (${PASSWORD_HINT})` : 'كلمة المرور'}
+                    name="password"
+                    placeholder="كلمة المرور"
                     className="w-full rounded-xl border border-slate-300 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] ps-3 py-2.5 text-sm outline-none focus:border-[#1D4ED8]"
                   />
+                  {mode === 'signup' ? <PasswordRules password={password} /> : null}
                   <button
                     type="submit"
                     disabled={busy}
@@ -345,7 +337,7 @@ export function StudentAuthModal({ open, onClose, onAuthenticated, title = 'سج
 
                 {mode === 'signin' ? (
                   <a href="/reset" className="min-h-11 flex items-center justify-center text-xs font-bold text-[#1D4ED8] dark:text-[#60A5FA] hover:underline">
-                    نسيت كلمة المرور؟
+                    نسيت الباسورد؟
                   </a>
                 ) : null}
 
@@ -377,7 +369,6 @@ export function StudentAuthModal({ open, onClose, onAuthenticated, title = 'سج
             initialError={verifyError}
             onCheck={() => checkVerified()}
             onBack={backFromVerify}
-            backLabel="رجوع / استخدام بريد آخر"
           />
         ) : (
           <form onSubmit={handleSaveProfile} className="space-y-3">

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { signOut } from 'firebase/auth';
+import { signOutHere } from '../lib/deviceSession';
 import { Bell, BookOpen, CalendarDays, CheckCircle2, ClipboardList, CreditCard, LogOut, Printer, RefreshCw } from 'lucide-react';
-import { auth } from '../lib/firebase';
 import { cardOf, fetchAgenda, fetchPeople, type Agenda, type DashCharge, type Person, type TeacherRecord } from '../lib/accountApi';
 import { METHOD_LABEL, printReceipt } from '../lib/receipt';
 import { addDays, dayName, minutesOf, sessionsBetween } from '../lib/sessions';
@@ -12,6 +11,8 @@ import { StudentRequestsSection } from '../marketplace/StudentRequestsSection';
 import { AttendanceQr } from './AttendanceQr';
 import { StudentExams } from './StudentExams';
 import { StudentLessons } from './StudentLessons';
+import { PayTeacherDialog, type PayTarget } from './PayTeacherDialog';
+import { ShowWelcomeAgain, StudentWelcome, useStudentWelcome } from './StudentWelcome';
 import { StudentSupportSection } from './StudentSupportSection';
 import { ChangePasswordCard } from '../components/ChangePasswordCard';
 
@@ -38,7 +39,9 @@ const money = (n: number, currency?: string) => `${Number(n || 0).toLocaleString
 const cairoToday = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
 
 const chargesOf = (r: TeacherRecord) => Object.values(r.charges ?? {}).filter((c) => c.amount > 0).sort((a, b) => b.monthKey.localeCompare(a.monthKey));
-const owed = (r: TeacherRecord) => chargesOf(r).filter((c) => c.status === 'UNPAID');
+/** A receipt under review is not owed: the student already sent the money. */
+const inReview = (c: DashCharge) => c.status === 'UNPAID' && (c.review?.status === 'pending_review' || c.review?.status === 'waiting');
+const owed = (r: TeacherRecord) => chargesOf(r).filter((c) => c.status === 'UNPAID' && !inReview(c));
 const teacherTitle = (r: TeacherRecord) => `${withTitle(r.teacherName)}${r.subject ? ` - ${r.subject}` : ''}`;
 
 /** The classes of the coming week with all teachers, soonest first; what already ended today is left out. */
@@ -82,6 +85,7 @@ export function AccountDashboard() {
   const [agendas, setAgendas] = useState<Record<string, Agenda>>({});
   const [agendaError, setAgendaError] = useState(false);
   const [error, setError] = useState('');
+  const [paying, setPaying] = useState<PayTarget | null>(null);
   const [newsOff, setNewsOff] = useState(() => {
     try {
       return localStorage.getItem(NEWS_OFF) === '1';
@@ -90,23 +94,7 @@ export function AccountDashboard() {
     }
   });
   const uid = user && verified ? user.uid : null;
-  const [welcomeDismissed, setWelcomeDismissed] = useState(false);
-  const welcomeKey = uid ? `nexora_student_welcome_seen_${uid}` : '';
-  const showWelcome = Boolean(uid) && !welcomeDismissed && (() => {
-    try {
-      return localStorage.getItem(welcomeKey) !== '1';
-    } catch {
-      return false;
-    }
-  })();
-  const dismissWelcome = () => {
-    setWelcomeDismissed(true);
-    try {
-      if (welcomeKey) localStorage.setItem(welcomeKey, '1');
-    } catch {
-      /* ignore */
-    }
-  };
+  const welcome = useStudentWelcome(uid ? user : null, people);
   const toggleNews = () => {
     try {
       localStorage.setItem(NEWS_OFF, newsOff ? '0' : '1');
@@ -191,11 +179,22 @@ export function AccountDashboard() {
           {c.status === 'PAID' ? ` • ${METHOD_LABEL[c.method ?? ''] ?? ''} ${c.paidDate ? formatDateDMY(c.paidDate) : ''}` : ''}
         </div>
         {c.receiptNumber ? <div dir="ltr" className={`${muted} text-right`}>{c.receiptNumber}</div> : null}
+        {c.review?.status === 'auto_confirmed' && c.status === 'PAID' ? <div className={muted}>اتأكدت تلقائيًا بعد انتهاء مدة المراجعة</div> : null}
+        {c.review?.status === 'rejected' && c.status !== 'PAID' ? <div className="font-bold text-red-700 dark:text-red-300">الإيصال مرفوض: {c.review.reason}</div> : null}
       </div>
       <div className="flex items-center gap-2 shrink-0">
-        <span className={`${pill} ${c.status === 'PAID' ? ATT.PRESENT[1] : ATT.ABSENT[1]}`}>
-          {c.status === 'PAID' ? 'مدفوع' : c.monthKey < thisMonth ? 'متأخر' : 'غير مدفوع'}
+        <span className={`${pill} ${c.status === 'PAID' ? ATT.PRESENT[1] : inReview(c) ? ATT.LATE[1] : ATT.ABSENT[1]}`}>
+          {c.status === 'PAID' ? 'مدفوع' : inReview(c) ? 'قيد المراجعة' : c.monthKey < thisMonth ? 'متأخر' : 'غير مدفوع'}
         </span>
+        {person?.self && r.active !== false && c.status === 'UNPAID' && !c.extraGroup && !inReview(c) ? (
+          <button
+            type="button"
+            onClick={() => setPaying({ teacherId: r.teacherId, studentId: r.studentId, title: teacherTitle(r), groups: r.groups.map((g) => g.name).join('، '), monthKey: c.monthKey, monthLabel: c.monthLabel, amount: c.amount, currency: currencyLabel(r.currency) })}
+            className="accent-btn min-h-11 px-4 rounded-xl text-xs font-bold cursor-pointer"
+          >
+            {c.review?.status === 'rejected' ? 'إيصال جديد' : 'ادفع'}
+          </button>
+        ) : null}
         {c.receiptNumber ? (
           <button
             type="button"
@@ -265,12 +264,13 @@ export function AccountDashboard() {
           <button type="button" onClick={refresh} aria-label="تحديث البيانات" className="w-10 h-10 flex items-center justify-center rounded-full hover:bg-[var(--glass-bg-soft)] cursor-pointer">
             <RefreshCw className="w-4 h-4" />
           </button>
-          <button type="button" onClick={() => void signOut(auth)} aria-label="تسجيل الخروج" className="w-10 h-10 flex items-center justify-center rounded-full text-red-500 hover:bg-[var(--glass-bg-soft)] cursor-pointer">
+          <button type="button" onClick={() => void signOutHere()} aria-label="تسجيل الخروج" className="w-10 h-10 flex items-center justify-center rounded-full text-red-500 hover:bg-[var(--glass-bg-soft)] cursor-pointer">
             <LogOut className="w-4 h-4" />
           </button>
         </>
       }
     >
+      {welcome.open && user ? <StudentWelcome user={user} onClose={welcome.close} /> : null}
       {error ? (
         <div role="alert" className={`${accountCard} text-center space-y-3`}>
           <p className="text-sm font-bold text-red-600 dark:text-red-400">{error}</p>
@@ -288,6 +288,7 @@ export function AccountDashboard() {
           <StudentRequestsSection />
           <StudentSupportSection user={user!} person={null} />
           <ChangePasswordCard user={user!} />
+          <ShowWelcomeAgain onShow={welcome.show} />
         </>
       ) : (
         <>
@@ -322,23 +323,14 @@ export function AccountDashboard() {
             </div>
           </section>
 
-          {showWelcome ? (
-            <section role="status" className="rounded-2xl border border-[var(--accent-border)] bg-[var(--accent-soft)] p-4 flex items-start justify-between gap-3">
-              <div className="space-y-1 text-xs min-w-0">
-                <div className="font-black text-sm text-[var(--accent)]">
-                  أهلاً بك في Nexora EDU، {person.name}!
+          {records.some((r) => chargesOf(r).some(inReview)) ? (
+            <section role="status" className="rounded-2xl border border-amber-300 dark:border-amber-500/40 bg-amber-50 dark:bg-amber-500/10 text-amber-900 dark:text-amber-100 p-4 text-xs space-y-1">
+              <div className="font-black text-sm">دفعتك قيد المراجعة</div>
+              {records.flatMap((r) => chargesOf(r).filter(inReview).map((c) => (
+                <div key={`${r.studentId}-${c.monthKey}`}>
+                  {teacherTitle(r)} • {c.monthLabel}: {c.review?.status === 'waiting' ? 'الدخول هيتفتح بعد ما المدرس يقبل الإيصال.' : 'تقدر تدخل حصصك عادي لحد ما المدرس يراجع.'}
                 </div>
-                <p className="text-[var(--text-main)] leading-relaxed">
-                  حسابك جاهز الآن (<span dir="ltr" className="font-mono">{user?.email || '—'}</span>). تابع الحضور والدرجات والواجبات من التبويبات بالأسفل، واطلب المساعدة من «الدعم الفني»، وغيّر كلمة المرور من «الأمان».
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={dismissWelcome}
-                className="min-h-8 px-3 rounded-lg bg-[var(--accent)] text-white text-[11px] font-bold shrink-0 cursor-pointer"
-              >
-                حسناً
-              </button>
+              )))}
             </section>
           ) : null}
 
@@ -553,7 +545,7 @@ export function AccountDashboard() {
                     <>
                       <p className={`${muted} flex items-center gap-1.5`}>
                         <CreditCard className="w-4 h-4 text-[var(--accent)]" />
-                        {owed(r).length ? `المطلوب ${money(owed(r).reduce((a, c) => a + c.amount, 0), r.currency)}` : 'كل الاشتراكات مدفوعة'}
+                        {owed(r).length ? `المطلوب ${money(owed(r).reduce((a, c) => a + c.amount, 0), r.currency)}` : chargesOf(r).some(inReview) ? 'مفيش مبلغ مطلوب دلوقتي' : 'كل الاشتراكات مدفوعة'}
                       </p>
                       <ul className="divide-y divide-[var(--glass-border)]">{chargesOf(r).map((c) => chargeRow(r, c))}</ul>
                     </>
@@ -565,8 +557,21 @@ export function AccountDashboard() {
             : null}
 
           {section === 'support' ? <StudentSupportSection user={user!} person={person} /> : null}
+          {paying ? (
+            <PayTeacherDialog
+              target={paying}
+              onClose={() => setPaying(null)}
+              // the page's own copy is written a moment after the receipt is stored
+              onSent={() => window.setTimeout(refresh, 2500)}
+            />
+          ) : null}
 
-          {section === 'security' ? <ChangePasswordCard user={user!} /> : null}
+          {section === 'security' ? (
+            <>
+              <ChangePasswordCard user={user!} />
+              <ShowWelcomeAgain onShow={() => { welcome.show(); window.scrollTo({ top: 0, behavior: 'smooth' }); }} />
+            </>
+          ) : null}
         </>
       )}
     </AccountShell>

@@ -223,12 +223,13 @@ test.describe('4b. One student, two teachers', () => {
     // B's file is unpaid, so there it is the attendance that makes the student active
     for (const [t, id] of [[A.teacher, A.id], [A.teacher, extra.id], [B.teacher, B.id]]) await db.doc(`attendance/${id}_${day}`).set({ teacherId: t.uid, studentId: id, dateKey: day, status: 'PRESENT' });
     for (const t of [A.teacher, B.teacher]) await db.doc(`teacher_workspaces/${t.workspaceCode}`).update({ createdAt: Timestamp.fromMillis(Date.now() - 120 * 86_400_000) });
+    // the attendance is counted by the server a moment after it is saved
+    for (const [t, n] of [[A.teacher, 2], [B.teacher, 1]]) await poll(async () => (await db.doc(`active_counts/${t.uid}_${monthKey()}`).get()).data()?.activeCount === n, { timeout: 60_000, what: `${n} active` });
     const owner = await createOwner();
     const page = await open('admin', '/');
     await loginStaff(page, owner.email);
     await page.getByRole('button', { name: 'مستحقات المدرسين' }).first().click();
-    await page.getByRole('button', { name: /^(احسب|إعادة الحساب)$/ }).click();
-    const cells = async (t) => (await page.locator('tr').filter({ hasText: t.name }).locator('td').allInnerTexts()).slice(1).map((x) => Number(x.replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[^0-9]/g, '')));
+    const cells = async (t) => (await page.locator('tr').filter({ hasText: t.name }).locator('td').allInnerTexts()).slice(1, 3).map((x) => Number(x.replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[^0-9]/g, '')));
     await expect.poll(() => cells(A.teacher), { timeout: 30_000 }).toEqual([2, 20]);
     expect(await cells(B.teacher)).toEqual([1, 10]);
     // directory commission: one unpaid commission per enrollment, never merged by account

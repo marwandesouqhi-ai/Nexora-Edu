@@ -1,6 +1,6 @@
-import { auth, call, createOffering, createStudent, createTeacher, createUser, db, idToken, monthKey, phone, poll, Timestamp, uniq, verificationCode } from '../support/backend.mjs';
+import { auth, call, createOffering, createStudent, createTeacher, createUser, db, idToken, monthKey, phone, poll, Timestamp, uniq } from '../support/backend.mjs';
 import { APPS, PASSWORD, PREFIX } from '../support/env.mjs';
-import { accountSignUp, expect, loginStaff, portalLogin, test } from '../support/ui.mjs';
+import { accountSignUp, confirmEmail, expect, loginStaff, portalLogin, test } from '../support/ui.mjs';
 
 /** Signs up inside the student dialog with email + password and confirms the address through the emailed code. */
 async function studentSignUp(page, name) {
@@ -8,17 +8,13 @@ async function studentSignUp(page, name) {
   await page.getByRole('button', { name: 'أو استخدم البريد الإلكتروني وكلمة المرور' }).click();
   const toggle = page.getByRole('button', { name: /إنشاء حساب|حساب جديد|سجّل الآن|أنشئ/ }).last();
   await toggle.click();
+  await page.getByPlaceholder('الاسم', { exact: true }).fill(name);
   await page.getByPlaceholder('name@example.com').fill(email);
   await page.getByPlaceholder(/كلمة المرور/).fill(PASSWORD);
   await page.getByRole('button', { name: 'إنشاء حساب جديد', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'فعّل بريدك الإلكتروني' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('heading', { name: 'بعتنالك رابط على إيميلك' })).toBeVisible({ timeout: 30_000 });
   const unverified = await idToken(email);
-  const link = await page.context().newPage();
-  await link.goto(`${APPS.student}/verify-email?oobCode=${encodeURIComponent(await verificationCode(email))}&aud=student`);
-  await expect(link.getByText('تم تفعيل بريدك الإلكتروني')).toBeVisible();
-  await link.close();
-  const go = page.getByRole('button', { name: 'تم التفعيل — متابعة' });
-  if (await go.isVisible().catch(() => false)) await go.click().catch(() => undefined);
+  await confirmEmail(page, email);
   const save = page.getByRole('button', { name: 'حفظ البيانات والمتابعة' });
   await expect(save).toBeVisible({ timeout: 30_000 });
   const form = page.locator('form').filter({ has: save });

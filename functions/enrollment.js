@@ -337,7 +337,17 @@ function settlePartPaid(c) {
 }
 
 function chargeOrNew(snap, target, student) {
-  return snap.exists ? settlePartPaid(snap.data()) : chargeDoc(target.studentId, student, target.monthKey);
+  if (!snap.exists) return chargeDoc(target.studentId, student, target.monthKey);
+  const c = settlePartPaid(snap.data());
+  // old charges were saved without some of these, and an undefined field stops the whole write
+  return {
+    ...c,
+    studentName: c.studentName || student.fullName || '',
+    monthLabel: c.monthLabel || arabicMonthLabel(target.monthKey),
+    currency: c.currency || student.currency || 'ج.م',
+    originalAmount: c.originalAmount ?? c.amount,
+    discount: c.discount ?? 0,
+  };
 }
 
 /** This month's charge follows a changed fee while it is unpaid; a paid one is closed. */
@@ -436,7 +446,7 @@ const counterRef = (db, teacherId) => db.collection('receipt_counters').doc(teac
 const teacherTag = (teacherId) => nodeCrypto.createHash('sha256').update(String(teacherId)).digest('hex').slice(0, 6).toUpperCase();
 
 /** Writes the payment, its receipt and the PAID charge. `counter` must have been read in the same transaction. */
-function writePayment(tx, db, { ref, chargeId, charge, student, counter, method, paidDate, uid, role, notes }) {
+function writePayment(tx, db, { ref, chargeId, charge, student, counter, method, paidDate, uid, role, notes, manualPaymentId }) {
   const seq = (counter.exists ? Number(counter.data().last) || 0 : 0) + 1;
   const receiptNumber = `R-${teacherTag(charge.teacherId)}-${paidDate.slice(0, 4)}-${String(seq).padStart(5, '0')}`;
   const paymentRef = db.collection('tuition_payments').doc();
@@ -453,6 +463,7 @@ function writePayment(tx, db, { ref, chargeId, charge, student, counter, method,
     method,
     paidDate,
     status: 'ACTIVE',
+    ...(manualPaymentId ? { manualPaymentId } : {}),
   };
   tx.set(counter.ref, { last: seq, updatedAt: now }, { merge: true });
   tx.create(paymentRef, { ...shared, receiptNumber, notes: notes || null, recordedByUid: uid, recordedByRole: role, cancelledAt: null, cancelledByUid: null, cancelReason: null, createdAt: now });
@@ -519,6 +530,20 @@ async function payCharge(db, uid, data = {}) {
   });
 }
 
+/** The cancelled payment and receipt stay on file, and the charge it paid is owed again. */
+function writeCancel(tx, db, { paymentRef, p, cSnap, reason, uid, role, chargeExtra = {} }) {
+  const cancel = { status: 'CANCELLED', cancelReason: reason, cancelledByUid: uid, cancelledAt: FieldValue.serverTimestamp() };
+  tx.update(paymentRef, cancel);
+  tx.update(db.collection('tuition_receipts').doc(p.receiptNumber), cancel);
+  if (cSnap.exists && cSnap.data().paymentId === paymentRef.id) {
+    tx.update(cSnap.ref, {
+      status: 'UNPAID', paidAmount: cSnap.data().priorPaid || 0, paymentMethod: null, paidDateLabel: null, paymentId: null, receiptNumber: null, ...chargeExtra, updatedAt: FieldValue.serverTimestamp(),
+    });
+  }
+  summaryPaid(tx, db, p.teacherId, p.monthKey, -p.amount);
+  ACT.logIn(tx, db, { teacherId: p.teacherId, type: 'PAYMENT_CANCELLED', studentId: p.studentId, studentName: p.studentName, details: `${p.amount} ${p.currency} - ${p.receiptNumber} - السبب: ${reason}`, actorUid: uid, actorRole: role });
+}
+
 /** Cancels a wrong payment. The payment and its receipt stay on file as CANCELLED; the charge is unpaid again. */
 async function cancelPayment(db, uid, data = {}) {
   const paymentId = String(data.paymentId || '');
@@ -535,16 +560,15 @@ async function cancelPayment(db, uid, data = {}) {
     if (p.status !== 'ACTIVE') throw fail('failed-precondition', 'الدفعة ملغية بالفعل');
     const cRef = db.collection('subscriptions').doc(p.chargeId);
     const cSnap = await tx.get(cRef);
-    const cancel = { status: 'CANCELLED', cancelReason: reason, cancelledByUid: uid, cancelledAt: FieldValue.serverTimestamp() };
-    tx.update(ref, cancel);
-    tx.update(db.collection('tuition_receipts').doc(p.receiptNumber), cancel);
-    if (cSnap.exists && cSnap.data().paymentId === paymentId) {
-      tx.update(cRef, {
-        status: 'UNPAID', paidAmount: cSnap.data().priorPaid || 0, paymentMethod: null, paidDateLabel: null, paymentId: null, receiptNumber: null, updatedAt: FieldValue.serverTimestamp(),
-      });
+    const chargeExtra = p.manualPaymentId ? { manualPayment: { id: p.manualPaymentId, status: 'rejected', reason } } : {};
+    writeCancel(tx, db, { paymentRef: ref, p, cSnap, reason, uid, role, chargeExtra });
+    // the student sent a receipt for it: they see why it no longer counts, and can send another one
+    if (p.manualPaymentId) {
+      const mRef = db.collection('manual_payments').doc(p.manualPaymentId);
+      const at = FieldValue.serverTimestamp();
+      tx.update(mRef, { status: 'rejected', rejectReason: reason, needsReview: false, reviewedBy: uid, reviewedByRole: role, reviewedAt: at, updatedAt: at });
+      tx.create(mRef.collection('events').doc(), { from: 'confirmed', to: 'rejected', reason, actorUid: uid, actorRole: role, at });
     }
-    summaryPaid(tx, db, p.teacherId, p.monthKey, -p.amount);
-    ACT.logIn(tx, db, { teacherId: p.teacherId, type: 'PAYMENT_CANCELLED', studentId: p.studentId, studentName: p.studentName, details: `${p.amount} ${p.currency} - ${p.receiptNumber} - السبب: ${reason}`, actorUid: uid, actorRole: role });
     return { ok: true, chargeId: p.chargeId, receiptNumber: p.receiptNumber };
   });
 }
@@ -657,10 +681,33 @@ async function issueMonthlyCharges(db, monthKey = currentMonthKey()) {
   return { monthKey, issued };
 }
 
-/** Paid once a month per teacher: it opens the lessons of all the student's groups with this teacher. */
-async function isPaidFor(db, studentId, monthKey) {
+/**
+ * Paid once a month per teacher: it opens the lessons of all the student's groups with this teacher. A receipt the
+ * student sent opens them too while it waits for review (manualPayments.js); a rejected one closes them at once.
+ */
+async function hasAccessFor(db, studentId, monthKey) {
   const snap = await chargeRef(db, studentId, monthKey).get();
-  return snap.exists && snap.data().status === 'PAID';
+  return snap.exists && (snap.data().status === 'PAID' || snap.data().manualPayment?.status === 'pending_review');
+}
+
+/**
+ * Deletes a student record for the teacher. The history stays; who did it and when is logged, and a student who was
+ * active this month is still counted in the month (activeStudents.js).
+ */
+async function removeStudent(db, uid, data = {}) {
+  const studentId = String(data.studentId || '');
+  const { role } = await loadStudentFor(db, uid, studentId, 'canManageStudents');
+  return db.runTransaction(async (tx) => {
+    const { ref, student } = await txStudent(tx, db, studentId);
+    const live = student.status !== 'INACTIVE';
+    const ws = live ? await tx.get(workspaceQuery(db, student.teacherId)) : null;
+    const at = FieldValue.serverTimestamp();
+    tx.update(ref, { isDeleted: true, deletedAt: at, deletedByUid: uid, status: 'INACTIVE', statusChangedAt: at, updatedAt: at });
+    // a stopped student left these totals when they stopped
+    if (live) writeActiveCount(tx, db, { teacherId: student.teacherId, studentId, fee: student.monthlyFee, ws, delta: -1 });
+    ACT.logIn(tx, db, { teacherId: student.teacherId, type: 'STUDENT_REMOVED', studentId, studentName: student.fullName, details: 'السجل القديم محفوظ', actorUid: uid, actorRole: role });
+    return { ok: true };
+  });
 }
 
 /** attendance/{studentId}_{dateKey}_{groupId}, and the entry key inside attendance_sessions: {studentId}_{groupId}. */
@@ -673,5 +720,6 @@ module.exports = {
   authorize, groupRef, memberRef, chargeRef, counterRef, writeGroup, writeJoin, writePayment, chargeDoc, countsForStudent, settlePartPaid, writeFeeOnCharge, bumpExpectedFee, writeActiveCount, workspaceQuery,
   createGroup, addStudentToGroup, removeStudentFromGroup, transferStudentGroup,
   setStudentStatus, setMonthlyFee, setChargeDiscount, payCharge, cancelPayment,
-  issueCharge, reconcileStudent, issueMonthlyCharges, isPaidFor,
+  issueCharge, reconcileStudent, issueMonthlyCharges, hasAccessFor, removeStudent,
+  loadStudentFor, txStudent, resolveChargeId, chargeOrNew, writeCancel, cleanText,
 };

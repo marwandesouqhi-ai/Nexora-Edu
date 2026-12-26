@@ -38,6 +38,7 @@ test('17.3 a new account needs a strong password, and old accounts keep working'
     const page = await open('student', '/account');
     const email = `weak-${Date.now()}@example.com`;
     await page.getByRole('button', { name: /حساب جديد/ }).or(page.getByRole('tab', { name: /حساب جديد/ })).first().click();
+    await page.getByLabel('الاسم', { exact: true }).fill('طالب تجربة');
     await page.locator('input[type=email]').fill(email);
     for (const weak of ['abc123', 'abcdefgh1', 'ABCDEFGH1', 'Abcdefghi']) {
       await page.locator('#account-password').fill(weak);

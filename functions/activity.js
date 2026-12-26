@@ -60,7 +60,16 @@ async function followAttendance(db, before, after) {
 async function followStudent(db, studentId, before, after) {
   const was = Boolean(before && before.isDeleted !== true);
   const live = Boolean(after && after.isDeleted !== true);
+  if (was && live) {
+    // stopped by an older client straight in the database: setStudentStatus() writes statusChangedAt and its own entry
+    const direct = !((after.statusChangedAt?.toMillis?.() ?? 0) > (before.statusChangedAt?.toMillis?.() ?? 0));
+    if (after.status === 'INACTIVE' && before.status !== 'INACTIVE' && direct) {
+      await log(db, { teacherId: after.teacherId, type: 'STUDENT_STOPPED', studentId, studentName: after.fullName, details: 'من تطبيق قديم' });
+    }
+    return;
+  }
   if (was === live) return;
+  if (!live && after?.deletedByUid) return; // removeStudent() logged it with its actor
   const s = after || before;
   await log(db, {
     teacherId: s.teacherId,
