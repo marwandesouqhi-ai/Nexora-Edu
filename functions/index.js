@@ -1299,6 +1299,19 @@ exports.refreshAdminClaims = adminCall((uid) => {
 exports.endDeviceSession = adminCall((uid, data) => DEV.endSession(db, uid, data));
 exports.endAccountSessions = adminCall((uid, data) => DEV.endAllSessions(db, getAuth(), uid, data));
 
+// Storage sizes and cleanup, for the owner only (functions/storageCleanup.js). Reading a long file list takes a while.
+const CLEAN = require('./storageCleanup');
+const storageCall = (handler) =>
+  onCall({ region: REGION, timeoutSeconds: 180, memory: '512MiB', cors: ALLOWED_ADMIN_ORIGINS }, async (request) => {
+    try {
+      return await handler(require('firebase-admin/storage').getStorage().bucket(), request.auth?.uid, request.data || {});
+    } catch (e) {
+      throw mapMktError(e);
+    }
+  });
+exports.storageReport = storageCall((bucket, uid) => CLEAN.storageReport(db, bucket, uid));
+exports.cleanStorage = storageCall((bucket, uid, data) => CLEAN.cleanStorage(db, bucket, uid, data));
+
 exports.resolveBillingDispute = adminCall((uid, data) => BILL.resolveBillingDispute(db, uid, data));
 exports.markInvoicePaid = adminCall((uid, data) => BILL.markInvoicePaid(db, uid, data));
 exports.markBillingAlertSeen = adminCall((uid, data) => BILL.markBillingAlertSeen(db, uid, data));

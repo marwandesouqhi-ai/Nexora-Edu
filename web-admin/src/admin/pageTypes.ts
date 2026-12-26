@@ -21,6 +21,7 @@ export type AdminPage =
   | 'account_security'
   | 'status'
   | 'automations'
+  | 'storage'
   | 'landing'
   | 'reports';
 

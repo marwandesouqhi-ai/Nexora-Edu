@@ -6,6 +6,7 @@ import { AmbientBg, ThemeSwitch } from '../components/ThemeSwitch';
 import {
   Activity,
   GraduationCap,
+  HardDrive,
   Home,
   KeyRound,
   LifeBuoy,
@@ -48,6 +49,7 @@ import { AdsPage } from './AdsPage';
 import { BroadcastsPage } from './BroadcastsPage';
 import { SecurityLogsPage } from './SecurityLogsPage';
 const DevicesPage = lazy(() => import('./DevicesPage').then((m) => ({ default: m.DevicesPage })));
+const StoragePage = lazy(() => import('./StoragePage').then((m) => ({ default: m.StoragePage })));
 import { TeamPage } from './TeamPage';
 import { InboxPage } from './InboxPage';
 import { AdminSecuritySettingsPage } from '../components/ChangePasswordCard';
@@ -95,6 +97,7 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
       { id: 'account_security', label: 'الأمان وتغيير كلمة المرور', icon: KeyRound },
       { id: 'status', label: 'حالة النظام', icon: Activity },
       { id: 'automations', label: 'الأوتوميشن', icon: Workflow },
+      { id: 'storage', label: 'تنظيف التخزين', icon: HardDrive },
     ],
   },
 ];
@@ -156,6 +159,7 @@ function canAccessPage(
     case 'automations':
       return Boolean(permissions.canManageAutomations);
     case 'landing':
+    case 'storage':
       return isSuperAdmin;
     case 'security':
     case 'devices':
@@ -657,6 +661,10 @@ export function AdminShell({
           ) : page === 'devices' ? (
             <Suspense fallback={<div className="glass-card rounded-[26px] h-72 animate-pulse" aria-busy="true" />}>
               <DevicesPage {...props} />
+            </Suspense>
+          ) : page === 'storage' && isSuperAdmin ? (
+            <Suspense fallback={<div className="glass-card rounded-[26px] h-72 animate-pulse" aria-busy="true" />}>
+              <StoragePage {...props} />
             </Suspense>
           ) : page === 'account_security' ? (
             <AdminSecuritySettingsPage email={profile.email} displayName={profile.displayName} notify={notify} />

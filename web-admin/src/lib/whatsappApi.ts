@@ -46,7 +46,7 @@ export interface WhatsAppMessage {
   templateName?: string | null;
   mediaPath?: string | null;
   mimeType?: string | null;
-  mediaStatus?: 'pending' | 'stored' | 'failed';
+  mediaStatus?: 'pending' | 'stored' | 'failed' | 'deleted';
   fileName?: string | null;
   location?: { latitude: number; longitude: number; name: string; address: string };
   timestamp?: Timestamp | null;
