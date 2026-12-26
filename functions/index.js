@@ -507,6 +507,7 @@ exports.inboxSync = onSchedule(
 
 // ---- WhatsApp Cloud API (admin platform only; logic in whatsapp.js) ----
 const WA = require('./whatsapp');
+const ADMIN_CLAIMS = require('./adminClaims');
 const WHATSAPP_TOKEN = defineSecret('WHATSAPP_TOKEN');
 const WHATSAPP_VERIFY_TOKEN = defineSecret('WHATSAPP_VERIFY_TOKEN');
 const WHATSAPP_PHONE_NUMBER_ID = defineSecret('WHATSAPP_PHONE_NUMBER_ID');
@@ -593,9 +594,16 @@ exports.getWhatsappStatus = onCall(
   }
 );
 
-/** Support permission removed (or the member stopped or deleted): take the file claim away too. */
+/**
+ * Team member saved, stopped or deleted: their file rights in the sign-in token follow (used by storage.rules).
+ * One after the other in one function: both rewrite the same claims, so two triggers could undo each other.
+ */
 exports.whatsappAccessOnTeamWritten = onDocumentWritten(opts('admin_team/{uid}'), async (event) => {
   if (!(await INBOX.inboxActor(db, event.params.uid, [WA.SEND_PERMISSION]))) await WA.applyInboxClaim(getAuth(), event.params.uid, false);
+  await ADMIN_CLAIMS.syncAdminClaims(db, getAuth(), event.params.uid);
+});
+exports.adminClaimsOnOwnerWritten = onDocumentWritten(opts('platform_owners/{uid}'), async (event) => {
+  await ADMIN_CLAIMS.syncAdminClaims(db, getAuth(), event.params.uid);
 });
 
 // ---- Email verification for first-time sign-ups (teachers and students who register with email + password) ----
@@ -1282,6 +1290,11 @@ exports.trackDeviceSession = onCall({ region: REGION, timeoutSeconds: 15, cors: 
   } catch (e) {
     throw mapMktError(e);
   }
+});
+/** Gives the caller the file rights they already have: for owner and team accounts older than the triggers. */
+exports.refreshAdminClaims = adminCall((uid) => {
+  if (!uid) throw new HttpsError('unauthenticated', 'سجّل الدخول أولاً.');
+  return ADMIN_CLAIMS.syncAdminClaims(db, getAuth(), uid);
 });
 exports.endDeviceSession = adminCall((uid, data) => DEV.endSession(db, uid, data));
 exports.endAccountSessions = adminCall((uid, data) => DEV.endAllSessions(db, getAuth(), uid, data));
