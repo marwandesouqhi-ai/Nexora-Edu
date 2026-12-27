@@ -1,12 +1,13 @@
 import { lazy, Suspense, useEffect, useLayoutEffect } from 'react';
-import { pageMeta } from '../seo/page-meta.mjs';
+import { classOfPath } from '../seo/arabic-catalog.mjs';
+import { pageMeta, subjectsMeta } from '../seo/page-meta.mjs';
 import { AppErrorBoundary } from './components/AppErrorBoundary';
 import { BootSkeleton, type BootKind } from './components/BootSkeleton';
 import { ThemeSwitch } from './components/ThemeSwitch';
 import { useDarkMode } from './hooks/useDarkMode';
 import { PRODUCT_NAME } from './lib/brand';
 import { crossHostRedirect } from './lib/hosts';
-import { useNavigation } from './lib/navigation';
+import { isSubjectsGuide, useNavigation } from './lib/navigation';
 import { logSecurityEvent } from './lib/securityLog';
 import type { PublicInfoPath } from './portal/PublicInfoPages';
 
@@ -14,6 +15,7 @@ import type { PublicInfoPath } from './portal/PublicInfoPages';
 const load = {
   landing: () => import('./marketplace/StudentLandingPage').then((m) => ({ default: m.StudentLandingPage })),
   explore: () => import('./marketplace/ExplorePage').then((m) => ({ default: m.ExplorePage })),
+  subjects: () => import('./marketplace/SubjectsPage').then((m) => ({ default: m.SubjectsPage })),
   teacher: () => import('./marketplace/TeacherPublicPage').then((m) => ({ default: m.TeacherPublicPage })),
   info: () => import('./portal/PublicInfoPages').then((m) => ({ default: m.PublicInfoPage })),
   privacy: () => import('./portal/PrivacyPolicy').then((m) => ({ default: m.PrivacyPolicy })),
@@ -21,6 +23,7 @@ const load = {
 };
 const StudentLandingPage = lazy(load.landing);
 const ExplorePage = lazy(load.explore);
+const SubjectsPage = lazy(load.subjects);
 const TeacherPublicPage = lazy(load.teacher);
 const PublicInfoPage = lazy(load.info);
 const PrivacyPolicy = lazy(load.privacy);
@@ -49,6 +52,7 @@ function prefetch(path: string) {
   const page =
     path === '/' ? load.landing
     : path === '/explore' ? load.explore
+    : isSubjectsGuide(path) ? load.subjects
     : path === '/privacy' ? load.privacy
     : path === '/portal' ? load.portal
     : isInfoPath(path) ? load.info
@@ -61,14 +65,18 @@ const DEFAULT_TITLE = document.title;
 
 /** Title, description and address of the page for the browser tab and search engines. */
 function describePage(path: string) {
-  const meta = pageMeta[path];
+  const meta = isSubjectsGuide(path) ? subjectsMeta(classOfPath(path)) : pageMeta[path];
   // pages with a name of their own (a teacher, a receipt) set the title themselves
   document.title = meta?.title ?? (path === '/account' ? `حسابي | ${PRODUCT_NAME}` : path === '/invite' ? `دعوة طالب | ${PRODUCT_NAME}` : DEFAULT_TITLE);
   document.querySelector('meta[name="description"]')?.setAttribute('content', (meta ?? pageMeta['/']).description);
-  document.querySelector('link[rel="canonical"]')?.setAttribute('href', ORIGIN + path);
+  document.querySelector('link[rel="canonical"]')?.setAttribute('href', ORIGIN + path + (isSubjectsGuide(path) ? '/' : ''));
 }
 
+/** The subject guide arrives with its text in the page (seo/site.mjs): it stays on screen until the page's code is here. */
+const guideHtml = document.querySelector('#root > [data-guide]')?.outerHTML;
+
 function RouteFallback({ kind = 'content' }: { kind?: BootKind }) {
+  if (guideHtml && isSubjectsGuide(window.location.pathname.replace(/\/+$/, ''))) return <div dangerouslySetInnerHTML={{ __html: guideHtml }} />;
   return <BootSkeleton kind={kind} />;
 }
 
@@ -141,6 +149,8 @@ export function App() {
     <PublicInfoPage path={path} />
   ) : path === '/explore' ? (
     <ExplorePage />
+  ) : isSubjectsGuide(path) ? (
+    <SubjectsPage />
   ) : teacherMatch ? (
     <TeacherPublicPage teacherId={decodeURIComponent(teacherMatch[1])} />
   ) : path === '/portal' ? (

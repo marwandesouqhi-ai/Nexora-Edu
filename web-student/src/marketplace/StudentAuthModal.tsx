@@ -19,7 +19,8 @@ import { GoogleButton } from '../components/GoogleButton';
 import { PasswordInput } from '../components/PasswordInput';
 import { PasswordRules } from '../components/PasswordRules';
 import { VerifyEmailPanel } from '../components/VerifyEmailPanel';
-import { EGYPT_GOVERNORATES, GRADE_LEVELS } from '../types/marketplace';
+import { GradeFields } from '../components/GradeFields';
+import { EGYPT_GOVERNORATES } from '../types/marketplace';
 import { WEAK_PASSWORD, isStrongPassword } from '../lib/passwordRule';
 
 interface StudentAuthModalProps {
@@ -395,21 +396,7 @@ export function StudentAuthModal({ open, onClose, onAuthenticated, title = 'سج
             </div>
 
             <div className="grid grid-cols-2 gap-2">
-              <div>
-                <label htmlFor="auth-gradeLevel" className="text-xs font-bold text-slate-600 dark:text-slate-300">الصف الدراسي *</label>
-                <select
-                  id="auth-gradeLevel"
-                value={draft.gradeLevel}
-                  onChange={(e) => setDraft({ ...draft, gradeLevel: e.target.value })}
-                  className="mt-1 w-full rounded-xl border border-slate-300 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] px-2.5 py-2 text-sm outline-none focus:border-[#1D4ED8]"
-                >
-                  {GRADE_LEVELS.map((g) => (
-                    <option key={g} value={g}>
-                      {g}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              <GradeFields value={draft.gradeLevel} onChange={(gradeLevel) => setDraft((prev) => ({ ...prev, gradeLevel }))} />
               <div>
                 <label htmlFor="auth-governorate" className="text-xs font-bold text-slate-600 dark:text-slate-300">المحافظة *</label>
                 <select

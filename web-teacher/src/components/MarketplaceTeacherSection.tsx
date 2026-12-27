@@ -27,7 +27,6 @@ import {
   DELIVERY_MODE_LABEL,
   EGYPT_GOVERNORATES,
   ENROLLMENT_STATUS_LABEL,
-  GRADE_LEVELS,
   LISTING_STATUS_LABEL,
   PAYOUT_METHOD_LABEL,
   PAYOUT_STATUS_LABEL,
@@ -41,6 +40,8 @@ import {
   type PublicOffering,
   type PublicTeacher,
 } from '../types/marketplace';
+// one list of grades for both sites
+import { gradeOptions } from '../../../web-student/seo/arabic-catalog.mjs';
 import { studentOrigin } from '../lib/hosts';
 import { searchStudentsPrefix } from '../lib/firestoreApi';
 import { groupsLabel } from '../lib/groups';
@@ -202,7 +203,14 @@ export function MarketplaceTeacherSection({
   }
 
   function toggleGrade(g: string) {
-    setGradeLevels((prev) => (prev.includes(g) ? prev.filter((x) => x !== g) : [...prev, g]));
+    setGradeLevels((prev) => {
+      if (prev.includes(g)) return prev.filter((x) => x !== g);
+      // "all branches" and one of its branches do not go together: the later pick wins
+      const group = gradeOptions.find((x) => x.options.some((o) => o.value === g))?.options ?? [];
+      const all = group.find((o) => !o.value.includes('(') && group.length > 1 && group.some((x) => x.value.startsWith(o.value + ' (')))?.value;
+      const branches = all ? group.map((o) => o.value).filter((v) => v !== all) : [];
+      return [...prev.filter((x) => (g === all ? !branches.includes(x) : !(branches.includes(g) && x === all))), g];
+    });
   }
 
   async function handleSaveProfile(status: ListingStatus) {
@@ -815,11 +823,10 @@ export function MarketplaceTeacherSection({
                 onChange={(e) => setOffGrade(e.target.value)}
                 className="rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] text-slate-900 dark:text-slate-100 px-3 py-2 outline-none focus:border-[#1D4ED8]"
               >
-                {GRADE_LEVELS.map((g) => (
-                  <option key={g} value={g}>
-                    {g}
-                  </option>
-                ))}
+                {gradeOptions.map((group) => {
+                  const options = group.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>);
+                  return group.title ? <optgroup key={group.title} label={group.title}>{options}</optgroup> : options;
+                })}
               </select>
               <select
                 value={offMode}
@@ -1325,20 +1332,28 @@ export function MarketplaceTeacherSection({
 
           <div>
             <label className="font-bold block mb-1.5">الصفوف الدراسية</label>
-            <div className="flex flex-wrap gap-2">
-              {GRADE_LEVELS.map((g) => (
-                <button
-                  key={g}
-                  type="button"
-                  onClick={() => toggleGrade(g)}
-                  className={`rounded-full px-3 py-1 font-bold border ${
-                    gradeLevels.includes(g)
-                      ? 'bg-[#1D4ED8] text-white border-transparent'
-                      : 'border-slate-300 dark:border-[#1F2937]'
-                  }`}
-                >
-                  {g}
-                </button>
+            <div className="space-y-3">
+              {gradeOptions.map((group) => (
+                <div key={group.title} role="group" aria-label={group.title || 'إعدادي وأولى ثانوي'}>
+                  {group.title ? <div className="mb-1.5 text-slate-600 dark:text-slate-300">{group.title}</div> : null}
+                  <div className="flex flex-wrap gap-2">
+                    {group.options.map((o) => (
+                      <button
+                        key={o.value}
+                        type="button"
+                        aria-pressed={gradeLevels.includes(o.value)}
+                        onClick={() => toggleGrade(o.value)}
+                        className={`min-h-11 rounded-2xl px-3 py-1 font-bold border text-start ${
+                          gradeLevels.includes(o.value)
+                            ? 'bg-[#1D4ED8] text-white border-transparent'
+                            : 'border-slate-300 dark:border-[#1F2937]'
+                        }`}
+                      >
+                        {group.title ? o.label.replace(/^[^(]*\((?:بكالوريا - )?(.*)\)$/, '$1') : o.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               ))}
             </div>
           </div>

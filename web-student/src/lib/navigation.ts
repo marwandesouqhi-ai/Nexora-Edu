@@ -7,7 +7,9 @@ import { startTransition, useEffect, useLayoutEffect, useRef, useState } from 'r
  */
 const PUBLIC = new Set(['/', '/explore', '/pricing', '/terms', '/refund', '/contact', '/privacy']);
 const isTeacher = (path: string) => /^\/teacher\/[^/]+$/.test(path);
-const canLeave = (path: string) => PUBLIC.has(path) || isTeacher(path);
+/** The subject guide is part of the app; the pages of one subject (/subjects/math/) are static. */
+export const isSubjectsGuide = (path: string) => path === '/subjects' || path === '/subjects/class' || path.startsWith('/subjects/class/');
+const canLeave = (path: string) => PUBLIC.has(path) || isTeacher(path) || isSubjectsGuide(path);
 const canEnter = (path: string) => canLeave(path) || path === '/portal';
 
 export const cleanPath = (pathname: string) => pathname.replace(/\/+$/, '') || '/';
