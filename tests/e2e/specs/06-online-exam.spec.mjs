@@ -258,11 +258,11 @@ test.describe('6. Online exam security', () => {
     }
     const portal = await open('student', '/portal');
     const list = async () => {
-      await portalLogin(portal, student.joinCode, student.phone);
       await portal.getByRole('button', { name: 'عرض الامتحانات المتاحة' }).click({ timeout: 60_000 });
       await expect(portal.getByText(closing.title)).toBeVisible();
     };
     const review = portal.getByText('عرض إجاباتي والإجابات الصحيحة');
+    await portalLogin(portal, student.joinCode, student.phone); // once: the tab keeps the login through the reloads below
     await list();
     await expect(review, 'nothing before the essay is graded').toHaveCount(0);
     for (const e of [graded, closing]) expect((await call('approveExamAttempt', { attemptId: `${e.id}_${student.id}`, essayScore: 2 }, teacherToken)).ok).toBe(true);
