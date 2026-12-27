@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Copy, Eye, EyeOff, MessageCircle } from 'lucide-react';
 import type { Student, Subscription } from '../../types/models';
-import { fetchAttendanceSession, fetchExams } from '../../lib/firestoreApi';
+import { fetchAttendanceSession, fetchExamsOfDay } from '../../lib/firestoreApi';
 import { monthSubsQuery, rosterQuery } from '../../lib/rosterCache';
 import { fetchDailyDigestLog, markDigestSent } from '../../lib/addonsApi';
 import { dailyDigestMessage, digestAttendanceLabel, type DigestAttendance } from '../../lib/whatsappTemplates';
@@ -47,8 +47,8 @@ export function ParentDailyDigestModal({
   });
   const subsQ = useQuery(monthSubsQuery(teacherId, monthKey));
   const examsQ = useQuery({
-    queryKey: ['dash-exams', teacherId],
-    queryFn: () => fetchExams(teacherId),
+    queryKey: ['dash-exams', teacherId, dateKey],
+    queryFn: () => fetchExamsOfDay(teacherId, dateKey),
     staleTime: 60 * 1000,
   });
   const sentQ = useQuery({
@@ -75,7 +75,7 @@ export function ParentDailyDigestModal({
         // of two classes in one day the parent is told about the missed one
         const attendance = (['ABSENT', 'LATE', 'PRESENT', 'EXCUSED'].find((m) => marks.includes(m as never)) ?? null) as DigestAttendance;
         const exams = (examsQ.data ?? [])
-          .filter((e) => e.studentId === s.id && e.examDateLabel === dateKey)
+          .filter((e) => e.studentId === s.id)
           .map((e) => ({ title: e.examTitle, score: e.score, maxScore: e.maxScore }));
         const subscription = subByStudent.get(s.id)?.status ?? null;
         const message = dailyDigestMessage({

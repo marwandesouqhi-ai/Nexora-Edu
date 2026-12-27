@@ -93,6 +93,7 @@ test('register: one entry per linked record; a changed list and "off" clean up t
     'student_push_tokens/s9_device1': { uid: 'u1', deviceId: 'device1' },
     'student_push_tokens/s1_device2': { uid: 'u1', deviceId: 'device2' },
     'student_push_tokens/s1_device3': { uid: 'someone', deviceId: 'device1' },
+    'student_push_tokens/s7_device1': { uid: 'before-me', deviceId: 'device1', token: token('t') }, // the account that used this phone before
   });
   const keys = () => [...db.store.keys()].filter((k) => k.startsWith('student_push')).sort();
   assert.deepEqual(await G.registerAccountPush(db, fv, 'u1', { deviceId: 'device1', token: token('t') }), { ok: true, records: 2 });

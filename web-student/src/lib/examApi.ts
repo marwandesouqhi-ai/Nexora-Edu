@@ -130,6 +130,14 @@ export async function logExamViolation(id: ExamIdentity, examId: string, type: s
   return r.data;
 }
 
+/** Keeps the answers on the server while the student is still writing. */
+export async function saveExamAnswers(id: ExamIdentity, examId: string, answers: Record<string, string>) {
+  const r = await call<ExamIdentity & { examId: string; answers: Record<string, string> }, { saved: boolean; serverNow: number }>(
+    'saveExamAnswers'
+  )({ ...id, examId, answers });
+  return r.data;
+}
+
 export async function submitExamAttempt(
   id: ExamIdentity,
   examId: string,

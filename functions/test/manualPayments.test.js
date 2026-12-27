@@ -282,6 +282,16 @@ test('the picture is deleted a month after the transfer, never while it waits, a
   await M.reviewManualPayment(db, late.t, { paymentId: w.paymentId, action: 'REJECT', reasonCode: 'NOT_RECEIVED' });
   await M.manualPaymentsTick(db, { bucket: late.bucket }, start + 2 * HOUR);
   assert.equal(late.bucket.files.has(waiting), false);
+
+  // confirmed by the clock: the teacher can still refuse it, so the picture stays until they have looked
+  const auto = await setup();
+  const x = await auto.send({ transferredAt: start - 40 * DAY }, { now: start });
+  const unseen = M.receiptPath(auto.t, auto.uid, x.paymentId);
+  await M.manualPaymentsTick(db, { bucket: auto.bucket }, start + 49 * HOUR);
+  assert.deepEqual([(await pay(x.paymentId)).status, auto.bucket.files.has(unseen)], ['auto_confirmed', true]);
+  await M.reviewManualPayment(db, auto.t, { paymentId: x.paymentId, action: 'REJECT', reasonCode: 'NOT_RECEIVED' });
+  await M.manualPaymentsTick(db, { bucket: auto.bucket }, start + 50 * HOUR);
+  assert.equal(auto.bucket.files.has(unseen), false);
 });
 
 test('an automatic confirmation can be acknowledged', async () => {

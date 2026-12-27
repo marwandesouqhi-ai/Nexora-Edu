@@ -9,39 +9,27 @@ import {
   YAxis,
 } from 'recharts';
 import { useQuery } from '@tanstack/react-query';
-import { collection, getDocs, limit, orderBy, query, Timestamp, where } from 'firebase/firestore';
 import { Coins, Download, LifeBuoy, UserCheck, Users } from 'lucide-react';
-import { db } from '../lib/firebase';
+import { fetchPlatformPayments } from '../lib/billingApi';
 import { tsToDate } from '../lib/firestoreApi';
 import { fmtNum, isDemoWorkspace, lastKeys, monthKeyOf, monthLabel } from './derive';
 import type { PageProps } from './pageTypes';
 import { exportTeachersXlsx } from './TeachersPage';
 import { Badge, Empty, StatCard, cardCls, ghostBtn } from './ui';
 
-export function OverviewPage({ data, isDark, go, inspect, canExport }: PageProps) {
+export function OverviewPage({ data, isDark, go, inspect, canExport, canInspect }: PageProps) {
   const { workspaces, tickets, overview, studentCounts, teacherContacts } = data;
 
-  // Per-student commissions collected this month (the platform's per-student fee model).
-  const commissionsQ = useQuery({
-    queryKey: ['overview', 'commissions', monthKeyOf(new Date())],
+  // Monthly fees teachers paid to the platform this month.
+  const feesQ = useQuery({
+    queryKey: ['owner', 'platformFees', monthKeyOf(new Date())],
     staleTime: 2 * 60 * 1000,
     queryFn: async () => {
       const start = new Date();
       start.setDate(1);
       start.setHours(0, 0, 0, 0);
-      const snap = await getDocs(
-        query(collection(db, 'transactions'), where('paidAt', '>=', Timestamp.fromDate(start)), orderBy('paidAt', 'desc'), limit(1000))
-      );
-      let total = 0;
-      let count = 0;
-      snap.docs.forEach((d) => {
-        const t = d.data();
-        if (t.status === 'paid') {
-          total += Number(t.platformFee || 0);
-          count += 1;
-        }
-      });
-      return { total, count, capped: snap.size >= 1000 };
+      const { rows, capped } = await fetchPlatformPayments(start, 1000);
+      return { total: rows.reduce((sum, r) => sum + r.amount, 0), count: rows.length, capped };
     },
   });
   const keys = lastKeys(6);
@@ -93,15 +81,15 @@ export function OverviewPage({ data, isDark, go, inspect, canExport }: PageProps
       {/* 4 Glass KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <StatCard
-          title="عمولات هذا الشهر"
-          value={commissionsQ.isLoading ? '…' : commissionsQ.data ? `${fmtNum(commissionsQ.data.total)} ج.م` : '—'}
+          title="رسوم المنصة المحصّلة هذا الشهر"
+          value={feesQ.isLoading ? '…' : feesQ.data ? `${fmtNum(feesQ.data.total)} ج.م` : '—'}
           icon={<Coins className="w-5 h-5" />}
           iconCls="bg-[var(--mint-soft)] text-[var(--mint)]"
           footer={
-            commissionsQ.data
-              ? `عن ${fmtNum(commissionsQ.data.count)} طالب مسدد${commissionsQ.data.capped ? ' (أول 1000 معاملة)' : ''}`
-              : commissionsQ.isError
-                ? 'تعذر تحميل العمولات'
+            feesQ.data
+              ? `عن ${fmtNum(feesQ.data.count)} دفعة من المدرسين${feesQ.data.capped ? ' (أحدث 1000 دفعة فقط)' : ''}`
+              : feesQ.isError
+                ? 'تعذر تحميل الرسوم'
                 : 'جارٍ التحميل...'
           }
         />
@@ -128,7 +116,7 @@ export function OverviewPage({ data, isDark, go, inspect, canExport }: PageProps
           value={fmtNum(openTickets)}
           icon={<LifeBuoy className="w-5 h-5" />}
           iconCls="bg-rose-500/12 text-rose-500 dark:text-rose-300"
-          footer={`من إجمالي ${fmtNum(tickets.length)} تذكرة`}
+          footer={`من ${data.hasMoreTickets ? 'أحدث' : 'إجمالي'} ${fmtNum(tickets.length)} تذكرة`}
         />
       </div>
 
@@ -211,7 +199,7 @@ export function OverviewPage({ data, isDark, go, inspect, canExport }: PageProps
                           {w.ownerUid ? fmtNum(studentCounts[w.ownerUid] ?? 0) : '—'}
                         </td>
                         <td className="text-left space-x-1.5 space-x-reverse whitespace-nowrap">
-                          {w.ownerUid ? (
+                          {w.ownerUid && canInspect ? (
                             <button type="button" className={ghostBtn} onClick={() => inspect(w)}>
                               إدارة
                             </button>

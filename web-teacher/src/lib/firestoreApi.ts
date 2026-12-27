@@ -236,6 +236,21 @@ export async function fetchStudentByUid(teacherId: string, studentUid: string): 
   return live ? ({ ...(await withGroups(live.data() as Omit<Student, 'id'>)), id: live.id } as Student) : null;
 }
 
+/** One record by its id, so a single change does not download the whole roster again. */
+export async function fetchStudentById(teacherId: string, studentId: string, cryptoKey: CryptoKey | null): Promise<Student | null> {
+  const snap = await getDoc(doc(db, 'students', studentId));
+  trackWorkspaceReads(teacherId, 1);
+  const data = snap.data() as Omit<Student, 'id'> | undefined;
+  if (!data || data.teacherId !== teacherId || data.isDeleted === true) return null;
+  return {
+    ...(await withGroups(data)),
+    id: snap.id,
+    phone: await decryptIfEncrypted(data.phone, cryptoKey),
+    guardianPhone: await decryptIfEncrypted(data.guardianPhone, cryptoKey),
+    notes: await decryptIfEncrypted(data.notes, cryptoKey),
+  } as Student;
+}
+
 /** Every active student, for actions that must not stop at the first page. */
 export async function fetchAllStudents(teacherId: string, cryptoKey: CryptoKey | null): Promise<Student[]> {
   const all: Student[] = [];
@@ -1013,7 +1028,8 @@ export async function sendGroupAnnouncement(params: {
     groupName,
     title: title.trim(),
     body: body.trim(),
-    recipientUids: Array.from(recipientSet),
+    // the rules refuse a longer list; delivery goes by group on the server and does not read it
+    recipientUids: Array.from(recipientSet).slice(0, 500),
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
@@ -1356,6 +1372,13 @@ export async function fetchExams(teacherId: string): Promise<ExamResult[]> {
   return (await fetchExamsPage(teacherId, null, 25)).items;
 }
 
+/** Every grade of one day: two equality filters, so no composite index is needed. */
+export async function fetchExamsOfDay(teacherId: string, dateKey: string): Promise<ExamResult[]> {
+  const snap = await getDocs(query(collection(db, 'exam_results'), where('teacherId', '==', teacherId), where('examDateLabel', '==', dateKey)));
+  trackWorkspaceReads(teacherId, Math.max(1, snap.size));
+  return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ExamResult, 'id'>) }));
+}
+
 export async function createExamResult(params: {
   teacherId: string;
   /** The record, with the `groupId` / `groupName` of the group the exam was given to. */
@@ -1478,7 +1501,7 @@ export async function deleteClassSchedule(scheduleId: string): Promise<void> {
 
 export async function fetchStudyMaterials(teacherId: string): Promise<StudyMaterial[]> {
   const snap = await getDocs(
-    query(collection(db, 'study_materials'), where('teacherId', '==', teacherId), limit(50))
+    query(collection(db, 'study_materials'), where('teacherId', '==', teacherId), orderBy('createdAt', 'desc'), limit(50))
   );
   trackWorkspaceReads(teacherId, Math.max(1, snap.size));
   return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<StudyMaterial, 'id'>) }));

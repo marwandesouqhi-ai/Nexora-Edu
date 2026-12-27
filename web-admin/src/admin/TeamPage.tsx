@@ -244,8 +244,12 @@ export function TeamPage({ ownerUid, notify }: PageProps) {
 
   const copyCredentials = async (card: CreatedCard) => {
     const txt = credentialsText(card);
-    await navigator.clipboard.writeText(txt).catch(() => undefined);
-    notify('تم نسخ بيانات الدخول بنجاح');
+    try {
+      await navigator.clipboard.writeText(txt);
+      notify('تم نسخ بيانات الدخول بنجاح');
+    } catch {
+      notify('تعذر النسخ. انسخ البيانات من الشاشة يدويًا.', 'err');
+    }
   };
 
   return (

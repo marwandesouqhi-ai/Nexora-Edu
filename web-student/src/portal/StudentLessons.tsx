@@ -4,6 +4,7 @@ import { getMessaging, getToken, isSupported } from 'firebase/messaging';
 import { Bell, BellRing, CalendarClock, ExternalLink, Loader2, Lock, PlayCircle, Radio } from 'lucide-react';
 import { app, functions } from '../lib/firebase';
 import { VAPID_KEY } from '../lib/pushNotifications';
+import { lessonPushOn } from '../lib/accountPush';
 import type { ExamIdentity } from '../lib/examApi';
 import { LessonRoom, type LessonAccess, type Presence } from './LessonRoom';
 
@@ -27,6 +28,10 @@ const JOINED: Record<Presence, [string, string]> = {
   PARTIAL: ['دخلت - حضور جزئي', 'bg-amber-100 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300'],
   ABSENT: ['المدرس سجّلك غائب', 'bg-red-100 dark:bg-red-500/15 text-red-700 dark:text-red-300'],
 };
+
+/** A live lesson opens this long before its start (LIVE_EARLY_MS in functions/lessons.js). */
+const OPENS_EARLY_MS = 15 * 60_000;
+const DAY_MS = 86_400_000;
 
 /** `identity`: code + phone from the portal login, or the signed-in account with one teacher record. */
 export function StudentLessons({ identity }: { identity: ExamIdentity }) {
@@ -80,6 +85,7 @@ export function StudentLessons({ identity }: { identity: ExamIdentity }) {
         { ok: boolean }
       >(functions, 'registerStudentPushToken');
       await fn({ ...identity, token, deviceId });
+      lessonPushOn();
       setPushState('enabled');
     } catch {
       setPushState('idle');
@@ -87,9 +93,12 @@ export function StudentLessons({ identity }: { identity: ExamIdentity }) {
     }
   }
 
-  async function load() {
-    setLoading(true);
-    setError('');
+  /** `quiet`: the list stays on screen, and so does an open lesson. */
+  async function load(quiet = false) {
+    if (!quiet) {
+      setLoading(true);
+      setError('');
+    }
     try {
       const fn = httpsCallable<ExamIdentity, { lessons: StudentLessonItem[] }>(
         functions,
@@ -98,7 +107,7 @@ export function StudentLessons({ identity }: { identity: ExamIdentity }) {
       const res = await fn(identity);
       setLessons(res.data.lessons || []);
     } catch {
-      setError('تعذر تحميل الحصص حالياً، حاول مرة أخرى.');
+      if (!quiet) setError('تعذر تحميل الحصص حالياً، حاول مرة أخرى.');
     } finally {
       setLoading(false);
     }
@@ -108,6 +117,28 @@ export function StudentLessons({ identity }: { identity: ExamIdentity }) {
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [identity.code, identity.phone, identity.studentId]);
+
+  // the button opens by itself when the next lesson's time comes: one more look at the list, no polling
+  useEffect(() => {
+    const opens = Math.min(...lessons.flatMap((l) => (l.status === 'UPCOMING' && l.startsAtMs ? [l.startsAtMs - OPENS_EARLY_MS] : [])));
+    const check = () => {
+      if (document.visibilityState === 'visible' && opens <= Date.now()) void load(true);
+    };
+    const wait = opens - Date.now();
+    // already past and the server still says no: the clock of this phone is ahead
+    const t = wait < DAY_MS ? setTimeout(check, wait > 0 ? wait + 1000 : 60_000) : undefined;
+    const alertOpened = (e: MessageEvent) => {
+      if (e.data?.type === 'nexora-alert-opened') void load(true);
+    };
+    document.addEventListener('visibilitychange', check);
+    navigator.serviceWorker?.addEventListener('message', alertOpened);
+    return () => {
+      clearTimeout(t);
+      document.removeEventListener('visibilitychange', check);
+      navigator.serviceWorker?.removeEventListener('message', alertOpened);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lessons]);
 
   async function openLesson(lesson: StudentLessonItem) {
     setBusyId(lesson.id);

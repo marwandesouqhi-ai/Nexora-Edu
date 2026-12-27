@@ -206,6 +206,7 @@ exports.lookupStudentPortal = onCall(
 exports.listStudentExams = examCall((r) => EXAM.listStudentExams(db, r.data, Date.now(), r.auth?.uid || null));
 exports.startExamAttempt = examCall((r) => EXAM.startExamAttempt(db, r.data, Date.now(), r.auth?.uid || null));
 exports.logExamViolation = examCall((r) => EXAM.logExamViolation(db, r.data, Date.now(), r.auth?.uid || null));
+exports.saveExamAnswers = examCall((r) => EXAM.saveExamAnswers(db, r.data, Date.now(), r.auth?.uid || null));
 exports.submitExamAttempt = examCall((r) => EXAM.submitExamAttempt(db, r.data, Date.now(), r.auth?.uid || null));
 exports.approveExamAttempt = onCall({ region: REGION, timeoutSeconds: 60, cors: PORTAL_ORIGINS }, async (request) => {
   if (!request.auth?.uid) throw new HttpsError('unauthenticated', 'sign in required');
@@ -965,7 +966,7 @@ exports.notifyLessonLive = onCall(
       staffSnap.exists &&
       staffSnap.data()?.active === true &&
       staffSnap.data()?.teacherId === lesson.teacherId &&
-      (staffSnap.data()?.canManageStudents === true || staffSnap.data()?.canSendGroupMessages === true);
+      require('./enrollment').managesLessons(staffSnap.data());
     if (!isOwner && !isTeacher && !isAuthorizedAssistant) {
       throw new HttpsError('permission-denied', 'غير مصرح لك بإرسال إشعار لهذه الحصة');
     }
@@ -1315,6 +1316,8 @@ exports.refreshAdminClaims = adminCall((uid) => {
   if (!uid) throw new HttpsError('unauthenticated', 'سجّل الدخول أولاً.');
   return ADMIN_CLAIMS.syncAdminClaims(db, getAuth(), uid);
 });
+/** Removes a team member with their sign-in account, so the same email can be added again later. */
+exports.removeTeamMember = adminCall((uid, data) => ADMIN_CLAIMS.removeTeamMember(db, getAuth(), uid, data));
 exports.endDeviceSession = adminCall((uid, data) => DEV.endSession(db, uid, data));
 exports.endAccountSessions = adminCall((uid, data) => DEV.endAllSessions(db, getAuth(), uid, data));
 

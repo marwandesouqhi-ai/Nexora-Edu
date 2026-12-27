@@ -54,8 +54,10 @@ async function registerAccountPush(db, { FieldValue }, uid, data = {}) {
   };
   own.docs.forEach(add('STUDENT'));
   children.docs.forEach(add('GUARDIAN'));
+  // a shared phone: the account that used it before must not keep getting its alerts here
+  const others = (await col.where('token', '==', token).limit(50).get()).docs.filter((d) => d.data().uid && d.data().uid !== uid);
   await Promise.all([
-    ...old.filter((d) => !docs.has(d.id)).map((d) => d.ref.delete()),
+    ...[...old, ...others].filter((d) => !docs.has(d.id)).map((d) => d.ref.delete()),
     ...Array.from(docs, ([id, value]) => col.doc(id).set(value)),
   ]);
   return { ok: true, records: docs.size };
@@ -99,4 +101,4 @@ async function notifyGroupMessage(db, { messaging }, id, message) {
   return { targeted: targets.size, sent };
 }
 
-module.exports = { recentMessages, messagesFor, registerAccountPush, notifyGroupMessage };
+module.exports = { isActive, recentMessages, messagesFor, registerAccountPush, notifyGroupMessage };

@@ -71,7 +71,8 @@ async function lookupStudentPortal(db, code, phone) {
     await require('./activeStudents').track(db, { teacherId: codeData.teacherId, studentId: codeData.studentId, studentName: student.fullName, type: 'LOGIN' });
   }
   const { studentUid: _studentUid, ...studentPortalCard } = card;
-  return { ...studentPortalCard, messages: await require('./groupMessages').messagesFor(db, student) };
+  const [schedule, messages] = await Promise.all([scheduleLines(db, student), require('./groupMessages').messagesFor(db, student)]);
+  return { ...studentPortalCard, active: student.status !== 'INACTIVE', schedule, messages };
 }
 
 function decrypt(value, keyBuf) {
@@ -111,13 +112,23 @@ async function proofIdsFor(db, student) {
   return Array.from(new Set(ids));
 }
 
+/** The weekly times of the student's own groups, read when they are shown: the teacher can change them at any time. */
+async function scheduleLines(db, student) {
+  const groupNames = groupNamesOf(student);
+  if (!student.teacherId || !groupNames.length) return [];
+  const snap = await db.collection('class_schedules').where('teacherId', '==', student.teacherId).where('groupName', 'in', groupNames.slice(0, 30)).limit(60).get();
+  return snap.docs
+    .map((d) => d.data())
+    .map((s) => `${groupNames.length > 1 ? `${s.groupName}: ` : ''}${DAY_AR[s.dayOfWeek] || s.dayOfWeek} ${s.startTime}${s.location ? ` — ${s.location}` : ''}`);
+}
+
 async function buildCard(db, studentId, student) {
   const tid = student.teacherId;
-  const [subsSnap, examsSnap, attSnap, schedSnap] = await Promise.all([
+  const [subsSnap, examsSnap, attSnap, schedule] = await Promise.all([
     db.collection('subscriptions').where('teacherId', '==', tid).where('studentId', '==', studentId).orderBy('monthKey', 'desc').limit(24).get(),
     db.collection('exam_results').where('teacherId', '==', tid).where('studentId', '==', studentId).orderBy('createdAt', 'desc').limit(50).get(),
     db.collection('attendance').where('teacherId', '==', tid).where('studentId', '==', studentId).orderBy('dateKey', 'desc').limit(120).get(),
-    db.collection('class_schedules').where('teacherId', '==', tid).limit(50).get(),
+    scheduleLines(db, student),
   ]);
 
   const subs = {};
@@ -127,10 +138,6 @@ async function buildCard(db, studentId, student) {
   const exams = {};
   examsSnap.forEach((d) => { exams[d.id] = examEntry(d.data()); });
   const groupNames = groupNamesOf(student);
-  const schedule = schedSnap.docs
-    .map((d) => d.data())
-    .filter((s) => groupNames.includes(s.groupName))
-    .map((s) => `${groupNames.length > 1 ? `${s.groupName}: ` : ''}${DAY_AR[s.dayOfWeek] || s.dayOfWeek} ${s.startTime}${s.location ? ` — ${s.location}` : ''}`);
 
   return {
     teacherId: tid,
@@ -163,7 +170,9 @@ const subEntry = (stored) => {
   const s = settlePartPaid(stored);
   return {
   amount: Number(s.amount) || 0, original: Number(s.originalAmount ?? s.amount) || 0, discount: Number(s.discount) || 0,
-  status: s.status === 'PAID' ? 'PAID' : 'UNPAID', paidDate: s.paidDateLabel ?? null, receipt: s.receiptNumber ?? null, group: s.kind === 'EXTRA_GROUP' ? s.groupName : null,
+  status: s.status === 'PAID' ? 'PAID' : 'UNPAID', paidDate: s.paidDateLabel ?? null, receipt: s.receiptNumber ?? null,
+  // a receipt the student sent and the teacher has not answered: the page must not ask for the money again
+  review: s.status === 'PAID' ? null : s.manualPayment?.status ?? null, group: s.kind === 'EXTRA_GROUP' ? s.groupName : null,
   };
 };
 const attEntry = (a) => ({ status: a.status, group: a.groupName ?? null, checkIn: a.checkInTime ?? null, checkOut: a.checkOutTime ?? null });

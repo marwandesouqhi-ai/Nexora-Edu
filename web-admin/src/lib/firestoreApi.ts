@@ -33,7 +33,8 @@ import {
 } from 'firebase/firestore';
 import { setDoc, updateDoc, deleteDoc, writeBatch } from './guardedFirestore';
 import { assertInspectionWritable, isInspectionReadOnly } from './guardedFirestore';
-import { db, firebaseConfig, FIRESTORE_DATABASE_ID, attachAppCheck } from './firebase';
+import { httpsCallable } from 'firebase/functions';
+import { db, firebaseConfig, FIRESTORE_DATABASE_ID, attachAppCheck, functions } from './firebase';
 import {
   decryptIfEncrypted,
   encryptOrPlain,
@@ -761,7 +762,7 @@ export async function sendGroupAnnouncement(params: {
     groupName,
     title: title.trim(),
     body: body.trim(),
-    recipientUids: Array.from(recipientSet),
+    recipientUids: Array.from(recipientSet).slice(0, 500), // the rules refuse more
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
@@ -1164,16 +1165,25 @@ export async function toggleWorkspaceStatus(
   });
 }
 
-export async function fetchSupportTickets(reporterUid?: string): Promise<SupportTicket[]> {
-  const q = reporterUid
-    ? query(
-        collection(db, 'support_tickets'),
-        where('reporterUid', '==', reporterUid),
-        limit(50)
-      )
-    : query(collection(db, 'support_tickets'), orderBy('createdAt', 'desc'), limit(50));
-  const snap = await getDocs(q);
+export async function fetchSupportTickets(reporterUid: string): Promise<SupportTicket[]> {
+  const snap = await getDocs(
+    query(collection(db, 'support_tickets'), where('reporterUid', '==', reporterUid), limit(50))
+  );
   return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<SupportTicket, 'id'>) }));
+}
+
+/** Admin list, newest first, one page at a time. */
+export async function fetchSupportTicketsPage(
+  lastDoc: DocumentSnapshot | null = null,
+  pageSize = 50
+): Promise<{ items: SupportTicket[]; lastVisible: DocumentSnapshot | null; hasMore: boolean }> {
+  const base = query(collection(db, 'support_tickets'), orderBy('createdAt', 'desc'), limit(pageSize));
+  const snap = await getDocs(lastDoc ? query(base, startAfter(lastDoc)) : base);
+  return {
+    items: snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<SupportTicket, 'id'>) })),
+    lastVisible: snap.docs[snap.docs.length - 1] ?? null,
+    hasMore: snap.docs.length === pageSize,
+  };
 }
 
 export async function createSupportTicket(params: {
@@ -1641,8 +1651,6 @@ export async function updateAdminTeamMember(
 }
 
 export async function deleteAdminTeamMember(uid: string): Promise<void> {
-  const batch = writeBatch(db);
-  batch.delete(doc(db, 'admin_team', uid));
-  batch.delete(doc(db, 'users', uid));
-  await batch.commit();
+  // On the server: the sign-in account goes too, so the same email can be added again.
+  await httpsCallable<{ uid: string }, { ok: boolean }>(functions, 'removeTeamMember')({ uid });
 }

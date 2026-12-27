@@ -180,12 +180,14 @@ service cloud.firestore {
       return isActiveAssistantOf(tId) && staffData().get('canManageExams', false) == true;
     }
 
+    // Accounts older than these two switches follow the permissions that covered them before, as the teacher site does.
     function assistantCanManageLessons(tId) {
-      return isActiveAssistantOf(tId) && staffData().get('canManageLessons', false) == true;
+      return isActiveAssistantOf(tId) &&
+             staffData().get('canManageLessons', staffData().get('canManageStudents', false) == true || staffData().get('canSendGroupMessages', false) == true) == true;
     }
 
     function assistantCanManageRequests(tId) {
-      return isActiveAssistantOf(tId) && staffData().get('canManageRequests', false) == true;
+      return isActiveAssistantOf(tId) && staffData().get('canManageRequests', staffData().get('canManageStudents', false) == true) == true;
     }
 
     // Receipts students send for money paid straight to the teacher (functions/manualPayments.js)
@@ -652,7 +654,7 @@ service cloud.firestore {
     function isValidAttendanceSession(data) {
       return data.teacherId is string && data.teacherId.size() >= 1 && data.teacherId.size() <= 128 &&
              data.dateKey is string && data.dateKey.matches('^20[0-9]{2}-[0-9]{2}-[0-9]{2}$') &&
-             data.entries is map && data.entries.size() <= 500 &&
+             data.entries is map && data.entries.size() <= 2000 &&
              (!('presentCount' in data) || (data.presentCount is number && data.presentCount >= 0 && data.presentCount <= 10000)) &&
              (!('lateCount' in data) || (data.lateCount is number && data.lateCount >= 0 && data.lateCount <= 10000)) &&
              (!('absentCount' in data) || (data.absentCount is number && data.absentCount >= 0 && data.absentCount <= 10000)) &&
@@ -2340,6 +2342,8 @@ service cloud.firestore {
                  'featured', 'totalActiveOfferings', 'reviewNote',
                  'approvalStatus', 'isPubliclyVisible', 'rejectionReason',
                  'submittedForReviewAt', 'reviewedAt', 'commissionSuspended',
+                 // written by the server after a review (functions/reviews.js)
+                 'averageRating', 'ratingsCount', 'ratingsSum',
                  'createdAt', 'updatedAt'
                ]) &&
                data.teacherId is string && isValidId(data.teacherId) &&
@@ -2382,6 +2386,7 @@ service cloud.firestore {
                            (isSignedIn() &&
                             (request.auth.uid == teacherId ||
                              isOwnerOrPerm('canManageTeachers') ||
+                             adminHasPerm('canManageBilling') ||
                              adminHasPerm('canViewOverview')));
 
       allow create: if isSignedIn() &&
@@ -2396,6 +2401,7 @@ service cloud.firestore {
                        incoming().get('isPubliclyVisible', false) == false &&
                        incoming().get('rejectionReason', null) == null &&
                        incoming().get('reviewedAt', null) == null &&
+                       !incoming().keys().hasAny(['averageRating', 'ratingsCount', 'ratingsSum']) &&
                        isValidPublicTeacher(incoming());
 
       allow update: if isSignedIn() &&
@@ -2510,7 +2516,6 @@ service cloud.firestore {
       allow get, list: if isSignedIn() &&
                           (existing().studentUid == request.auth.uid ||
                            existing().teacherId == request.auth.uid ||
-                           assistantCanManageStudents(existing().teacherId) ||
                            assistantCanManageRequests(existing().teacherId) ||
                            isOwnerOrPerm('canManageTeachers') ||
                            adminHasPerm('canManageBilling') ||
@@ -2542,7 +2547,8 @@ service cloud.firestore {
                  'teacherId', 'title', 'groupId', 'type', 'provider', 'url',
                  'startsAt', 'durationMinutes', 'notes',
                  'requiresActiveSubscription', 'isPublished',
-                 'attendanceCount', 'createdAt', 'updatedAt'
+                 'attendanceCount', 'createdAt', 'updatedAt',
+                 'liveNotifiedAt' // written by the server when the group was told
                ]) &&
                data.teacherId is string && isValidId(data.teacherId) &&
                data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
@@ -2563,8 +2569,6 @@ service cloud.firestore {
       // NEVER readable by students/guardians/public so `url` cannot leak.
       allow get, list: if isSignedIn() &&
                           (existing().teacherId == request.auth.uid ||
-                           assistantCanManageStudents(existing().teacherId) ||
-                           assistantCanSendGroupMessages(existing().teacherId) ||
                            assistantCanManageLessons(existing().teacherId) ||
                            isPlatformOwner() ||
                            canInspectWs());
@@ -2572,9 +2576,8 @@ service cloud.firestore {
       allow create: if isSignedIn() &&
                        isValidId(lessonId) &&
                        incoming().get('attendanceCount', 0) == 0 &&
+                       !('liveNotifiedAt' in incoming()) &&
                        (incoming().teacherId == request.auth.uid ||
-                        assistantCanManageStudents(incoming().teacherId) ||
-                        assistantCanSendGroupMessages(incoming().teacherId) ||
                         assistantCanManageLessons(incoming().teacherId) ||
                         isPlatformOwner()) &&
                        isValidLesson(incoming());
@@ -2584,8 +2587,6 @@ service cloud.firestore {
                        incoming().teacherId == existing().teacherId &&
                        incoming().get('attendanceCount', 0) == existing().get('attendanceCount', 0) &&
                        (existing().teacherId == request.auth.uid ||
-                        assistantCanManageStudents(existing().teacherId) ||
-                        assistantCanSendGroupMessages(existing().teacherId) ||
                         assistantCanManageLessons(existing().teacherId) ||
                         isPlatformOwner()) &&
                        incoming().diff(existing()).affectedKeys().hasOnly([
@@ -2603,8 +2604,6 @@ service cloud.firestore {
     match /lesson_attendance_logs/{logId} {
       allow get, list: if isSignedIn() &&
                           (existing().teacherId == request.auth.uid ||
-                           assistantCanManageStudents(existing().teacherId) ||
-                           assistantCanSendGroupMessages(existing().teacherId) ||
                            assistantCanManageLessons(existing().teacherId) ||
                            isPlatformOwner() ||
                            canInspectWs());
@@ -2616,8 +2615,6 @@ service cloud.firestore {
     match /lesson_views/{viewId} {
       allow get, list: if isSignedIn() &&
                           (existing().teacherId == request.auth.uid ||
-                           assistantCanManageStudents(existing().teacherId) ||
-                           assistantCanSendGroupMessages(existing().teacherId) ||
                            assistantCanManageLessons(existing().teacherId) ||
                            isPlatformOwner() ||
                            canInspectWs());

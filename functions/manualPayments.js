@@ -438,7 +438,7 @@ async function deleteOldImages(db, bucket, nowMs) {
   const due = db.collection('manual_payments').where('imageDeleteAt', '<=', Timestamp.fromMillis(nowMs)).orderBy('imageDeleteAt');
   await eachPage(due, async (d) => {
     const p = d.data();
-    if (p.status === 'pending_review') return;
+    if (p.status === 'pending_review' || p.needsReview === true) return;
     try {
       // the file first: if this stops half way, the next hour finds the document again
       if (p.receiptPath) await bucket.file(p.receiptPath).delete({ ignoreNotFound: true });

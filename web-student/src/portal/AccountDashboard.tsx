@@ -133,6 +133,15 @@ export function AccountDashboard() {
     if (records.length && (section === 'home' || section === 'homework')) void loadAgendas(records);
   }, [records, section, loadAgendas]);
 
+  // an alert was tapped while this page was open: show the message it is about
+  useEffect(() => {
+    const opened = (e: MessageEvent) => {
+      if (e.data?.type === 'nexora-alert-opened') void loadAgendas(records, true);
+    };
+    navigator.serviceWorker?.addEventListener('message', opened);
+    return () => navigator.serviceWorker?.removeEventListener('message', opened);
+  }, [records, loadAgendas]);
+
   const refresh = () => {
     if (!uid) return;
     void load(uid);

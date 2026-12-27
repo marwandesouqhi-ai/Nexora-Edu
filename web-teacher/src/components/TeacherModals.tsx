@@ -4,6 +4,7 @@ import { CheckCircle2, X } from 'lucide-react';
 import type { Student } from '../types/models';
 import { userMessage } from '../lib/userMessage';
 import { isMasked } from '../lib/crypto';
+import { localMobile } from '../lib/utils';
 
 /** A value that did not open is left out of the box: an empty box keeps the stored one. */
 const openValue = (v: string | null | undefined) => (isMasked(v) ? '' : v || '');
@@ -45,8 +46,8 @@ export function StudentFormModal({
   const [gradeLevel, setGradeLevel] = useState(initialStudent?.gradeLevel || '');
   const [groupName, setGroupName] = useState(initialStudent?.groupName || (startNewGroup ? '' : cleanGroups[0] || ''));
   const [customGroupMode, setCustomGroupMode] = useState(startNewGroup || cleanGroups.length === 0 || initialIsCustom);
-  const [phone, setPhone] = useState(openValue(initialStudent?.phone));
-  const [guardianPhone, setGuardianPhone] = useState(openValue(initialStudent?.guardianPhone));
+  const [phone, setPhone] = useState(localMobile(openValue(initialStudent?.phone)));
+  const [guardianPhone, setGuardianPhone] = useState(localMobile(openValue(initialStudent?.guardianPhone)));
   const [monthlyFee, setMonthlyFee] = useState(String(initialStudent?.monthlyFee ?? 300));
   const [notes, setNotes] = useState(openValue(initialStudent?.notes));
   const unread = Boolean(initialStudent && [initialStudent.phone, initialStudent.guardianPhone, initialStudent.notes].some(isMasked));
@@ -82,10 +83,11 @@ export function StudentFormModal({
     if (!initialStudent && !pDigits && !gDigits) {
       errs.phone = 'أدخل رقم هاتف الطالب أو ولي الأمر (واحد على الأقل).';
     } else {
-      if (pDigits && !/^01[0125]\d{8}$/.test(pDigits)) {
+      // a number saved before (a foreign one from Excel) does not block editing the rest
+      if (pDigits && phone !== openValue(initialStudent?.phone) && !/^01[0125]\d{8}$/.test(pDigits)) {
         errs.phone = 'رقم هاتف غير صحيح (مثال: 010XXXXXXXX).';
       }
-      if (gDigits && !/^01[0125]\d{8}$/.test(gDigits)) {
+      if (gDigits && guardianPhone !== openValue(initialStudent?.guardianPhone) && !/^01[0125]\d{8}$/.test(gDigits)) {
         errs.guardianPhone = 'رقم ولي الأمر غير صحيح (مثال: 011XXXXXXXX).';
       }
     }

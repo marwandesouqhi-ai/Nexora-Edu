@@ -106,6 +106,9 @@ export function parseFaslyQrPayload(raw: string): ParsedFaslyQr | null {
   };
 }
 
+/** An Egyptian mobile written with the country code (+20, 0020 or 20) as 01xxxxxxxxx; anything else stays as it is. */
+export const localMobile = (v: string) => v.replace(/^\s*(?:\+|00)?20[\s-]*(?=1[0125](?:[\s-]*\d){8}\s*$)/, '0');
+
 export function openWhatsApp(phone: string | null | undefined, message: string): void {
   let digits = (phone || '')
     .replace(/[٠-٩]/g, (c) => String(c.charCodeAt(0) - 0x0660))

@@ -20,6 +20,8 @@ export interface PortalSub {
   status: 'PAID' | 'UNPAID';
   paidDate?: string | null;
   receipt?: string | null;
+  /** The receipt the student sent for this month, while the teacher has not confirmed it. */
+  review?: string | null;
   /** Set only on a paid group charge of the earlier design, kept for its receipt. */
   group?: string | null;
 }
@@ -58,6 +60,8 @@ export interface PortalCard {
   messages?: TeacherMessage[];
   role?: 'STUDENT' | 'PARENT';
   readOnly?: boolean;
+  /** false when the teacher stopped the student. */
+  active?: boolean;
   updatedAt?: { toDate?: () => Date } | null;
 }
 

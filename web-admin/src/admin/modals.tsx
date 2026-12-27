@@ -9,6 +9,7 @@ import {
   shortTicketId,
 } from '../lib/whatsappHelper';
 import type { SupportTicket } from '../types/models';
+import { userMessage } from '../lib/userMessage';
 import { Field, Modal, ghostBtn, inputCls, primaryBtn } from './ui';
 
 function WhatsAppSvg({ className = 'w-4 h-4' }: { className?: string }) {
@@ -31,6 +32,7 @@ export function ReplyModal({
   const [status, setStatus] = useState<SupportTicket['status']>(ticket.status);
   const [text, setText] = useState(ticket.ownerReply ?? '');
   const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
 
   const isStudent = getTicketSenderRole(ticket) === 'student';
   const senderName = ticket.senderName || ticket.reporterName;
@@ -40,10 +42,13 @@ export function ReplyModal({
 
   const submit = async () => {
     setBusy(true);
+    setErr('');
     try {
       await replySupportTicket(ticket.id, status, text);
       onDone();
       onClose();
+    } catch (e) {
+      setErr(userMessage(e, 'تعذر حفظ الرد. حاول مرة أخرى.'));
     } finally {
       setBusy(false);
     }
@@ -133,6 +138,7 @@ export function ReplyModal({
       <Field label="الرد">
         <textarea className={inputCls} rows={4} value={text} onChange={(e) => setText(e.target.value)} />
       </Field>
+      {err ? <p role="alert" className="text-xs font-bold text-red-600 dark:text-red-400">{err}</p> : null}
       <div className="flex justify-end gap-2">
         <button className={ghostBtn} onClick={onClose}>إلغاء</button>
         <button className={primaryBtn} disabled={busy} onClick={submit}>{busy ? 'جارٍ الحفظ...' : 'حفظ الرد'}</button>

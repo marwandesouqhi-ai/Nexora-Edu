@@ -490,12 +490,13 @@ export function AdminShell({
                 value={search}
                 onChange={(e) => {
                   setSearch(e.target.value);
-                  if (page !== 'teachers' && canAccessPage('teachers', isSuperAdmin, perms)) {
+                  // These pages filter by this box themselves.
+                  if (!['teachers', 'ads', 'transactions'].includes(page) && canAccessPage('teachers', isSuperAdmin, perms)) {
                     setPage('teachers');
                   }
                 }}
-                placeholder="ابحث عن مدرس، سنتر، كود، أو فاتورة..."
-                aria-label="ابحث عن مدرس أو سنتر أو كود أو رقم فاتورة"
+                placeholder="ابحث عن مدرس، سنتر، أو كود..."
+                aria-label="ابحث عن مدرس أو سنتر أو كود"
                 className="w-full min-h-11 ps-10 pe-3 py-2 rounded-full bg-[var(--glass-bg-soft)] border border-[var(--glass-border)] text-base sm:text-sm text-[var(--text-main)] placeholder:text-[var(--text-subtle)] outline-none focus:border-[var(--accent-border)] transition"
               />
             </div>
@@ -596,10 +597,14 @@ export function AdminShell({
               {page === 'teachers' ? (
                 <TeachersPage {...props} />
               ) : page === 'assistants' ? (
-                <AssistantsPanel {...props} />
+                <AssistantsPanel {...props} canToggle={isSuperAdmin || Boolean(perms?.canManageSupport)} />
               ) : (
                 <Suspense fallback={<AdminSkeleton />}>
-                  <MarketplacePage {...props} />
+                  <MarketplacePage
+                    {...props}
+                    canReview={isSuperAdmin || Boolean(perms?.canManageTeachers)}
+                    canBill={isSuperAdmin || Boolean(perms?.canManageBilling)}
+                  />
                 </Suspense>
               )}
             </div>
@@ -657,7 +662,7 @@ export function AdminShell({
           ) : page === 'team' && isSuperAdmin ? (
             <TeamPage {...props} />
           ) : page === 'security' ? (
-            <SecurityLogsPage {...props} />
+            <SecurityLogsPage {...props} canDelete={isSuperAdmin} />
           ) : page === 'devices' ? (
             <Suspense fallback={<div className="glass-card rounded-[26px] h-72 animate-pulse" aria-busy="true" />}>
               <DevicesPage {...props} />

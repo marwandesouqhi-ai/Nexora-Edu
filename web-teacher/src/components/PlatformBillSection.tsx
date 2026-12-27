@@ -10,7 +10,7 @@ import { STUDENT_ORIGIN } from '../lib/hosts';
 import { currentMonthKey } from '../lib/utils';
 import { userMessage } from '../lib/userMessage';
 
-const PRICE = 10;
+export const PRICE = 10;
 const STATUS: Record<Invoice['status'], string> = { FREE: 'فترة مجانية', OPEN: 'مطلوبة', PAID: 'مدفوعة' };
 const DISPUTE: Record<Dispute['status'], string> = { OPEN: 'اعتراض قيد المراجعة', ACCEPTED: 'اعتراض مقبول - اتشال من الفاتورة', REJECTED: 'اعتراض مرفوض' };
 const reasons = (list: string[]) => list.map((r) => REASON_LABEL[r] ?? r).join('، ');

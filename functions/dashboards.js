@@ -118,7 +118,8 @@ async function getStudentAgenda(db, uid, data = {}) {
   if (d.active === false) return { schedule: [], materials: [], changes: [], messages: [] };
   const [schedules, materials, changes, messages] = await Promise.all([
     forGroups('class_schedules', 60),
-    forGroups('study_materials', 60),
+    // the newest first: a teacher can have more than are shown
+    db.collection('study_materials').where('teacherId', '==', d.teacherId).where('groupName', 'in', names.slice(0, 30)).orderBy('createdAt', 'desc').limit(60).get(),
     db.collection('session_changes').where('teacherId', '==', d.teacherId).where('dateKey', '>=', E.cairoDateKey()).orderBy('dateKey').limit(60).get(),
     require('./groupMessages').recentMessages(db, d.teacherId, names),
   ]);
@@ -134,7 +135,6 @@ async function getStudentAgenda(db, uid, data = {}) {
     }),
     materials: materials.docs
       .map((x) => ({ id: x.id, ...x.data() }))
-      .sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0))
       .map((m) => ({ id: m.id, groupName: m.groupName, type: m.materialType, title: m.title, description: m.description ?? null, url: m.resourceUrl ?? null, dueDate: m.dueDateLabel ?? null })),
   };
 }

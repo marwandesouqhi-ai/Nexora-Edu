@@ -42,10 +42,20 @@ test('server portal lookup requires the right student/guardian code and register
   await db.collection('guardian_codes').doc(s.guardianCode).set({ teacherId: s.teacherId, studentId: 'LOOKUP-S' });
   await P.syncStudent(db, 'LOOKUP-S', null, s);
 
+  // times added after the card was written show at once, and only those of the student's group
+  await db.collection('class_schedules').add({ teacherId: s.teacherId, groupName: s.groupName, dayOfWeek: 'SATURDAY', startTime: '19:00' });
+  await db.collection('class_schedules').add({ teacherId: s.teacherId, groupName: 'ب', dayOfWeek: 'SATURDAY', startTime: '20:00' });
   const validStudent = await P.lookupStudentPortal(db, s.joinCode, s.phone);
+  assert.equal(validStudent.schedule.length, 1);
+  assert.match(validStudent.schedule[0], /19:00/);
   assert.equal(validStudent.studentId, 'LOOKUP-S');
   assert.equal(validStudent.studentName, s.fullName);
   assert.equal('studentUid' in validStudent, false);
+  assert.equal(validStudent.active, true);
+  await db.collection('students').doc('LOOKUP-S').update({ status: 'INACTIVE' });
+  assert.equal((await P.lookupStudentPortal(db, s.joinCode, s.phone)).active, false); // the page must not show a month as owed
+  const review = (over) => P.subEntry({ monthKey: '2026-12', amount: 300, status: 'UNPAID', manualPayment: { status: 'pending_review' }, ...over }).review;
+  assert.deepEqual([review(), review({ status: 'PAID' }), review({ manualPayment: null })], ['pending_review', null, null]);
   const validGuardian = await P.lookupStudentPortal(db, s.guardianCode, s.guardianPhone);
   assert.equal(validGuardian.studentId, 'LOOKUP-S');
   assert.equal(await P.lookupStudentPortal(db, s.joinCode, '01999999999'), null);
