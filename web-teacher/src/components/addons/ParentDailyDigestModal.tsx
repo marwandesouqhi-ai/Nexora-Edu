@@ -224,7 +224,7 @@ export function ParentDailyDigestModal({
       </div>
 
       <p className="text-[11px] text-slate-500 dark:text-slate-400">
-        يتم الإرسال عبر واتساب المعلم مباشرةً (wa.me) مجاناً بدون رسوم رسائل خارجية.
+        يتم الإرسال عبر واتساب المدرس مباشرةً (wa.me) مجاناً بدون رسوم رسائل خارجية.
       </p>
     </AddonModal>
   );

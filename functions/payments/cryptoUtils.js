@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Zero-Trust Cryptographic Utilities for EasyKash Payments (Nexora EDU).
+ * Zero-Trust Cryptographic Utilities for EasyKash Payments (Nexora Edu).
  *
  * Uses built-in Node.js `crypto` only:
  * - AES-256-GCM authenticated encryption (random 12-byte IV per operation + 16-byte Auth Tag).

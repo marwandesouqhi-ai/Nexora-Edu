@@ -650,17 +650,33 @@ function ExamsView({
   );
   const available = (d: QuestionDifficulty) => pool.filter((q) => q.difficulty === d).length;
 
-  const generate = async () => {
-    if (!title.trim()) return onToast('اكتب عنوان الامتحان');
+  const [formError, setFormError] = useState('');
+  const [offer, setOffer] = useState<Record<QuestionDifficulty, number> | null>(null);
+  const changeCounts = (next: Record<QuestionDifficulty, number>) => {
+    setCounts(next);
+    setOffer(null);
+    setFormError('');
+  };
+  const wanted = (c: Record<QuestionDifficulty, number>) => DIFFS.reduce((n, d) => n + Math.max(0, Math.floor(c[d] || 0)), 0);
+
+  const generate = async (counts: Record<QuestionDifficulty, number>) => {
+    setOffer(null);
+    setFormError('');
+    if (!title.trim()) return setFormError('اكتب عنوان الامتحان.');
+    if (DIFFS.some((d) => (counts[d] || 0) > available(d))) {
+      const fits = Object.fromEntries(DIFFS.map((d) => [d, Math.min(Math.max(0, Math.floor(counts[d] || 0)), available(d))])) as Record<QuestionDifficulty, number>;
+      if (!wanted(fits)) return setFormError('مفيش أسئلة متاحة بالاختيارات دي. غيّر المجموعة أو الموضوع، أو أضف أسئلة للبنك.');
+      setFormError(`طلبت ${wanted(counts)} سؤال، والمتاح ${wanted(fits)} (${DIFFS.map((d) => `${DIFF_LABEL[d]} ${fits[d]}`).join('، ')}).`);
+      setOffer(fits);
+      return;
+    }
     const picked: QuestionItem[] = [];
     for (const d of DIFFS) {
       const want = Math.max(0, Math.floor(counts[d] || 0));
-      const have = shuffle(pool.filter((q) => q.difficulty === d));
-      if (have.length < want) return onToast(`الأسئلة ${DIFF_LABEL[d]} المتاحة ${have.length} فقط من ${want}`);
-      picked.push(...have.slice(0, want));
+      picked.push(...shuffle(pool.filter((q) => q.difficulty === d)).slice(0, want));
     }
-    if (picked.length === 0) return onToast('حدد عدد الأسئلة');
-    if (picked.length > 200) return onToast('الحد الأقصى 200 سؤال');
+    if (picked.length === 0) return setFormError('حدد عدد الأسئلة.');
+    if (picked.length > 200) return setFormError('الحد الأقصى 200 سؤال. قلّل العدد.');
     const mins = Number(duration);
     setBusy(true);
     try {
@@ -720,8 +736,11 @@ function ExamsView({
       {canWrite ? (
         <div className="rounded-2xl border border-[var(--glass-border)] bg-[var(--glass-bg)] backdrop-blur-xl p-4 space-y-3">
           <div className="font-black text-sm">مولّد امتحان ذكي</div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-            <input className={addonInput} placeholder="عنوان الامتحان" aria-label="عنوان الامتحان" value={title} maxLength={120} onChange={(e) => setTitle(e.target.value)} />
+          <label className="block space-y-1">
+            <span className="text-[11px] font-bold text-slate-500">عنوان الامتحان</span>
+            <input className={addonInput} value={title} maxLength={120} onChange={(e) => { setTitle(e.target.value); setFormError(''); }} />
+          </label>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <select className={addonInput} aria-label="المجموعة" value={group} onChange={(e) => setGroup(e.target.value)}>
               <option value="">كل المجموعات</option>
               {groups.map((g) => (
@@ -734,7 +753,8 @@ function ExamsView({
               ))}
             </select>
           </div>
-          <div className="grid grid-cols-4 gap-2">
+          <div className="text-[11px] font-bold">عدد الأسئلة: {wanted(counts)}</div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             {DIFFS.map((d) => (
               <label key={d} className="space-y-1">
                 <span className="text-[11px] font-bold text-slate-500">
@@ -745,7 +765,7 @@ function ExamsView({
                   min={0}
                   className={addonInput}
                   value={counts[d]}
-                  onChange={(e) => setCounts({ ...counts, [d]: Number(e.target.value) })}
+                  onChange={(e) => changeCounts({ ...counts, [d]: Number(e.target.value) })}
                 />
               </label>
             ))}
@@ -754,7 +774,13 @@ function ExamsView({
               <input type="number" min={1} className={addonInput} value={duration} onChange={(e) => setDuration(e.target.value)} />
             </label>
           </div>
-          <button type="button" className={addonPrimaryBtn} disabled={busy} onClick={() => void generate()}>
+          {formError ? <p role="alert" className="text-xs font-bold text-red-600 dark:text-red-400">{formError}</p> : null}
+          {offer ? (
+            <button type="button" className={addonGhostBtn} disabled={busy} onClick={() => { setCounts(offer); void generate(offer); }}>
+              <span>ولّد بـ {wanted(offer)} سؤال</span>
+            </button>
+          ) : null}
+          <button type="button" className={addonPrimaryBtn} disabled={busy} onClick={() => void generate(counts)}>
             <Shuffle className="w-4 h-4" />
             <span>{busy ? 'جارٍ التوليد...' : 'توليد امتحان'}</span>
           </button>

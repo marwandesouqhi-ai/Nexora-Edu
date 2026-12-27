@@ -58,6 +58,10 @@ test('server portal lookup requires the right student/guardian code and register
   assert.deepEqual([review(), review({ status: 'PAID' }), review({ manualPayment: null })], ['pending_review', null, null]);
   const validGuardian = await P.lookupStudentPortal(db, s.guardianCode, s.guardianPhone);
   assert.equal(validGuardian.studentId, 'LOOKUP-S');
+  // a parent reads the same record without the student's login or card number
+  assert.deepEqual([validGuardian.role, validGuardian.readOnly, validGuardian.studentCode, 'cardId' in validGuardian], ['PARENT', true, '', false]);
+  assert.equal(JSON.stringify(validGuardian).includes(s.joinCode), false);
+  assert.deepEqual([validStudent.role, validStudent.studentCode], [undefined, s.joinCode]);
   assert.equal(await P.lookupStudentPortal(db, s.joinCode, '01999999999'), null);
   assert.equal(await P.lookupStudentPortal(db, 'STU-UNKNOWN', s.phone), null);
   assert.equal(await P.lookupStudentPortal(db, 'STU-LOOKUP1<script>', s.phone), null);
@@ -140,4 +144,29 @@ test('soft delete removes the cards and a later child event does not bring them 
   await P.syncStudent(db, 'S7', s, gone);
   await P.patchStudentCards(db, 'S7', { 'attendance.2026-12-15': P.attEntry({ status: 'ABSENT' }) });
   assert.equal((await db.collection('portal_cards').doc(h).get()).exists, false);
+});
+
+test('an exam handed in is on the card without a grade, and leaves the list once its grade is there', async () => {
+  const s = student({ teacherId: 'T-SUB', studentUid: 'u-sub', guardianUids: [] });
+  await db.collection('students').doc('SUB1').set(s);
+  const attempt = { teacherId: 'T-SUB', studentId: 'SUB1', submittedAt: new Date('2026-12-20T10:00:00Z') };
+  await db.collection('exam_attempts').doc('e1_SUB1').set({ ...attempt, status: 'submitted' });
+  await db.collection('exam_attempts').doc('e2_SUB1').set({ ...attempt, status: 'submitted' });
+  await db.collection('exam_attempts').doc('e3_SUB1').set({ ...attempt, status: 'in_progress' });
+  await db.collection('exam_results').doc('attempt_e2_SUB1').set({ teacherId: 'T-SUB', studentId: 'SUB1', examTitle: 'م', score: 5, maxScore: 5, createdAt: new Date() });
+  const card = await P.buildCard(db, 'SUB1', s);
+  assert.deepEqual(card.submitted, { attempt_e1_SUB1: '2026-12-20' });
+  assert.deepEqual(Object.keys(card.exams), ['attempt_e2_SUB1']);
+  const D = require('../dashboards');
+  const dash = async (over) => {
+    await D.build(db, 'SUB1', { ...s, ...over });
+    return (await db.doc('student_dashboards/SUB1').get()).data();
+  };
+  const own = await dash({});
+  assert.deepEqual([own.submitted, own.studentCode], [{ attempt_e1_SUB1: '2026-12-20' }, s.joinCode]);
+  // the parents read the same document: the student's code is not in it
+  await dash({ guardianUids: ['p1'] });
+  assert.equal((await db.doc('student_dashboards/SUB1').get()).data().studentCode, '');
+  assert.equal((await D.getStudentAgenda(db, 'u-sub', { studentId: 'SUB1' })).studentCode, s.joinCode);
+  assert.equal((await D.getStudentAgenda(db, 'p1', { studentId: 'SUB1' })).studentCode, '');
 });

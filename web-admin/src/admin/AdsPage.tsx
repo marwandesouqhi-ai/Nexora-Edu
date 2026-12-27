@@ -41,7 +41,7 @@ import { cairoDateKey, cairoInstant } from '../lib/utils';
 
 const PLACEMENT_LABEL: Record<AdPlacement, string> = {
   student_portal: 'بوابة الطالب',
-  teacher_starter: 'لوحة المدرس',
+  teacher_starter: 'بوابة المدرس',
   both: 'الكل (الطالب + المدرس)',
 };
 
@@ -404,7 +404,7 @@ export function AdsPage({ data, notify, search }: PageProps) {
             إدارة الإعلانات الداخلية (Ad Manager)
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            تظهر الإعلانات في بوابة الطالب ولوحة المدرس حسب مكان الظهور المحدد لكل إعلان
+            تظهر الإعلانات في بوابة الطالب وبوابة المدرس حسب مكان الظهور المحدد لكل إعلان
           </p>
         </div>
         <button className={primaryBtn} onClick={() => setEditor({})}>

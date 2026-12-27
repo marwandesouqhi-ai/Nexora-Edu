@@ -28,7 +28,7 @@ export interface AuthPortalState {
 }
 
 const OWNER_ON_TEACHER_PORTAL =
-  'حساب مالك المنصة لا يدخل من بوابة المعلمين.';
+  'حساب مالك المنصة لا يدخل من بوابة المدرسين.';
 const NOT_OWNER_ON_ADMIN_PORTAL = 'هذه اللوحة مخصصة لمالك المنصة وفريق الإدارة المصرح له فقط.';
 
 export function useAuthPortal(): AuthPortalState {
@@ -116,7 +116,7 @@ export function useAuthPortal(): AuthPortalState {
             setBlockedReason(
               PORTAL === 'admin'
                 ? NOT_OWNER_ON_ADMIN_PORTAL
-                : 'لا يوجد ملف حساب مسجّل لهذا البريد. يرجى تفعيل حسابك أولاً من تطبيق الأندرويد (معلم أو مساعد) بكود التفعيل.'
+                : 'لا يوجد ملف حساب مسجّل لهذا البريد. يرجى تفعيل حسابك أولاً من تطبيق الأندرويد (مدرس أو مساعد) بكود التفعيل.'
             );
             await signOut(auth);
             setLoading(false);

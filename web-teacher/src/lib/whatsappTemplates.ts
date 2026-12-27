@@ -76,7 +76,7 @@ export function dailyDigestMessage(p: {
 
 export function welcomeMessage(p: { studentName: string; teacherName: string; code: string; guardianCode?: string | null; forGuardian: boolean }): string {
   const lines = [
-    `أهلاً بك في Nexora EDU مع ${withTitle(p.teacherName)}`,
+    `أهلاً بك في Nexora Edu مع ${withTitle(p.teacherName)}`,
     `الطالب: ${p.studentName}`,
     `كود الطالب: ${p.code}`,
   ];

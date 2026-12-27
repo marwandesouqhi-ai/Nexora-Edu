@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Imports questions from a Google Form (via Google Forms API v1) into the Nexora EDU Question Bank / Exam engine.
+ * Imports questions from a Google Form (via Google Forms API v1) into the Nexora Edu Question Bank / Exam engine.
  * The teacher picks one form in Google's own picker, and the short-lived access token (`drive.file`) opens only that form.
  * Access tokens are NEVER logged or stored.
  */
@@ -62,7 +62,7 @@ function fitOptions(all, correct) {
 }
 
 /**
- * Converts a Google Forms API v1 JSON payload into normalized Nexora EDU question drafts.
+ * Converts a Google Forms API v1 JSON payload into normalized Nexora Edu question drafts.
  */
 function parseGoogleFormPayload(formJson) {
   const title = String(formJson?.info?.title ?? '').trim().slice(0, 120);
@@ -219,7 +219,7 @@ async function assertAuthorizedStaff(db, uid) {
   if (staffSnap.exists && staffSnap.data()?.active === true) return true;
   const wsSnap = await db.collection('teacher_workspaces').where('ownerUid', '==', uid).limit(1).get();
   if (!wsSnap.empty) return true;
-  throw new GoogleFormError('permission-denied', 'هذه الميزة متاحة لحسابات المعلمين والمساعدين النشطين فقط.');
+  throw new GoogleFormError('permission-denied', 'هذه الميزة متاحة لحسابات المدرسين والمساعدين النشطين فقط.');
 }
 
 async function importGoogleFormQuestions(db, uid, data = {}, fetchImpl = globalThis.fetch) {

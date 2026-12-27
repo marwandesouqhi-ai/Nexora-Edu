@@ -41,7 +41,7 @@ export function ActivityLogSection({ teacherId }: { teacherId: string }) {
     <section className="space-y-3">
       <div>
         <h2 className="text-lg font-black flex items-center gap-2"><History className="w-5 h-5 text-[var(--accent)]" /> سجل النشاط</h2>
-        <p className="text-xs text-slate-500 dark:text-slate-400">كل العمليات المهمة على الطلاب والحضور والفلوس والحصص. السجل للعرض بس وما بيتعدلش.</p>
+        <p className="text-xs text-slate-500 dark:text-slate-400">كل العمليات المهمة على الطلاب والحضور والمدفوعات والحصص. السجل للعرض بس وما بيتعدلش.</p>
       </div>
       {q.isError ? <p role="alert" className="text-xs font-bold text-red-600">تعذر تحميل السجل. حاول مرة أخرى.</p> : null}
       {q.isLoading ? <div className="h-40 rounded-2xl glass-card animate-pulse" aria-busy="true" /> : null}

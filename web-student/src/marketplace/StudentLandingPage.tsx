@@ -139,7 +139,7 @@ export function StudentLandingPage() {
           <div className="text-center lg:text-start space-y-5">
           <div className="inline-flex items-center gap-2 rounded-full bg-blue-100 dark:bg-blue-500/15 text-blue-800 dark:text-blue-300 px-4 py-1.5 text-xs font-black">
             <GraduationCap className="w-3.5 h-3.5" />
-            <span>نيكسورا إديوكيشن — للطلاب</span>
+            <span>Nexora Edu — للطلاب</span>
           </div>
           <h1 className="text-3xl sm:text-4xl lg:text-5xl font-black leading-[1.25]">
             لاقي مدرسك، احجز مجموعتك،{' '}

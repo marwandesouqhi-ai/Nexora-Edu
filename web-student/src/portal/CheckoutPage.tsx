@@ -64,7 +64,7 @@ export function CheckoutPage() {
   const [copiedCode, setCopiedCode] = useState(false);
 
   useEffect(() => {
-    document.title = 'إتمام الدفع الآمن | Nexora EDU';
+    document.title = 'إتمام الدفع الآمن | Nexora Edu';
   }, []);
 
   useEffect(() => {
@@ -106,7 +106,7 @@ export function CheckoutPage() {
           setLoadingOrder(false);
           return;
         }
-        setTeacherName(String(tSnap.data()?.displayName || 'المعلم'));
+        setTeacherName(String(tSnap.data()?.displayName || 'المدرس'));
         if (oSnap.exists()) {
           const o = oSnap.data() || {};
           setGroupName(String(o.title || o.name || 'المجموعة'));
@@ -282,7 +282,7 @@ export function CheckoutPage() {
                   <div>
                     <h1 className="text-base font-black">أكمل الدفع عبر بوابة EasyKash الآمنة</h1>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
-                      لا تقوم منصة Nexora EDU بحفظ أي بيانات للبطاقة البنكية.
+                      لا تقوم منصة Nexora Edu بحفظ أي بيانات للبطاقة البنكية.
                     </p>
                   </div>
                   <a
@@ -476,7 +476,7 @@ export function CheckoutPage() {
               <h2 className="text-base font-black">ملخص الطلب</h2>
               <div className="space-y-2 text-sm">
                 <div className="flex justify-between gap-2">
-                  <span className="text-slate-500 dark:text-slate-400">المعلم</span>
+                  <span className="text-slate-500 dark:text-slate-400">المدرس</span>
                   <span dir="auto" className="font-bold">{teacherName}</span>
                 </div>
                 <div className="flex justify-between gap-2">

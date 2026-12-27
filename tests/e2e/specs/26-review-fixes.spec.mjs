@@ -28,7 +28,7 @@ test('26.2 by code: a receipt under review is not asked for again, and a stopped
   const page = await open('student', '/portal');
   await portalLogin(page, s.joinCode, s.phone);
   await expect(page.getByText('مش محتاج تدفع تاني')).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByText('لم يُسدد بعد')).toHaveCount(0);
+  await expect(page.getByText('غير مدفوع')).toHaveCount(0);
 
   const stopped = await createStudent(teacher);
   await poll(async () => (await chargeRef(stopped).get()).exists, { timeout: 60_000, what: 'the first charge' }).catch(() => undefined);
@@ -38,7 +38,7 @@ test('26.2 by code: a receipt under review is not asked for again, and a stopped
   const other = await open('student', '/portal');
   await portalLogin(other, stopped.joinCode, stopped.phone);
   await expect(other.getByText('الطالب متوقف مع المدرس ده')).toBeVisible({ timeout: 30_000 });
-  await expect(other.getByText('لم يُسدد بعد')).toHaveCount(0);
+  await expect(other.getByText('غير مدفوع')).toHaveCount(0);
 });
 
 test('26.3 exam answers reach the server while the student is still writing', async ({ open }) => {
@@ -103,7 +103,7 @@ test('26.6 a stopped student who comes back is in the list at once, and an empty
   await expect(page.getByRole('button', { name: 'الموقوفين' })).toHaveAttribute('aria-pressed', 'false');
   await expect(page.getByText(s.fullName).filter({ visible: true }).first()).toBeVisible();
   await page.goto(`${APPS.teacher}/?login=1`); // the student's panel is still open
-  await nav(page, 'الفلوس');
+  await nav(page, 'المدفوعات');
   await page.getByRole('button', { name: 'المصروفات والربح' }).or(page.getByRole('tab', { name: 'المصروفات والربح' })).first().click();
   await page.getByRole('button', { name: 'حفظ المصروف' }).click();
   await expect(page.getByText('اكتب بيان المصروف ومبلغ أكبر من صفر.')).toBeVisible();

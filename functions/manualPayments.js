@@ -21,6 +21,7 @@ const ENR = require('./enrollment');
 const ACT = require('./activity');
 const ACTIVE = require('./activeStudents');
 const NOTIFY = require('./staffNotifications');
+const PORTAL = require('./portal');
 
 const { fail, cleanText } = ENR;
 const HOUR = 3_600_000;
@@ -150,6 +151,15 @@ async function readReceipt(bucket, path) {
   return { size, hash: sha(buf) };
 }
 
+const checkPaymentId = (v) => {
+  const id = String(v || '');
+  if (!/^[A-Za-z0-9]{16,40}$/.test(id)) throw fail('invalid-argument', 'معرّف الإيصال غير صالح');
+  return id;
+};
+const checkActive = (s) => {
+  if (s.status === 'INACTIVE') throw fail('failed-precondition', 'اشتراكك مع المدرس متوقف. تواصل معه الأول');
+};
+
 /** The student's own active record, checked against the signed-in account. */
 async function ownStudent(db, uid, studentId) {
   if (!uid) throw fail('unauthenticated', 'سجّل الدخول أولاً');
@@ -157,25 +167,63 @@ async function ownStudent(db, uid, studentId) {
   const snap = await db.collection('students').doc(studentId).get();
   const s = snap.exists ? snap.data() : null;
   if (!s || s.isDeleted === true || s.studentUid !== uid) throw fail('permission-denied', 'هذا الملف غير مربوط بحسابك');
-  if (s.status === 'INACTIVE') throw fail('failed-precondition', 'اشتراكك مع المدرس متوقف. تواصل معه الأول');
+  checkActive(s);
   return s;
 }
 
-async function submitManualPayment(db, { bucket, messaging }, uid, data = {}, nowMs = Date.now()) {
-  const paymentId = String(data.paymentId || '');
-  if (!/^[A-Za-z0-9]{16,40}$/.test(paymentId)) throw fail('invalid-argument', 'معرّف الإيصال غير صالح');
+async function submitManualPayment(db, deps, uid, data = {}, nowMs = Date.now()) {
+  const paymentId = checkPaymentId(data.paymentId);
   const target = ENR.resolveChargeId({ studentId: data.studentId, monthKey: data.monthKey });
   const student = await ownStudent(db, uid, target.studentId);
-  const teacherId = student.teacherId;
-  const path = receiptPath(teacherId, uid, paymentId);
+  // the page has already put the picture in the student's folder
+  return submit(db, deps, { sender: { uid, folder: uid, owns: (s) => s.studentUid === uid }, data, paymentId, target, student, nowMs });
+}
 
+// ---------- the same without an account: the student's code and a registered phone ----------
+
+/** The student behind a code. A parent's code only reads, so it is refused. */
+async function studentByCode(db, data) {
+  if (/^\s*PAR-/i.test(String(data.code || ''))) throw fail('permission-denied', 'حساب ولي الأمر للمتابعة بس. ارفع الإيصال من دخول الطالب');
+  const found = await PORTAL.verifyCode(db, data.code, data.phone);
+  if (!found) throw fail('permission-denied', 'بيانات الدخول اتغيرت. اخرج وادخل بالكود تاني');
+  checkActive(found.student);
+  return found;
+}
+
+/** How to pay this teacher, or null when nothing was added. Shaped like the document a signed-in student reads. */
+async function portalPaymentMethods(db, data = {}) {
+  const { teacherId } = await studentByCode(db, data);
+  const snap = await settingsRef(db, teacherId).get();
+  const s = snap.exists ? snap.data() : null;
+  return { settings: hasMethods(s) ? { instapay: s.instapay ?? null, wallets: s.wallets ?? [], reviewWindowHours: s.reviewWindowHours } : null };
+}
+
+/** `image` is the WebP in base64: a visitor without an account cannot write to Storage, so the server stores it. */
+async function submitPortalReceipt(db, deps, data = {}, nowMs = Date.now()) {
+  const paymentId = checkPaymentId(data.paymentId);
+  const { code, studentId, student } = await studentByCode(db, data);
+  const target = ENR.resolveChargeId({ studentId, monthKey: data.monthKey });
+  const text = typeof data.image === 'string' ? data.image : '';
+  if (!text) throw fail('invalid-argument', 'ارفع صورة الإيصال');
+  if (text.length > Math.ceil(MAX_IMAGE_BYTES / 3) * 4) throw fail('invalid-argument', 'صورة الإيصال غير مقبولة');
+  const image = Buffer.from(text, 'base64');
+  checkWebp(image);
+  // a linked student keeps one folder and one daily count, whichever way they came in
+  const uid = student.studentUid || null;
+  const folder = uid || `code-${studentId}`;
+  return submit(db, deps, { sender: { uid, folder, owns: (s) => String(s.joinCode || '').toUpperCase() === code }, data, paymentId, target, student, nowMs, image });
+}
+
+async function submit(db, { bucket, messaging }, { sender, data, paymentId, target, student, nowMs, image = null }) {
+  const teacherId = student.teacherId;
+  const path = receiptPath(teacherId, sender.folder, paymentId);
   const done = await paymentRef(db, paymentId).get();
   if (done.exists) {
-    if (done.data().studentUid !== uid) throw fail('permission-denied', 'معرّف الإيصال غير صالح');
+    if (done.data().studentId !== target.studentId) throw fail('permission-denied', 'معرّف الإيصال غير صالح');
     return { ok: true, already: true, paymentId, status: done.data().status };
   }
   try {
-    return await storeSubmission(db, { bucket, messaging }, { uid, data, paymentId, target, student, teacherId, path, nowMs });
+    return await storeSubmission(db, { bucket, messaging }, { sender, data, paymentId, target, student, teacherId, path, nowMs, image });
   } catch (e) {
     // the picture belongs to no payment; keep it only if the same request was stored by a second click
     const stored = await paymentRef(db, paymentId).get().catch(() => ({ exists: true }));
@@ -184,7 +232,9 @@ async function submitManualPayment(db, { bucket, messaging }, uid, data = {}, no
   }
 }
 
-async function storeSubmission(db, { bucket, messaging }, { uid, data, paymentId, target, student, teacherId, path, nowMs }) {
+const tooMany = () => fail('resource-exhausted', `وصلت لأقصى عدد إيصالات النهارده (${MAX_PER_DAY}). جرّب بكرة أو كلّم المدرس`);
+
+async function storeSubmission(db, { bucket, messaging }, { sender, data, paymentId, target, student, teacherId, path, nowMs, image: sent }) {
   const now = new Date(nowMs);
   await ENR.authorize(db, teacherId, teacherId); // the teacher's account itself is not suspended
   if (target.monthKey > ENR.currentMonthKey(now)) throw fail('invalid-argument', 'الشهر ده لسه ما بدأش');
@@ -202,7 +252,7 @@ async function storeSubmission(db, { bucket, messaging }, { uid, data, paymentId
     throw fail('invalid-argument', 'تاريخ ووقت التحويل غير صحيح');
   }
   if (typeof data.amount !== 'number' || !Number.isFinite(data.amount) || data.amount <= 0) throw fail('invalid-argument', 'اكتب المبلغ المحوّل');
-  const image = await readReceipt(bucket, path);
+  const image = sent ? { size: sent.length, hash: sha(sent) } : await readReceipt(bucket, path);
 
   const windowMs = (Number(settings.reviewWindowHours) || WINDOW_HOURS.default) * HOUR;
   const today = ENR.cairoDateKey(now);
@@ -211,14 +261,20 @@ async function storeSubmission(db, { bucket, messaging }, { uid, data, paymentId
     charge: ENR.chargeRef(db, target.studentId, target.monthKey),
     reference: db.collection('payment_references').doc(referenceId(teacherId, reference)),
     image: db.collection('receipt_images').doc(image.hash),
-    day: db.collection('payment_day_limits').doc(`${teacherId}_${uid}_${today}`),
+    day: db.collection('payment_day_limits').doc(`${teacherId}_${sender.folder}_${today}`),
   };
+  if (sent) {
+    // refused before the picture is stored; the transaction below decides again
+    const day = await refs.day.get();
+    if (day.exists && Number(day.data().count) >= MAX_PER_DAY) throw tooMany();
+    await bucket.file(path).save(sent, { resumable: false, contentType: 'image/webp', metadata: { metadata: { firebaseStorageDownloadTokens: nodeCrypto.randomUUID() } } });
+  }
 
   const result = await db.runTransaction(async (tx) => {
     const [paySnap, chargeSnap, refSnap, imageSnap, daySnap] = await ENR.getMany(tx, [refs.payment, refs.charge, refs.reference, refs.image, refs.day]);
     if (paySnap.exists) return { already: true };
     const { student: fresh } = await ENR.txStudent(tx, db, target.studentId);
-    if (fresh.studentUid !== uid || fresh.status === 'INACTIVE') throw fail('permission-denied', 'هذا الملف غير مربوط بحسابك');
+    if (!sender.owns(fresh) || fresh.status === 'INACTIVE') throw fail('permission-denied', 'هذا الملف غير مربوط بحسابك');
     const charge = ENR.chargeOrNew(chargeSnap, target, fresh);
     if (charge.status === 'PAID') throw fail('already-exists', 'اشتراك الشهر ده مدفوع بالفعل');
     if (charge.manualPayment?.status === 'pending_review') throw fail('already-exists', 'عندك إيصال للشهر ده قيد المراجعة بالفعل');
@@ -227,13 +283,14 @@ async function storeSubmission(db, { bucket, messaging }, { uid, data, paymentId
       throw fail('invalid-argument', `المبلغ المطلوب ${charge.amount} ${charge.currency} بالكامل. لو حوّلت مبلغ مختلف تواصل مع المدرس`);
     }
     const sentToday = daySnap.exists ? Number(daySnap.data().count) || 0 : 0;
-    if (sentToday >= MAX_PER_DAY) throw fail('resource-exhausted', `وصلت لأقصى عدد إيصالات النهارده (${MAX_PER_DAY}). جرّب بكرة أو كلّم المدرس`);
+    if (sentToday >= MAX_PER_DAY) throw tooMany();
 
     // the same transfer again is accepted only from the same student after the first receipt was rejected
     if (refSnap.exists) {
       const used = refSnap.data();
       const earlier = await tx.get(paymentRef(db, used.paymentId));
-      if (!(used.studentUid === uid && earlier.exists && earlier.data().status === 'rejected')) {
+      const mine = earlier.exists && (earlier.data().studentId === target.studentId || (sender.uid && used.studentUid === sender.uid));
+      if (!(mine && earlier.data().status === 'rejected')) {
         throw fail('already-exists', 'رقم العملية ده اتبعت قبل كده. راجع الرقم أو كلّم المدرس');
       }
     }
@@ -245,7 +302,7 @@ async function storeSubmission(db, { bucket, messaging }, { uid, data, paymentId
       teacherId,
       teacherName: fresh.teacherName || '',
       studentId: target.studentId,
-      studentUid: uid,
+      studentUid: sender.uid,
       studentName: fresh.fullName || '',
       groupNames: ENR.groupNamesOf(fresh),
       chargeId: target.chargeId,
@@ -278,7 +335,7 @@ async function storeSubmission(db, { bucket, messaging }, { uid, data, paymentId
       createdAt: Timestamp.fromMillis(nowMs),
       updatedAt: at,
     });
-    tx.create(refs.payment.collection('events').doc(), { from: null, to: 'pending_review', reason: null, actorUid: uid, actorRole: 'STUDENT', at });
+    tx.create(refs.payment.collection('events').doc(), { from: null, to: 'pending_review', reason: null, actorUid: sender.uid, actorRole: 'STUDENT', at });
     if (uses.length) {
       tx.set(refs.payment.collection('private').doc('fraud'), {
         teacherId,
@@ -288,7 +345,7 @@ async function storeSubmission(db, { bucket, messaging }, { uid, data, paymentId
       });
     }
     tx.set(refs.image, { uses: [...uses, { paymentId, teacherId, studentName: fresh.fullName || '', monthKey: target.monthKey }].slice(-20), updatedAt: at });
-    tx.set(refs.reference, { teacherId, paymentId, studentUid: uid, updatedAt: at });
+    tx.set(refs.reference, { teacherId, paymentId, studentUid: sender.uid, updatedAt: at });
     tx.set(refs.day, { count: sentToday + 1, expireAt: Timestamp.fromMillis(nowMs + 3 * DAY) });
     const access = ACCESS_AFTER_REJECTION || !rejectedBefore;
     tx.set(refs.charge, { ...charge, manualPayment: { id: paymentId, status: access ? 'pending_review' : 'waiting', reason: null }, updatedAt: at });
@@ -493,5 +550,5 @@ async function manualPaymentsTick(db, { messaging, bucket } = {}, nowMs = Date.n
 module.exports = {
   WALLETS, REJECT_REASONS, MAX_PER_DAY, MAX_IMAGE_BYTES, WINDOW_HOURS,
   cleanPhone, cleanInstapay, validSettings, hasMethods, normalizeReference, checkWebp, receiptPath, settingsRef, paymentRef,
-  savePaymentSettings, submitManualPayment, reviewManualPayment, manualPaymentsTick, whatsappReminderHook,
+  savePaymentSettings, submitManualPayment, portalPaymentMethods, submitPortalReceipt, reviewManualPayment, manualPaymentsTick, whatsappReminderHook,
 };

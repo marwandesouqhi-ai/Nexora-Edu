@@ -38,7 +38,7 @@ test.describe('7. Assistant and parent access', () => {
       await staff.getByRole('button', { name: 'حفظ كلمة المرور والدخول' }).click();
     });
     await expect(staff.getByRole('button', { name: 'كشف الحضور السريع' }).first()).toBeVisible({ timeout: 30_000 });
-    for (const label of ['الفلوس', 'الامتحانات والجدول', 'إدارة المساعدين', 'رسائل المجموعات', 'الحصص الأونلاين', 'صفحتي العامة والطلبات']) await expect(staff.getByRole('button', { name: label, exact: true })).toHaveCount(0);
+    for (const label of ['المدفوعات', 'الامتحانات والجدول', 'إدارة المساعدين', 'رسائل المجموعات', 'الحصص الأونلاين', 'صفحتي العامة والطلبات']) await expect(staff.getByRole('button', { name: label, exact: true })).toHaveCount(0);
     await nav(staff, 'كشف الحضور السريع');
     await staff.getByRole('button', { name: 'قراءة QR بالكاميرا' }).click();
     // no camera here: wait for its message first, or it replaces the scan result when the camera is slow to fail
@@ -95,9 +95,9 @@ test.describe('7. Assistant and parent access', () => {
     expect(days).toBeGreaterThan(179.9);
     expect(days).toBeLessThanOrEqual(180);
     const page = await open('student', `/portal?parent=${link.data.token}`);
-    await expect(page.getByText('وضع متابعة ولي الأمر (للقراءة فقط)')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText('متابعة ولي الأمر: الحضور والدرجات')).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole('heading', { name: s.fullName })).toBeVisible();
-    await expect(page.getByText(/لم يُسدد بعد/)).toBeVisible();
+    await expect(page.getByText(/: غير مدفوع \(/)).toBeVisible();
     await expect(page.getByText('الامتحانات الأونلاين متاحة من حساب الطالب فقط')).toBeVisible();
     await expect(page.getByRole('button', { name: /عرض الامتحانات المتاحة|بدء الامتحان/ })).toHaveCount(0);
     const card = await call('resolveParentMagicLink', { token: link.data.token });
@@ -248,9 +248,9 @@ test.describe('7. Assistant and parent access', () => {
     await loginStaff(page, (await createAssistant(teacher, { canManageExams: true })).email);
     await nav(page, 'الامتحانات والجدول');
     const title = `${PREFIX}ورقي ${uniq()}`;
-    const form = page.locator('form').filter({ has: page.getByPlaceholder('اسم الامتحان') });
+    const form = page.locator('form').filter({ has: page.getByLabel('اسم الامتحان') });
     await form.locator('select').first().selectOption({ label: s.fullName });
-    await form.getByPlaceholder('اسم الامتحان').fill(title);
+    await form.getByLabel('اسم الامتحان').fill(title);
     await form.getByPlaceholder('الدرجة', { exact: true }).fill('45');
     await form.getByPlaceholder('100').fill('50');
     await form.getByRole('button', { name: 'رصد الدرجة' }).click();

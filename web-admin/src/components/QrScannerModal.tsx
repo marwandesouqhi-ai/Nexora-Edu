@@ -28,7 +28,7 @@ export function QrScannerModal({
 
     const parsed = parseFaslyQrPayload(rawText);
     if (!parsed) {
-      setStatusMsg({ type: 'err', text: 'صيغة QR غير صالحة لتطبيق Nexora EDU' });
+      setStatusMsg({ type: 'err', text: 'صيغة QR غير صالحة لتطبيق Nexora Edu' });
       return;
     }
     // Every card is looked up among this workspace's own students, also the old ones printed by another teacher.

@@ -66,7 +66,7 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
   {
     title: 'الرئيسية والمالية',
     items: [
-      { id: 'overview', label: 'لوحة التحكم الرئيسية', icon: Home },
+      { id: 'overview', label: 'الرئيسية', icon: Home },
       { id: 'transactions', label: 'الماليات', icon: Receipt },
       { id: 'billing', label: 'مستحقات المدرسين', icon: Receipt },
     ],

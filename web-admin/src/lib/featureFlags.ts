@@ -103,7 +103,7 @@ export const FEATURE_REGISTRY: Record<FeatureKey, FeatureRegistryItem> = {
   financialReports: {
     key: 'financialReports',
     title: 'التقارير المالية والمصروفات',
-    description: 'إدارة مصروفات المعلم وحساب صافي الربح وتصدير تقارير Excel وPDF.',
+    description: 'إدارة مصروفات المدرس وحساب صافي الربح وتصدير تقارير Excel وPDF.',
     category: 'plan',
     status: 'live',
   },

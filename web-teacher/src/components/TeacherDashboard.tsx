@@ -278,7 +278,7 @@ export function TeacherDashboard({
     alerts.push({
       tone: 'amber',
       icon: <Wallet className="w-4 h-4 shrink-0" />,
-      text: `${num(overdue)} طالب لم يسدد اشتراك الشهر`,
+      text: `${num(overdue)} طالب اشتراكهم غير مدفوع الشهر ده`,
       to: 'subscriptions',
     });
   }
@@ -300,7 +300,7 @@ export function TeacherDashboard({
   }
 
   const exportSubs = () => {
-    const state = (status?: string) => (status === 'PAID' ? 'تم السداد' : 'غير مسدد');
+    const state = (status?: string) => (status === 'PAID' ? 'مدفوع' : 'غير مدفوع');
     void exportXlsx(
       `subscriptions_${monthKey}.xlsx`,
       ['الطالب', 'المجموعة', 'المطلوب', 'المدفوع', 'الحالة'],
@@ -599,7 +599,7 @@ export function TeacherDashboard({
                 </div>
               </div>
             ) : (
-              <div className={`text-xs ${muted}`}>عرض التحصيل المالي متاح للمعلم والمساعد المخوّل.</div>
+              <div className={`text-xs ${muted}`}>عرض التحصيل المالي متاح للمدرس والمساعد المخوّل.</div>
             )}
           </button>
         </div>

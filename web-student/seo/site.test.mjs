@@ -76,7 +76,7 @@ test('every class and branch lists its own subjects', () => {
 });
 test('static pages carry the brand font, the light default theme and the shared header', () => {
   for (const [url, html] of createSeoSite(root).pages) {
-    for (const part of ['family=IBM+Plex+Sans+Arabic', 'lang="ar" dir="rtl"', 'nexora_theme', '<header class="top">', '<footer class="foot">', '| Nexora EDU</title>']) assert.ok(html.includes(part), url + ' ' + part);
+    for (const part of ['family=IBM+Plex+Sans+Arabic', 'lang="ar" dir="rtl"', 'nexora_theme', '<header class="top">', '<footer class="foot">', '| Nexora Edu</title>']) assert.ok(html.includes(part), url + ' ' + part);
     assert.equal(/NexoraE/.test(html), false, url);
   }
 });

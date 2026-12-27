@@ -58,11 +58,11 @@ const PAGES: Record<'/terms' | '/refund', { title: string; intro: string; sectio
   '/terms': {
     title: 'الشروط والأحكام',
     intro:
-      'مرحباً بكم في منصة Nexora EDU (nexoraedu.app). يُعد استخدامك للمنصة أو إنشاء حساب عليها (كمدرس، طالب، أو ولي أمر) موافقة كاملة على الشروط والأحكام التالية:',
+      'مرحباً بكم في منصة Nexora Edu (nexoraedu.app). يُعد استخدامك للمنصة أو إنشاء حساب عليها (كمدرس، طالب، أو ولي أمر) موافقة كاملة على الشروط والأحكام التالية:',
     sections: [
       {
         h: '1. طبيعة الخدمة ودور المنصة',
-        p: 'تعمل منصة Nexora EDU كمنصة تعليمية تقنية (EdTech SaaS & Marketplace) تربط بين المدرسين والطلاب، وتوفر أدوات إدارة العملية التعليمية والاختبارات الإلكترونية والحضور والغياب.',
+        p: 'تعمل منصة Nexora Edu كمنصة تعليمية تقنية (EdTech SaaS & Marketplace) تربط بين المدرسين والطلاب، وتوفر أدوات إدارة العملية التعليمية والاختبارات الإلكترونية والحضور والغياب.',
       },
       {
         h: '2. الدفع والتسوية المالية',
@@ -111,14 +111,14 @@ const PAGES: Record<'/terms' | '/refund', { title: string; intro: string; sectio
       },
       {
         h: '9. التعديلات',
-        p: 'تحتفظ إدارة Nexora EDU بحق تحديث هذه الشروط عند الحاجة، مع إشعار المستخدمين بأي تغييرات جوهرية.',
+        p: 'تحتفظ إدارة Nexora Edu بحق تحديث هذه الشروط عند الحاجة، مع إشعار المستخدمين بأي تغييرات جوهرية.',
       },
       { h: '10. التواصل والدعم', p: <SupportContact /> },
     ],
   },
   '/refund': {
     title: 'سياسة الاسترجاع والإلغاء',
-    intro: 'نسعى في Nexora EDU لضمان شفافية كاملة في جميع التعاملات المالية الخاصة بالطلاب والمدرسين على المنصة.',
+    intro: 'نسعى في Nexora Edu لضمان شفافية كاملة في جميع التعاملات المالية الخاصة بالطلاب والمدرسين على المنصة.',
     sections: [
       {
         h: '1. استرجاع اشتراكات الطلاب وأولياء الأمور',
@@ -132,7 +132,7 @@ const PAGES: Record<'/terms' | '/refund', { title: string; intro: string; sectio
       {
         h: '2. إلغاء استخدام المنصة للمدرسين',
         ul: [
-          'يمكن للمدرس إيقاف استخدام المنصة أو تجميد إضافة طلاب جدد في أي وقت من لوحة التحكم بدون أي غرامات إلغاء.',
+          'يمكن للمدرس إيقاف استخدام المنصة أو تجميد إضافة طلاب جدد في أي وقت من بوابة المدرس بدون أي غرامات إلغاء.',
           <>
             تُحتسب رسوم استخدام المنصة ({TEACHER_FEE_EGP} ج.م لكل طالب نشط شهرياً) على المدرس فقط، ولا تُرد رسوم الشهر بعد
             نشاط الطلاب والاستفادة من الخدمة. التفاصيل في <PricingLink />.
@@ -286,7 +286,7 @@ function ContactPage() {
             <ContactRow icon={Mail} label="البريد الإلكتروني"><EmailLink /></ContactRow>
             <ContactRow icon={MapPin} label="العنوان">{BUSINESS_NAME}، {BUSINESS_ADDRESS}</ContactRow>
             <ContactRow icon={Facebook} label="فيسبوك">
-              <a href={BUSINESS_FACEBOOK_URL} target="_blank" rel="noopener noreferrer" className={linkCls}>صفحة Nexora EDU</a>
+              <a href={BUSINESS_FACEBOOK_URL} target="_blank" rel="noopener noreferrer" className={linkCls}>صفحة Nexora Edu</a>
             </ContactRow>
           </ul>
           <p className="mt-5 pt-4 border-t border-[var(--glass-border)] text-xs leading-6 text-[var(--text-muted)]">

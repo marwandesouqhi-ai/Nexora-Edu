@@ -8,6 +8,7 @@ const { FieldValue } = require('firebase-admin/firestore');
 const E = require('./enrollment');
 
 const guardiansOf = (s) => Array.from(new Set([...(Array.isArray(s?.guardianUids) ? s.guardianUids : []), s?.guardianUid].filter(Boolean)));
+const P = () => require('./portal'); // loaded late: portal.js and this file are used by the same modules
 const isLinked = (s) => Boolean(s && (s.studentUid || guardiansOf(s).length));
 const ref = (db, studentId) => db.collection('student_dashboards').doc(studentId);
 
@@ -42,7 +43,8 @@ function header(studentId, s) {
     studentUid: s.studentUid || null,
     guardianUids: guardiansOf(s),
     studentName: s.fullName || '',
-    studentCode: s.joinCode || '',
+    // the parents read this document too, and the code is the student's own login: with a linked parent it is left out
+    studentCode: guardiansOf(s).length ? '' : s.joinCode || '',
     cardId: s.cardId || null,
     active: s.status !== 'INACTIVE',
     teacherName: s.teacherName || '',
@@ -57,10 +59,11 @@ function header(studentId, s) {
 
 async function build(db, studentId, student) {
   const mine = (col) => db.collection(col).where('teacherId', '==', student.teacherId).where('studentId', '==', studentId);
-  const [charges, attendance, exams] = await Promise.all([
+  const [charges, attendance, exams, submitted] = await Promise.all([
     mine('subscriptions').orderBy('monthKey', 'desc').limit(36).get(),
     mine('attendance').orderBy('dateKey', 'desc').limit(200).get(),
     mine('exam_results').orderBy('createdAt', 'desc').limit(100).get(),
+    P().submittedExams(db, student.teacherId, studentId),
   ]);
   const map = (snap, entry, keep = () => true) => Object.fromEntries(snap.docs.filter((d) => keep(d.data())).map((d) => [keyOf(d.id, studentId), entry(d.data())]));
   await ref(db, studentId).set({
@@ -68,6 +71,7 @@ async function build(db, studentId, student) {
     charges: map(charges, chargeEntry, E.countsForStudent),
     attendance: map(attendance, attendanceEntry),
     exams: map(exams, examEntry),
+    submitted: P().withoutKeys(submitted, Object.fromEntries(exams.docs.map((d) => [d.id, 1]))),
   });
 }
 
@@ -115,7 +119,8 @@ async function getStudentAgenda(db, uid, data = {}) {
   const forGroups = (col, max) => db.collection(col).where('teacherId', '==', d.teacherId).where('groupName', 'in', names).limit(max).get();
   // the signed-in portal asks for this when it opens: the student is using it
   if (d.studentUid === uid && d.active !== false) await require('./activeStudents').track(db, { teacherId: d.teacherId, studentId, studentName: d.studentName, type: 'LOGIN' });
-  if (d.active === false) return { schedule: [], materials: [], changes: [], messages: [] };
+  const studentCode = d.studentUid !== uid ? '' : d.studentCode || (await db.collection('students').doc(studentId).get()).data()?.joinCode || '';
+  if (d.active === false) return { studentCode, schedule: [], materials: [], changes: [], messages: [] };
   const [schedules, materials, changes, messages] = await Promise.all([
     forGroups('class_schedules', 60),
     // the newest first: a teacher can have more than are shown
@@ -124,6 +129,7 @@ async function getStudentAgenda(db, uid, data = {}) {
     require('./groupMessages').recentMessages(db, d.teacherId, names),
   ]);
   return {
+    studentCode,
     messages,
     changes: changes.docs
       .map((x) => ({ id: x.id, ...x.data() }))

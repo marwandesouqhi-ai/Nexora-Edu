@@ -182,6 +182,7 @@ import {
   monthSubsQuery,
   removeRosterStudent,
   replaceStudentSubs,
+  rosterPartKey,
   rosterQuery,
   upsertMonthSub,
   upsertRosterStudent,
@@ -485,9 +486,9 @@ export function TeacherPortal({
     return installTelemetryFlushListeners(workspaceTeacherId);
   }, [workspaceTeacherId, isAssistant, isOwnerInspecting]);
   // Every feature is free for every teacher; the platform's revenue is the per-student commission only.
-  // Centre identity (customBranding add-on); falls back to the Nexora EDU look.
+  // Centre identity (customBranding add-on); falls back to the Nexora Edu look.
   const branding = planUsage.usage?.branding ?? null;
-  const centerTitle = branding?.centerName?.trim() || 'Nexora EDU';
+  const centerTitle = branding?.centerName?.trim() || 'Nexora Edu';
   const centerLogo = branding?.logoDataUrl || '/icon-192.png';
   const [addonModal, setAddonModal] = useState<'branding' | 'digest' | null>(null);
   const openAddon = (key: FeatureKey) => {
@@ -748,6 +749,7 @@ export function TeacherPortal({
     ...rosterQuery(workspaceTeacherId, cryptoKey, namesOnly),
     enabled: wantRoster && keyReady,
   });
+  const { data: rosterPart = null } = useQuery<Student[] | null>({ queryKey: rosterPartKey(workspaceTeacherId), queryFn: () => null, enabled: false });
   const rosterFresh = namesOnly || (Boolean(fullRosterData) && Date.now() - rosterUpdatedAt < SHARED_STALE_MS);
 
   // First page of students (limit 25)
@@ -808,7 +810,7 @@ export function TeacherPortal({
   const allLoadedStudents = useMemo(() => {
     // the server finds only how a name starts, so an older copy in memory is searched too (middle names, phones, codes)
     const searchOld = debouncedSearch.length >= 2 && fullRosterData;
-    const whole = wantRoster || rosterFresh || searchOld ? fullRosterData : filteringGroup ? groupRoster : null;
+    const whole = wantRoster || rosterFresh || searchOld ? fullRosterData ?? (tab === 'attendance' ? rosterPart : null) : filteringGroup ? groupRoster : null;
     const map = new Map<string, Student>();
     (whole ?? firstPageData?.students ?? []).forEach((s) => map.set(s.id, s));
     if (!whole) extraStudents.forEach((s) => map.set(s.id, s));
@@ -816,7 +818,7 @@ export function TeacherPortal({
       searchedStudents.forEach((s) => map.set(s.id, s));
     }
     return Array.from(map.values());
-  }, [wantRoster, rosterFresh, fullRosterData, filteringGroup, groupRoster, firstPageData, extraStudents, searchedStudents, debouncedSearch]);
+  }, [wantRoster, rosterFresh, fullRosterData, rosterPart, tab, filteringGroup, groupRoster, firstPageData, extraStudents, searchedStudents, debouncedSearch]);
 
   const studentsForExport = async (): Promise<Student[]> => {
     if (debouncedSearch) return filteredStudents;
@@ -1206,10 +1208,10 @@ export function TeacherPortal({
     visible: boolean;
     badge?: number;
   }[] = [
-    { id: 'dashboard', label: 'لوحة التحكم', icon: <LayoutDashboard className="w-4 h-4" />, visible: true },
+    { id: 'dashboard', label: 'الرئيسية', icon: <LayoutDashboard className="w-4 h-4" />, visible: true },
     { id: 'students', label: 'الطلاب والمجموعات', icon: <Users className="w-4 h-4" />, visible: canSeeStudents },
     { id: 'attendance', label: 'كشف الحضور السريع', icon: <UserCheck className="w-4 h-4" />, visible: canSeeStudents },
-    { id: 'subscriptions', label: 'الفلوس', icon: <CreditCard className="w-4 h-4" />, visible: canManageSubscriptions },
+    { id: 'subscriptions', label: 'المدفوعات', icon: <CreditCard className="w-4 h-4" />, visible: canManageSubscriptions },
     { id: 'paymentReview', label: 'مراجعة المدفوعات', icon: <ReceiptText className="w-4 h-4" />, visible: canReviewPayments, badge: toReview.data },
     {
       id: 'assistants',
@@ -1443,7 +1445,7 @@ export function TeacherPortal({
   const isNavActive = (id: PortalTab) => (id === 'subscriptions' ? isMoneyTab : tab === id);
 
   const moneyTabsBar = isMoneyTab ? (
-    <div className="flex flex-wrap gap-2" role="tablist" aria-label="أقسام الفلوس">
+    <div className="flex flex-wrap gap-2" role="tablist" aria-label="أقسام المدفوعات">
       {(
         [
           { id: 'subscriptions' as const, label: 'التحصيل من الطلاب', show: canManageSubscriptions },
@@ -1530,7 +1532,7 @@ export function TeacherPortal({
                 <div className="min-w-0 flex-1 text-start">
                   <div className="font-black text-base text-[var(--text-main)] leading-tight truncate">{centerTitle}</div>
                   <div className="text-[11px] text-[var(--text-muted)] truncate">
-                    {isAssistant ? 'بوابة مساعد المعلم' : 'منصة المعلم والمساعدين'}
+                    {isAssistant ? 'بوابة مساعد المدرس' : 'منصة المدرس والمساعدين'}
                   </div>
                 </div>
               ) : null}
@@ -1605,7 +1607,7 @@ export function TeacherPortal({
           <h2 className="font-black text-lg">هذه المساحة موقوفة مؤقتاً</h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
             {isAssistant
-              ? 'تم إيقاف مساحة المعلم من إدارة المنصة. يرجى التواصل مع المعلم.'
+              ? 'تم إيقاف مساحة المدرس من إدارة المنصة. يرجى التواصل مع المدرس.'
               : 'تم إيقاف مساحتك من إدارة المنصة. بياناتك محفوظة، ويرجى التواصل مع الدعم لإعادة التفعيل.'}
           </p>
           <button onClick={onLogout} className="px-5 py-2.5 rounded-xl bg-red-600 text-white text-xs font-bold">
@@ -2135,14 +2137,14 @@ export function TeacherPortal({
             <div className="space-y-4">
               {loadingAllStudents && !fullRosterData ? (
                 <div className="rounded-xl bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800/50 px-3 py-2 text-xs font-bold text-[#1D4ED8] dark:text-[#60A5FA]">
-                  جاري تحميل جميع الطلاب لتسجيل الحضور...
+                  {rosterPart?.length ? 'تقدر تبدأ التسجيل. باقي الطلاب بيتحملوا...' : 'جارٍ تحميل الطلاب...'}
                 </div>
               ) : null}
               <div className="flex flex-wrap items-center justify-between gap-2 px-1">
                 <div>
                   <h2 className="text-lg font-black text-[var(--text-main)]">كشف الحضور السريع</h2>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    {dateKey === todayDateKey() ? 'تاريخ اليوم' : 'تاريخ الكشف'}: <span dir="ltr" className="font-bold">{formatDateDMY(dateKey)}</span>
+                    {dateKey === todayDateKey() ? 'تاريخ اليوم' : 'تاريخ الكشف'}: <span className="font-bold">{formatDateDMY(dateKey)}</span>
                   </p>
                 </div>
               </div>
@@ -2197,7 +2199,7 @@ export function TeacherPortal({
                   {canScanQr && filteredStudents.length > 0 ? (
                     <button
                       type="button"
-                      disabled={bulkBusy || !sheetReady}
+                      disabled={bulkBusy || !sheetReady || !fullRosterData}
                       onClick={async () => {
                         setBulkBusy(true);
                         try {
@@ -2996,7 +2998,7 @@ export function TeacherPortal({
             dashboard: 'الرئيسية',
             students: 'الطلاب',
             attendance: 'الحضور',
-            subscriptions: 'الفلوس',
+            subscriptions: 'المدفوعات',
             assistants: 'المساعدين',
             announcements: 'الرسائل',
             academics: 'الامتحانات',
@@ -3026,7 +3028,7 @@ export function TeacherPortal({
                         <img src={centerLogo} alt="" className="w-9 h-9 rounded-xl object-contain" />
                         <div>
                           <div className="font-black text-sm">{withTitle(workspaceTeacherName)}</div>
-                          <div className="text-[11px] text-slate-500">{workspaceSubject || branding?.centerName || 'منصة Nexora EDU'}</div>
+                          <div className="text-[11px] text-slate-500">{workspaceSubject || branding?.centerName || 'منصة Nexora Edu'}</div>
                         </div>
                       </div>
                       <button
@@ -3352,7 +3354,7 @@ export function TeacherPortal({
           message={
             stopTarget.status === 'INACTIVE'
               ? `"${stopTarget.fullName}" هيرجع لقوائمك ومجموعاته بنفس البطاقة، ويتحسب له اشتراك الشهر الحالي لو لسه ما اتحسبش.`
-              : `"${stopTarget.fullName}" هيقف عندك بس، ومش هيتحسب له اشتراك من الشهر الجاي. اشتراك الشهر الحالي بيفضل زي ما هو (تقدر تعمله خصم)، والحضور والدرجات والإيصالات محفوظة. مدرسينه التانيين وبطاقته مش هيتأثروا. لو قصدك تلغي دفعة اتسجلت غلط، ده من شاشة «الفلوس».`
+              : `"${stopTarget.fullName}" هيقف عندك بس، ومش هيتحسب له اشتراك من الشهر الجاي. اشتراك الشهر الحالي بيفضل زي ما هو (تقدر تعمله خصم)، والحضور والدرجات والإيصالات محفوظة. مدرسينه التانيين وبطاقته مش هيتأثروا. لو قصدك تلغي دفعة اتسجلت غلط، ده من شاشة «المدفوعات».`
           }
           confirmLabel={stopTarget.status === 'INACTIVE' ? 'رجوع الطالب' : 'إيقاف الطالب'}
           tone={stopTarget.status === 'INACTIVE' ? undefined : 'danger'}
@@ -3641,7 +3643,7 @@ function AssistantsSection({
   };
 
   const shareText = (info: NonNullable<typeof createdInfo>) =>
-    `مرحباً ${info.username}، تم إنشاء حسابك كمساعد للأستاذ ${teacherName} على منصة Nexora EDU:\n` +
+    `مرحباً ${info.username}، تم إنشاء حسابك كمساعد للمدرس ${teacherName} على منصة Nexora Edu:\n` +
     `• رابط الدخول: ${teacherOrigin()}\n` +
     `• البريد الإلكتروني: ${info.email}\n` +
     `• كلمة المرور المؤقتة: ${info.tempPassword}\n` +
@@ -3660,7 +3662,7 @@ function AssistantsSection({
       st.canReviewPayments ? 'مراجعة المدفوعات' : null,
     ].filter((x): x is string => Boolean(x));
     return (
-      `مرحباً ${st.assistantUsername || st.assistantName}، تذكير ببيانات دخولك كمساعد للأستاذ ${teacherName} على منصة Nexora EDU:\n` +
+      `مرحباً ${st.assistantUsername || st.assistantName}، تذكير ببيانات دخولك كمساعد للمدرس ${teacherName} على منصة Nexora Edu:\n` +
       `• رابط الدخول: ${teacherOrigin()}\n` +
       (st.assistantEmail ? `• البريد الإلكتروني: ${st.assistantEmail}\n` : '') +
       (perms.length ? `• صلاحياتك الحالية: ${perms.join('، ')}\n` : '') +
@@ -4020,7 +4022,7 @@ function AssistantsSection({
                 onClick={() =>
                   openWhatsApp(
                     inv.assistantPhone,
-                    `كود دعوتك كمساعد للأستاذ ${teacherName} على Nexora EDU هو: ${inv.assistantCode}`
+                    `كود دعوتك كمساعد للمدرس ${teacherName} على Nexora Edu هو: ${inv.assistantCode}`
                   )
                 }
                 className="px-3 py-1 rounded-lg bg-[#15803D] text-white font-bold cursor-pointer"
@@ -4188,7 +4190,7 @@ function AnnouncementsSection({
 
 /** What students read as the homework date, e.g. "الجمعة 25/12/2026". */
 const dueDateLabel = (key: string) =>
-  `${new Date(`${key}T12:00:00`).toLocaleDateString('ar-EG-u-nu-latn', { weekday: 'long' })} ${formatDateDMY(key)}`;
+  `${new Date(`${key}T12:00:00`).toLocaleDateString('ar-EG-u-nu-latn', { weekday: 'long' })} ${key.split('-').reverse().join('/')}`;
 /** The date inside such a label, for <input type="date">; '' for older free text. */
 const dueDateKey = (label?: string | null) => {
   const m = /(\d{2})\/(\d{2})\/(\d{4})/.exec(label ?? '');
@@ -4463,8 +4465,9 @@ function AcademicsSection({
   const handleAddExam = async (e: React.FormEvent) => {
     e.preventDefault();
     const stu = examStudent;
-    if (!stu || !examTitle.trim() || !score) {
-      setExamError('اكتب اسم الامتحان ودرجة الطالب.');
+    const missing = !stu ? 'اختر الطالب.' : !examTitle.trim() ? 'اكتب اسم الامتحان.' : !score ? 'اكتب درجة الطالب.' : '';
+    if (!stu || missing) {
+      setExamError(missing);
       return;
     }
     const max = Number(maxScore) || 100;
@@ -4556,13 +4559,16 @@ function AcademicsSection({
                 ))}
               </select>
             ) : null}
-            <input
-              type="text"
-              value={examTitle}
-              onChange={(e) => setExamTitle(e.target.value)}
-              placeholder="اسم الامتحان"
-              className="w-full px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-base sm:text-xs outline-none focus:border-[var(--accent-border)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50"
-            />
+            <label className="block">
+              <span className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1">اسم الامتحان</span>
+              <input
+                type="text"
+                value={examTitle}
+                onChange={(e) => setExamTitle(e.target.value)}
+                placeholder="مثلًا: امتحان الباب الأول"
+                className="w-full px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-base sm:text-xs outline-none focus:border-[var(--accent-border)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50"
+              />
+            </label>
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1">درجة الطالب</label>
@@ -4995,7 +5001,7 @@ function FinanceSection({
       <div className="px-1">
         <h2 className="text-lg font-black text-[var(--text-main)]">المصروفات والأرباح</h2>
         <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-          تتبع إيرادات ومصروفات شهر <span className="font-bold text-[var(--accent)]">{formatMonthYearAr(monthKey)}</span> وصافي الربح (سري للمعلم فقط)
+          تتبع إيرادات ومصروفات شهر <span className="font-bold text-[var(--accent)]">{formatMonthYearAr(monthKey)}</span> وصافي الربح (سري للمدرس فقط)
         </p>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -5009,7 +5015,7 @@ function FinanceSection({
           onSubmit={handleAdd}
           className="lg:col-span-5 p-5 rounded-2xl glass-card space-y-3"
         >
-          <h3 className="font-bold text-sm">إضافة مصروف تشغيلي (سري للمعلم فقط)</h3>
+          <h3 className="font-bold text-sm">إضافة مصروف تشغيلي (سري للمدرس فقط)</h3>
           <select
             value={category}
             onChange={(e) => setCategory(e.target.value as TeacherExpense['category'])}

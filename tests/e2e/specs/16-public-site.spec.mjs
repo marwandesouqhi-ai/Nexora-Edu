@@ -31,7 +31,7 @@ test.describe('16. Public site', () => {
     await expect(html).not.toHaveClass(/dark/);
     await page.getByRole('button', { name: 'التبديل للوضع الداكن' }).click();
     await page.getByRole('navigation', { name: 'التنقل الرئيسي' }).getByRole('link', { name: 'دليل المدرسين' }).click();
-    await expect(page).toHaveTitle('دليل المدرسين في مصر | Nexora EDU');
+    await expect(page).toHaveTitle('دليل المدرسين في مصر | Nexora Edu');
     await expect(html).toHaveClass(/dark/);
     await page.reload();
     await expect(html).toHaveClass(/dark/);
@@ -75,7 +75,7 @@ test.describe('16. Public site', () => {
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible({ timeout: 30_000 });
     await expect(bar).toHaveCount(0);
 
-    await page.getByRole('tab', { name: 'الفلوس والمساعدين' }).click();
+    await page.getByRole('tab', { name: 'المدفوعات والمساعدين' }).click();
     await expect(page.getByRole('heading', { name: 'الدعم الفني والتقارير' })).toBeVisible();
     await page.getByLabel('عدد طلابك النشطين').first().fill('120');
     await expect(page.getByText('1,200 ج.م')).toBeVisible();

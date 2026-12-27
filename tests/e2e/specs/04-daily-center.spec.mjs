@@ -61,7 +61,7 @@ test.describe('4. Daily center operations', () => {
     await scan(`FASLY_QR|v1|sid=${foreign.id}|tid=${foreign.teacherId}`);
     await expect(page.getByText(/هذا الطالب غير مسجّل في مساحتك/)).toBeVisible();
     await scan('hello');
-    await expect(page.getByText('صيغة QR غير صالحة لتطبيق Nexora EDU')).toBeVisible();
+    await expect(page.getByText('صيغة QR غير صالحة لتطبيق Nexora Edu')).toBeVisible();
     expect((await db.collection('attendance').where('teacherId', '==', teacher.uid).get()).size).toBe(1);
   });
 
@@ -70,7 +70,7 @@ test.describe('4. Daily center operations', () => {
     const student = await createStudent(teacher, { fee: 500 });
     const page = await open('teacher', '/?login=1');
     await loginStaff(page, teacher.email);
-    await nav(page, 'الفلوس');
+    await nav(page, 'المدفوعات');
     const btn = { name: 'تسجيل الدفع' };
     await rowOf(page, student.fullName, btn).getByRole('button', btn).click();
     const dialog = page.getByRole('dialog', { name: 'تسجيل دفع اشتراك' });
@@ -79,7 +79,7 @@ test.describe('4. Daily center operations', () => {
     await dialog.locator('#pay-discount-reason').fill('خصم أخوات');
     const portal = await open('student', '/portal');
     await portalLogin(portal, student.joinCode, student.phone);
-    await expect(portal.getByText(/لم يُسدد بعد \(500/)).toBeVisible({ timeout: 30_000 });
+    await expect(portal.getByText(/غير مدفوع \(500/)).toBeVisible({ timeout: 30_000 });
 
     await dialog.getByRole('button', { name: /تأكيد استلام 400.*بالكامل/ }).click();
     const doc = db.doc(`subscriptions/${student.id}_${monthKey()}`);
@@ -98,9 +98,9 @@ test.describe('4. Daily center operations', () => {
     await loginStaff(page, teacher.email);
     await nav(page, 'الامتحانات والجدول');
     const title = `${PREFIX}ورقي ${uniq()}`;
-    const form = page.locator('form').filter({ has: page.getByPlaceholder('اسم الامتحان') });
+    const form = page.locator('form').filter({ has: page.getByLabel('اسم الامتحان') });
     await form.locator('select').first().selectOption({ label: student.fullName });
-    await form.getByPlaceholder('اسم الامتحان').fill(title);
+    await form.getByLabel('اسم الامتحان').fill(title);
     await form.getByPlaceholder('الدرجة', { exact: true }).fill('60');
     await form.getByPlaceholder('100').fill('50');
     await form.getByRole('button', { name: 'رصد الدرجة' }).click();
@@ -170,7 +170,7 @@ test.describe('4b. One student, two teachers', () => {
       await nav(page, 'كشف الحضور السريع');
       await expect(page.getByText(me.group).filter({ visible: true }).first()).toBeVisible({ timeout: 30_000 });
       screens.push(await page.locator('body').innerText());
-      await nav(page, 'الفلوس');
+      await nav(page, 'المدفوعات');
       await expect(page.locator('main, body').last().getByText(new RegExp(badge)).first()).toBeVisible();
       screens.push(await page.locator('body').innerText());
       await nav(page, 'الامتحانات والجدول');

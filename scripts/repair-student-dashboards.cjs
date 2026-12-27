@@ -21,7 +21,7 @@ async function main() {
   console.log(`${describe(project)}\nMode:     ${apply ? 'APPLY' : 'dry run, nothing is written'}\n`);
   const db = openDatabase(project);
   const r = await check(db);
-  const ids = Array.from(new Set([...r.missingDashboard, ...r.wrongTeacher, ...r.missingAccountLink]));
+  const ids = Array.from(new Set([...r.missingDashboard, ...r.wrongTeacher, ...r.missingAccountLink, ...r.codeShownToParent]));
   let built = 0;
   for (const id of ids) {
     const student = (await db.collection('students').doc(id).get()).data();

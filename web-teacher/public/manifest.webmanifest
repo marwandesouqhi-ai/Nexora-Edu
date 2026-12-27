@@ -1,6 +1,6 @@
 {
-  "name": "Nexora EDU",
-  "short_name": "Nexora EDU",
+  "name": "Nexora Edu",
+  "short_name": "Nexora Edu",
   "description": "منصة إدارة الدروس الخصوصية والسناتر والحضور والاشتراكات",
   "start_url": "/",
   "display": "standalone",

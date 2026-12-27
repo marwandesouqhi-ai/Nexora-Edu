@@ -251,8 +251,8 @@ export function TeacherDashboard({
   const overdue = moneyReady ? money.unpaid : 0;
   const axis = { fontSize: 11, fill: isDark ? '#94A3B8' : '#64748B' };
   const donut = [
-    { name: 'تم السداد', value: money.paid, color: isDark ? '#3B82F6' : '#1D4ED8' },
-    { name: 'غير مسدد', value: money.unpaid, color: '#EF4444' },
+    { name: 'مدفوع', value: money.paid, color: isDark ? '#3B82F6' : '#1D4ED8' },
+    { name: 'غير مدفوع', value: money.unpaid, color: '#EF4444' },
   ];
   const alerts: { tone: 'red' | 'amber'; icon: ReactNode; text: string; to: DashboardTarget }[] = [];
   if (attendance.absentStreak.length) {
@@ -263,7 +263,7 @@ export function TeacherDashboard({
   if (!students.length && !studentsQ.isError) alerts.push({ tone: 'amber', icon: <Users className="w-4 h-4 shrink-0" />, text: 'أضف طلابك لتظهر الإحصائيات', to: 'students' });
 
   const exportSubs = () => {
-    const state = (status?: string) => (status === 'PAID' ? 'تم السداد' : 'غير مسدد');
+    const state = (status?: string) => (status === 'PAID' ? 'مدفوع' : 'غير مدفوع');
     void exportXlsx(
       `subscriptions_${monthKey}.xlsx`,
       ['الطالب', 'المجموعة', 'المطلوب', 'المدفوع', 'الحالة'],

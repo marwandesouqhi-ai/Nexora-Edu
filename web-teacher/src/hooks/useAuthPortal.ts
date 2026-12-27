@@ -89,7 +89,7 @@ export interface AuthPortalState {
 }
 
 const OWNER_ON_TEACHER_PORTAL =
-  'حساب مالك المنصة لا يدخل من بوابة المعلمين.';
+  'حساب مالك المنصة لا يدخل من بوابة المدرسين.';
 const NOT_OWNER_ON_ADMIN_PORTAL = 'هذه اللوحة مخصصة لمالك المنصة فقط.';
 const INCOMPLETE_ACCOUNT_MESSAGE =
   'حسابك غير مكتمل. اختر تبويب "إنشاء حساب جديد" وأدخل نفس البريد وكلمة المرور لاستكمال إنشاء مساحة العمل.';
@@ -293,7 +293,7 @@ export function useAuthPortal(): AuthPortalState {
               actorName: data.displayName,
               actorRole: data.accountMode,
               targetResource: PORTAL === 'admin' ? 'web-admin' : 'web-teacher',
-              action: 'محاولة دخول مالك المنصة لبوابة المعلمين',
+              action: 'محاولة دخول مالك المنصة لبوابة المدرسين',
               details: `تم حظر دخول الحساب (${firebaseUser.email || firebaseUser.uid}) لأن دوره ${data.accountMode} غير مخصص لهذه البوابة`,
             });
             setBlockedReason(PORTAL === 'admin' ? NOT_OWNER_ON_ADMIN_PORTAL : OWNER_ON_TEACHER_PORTAL);
@@ -316,8 +316,8 @@ export function useAuthPortal(): AuthPortalState {
               actorName: data.displayName,
               actorRole: data.accountMode,
               targetResource: 'web-teacher',
-              action: 'محاولة دخول حساب غير مصرح لبوابة المعلمين',
-              details: `تم منع دخول حساب (${data.accountMode}) إلى بوابة المعلم (${firebaseUser.email || firebaseUser.uid})`,
+              action: 'محاولة دخول حساب غير مصرح لبوابة المدرسين',
+              details: `تم منع دخول حساب (${data.accountMode}) إلى بوابة المدرس (${firebaseUser.email || firebaseUser.uid})`,
             });
             setBlockedReason(
               data.accountMode === 'STUDENT'
@@ -511,8 +511,8 @@ export function useAuthPortal(): AuthPortalState {
           actorEmail: input.email.trim(),
           actorName: input.fullName.trim(),
           targetResource: 'teacher_workspaces',
-          action: 'رفض صلاحية أثناء إنشاء حساب معلم',
-          details: `محاولة إنشاء مساحة عمل معلم مرفوضة من قواعد الحماية (${input.email.trim()})`,
+          action: 'رفض صلاحية أثناء إنشاء حساب مدرس',
+          details: `محاولة إنشاء مساحة عمل مدرس مرفوضة من قواعد الحماية (${input.email.trim()})`,
           errorCode: 'permission-denied',
         });
       } else if (
@@ -525,7 +525,7 @@ export function useAuthPortal(): AuthPortalState {
           severity: 'MEDIUM',
           actorEmail: input.email.trim(),
           targetResource: 'teacher_workspaces',
-          action: 'فشل إنشاء حساب معلم جديد',
+          action: 'فشل إنشاء حساب مدرس جديد',
           details: err instanceof Error ? err.message : 'تعذر إنشاء الحساب',
           errorCode: code ?? null,
         });

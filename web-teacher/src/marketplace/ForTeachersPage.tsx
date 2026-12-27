@@ -57,8 +57,8 @@ const DEFAULT_TUTORIAL_VIDEOS: TutorialVideo[] = [];
 const FEE_EGP = 10;
 
 const whatsapp = (text: string) => `${BUSINESS_WHATSAPP_URL}?text=${encodeURIComponent(text)}`;
-const EXCEL_WHATSAPP = whatsapp('أهلاً، أنا مدرس وعندي شيت Excel بطلابي، وعايز أجهّز حسابي على Nexora EDU.');
-const ASK_WHATSAPP = whatsapp('أهلاً، أنا مدرس وعايز أعرف تفاصيل أكتر عن Nexora EDU.');
+const EXCEL_WHATSAPP = whatsapp('أهلاً، أنا مدرس وعندي شيت Excel بطلابي، وعايز أجهّز حسابي على Nexora Edu.');
+const ASK_WHATSAPP = whatsapp('أهلاً، أنا مدرس وعايز أعرف تفاصيل أكتر عن Nexora Edu.');
 
 /** Three cards in every tab, so the row is always full. */
 const FEATURE_TABS: { label: string; cards: { icon: LucideIcon; title: string; desc: string }[] }[] = [
@@ -79,7 +79,7 @@ const FEATURE_TABS: { label: string; cards: { icon: LucideIcon; title: string; d
     ],
   },
   {
-    label: 'الفلوس والمساعدين',
+    label: 'المدفوعات والمساعدين',
     cards: [
       { icon: BarChart3, title: 'الماليات والأرباح', desc: 'سجّل مصروفاتك واعرف صافي ربحك بتقارير ورسوم بيانية واضحة.' },
       { icon: UserCog, title: 'الفريق والمساعدين', desc: 'حساب لكل مساعد بصلاحيات بتحددها أنت، ومن غير ما يشوف أرباحك.' },
@@ -345,7 +345,7 @@ function StickyCta({ visible }: { visible: boolean }) {
 
 export function ForTeachersPage() {
   useEffect(() => {
-    document.title = 'للمدرسين: إدارة الحضور والاشتراكات والامتحانات | Nexora EDU';
+    document.title = 'للمدرسين: إدارة الحضور والاشتراكات والامتحانات | Nexora Edu';
     document.querySelector('link[rel="canonical"]')?.setAttribute('href', 'https://teachers.nexoraedu.app/for-teachers');
   }, []);
 

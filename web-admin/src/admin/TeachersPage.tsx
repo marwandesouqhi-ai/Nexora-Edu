@@ -219,8 +219,8 @@ export function TeachersPage({ data, notify, search, inspect, canExport, canInsp
           title={toggleTarget.status === 'ACTIVE' ? 'تأكيد إيقاف المساحة' : 'تأكيد تفعيل المساحة'}
           message={
             toggleTarget.status === 'ACTIVE'
-              ? `هل تريد إيقاف مساحة المعلم "${toggleTarget.teacherName}" (${toggleTarget.workspaceCode})؟`
-              : `هل تريد إعادة تفعيل مساحة المعلم "${toggleTarget.teacherName}"؟`
+              ? `هل تريد إيقاف مساحة المدرس "${toggleTarget.teacherName}" (${toggleTarget.workspaceCode})؟`
+              : `هل تريد إعادة تفعيل مساحة المدرس "${toggleTarget.teacherName}"؟`
           }
           confirmLabel={toggleTarget.status === 'ACTIVE' ? 'إيقاف المساحة' : 'تفعيل المساحة'}
           tone={toggleTarget.status === 'ACTIVE' ? 'danger' : 'primary'}

@@ -102,13 +102,15 @@ export function BulkGradingModal({
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-          <select value={group} onChange={(e) => setGroup(e.target.value)} className={field} aria-label="المجموعة">
-            {groups.map((g) => (
-              <option key={g} value={g}>{g}</option>
-            ))}
-          </select>
-          <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="اسم الامتحان" dir="auto" className={field} aria-label="اسم الامتحان" />
-          <input value={maxScore} onChange={(e) => setMaxScore(e.target.value)} inputMode="numeric" placeholder="الدرجة العظمى" className={field} aria-label="الدرجة العظمى" />
+          <label className="space-y-1 text-[11px] font-bold"><span>المجموعة</span>
+            <select value={group} onChange={(e) => setGroup(e.target.value)} className={field}>
+              {groups.map((g) => (
+                <option key={g} value={g}>{g}</option>
+              ))}
+            </select>
+          </label>
+          <label className="space-y-1 text-[11px] font-bold"><span>اسم الامتحان</span><input value={title} onChange={(e) => setTitle(e.target.value)} dir="auto" className={field} /></label>
+          <label className="space-y-1 text-[11px] font-bold"><span>الدرجة العظمى</span><input value={maxScore} onChange={(e) => setMaxScore(e.target.value)} inputMode="numeric" className={field} /></label>
         </div>
 
         {rows.length === 0 ? (

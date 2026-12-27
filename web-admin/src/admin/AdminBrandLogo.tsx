@@ -4,13 +4,13 @@ interface MarkProps {
   tile?: boolean;
 }
 
-/** Nexora EDU Control glass icon (graduation cap + open book + gear badge). */
+/** Nexora Edu Control glass icon (graduation cap + open book + gear badge). */
 export function AdminBrandMark({ size = 40, className = '' }: MarkProps) {
   const radius = Math.max(8, Math.round(size * 0.27));
   return (
     <img
       src="/icon-192.png"
-      alt="Nexora EDU Control"
+      alt="Nexora Edu Control"
       width={size}
       height={size}
       style={{ width: size, height: size, borderRadius: radius }}
@@ -41,7 +41,7 @@ export function AdminBrandLogo({ markSize = 40, stacked = false }: LogoProps) {
       <AdminBrandMark size={markSize} className="shrink-0" />
       <div className={stacked ? 'space-y-1.5' : 'space-y-1'}>
         <div className={`font-bold leading-none ${stacked ? 'text-2xl' : 'text-base'} text-[var(--text-main)]`}>
-          Nexora EDU
+          Nexora Edu
         </div>
         <AdminControlBadge />
       </div>

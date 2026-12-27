@@ -374,8 +374,8 @@ async function resolveParentMagicLink(db, data = {}) {
   if (student.parentLinkHash && student.parentLinkHash !== tokenHash) return null;
 
   const built = await P.buildCard(db, link.studentId, student);
-  const { studentUid: _uid, updatedAt: _ts, ...safeCard } = built;
-  return { ...safeCard, active: student.status !== 'INACTIVE', messages: await require('./groupMessages').messagesFor(db, student), role: 'PARENT', readOnly: true };
+  const { updatedAt: _ts, ...safeCard } = P.parentCard(built);
+  return { ...safeCard, active: student.status !== 'INACTIVE', messages: await require('./groupMessages').messagesFor(db, student) };
 }
 
 module.exports = {

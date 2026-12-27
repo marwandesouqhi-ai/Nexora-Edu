@@ -182,14 +182,22 @@ function examCall(handler) {
   });
 }
 
+/** The code and phone are typed by a visitor, so every call that checks them shares one count: guessing is limited. */
+async function codeRateLimit(request) {
+  await rateLimit(`portal-ip:${RL.clientIp(request.rawRequest)}`, 60);
+  await rateLimit(`portal-code:${String(request.data?.code ?? '').trim().toUpperCase().slice(0, 40)}`, 12);
+}
+
 const DEV = require('./deviceSessions');
 exports.lookupStudentPortal = onCall(
   { region: REGION, timeoutSeconds: 30, cors: PORTAL_ORIGINS, enforceAppCheck: false },
   async (request) => {
     const code = typeof request.data?.code === 'string' ? request.data.code.trim().toUpperCase() : '';
     const phone = typeof request.data?.phone === 'string' ? request.data.phone : '';
-    await rateLimit(`portal-ip:${RL.clientIp(request.rawRequest)}`, 60);
-    await rateLimit(`portal-code:${code.slice(0, 40)}`, 12);
+    await codeRateLimit(request);
+    // the page tries again by itself after a passing failure and says what the first one was
+    const failed = String(request.data?.retryOf ?? '').replace(/[^a-z/-]/gi, '').slice(0, 40);
+    if (failed) console.warn('lookupStudentPortal tried again after:', failed);
     try {
       const card = await P.lookupStudentPortal(db, code, phone);
       if (!card) throw new HttpsError('not-found', 'البيانات غير مطابقة');
@@ -1290,6 +1298,15 @@ const pushDeps = () => ({ messaging: require('firebase-admin/messaging').getMess
 exports.savePaymentSettings = accountCall((uid, data) => PAID.savePaymentSettings(db, uid, data));
 exports.submitManualPayment = accountCall((uid, data) =>
   PAID.submitManualPayment(db, { ...pushDeps(), bucket: require('firebase-admin/storage').getStorage().bucket() }, uid, data)
+);
+/** Paying without an account, from the page opened with the student's code. */
+const codeCall = (handler) => accountCall(async (_uid, data, request) => {
+  await codeRateLimit(request);
+  return handler(data);
+});
+exports.portalPaymentMethods = codeCall((data) => PAID.portalPaymentMethods(db, data));
+exports.submitPortalReceipt = codeCall((data) =>
+  PAID.submitPortalReceipt(db, { ...pushDeps(), bucket: require('firebase-admin/storage').getStorage().bucket() }, data)
 );
 exports.reviewManualPayment = accountCall((uid, data) => PAID.reviewManualPayment(db, uid, data));
 exports.openBillingDispute = accountCall((uid, data) => BILL.openBillingDispute(db, uid, data));

@@ -53,7 +53,7 @@ const ATT_LABEL: Record<string, { label: string; cls: string }> = {
 };
 const SUB_LABEL: Record<string, { label: string; cls: string }> = {
   PAID: { label: 'مسدد', cls: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' },
-  UNPAID: { label: 'غير مسدد', cls: 'bg-red-500/15 text-red-700 dark:text-red-300' },
+  UNPAID: { label: 'غير مدفوع', cls: 'bg-red-500/15 text-red-700 dark:text-red-300' },
 };
 
 const sectionCls = 'p-4 rounded-2xl glass-card space-y-3';
