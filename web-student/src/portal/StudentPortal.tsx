@@ -11,6 +11,7 @@ import {
   LogOut,
   MessageSquare,
   Plus,
+  Printer,
   RefreshCw,
 } from 'lucide-react';
 import {
@@ -19,6 +20,9 @@ import {
   resolveParentMagicLink,
   type PortalCard,
 } from '../lib/portalApi';
+import { callErrorMessage } from '../lib/callErrors';
+import { METHOD_LABEL, printReceipt } from '../lib/receipt';
+import { PayTeacherDialog, type PayTarget } from './PayTeacherDialog';
 import { logSecurityEvent } from '../lib/securityLog';
 import { stopCodeAlerts } from '../lib/accountPush';
 import { InstallAndNotifyBanner } from '../components/InstallAndNotifyBanner';
@@ -128,12 +132,12 @@ export function StudentPortal() {
           return;
         }
         setCard(c);
-        setActiveId(c.studentCode || null);
+        setActiveId(null);
         setAdding(false);
       })
-      .catch(() => {
-        if (!alive) return;
-        setParentError('تعذر تحميل بيانات المتابعة — تحقق من الاتصال وحاول مرة أخرى.');
+      .catch(async (e) => {
+        const text = await callErrorMessage(e);
+        if (alive) setParentError(text);
       })
       .finally(() => {
         if (alive) setParentLoading(false);
@@ -164,7 +168,9 @@ export function StudentPortal() {
 
   // a login kept for a while is shown at once, then brought up to date
   useEffect(() => {
-    if (!open || Date.now() - open.at < OPEN_FRESH_MS) return;
+    // a receipt waiting for the teacher is the one thing a reload is made to check
+    const waiting = Object.values(open?.card.subs ?? {}).some((x) => x.review === 'pending_review' || x.review === 'waiting');
+    if (!open || (!waiting && Date.now() - open.at < OPEN_FRESH_MS)) return;
     let alive = true;
     fetchPortalCard(open.code, open.phone)
       .then((c) => {
@@ -176,6 +182,18 @@ export function StudentPortal() {
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  /** A receipt was sent: the card is written a moment later. */
+  const reload = () => {
+    if (!activeId || !activePhone) return;
+    window.setTimeout(() => {
+      fetchPortalCard(activeId, activePhone)
+        .then((c) => {
+          if (c && readOpen()?.code === activeId) onLoggedIn(activeId, c, activePhone);
+        })
+        .catch(() => undefined);
+    }, 2500);
+  };
 
   const showLogin = !card || adding;
   const account = useAccount();
@@ -229,7 +247,7 @@ export function StudentPortal() {
         ) : null}
         {card?.readOnly && card?.role === 'PARENT' ? (
           <div className="rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/50 px-3.5 py-2 text-xs font-bold text-amber-800 dark:text-amber-300 text-center">
-            وضع متابعة ولي الأمر (للقراءة فقط) — بدون الحاجة لكلمة مرور أو كود
+            متابعة ولي الأمر: الحضور والدرجات والمدفوعات والرسايل، للقراءة فقط.
           </div>
         ) : null}
         {showLogin && !urlParent && !adding ? (
@@ -278,7 +296,7 @@ export function StudentPortal() {
             ) : null}
             {card ? (
               <>
-                <Dashboard card={card} phone={activePhone} />
+                <Dashboard card={card} phone={activePhone} onPaid={reload} />
                 {activeId && activePhone && activeId.startsWith('STU-') ? (
                   <StudentLessons identity={{ code: activeId, phone: activePhone }} />
                 ) : null}
@@ -391,13 +409,13 @@ function LoginForm({
           action: 'فشل الاستعلام في بوابة الطالب',
           details: `كود الطالب: ${code.trim().toUpperCase()} — عدد المحاولات الفاشلة بالجلسة: ${failCountRef.current}`,
         });
-        setError('البيانات غير مطابقة، أو لم يتم تفعيل البوابة لهذا الطالب بعد. تأكد من الكود والرقم أو اطلب من المدرس إرسال الرابط.');
+        setError('الكود أو رقم الموبايل مش مطابق للمسجّل عند المدرس. راجعهم، أو اطلب من المدرس يبعتلك الرابط.');
       } else {
         failCountRef.current = 0;
         onLoggedIn(typed, verified, phone);
       }
-    } catch {
-      setError('تعذر الاتصال. تحقق من الإنترنت وحاول مرة أخرى.');
+    } catch (e) {
+      setError(await callErrorMessage(e));
     } finally {
       setBusy(false);
     }
@@ -458,7 +476,10 @@ function LoginForm({
   );
 }
 
-function Dashboard({ card, phone }: { card: PortalCard; phone?: string }) {
+function Dashboard({ card, phone, onPaid }: { card: PortalCard; phone?: string; onPaid: () => void }) {
+  const parent = card.role === 'PARENT';
+  const [paying, setPaying] = useState<PayTarget | null>(null);
+  const [handedIn, setHandedIn] = useState<{ id: string; title: string }[]>([]);
   const currency = currencyLabel(card.currency);
   const now = monthKeyNow();
 
@@ -475,7 +496,20 @@ function Dashboard({ card, phone }: { card: PortalCard; phone?: string }) {
   const totalDue = overdue.reduce((sum, s) => sum + s.amount, 0) + currentDue;
   const stopped = card.active === false && !issued;
   const state = overdue.length > 0 ? 'late' : currentDue > 0 ? 'due' : reviewing.length > 0 ? 'review' : stopped ? 'stopped' : 'paid';
-  const lastPayment = subs.filter((s) => s.status === 'PAID' && s.paidDate).sort((a, b) => String(b.paidDate).localeCompare(String(a.paidDate)))[0];
+  const paid = subs.filter((s) => s.status === 'PAID' && s.amount > 0).sort((a, b) => String(b.paidDate).localeCompare(String(a.paidDate)));
+  const lastPayment = paid.find((s) => s.paidDate);
+  const rejected = unpaid.filter((s) => s.review === 'rejected');
+  // months to pay for from here; the current one can be asked for before its charge is written
+  const login = !parent && phone && card.studentCode ? { code: card.studentCode, phone } : null;
+  const toPay = !login || card.active === false ? [] : [
+    ...overdue.filter((s) => !s.group),
+    ...unpaid.filter((s) => s.month === now && !s.group),
+    ...(!issued && (card.monthlyFee ?? 0) > 0 ? [{ key: now, month: now, amount: card.monthlyFee ?? 0, review: null }] : []),
+  ];
+  const pay = (month: string, amount: number) => login && setPaying({
+    teacherId: card.teacherId, studentId: card.studentId, title: withTitle(card.teacherName), groups: (card.groupNames?.length ? card.groupNames : [card.groupName ?? '']).join('، '),
+    monthKey: month, monthLabel: monthName(month), amount, currency, login,
+  });
 
   // ---- attendance ----
   const att = Object.entries(card.attendance ?? {}).sort((a, b) => b[0].localeCompare(a[0]));
@@ -488,13 +522,17 @@ function Dashboard({ card, phone }: { card: PortalCard; phone?: string }) {
   const exams = Object.entries(card.exams ?? {})
     .map(([id, e]) => ({ id, ...e }))
     .sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  // handed in and not published: from the card, and from the exam list once it is opened
+  const waiting = new Map<string, string>(Object.entries(card.submitted ?? {}).map(([id, day]) => [id, `امتحان أونلاين يوم ${formatDateDMY(day)}`]));
+  handedIn.forEach((x) => waiting.set(x.id, x.title));
+  exams.forEach((e) => waiting.delete(e.id));
 
-  const updated = card.updatedAt?.toDate?.();
+  const updated = card.updatedAt?._seconds;
 
   const stateUi = {
     paid: { text: 'مدفوع', cls: 'accent-btn' },
     late: { text: 'متأخر', cls: 'bg-red-500 text-white' },
-    due: { text: 'مستحق', cls: 'bg-amber-500 text-white' },
+    due: { text: 'غير مدفوع', cls: 'bg-amber-500 text-white' },
     review: { text: 'قيد المراجعة', cls: 'bg-amber-500 text-white' },
     stopped: { text: 'متوقف', cls: 'bg-slate-500 text-white' },
   }[state];
@@ -509,7 +547,7 @@ function Dashboard({ card, phone }: { card: PortalCard; phone?: string }) {
           </div>
           <div className="min-w-0">
             <h2 className="font-black text-lg leading-tight">{card.studentName}</h2>
-            <div dir="ltr" className="text-[11px] text-white/80 text-right font-mono tracking-wider">{card.studentCode}</div>
+            {card.studentCode ? <div dir="ltr" className="text-[11px] text-white/80 text-right font-mono tracking-wider">{card.studentCode}</div> : null}
           </div>
         </div>
         <div className="grid grid-cols-2 gap-2 text-xs">
@@ -534,7 +572,7 @@ function Dashboard({ card, phone }: { card: PortalCard; phone?: string }) {
         ) : null}
       </section>
 
-      <AttendanceQr card={{ id: card.studentId, teacherId: card.teacherId, fullName: card.studentName, gradeLevel: card.gradeLevel, cardId: card.cardId, studentUid: card.studentUid }} />
+      {parent ? null : <AttendanceQr card={{ id: card.studentId, teacherId: card.teacherId, fullName: card.studentName, gradeLevel: card.gradeLevel, cardId: card.cardId, studentUid: card.studentUid }} />}
 
       {/* Subscription */}
       <section className={`${cardCls} space-y-3`}>
@@ -560,7 +598,7 @@ function Dashboard({ card, phone }: { card: PortalCard; phone?: string }) {
             <div className="text-[10px] text-slate-500 dark:text-slate-400">آخر دفعة</div>
             <div className="text-sm font-black">{lastPayment?.paidDate ? formatDateDMY(lastPayment.paidDate) : '—'}</div>
             {lastPayment ? (
-              <div className="text-[10px] text-slate-500 dark:text-slate-400">{monthName(lastPayment.month)} · {fmt(lastPayment.amount)} {currency}{lastPayment.receipt ? <span dir="ltr" className="block">{lastPayment.receipt}</span> : null}</div>
+              <div className="text-[10px] text-slate-500 dark:text-slate-400">{monthName(lastPayment.month)} · {fmt(lastPayment.amount)} {currency}</div>
             ) : null}
           </div>
         </div>
@@ -585,8 +623,55 @@ function Dashboard({ card, phone }: { card: PortalCard; phone?: string }) {
         ) : null}
         {stopped || (currentDue === 0 && reviewing.some((s) => s.month === now)) ? null : (
           <div className="text-[11px] text-slate-500 dark:text-slate-400">
-            اشتراك {monthName(now)}: {currentDue === 0 ? 'تم السداد بالكامل' : `لم يُسدد بعد (${fmt(currentDue)} ${currency})`}
+            اشتراك {monthName(now)}: {currentDue === 0 ? 'مدفوع' : `غير مدفوع (${fmt(currentDue)} ${currency})`}
           </div>
+        )}
+        {rejected.map((s) => (
+          <div key={s.key} className="text-xs font-bold text-red-700 dark:text-red-300">إيصال {monthName(s.month)} مرفوض{s.reason ? `: ${s.reason}` : ''}</div>
+        ))}
+        {toPay.map((s) => (
+          <button key={s.key} type="button" onClick={() => pay(s.month, s.amount)} className="w-full min-h-11 rounded-xl accent-btn text-sm font-black cursor-pointer">
+            {s.review === 'rejected' ? 'ارفع إيصال جديد عن' : 'ادفع وارفع إيصال'} {monthName(s.month)}
+          </button>
+        ))}
+      </section>
+      {paying ? <PayTeacherDialog target={paying} onClose={() => setPaying(null)} onSent={onPaid} /> : null}
+
+      {/* Payments the teacher recorded */}
+      <section className={`${cardCls} space-y-2`} aria-label="سجل المدفوعات">
+        <h3 className="font-black text-sm flex items-center gap-2">
+          <Printer className="w-4 h-4 text-[var(--accent)]" /> سجل المدفوعات
+        </h3>
+        {paid.length === 0 ? (
+          <p className="text-xs text-slate-500 dark:text-slate-400">مفيش مدفوعات مسجّلة لسه.</p>
+        ) : (
+          <ul className="divide-y divide-[var(--glass-border)]">
+            {paid.map((s) => (
+              <li key={s.key} className="py-2.5 flex items-center justify-between gap-3 text-xs">
+                <div className="min-w-0">
+                  <div className="font-bold">{monthName(s.month)} · {fmt(s.amount)} {currency}</div>
+                  <div className="text-slate-500 dark:text-slate-400">{[METHOD_LABEL[s.method ?? ''], s.paidDate ? formatDateDMY(s.paidDate) : ''].filter(Boolean).join(' · ')}</div>
+                  {s.receipt ? <div className="text-slate-500 dark:text-slate-400">رقم الإيصال: <bdi dir="ltr">{s.receipt}</bdi></div> : null}
+                </div>
+                {s.receipt ? (
+                  <button
+                    type="button"
+                    aria-label={`طباعة إيصال ${monthName(s.month)}`}
+                    onClick={() =>
+                      printReceipt({
+                        receiptNumber: s.receipt as string, studentName: card.studentName, teacherName: card.teacherName ?? '', subject: card.subject,
+                        groupName: s.group ?? card.groupName, monthKey: s.month, originalAmount: s.original ?? s.amount, discount: s.discount ?? 0,
+                        amount: s.amount, method: s.method ?? null, paidDate: s.paidDate ?? null,
+                      })
+                    }
+                    className="w-11 h-11 shrink-0 rounded-xl bg-[var(--glass-bg-soft)] flex items-center justify-center cursor-pointer"
+                  >
+                    <Printer className="w-4 h-4" />
+                  </button>
+                ) : null}
+              </li>
+            ))}
+          </ul>
         )}
       </section>
 
@@ -626,7 +711,7 @@ function Dashboard({ card, phone }: { card: PortalCard; phone?: string }) {
                 };
                 return (
                   <div key={key} className="py-2 flex items-center justify-between text-xs">
-                    <span dir="ltr" className="font-mono">{formatDateDMY(key.slice(0, 10))}</span>
+                    <span>{formatDateDMY(key.slice(0, 10))}</span>
                     <span className="text-slate-500 dark:text-slate-400">{(card.groupNames?.length ?? 0) > 1 && a.group ? `${a.group} ` : ''}{a.checkIn ? `دخول ${a.checkIn}` : ''}</span>
                     <span className={`px-2.5 py-0.5 rounded-full font-bold ${ui.cls}`}>{ui.text}</span>
                   </div>
@@ -642,8 +727,14 @@ function Dashboard({ card, phone }: { card: PortalCard; phone?: string }) {
         <h3 className="font-black text-sm flex items-center gap-2">
           <ClipboardList className="w-4 h-4 text-[var(--accent)]" /> درجات الامتحانات
         </h3>
+        {Array.from(waiting, ([id, title]) => (
+          <div key={id} className="rounded-xl bg-[var(--glass-bg-soft)] px-3 py-2.5 flex items-center justify-between gap-2 text-xs">
+            <span dir="auto" className="font-bold">{title}</span>
+            <span className="shrink-0 text-slate-500 dark:text-slate-400">اتسلّم، والدرجة لسه ما اتعلنتش</span>
+          </div>
+        ))}
         {exams.length === 0 ? (
-          <p className="text-xs text-slate-500 dark:text-slate-400">لا توجد درجات مسجلة بعد.</p>
+          waiting.size ? null : <p className="text-xs text-slate-500 dark:text-slate-400">مفيش درجات مسجّلة لسه.</p>
         ) : (
           <div className="space-y-2">
             {exams.slice(0, 15).map((e) => {
@@ -665,11 +756,9 @@ function Dashboard({ card, phone }: { card: PortalCard; phone?: string }) {
         )}
       </section>
 
-      <StudentExams card={card} phone={phone} />
+      <StudentExams card={card} phone={phone} onHandedIn={setHandedIn} />
 
-      <p className="text-center text-[10px] text-slate-600 dark:text-slate-400 pb-6">
-        {updated ? `آخر تحديث: ${formatCairoDateTime(updated)}` : 'بيانات للعرض فقط'}
-      </p>
+      {updated ? <p className="text-center text-[10px] text-slate-600 dark:text-slate-400 pb-6">آخر تحديث: {formatCairoDateTime(updated * 1000)}</p> : null}
     </div>
   );
 }

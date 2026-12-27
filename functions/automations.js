@@ -69,7 +69,7 @@ async function runSecurity({ db, settings, now = Date.now() }) {
     status: findings.length ? 'alert' : 'ok',
     message,
     alert: findings.length
-      ? ['🛡️ <b>فحص الأمان الدوري — Nexora EDU</b>', '', ...findings.map((f) => `• ${escapeHtml(f)}`)].join('\n')
+      ? ['🛡️ <b>فحص الأمان الدوري — Nexora Edu</b>', '', ...findings.map((f) => `• ${escapeHtml(f)}`)].join('\n')
       : cfg.notifyWhenQuiet === true
         ? '🛡️ <b>فحص الأمان الدوري</b>\nلا توجد مؤشرات خطر في آخر 24 ساعة.'
         : null,
@@ -129,7 +129,7 @@ async function runMonitoring({ settings, usage, now = Date.now() }) {
     message,
     alert:
       over.length && !recentlyAlerted
-        ? ['📈 <b>تنبيه استهلاك Firestore — Nexora EDU</b>', '', ...over.map((o) => `• ${escapeHtml(o)}`)].join('\n')
+        ? ['📈 <b>تنبيه استهلاك Firestore — Nexora Edu</b>', '', ...over.map((o) => `• ${escapeHtml(o)}`)].join('\n')
         : null,
     alerted: over.length > 0 && !recentlyAlerted,
     // checked often so a breach is caught fast, but the plain status line goes out once a day
@@ -217,7 +217,7 @@ async function runPlanExpiry({ db, settings, now = Date.now() }) {
       : `تنتهي قريبًا: ${expiringSoon.length} • في السماح: ${inGrace.length} • متجاوزة: ${pastGrace.length}${autoDowngrade ? ` (تم تحويل ${downgraded} لـ FREE)` : ''}`;
 
   const sample = (arr) => arr.slice(0, 8).map((x) => `${x.label} (${escapeHtml(x.tier)})`).join('، ');
-  const alertLines = ['⏳ <b>متابعة انتهاء الباقات — Nexora EDU</b>', ''];
+  const alertLines = ['⏳ <b>متابعة انتهاء الباقات — Nexora Edu</b>', ''];
   if (expiringSoon.length) alertLines.push(`• تنتهي خلال ${remindDays} يوم (${expiringSoon.length}): ${sample(expiringSoon)}`);
   if (inGrace.length) alertLines.push(`• في فترة السماح (${inGrace.length}): ${sample(inGrace)}`);
   if (pastGrace.length) {
@@ -240,7 +240,7 @@ function formatPayoutRequestAlert(d = {}) {
   const net = Number(d.netAmount ?? d.amount ?? 0).toFixed(2);
   const method = escapeHtml(String(d.method || d.payoutMethod || 'غير محدد'));
   const lines = [
-    '💸 <b>طلب سحب أرباح جديد — Nexora EDU</b>',
+    '💸 <b>طلب سحب أرباح جديد — Nexora Edu</b>',
     '',
     `👨‍🏫 المدرس: ${teacher}`,
     `💰 المبلغ المطلوب: ${net} ج.م`,
@@ -256,8 +256,8 @@ function formatCommissionCapAlert(d = {}, reason = 'near_cap') {
   const cap = Number(d.offlineCommissionLimit ?? 300).toFixed(2);
   const header =
     reason === 'suspended'
-      ? '⛔ <b>إيقاف مؤقت بسبب عمولة الكاش — Nexora EDU</b>'
-      : '⚠️ <b>مدرس اقترب من حد عمولة الكاش — Nexora EDU</b>';
+      ? '⛔ <b>إيقاف مؤقت بسبب عمولة الكاش — Nexora Edu</b>'
+      : '⚠️ <b>مدرس اقترب من حد عمولة الكاش — Nexora Edu</b>';
   return [
     header,
     '',
@@ -340,7 +340,7 @@ async function runExamAutoFinalize({ db, settings, now = Date.now() }) {
 
   const alert = changed
     ? [
-        '🎓 <b>إغلاق ونشر الامتحانات — Nexora EDU</b>',
+        '🎓 <b>إغلاق ونشر الامتحانات — Nexora Edu</b>',
         '',
         `• محاولات تم إغلاقها تلقائيًا: ${closedAttempts}${pendingEssay ? ` (${pendingEssay} تنتظر تصحيح مقالي)` : ''}`,
         `• نتائج تم نشرها تلقائيًا: ${publishedScores} (${publishedExams} امتحان)`,

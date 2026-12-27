@@ -26,11 +26,13 @@ function problemsOf(student, dashboard) {
   const guardians = Array.isArray(dashboard.guardianUids) ? dashboard.guardianUids : [];
   const studentIn = !student.studentUid || dashboard.studentUid === student.studentUid;
   if (!studentIn || !guardiansOf(student).every((uid) => guardians.includes(uid))) problems.push('missingAccountLink');
+  // the parents read the same document, and the code is the student's own login
+  if (dashboard.studentCode && guardiansOf(student).length) problems.push('codeShownToParent');
   return problems;
 }
 
 async function check(db) {
-  const r = { scanned: 0, linked: 0, deletedSkipped: 0, ok: 0, missingDashboard: [], wrongTeacher: [], missingAccountLink: [] };
+  const r = { scanned: 0, linked: 0, deletedSkipped: 0, ok: 0, missingDashboard: [], wrongTeacher: [], missingAccountLink: [], codeShownToParent: [] };
   let last = null;
   for (;;) {
     let page = db.collection('students').orderBy(FieldPath.documentId()).select('teacherId', 'studentUid', 'guardianUid', 'guardianUids', 'isDeleted').limit(PAGE);
@@ -44,7 +46,7 @@ async function check(db) {
     r.linked += live.length;
     if (live.length) {
       const refs = live.map((d) => db.collection('student_dashboards').doc(d.id));
-      const dashboards = await db.getAll(...refs, { fieldMask: ['teacherId', 'studentUid', 'guardianUids'] });
+      const dashboards = await db.getAll(...refs, { fieldMask: ['teacherId', 'studentUid', 'guardianUids', 'studentCode'] });
       live.forEach((d, i) => {
         const problems = problemsOf(d.data(), dashboards[i].exists ? dashboards[i].data() : null);
         if (!problems.length) r.ok += 1;
@@ -77,7 +79,7 @@ async function main() {
   console.log(`Linked students:          ${r.linked}`);
   console.log(`Deleted, linked, skipped: ${r.deletedSkipped}`);
   console.log(`OK:                       ${r.ok}`);
-  for (const [label, ids] of [['Missing dashboard', r.missingDashboard], ['Wrong teacher', r.wrongTeacher], ['Missing account link', r.missingAccountLink]]) {
+  for (const [label, ids] of [['Missing dashboard', r.missingDashboard], ['Wrong teacher', r.wrongTeacher], ['Missing account link', r.missingAccountLink], ['Code shown to a parent', r.codeShownToParent]]) {
     console.log(`${`${label}:`.padEnd(25)} ${ids.length}`);
     for (const id of ids) console.log(`    ${id}`);
   }

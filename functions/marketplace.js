@@ -73,11 +73,11 @@ function encryptWorkspaceField(keyMaterialB64, plaintext) {
   const clean = String(plaintext ?? '');
   if (!clean) return '';
   if (!keyMaterialB64 || typeof keyMaterialB64 !== 'string') {
-    throw makeError('failed-precondition', 'مفتاح تشفير مساحة المعلم غير متوفر');
+    throw makeError('failed-precondition', 'مفتاح تشفير مساحة المدرس غير متوفر');
   }
   const key = Buffer.from(keyMaterialB64, 'base64');
   if (key.length !== 32) {
-    throw makeError('failed-precondition', 'مفتاح تشفير مساحة المعلم غير صالح');
+    throw makeError('failed-precondition', 'مفتاح تشفير مساحة المدرس غير صالح');
   }
   const iv = crypto.randomBytes(12);
   const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
@@ -378,11 +378,11 @@ async function approveEnrollmentRequest(db, { FieldValue }, actorUid, requestId,
   const keyRef = db.collection('workspace_keys').doc(peekData.teacherId);
   const keySnap = await keyRef.get();
   if (!keySnap.exists) {
-    throw makeError('failed-precondition', 'مفتاح تشفير مساحة المعلم غير مهيأ — افتح لوحة المعلم أولاً ثم أعد المحاولة');
+    throw makeError('failed-precondition', 'مفتاح تشفير مساحة المدرس غير مهيأ — افتح بوابة المدرس أولاً ثم أعد المحاولة');
   }
   const keyMaterial = keySnap.data()?.keyMaterial;
   if (!keyMaterial || Buffer.from(keyMaterial, 'base64').length !== 32) {
-    throw makeError('failed-precondition', 'مفتاح تشفير مساحة المعلم غير صالح');
+    throw makeError('failed-precondition', 'مفتاح تشفير مساحة المدرس غير صالح');
   }
 
   // Offline Debt Cap: block new approvals once unpaid cash commission reaches the platform limit.

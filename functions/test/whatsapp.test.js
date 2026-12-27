@@ -240,9 +240,9 @@ test('the file claim is added and removed without touching other claims', async 
 test('the settings page works without a token and never contains one', async () => {
   const none = await W.readStatus(db, { token: '', phoneNumberId: '' });
   assert.match(none.phoneError, /Secret Manager/);
-  const fetchImpl = async (u) => (u.includes('message_templates') ? Response.json({ data: TEMPLATES }) : Response.json({ display_phone_number: '+20 100 683 6041', verified_name: 'NexoraEDU' }));
+  const fetchImpl = async (u) => (u.includes('message_templates') ? Response.json({ data: TEMPLATES }) : Response.json({ display_phone_number: '+20 100 683 6041', verified_name: 'Nexora Edu' }));
   const s = await W.readStatus(db, { token: 'SECRET-T', phoneNumberId: PHONE_ID, fetchImpl, fresh: true });
-  assert.equal(s.displayName, 'NexoraEDU');
+  assert.equal(s.displayName, 'Nexora Edu');
   assert.equal(s.templates.length, 3);
   assert.ok(!JSON.stringify(s).includes('SECRET-T'));
 });

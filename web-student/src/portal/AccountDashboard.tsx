@@ -86,6 +86,7 @@ export function AccountDashboard() {
   const [agendas, setAgendas] = useState<Record<string, Agenda>>({});
   const [agendaError, setAgendaError] = useState(false);
   const [error, setError] = useState('');
+  const [handedIn, setHandedIn] = useState<Record<string, { id: string; title: string }[]>>({});
   const [paying, setPaying] = useState<PayTarget | null>(null);
   const [newsOff, setNewsOff] = useState(() => {
     try {
@@ -408,7 +409,7 @@ export function AccountDashboard() {
                   <p className={`${muted} pt-1`}>ملخص آخر 7 أيام: حضر {week.filter((a) => a.status === 'PRESENT' || a.status === 'LATE').length}، وغاب {week.filter((a) => a.status === 'ABSENT').length}.</p>
                 )}
               </section>
-              {cardOf(records) ? <AttendanceQr key={person.id} card={cardOf(records)!} teachers={records.length} /> : null}
+              {person.self && cardOf(records) ? <AttendanceQr key={person.id} card={cardOf(records)!} teachers={records.length} /> : null}
               {homework.length ? (
                 <section className={`${accountCard} space-y-2`} aria-label="واجبات قريبة">
                   <h2 className="font-black text-sm flex items-center gap-2"><BookOpen className="w-4 h-4 text-[var(--accent)]" /> واجبات قريبة</h2>
@@ -491,9 +492,18 @@ export function AccountDashboard() {
           {section === 'grades'
             ? records.map((r) => {
                 const list = Object.entries(r.exams ?? {}).sort((a, b) => b[1].date.localeCompare(a[1].date));
+                const waiting = new Map(Object.entries(r.submitted ?? {}).map(([id, day]) => [id, `امتحان أونلاين يوم ${formatDateDMY(day)}`]));
+                (handedIn[r.studentId] ?? []).forEach((x) => waiting.set(x.id, x.title));
+                list.forEach(([id]) => waiting.delete(id));
                 return block(
                   r,
                   <>
+                    {Array.from(waiting, ([id, title]) => (
+                      <div key={id} className="py-2.5 flex items-center justify-between gap-3 text-xs">
+                        <span dir="auto" className="font-bold text-sm min-w-0">{title}</span>
+                        <span className={`${muted} shrink-0`}>اتسلّم، والدرجة لسه ما اتعلنتش</span>
+                      </div>
+                    ))}
                     {list.length ? (
                       <ul className="divide-y divide-[var(--glass-border)]">
                         {list.map(([id, e]) => (
@@ -506,12 +516,12 @@ export function AccountDashboard() {
                           </li>
                         ))}
                       </ul>
-                    ) : (
+                    ) : waiting.size ? null : (
                       <p className={`${muted} flex items-center gap-1.5`}>
-                        <ClipboardList className="w-4 h-4" /> لا توجد درجات مسجّلة بعد.
+                        <ClipboardList className="w-4 h-4" /> مفيش درجات مسجّلة لسه.
                       </p>
                     )}
-                    {person.self ? <StudentExams card={{ studentId: r.studentId, teacherId: r.teacherId, studentCode: r.studentCode, studentName: r.studentName }} /> : null}
+                    {person.self ? <StudentExams card={{ studentId: r.studentId, teacherId: r.teacherId, studentCode: r.studentCode, studentName: r.studentName }} onHandedIn={(items) => setHandedIn((prev) => ({ ...prev, [r.studentId]: items }))} /> : null}
                   </>
                 );
               })
@@ -570,7 +580,7 @@ export function AccountDashboard() {
               )
             : null}
 
-          {section === 'support' ? <StudentSupportSection user={user!} person={person} /> : null}
+          {section === 'support' ? <StudentSupportSection user={user!} person={person} studentCode={person?.self ? records[0]?.studentCode || agendas[records[0]?.studentId]?.studentCode : ''} /> : null}
           {paying ? (
             <PayTeacherDialog
               target={paying}

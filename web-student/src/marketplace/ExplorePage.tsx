@@ -268,7 +268,7 @@ export function ExplorePage() {
         <section className="rounded-3xl bg-gradient-to-l from-[#0F172A] to-[#1E3A8A] text-white p-6 sm:p-8 shadow-lg">
           <h1 className="text-2xl sm:text-3xl font-black">لاقي مدرسك واحجز مكانك</h1>
           <p className="text-sm text-blue-100 mt-2 max-w-2xl">
-            شوف المدرسين المعتمدين على Nexora EDU، أونلاين أو في السنتر، وقارن المواعيد والأسعار وابعت طلب اشتراكك على طول.
+            شوف المدرسين المعتمدين على Nexora Edu، أونلاين أو في السنتر، وقارن المواعيد والأسعار وابعت طلب اشتراكك على طول.
           </p>
           <div className="mt-4">
             {user ? (

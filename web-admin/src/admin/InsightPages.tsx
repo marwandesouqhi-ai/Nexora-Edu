@@ -47,13 +47,13 @@ export function StudentsPage({ data }: PageProps) {
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <StatCard title="إجمالي الطلاب" value={fmtNum(total)} icon={<GraduationCap className="w-5 h-5" />} />
         {data.overview ? <>
-        <StatCard title="حسابات المعلمين" value={fmtNum(data.overview.teacherAccounts)} icon={<Users className="w-5 h-5" />} iconCls="bg-indigo-50 text-indigo-600 dark:bg-indigo-900/30 dark:text-indigo-300" />
+        <StatCard title="حسابات المدرسين" value={fmtNum(data.overview.teacherAccounts)} icon={<Users className="w-5 h-5" />} iconCls="bg-indigo-50 text-indigo-600 dark:bg-indigo-900/30 dark:text-indigo-300" />
         <StatCard title="حسابات المساعدين" value={fmtNum(data.overview.assistantAccounts)} icon={<Users className="w-5 h-5" />} iconCls="bg-sky-50 text-sky-600 dark:bg-sky-900/30 dark:text-sky-300" />
         </> : null}
       </div>
       <div className={`${cardCls} p-5 overflow-x-auto`}>
         <p className="text-[11px] text-slate-500 dark:text-slate-400 mb-3">
-          بيانات الطلاب الشخصية مشفّرة لكل معلم؛ تُعرض هنا الأعداد فقط.
+          بيانات الطلاب الشخصية مشفّرة لكل مدرس؛ تُعرض هنا الأعداد فقط.
         </p>
         {rows.length === 0 ? (
           <Empty>لا توجد مساحات مفعّلة بعد.</Empty>

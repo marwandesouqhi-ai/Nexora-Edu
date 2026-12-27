@@ -39,8 +39,8 @@ export function AuthGateScreen({
   onRegisterTeacher,
   onGoogle,
   googleSetup,
-  subtitle = 'بوابة المعلم ومساعد المعلم',
-  footer = 'مسموح فقط لحسابات: المعلم • مساعد المعلم',
+  subtitle = 'بوابة المدرس ومساعد المدرس',
+  footer = 'مسموح فقط لحسابات: المدرس • مساعد المدرس',
 }: AuthGateScreenProps) {
   const initialMode =
     googleSetup ? 'signup' :
@@ -231,7 +231,7 @@ export function AuthGateScreen({
                     }}
                     className="px-3.5 py-2 rounded-xl accent-btn text-xs font-bold cursor-pointer"
                   >
-                    استكمال كمعلم (شهر مجاناً)
+                    استكمال كمدرس (شهر مجاناً)
                   </button>
                 ) : null}
               </div>
@@ -435,7 +435,7 @@ export function AuthGateScreen({
             ) : mode === 'signup' ? (
               <>
                 <UserPlus className="w-5 h-5" />
-                <span>إنشاء حساب معلم (شهر مجاناً)</span>
+                <span>إنشاء حساب مدرس (شهر مجاناً)</span>
               </>
             ) : (
               <>

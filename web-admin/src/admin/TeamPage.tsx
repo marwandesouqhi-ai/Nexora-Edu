@@ -34,7 +34,7 @@ const EMPTY_PERMS: AdminPermissions = {
 };
 
 const PERM_LABELS: { key: AdminPermissionKey; label: string; hint: string }[] = [
-  { key: 'canViewOverview', label: 'لوحة التحكم الرئيسية', hint: 'عرض الإحصائيات والملخص العام للمنصة' },
+  { key: 'canViewOverview', label: 'الرئيسية', hint: 'عرض الإحصائيات والملخص العام للمنصة' },
   { key: 'canManageTeachers', label: 'إدارة المدرسين والسناتر', hint: 'عرض بيانات المدرسين، تصدير شيت Excel، تفعيل/إيقاف، واعتماد الحسابات' },
   { key: 'canManageBilling', label: 'المدفوعات والتسويات والماليات', hint: 'مراجعة العمليات المالية، تسويات المدرسين، وإعدادات العمولة' },
   { key: 'canViewStudents', label: 'قاعدة الطلاب الإجمالية', hint: 'استعراض قائمة الطلاب المجمّعة عبر المنصة' },
@@ -117,7 +117,7 @@ function toWaNumber(raw: string): string {
 type CreatedCard = { displayName: string; email: string; tempPassword: string; phone: string };
 
 function credentialsText(card: CreatedCard): string {
-  return `مرحباً ${card.displayName}، تم إنشاء حسابك في لوحة إدارة Nexora EDU:\nالرابط: https://nexora-edu-admin.web.app\nالبريد: ${card.email}\nكلمة المرور المؤقتة: ${card.tempPassword}\n(سيُطلب منك تغيير كلمة المرور عند أول دخول)`;
+  return `مرحباً ${card.displayName}، تم إنشاء حسابك في لوحة إدارة Nexora Edu:\nالرابط: https://nexora-edu-admin.web.app\nالبريد: ${card.email}\nكلمة المرور المؤقتة: ${card.tempPassword}\n(سيُطلب منك تغيير كلمة المرور عند أول دخول)`;
 }
 
 export function TeamPage({ ownerUid, notify }: PageProps) {

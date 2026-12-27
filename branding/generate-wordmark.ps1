@@ -34,11 +34,14 @@ function Convert-WordmarkPath([string]$text) {
 }
 
 $nexora = Convert-WordmarkPath 'Nexora'
-$edu = Convert-WordmarkPath 'EDU'
-$gap = 10
+$edu = Convert-WordmarkPath 'Edu'
+$gap = 34 # the space between the two words
 $offset = ($nexora.Width + $gap).ToString('0.##', $culture)
 $width = [Math]::Ceiling($nexora.Width + $gap + $edu.Width)
 $height = [Math]::Ceiling([Math]::Max($nexora.Height, $edu.Height))
-$svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + $width + ' ' + $height + '" role="img" aria-label="NexoraEDU"><path fill="#2447D8" d="' + $nexora.Path + '"/><path fill="#0A9F78" transform="translate(' + $offset + ' 0)" d="' + $edu.Path + '"/></svg>'
+# both words stand on one line: the "d" is taller than the "N"
+$nexoraY = ($height - $nexora.Height).ToString('0.##', $culture)
+$eduY = ($height - $edu.Height).ToString('0.##', $culture)
+$svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + $width + ' ' + $height + '" role="img" aria-label="Nexora Edu"><path fill="#2447D8" transform="translate(0 ' + $nexoraY + ')" d="' + $nexora.Path + '"/><path fill="#0A9F78" transform="translate(' + $offset + ' ' + $eduY + ')" d="' + $edu.Path + '"/></svg>'
 [System.IO.File]::WriteAllText((Join-Path $PSScriptRoot 'nexora-wordmark.svg'), $svg, [System.Text.UTF8Encoding]::new($false))
 $family.Dispose()

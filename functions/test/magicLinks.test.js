@@ -34,6 +34,7 @@ function makeFakeDb(seed = {}) {
     where: (k, op, v) => queryOf(col, [...filters, [k, op, v]]),
     orderBy: () => queryOf(col, filters),
     limit: () => queryOf(col, filters),
+    select: () => queryOf(col, filters),
     get: async () => {
       const docs = [];
       for (const [p, d] of store.entries()) {
@@ -135,6 +136,7 @@ describe('magicLinks', () => {
     assert.equal(card.readOnly, true);
     assert.equal(card.role, 'PARENT');
     assert.equal(card.studentUid, undefined);
+    assert.equal(card.studentCode, '');
     assert.equal(card.phone, undefined);
     assert.equal(card.guardianPhone, undefined);
     assert.equal(card.subs['2026-12'].status, 'PAID');

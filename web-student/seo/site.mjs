@@ -193,11 +193,11 @@ export function createSeoSite(root) {
   for (const t of teachers) {
     const name = t.displayName;
     const body = crumbs([['/','الرئيسية'],['/explore','دليل المدرسين']]) +
-      '<h1>' + esc(name) + '</h1><p>' + esc(t.bio || 'ملف مدرس في دليل Nexora EDU') + '</p>' +
+      '<h1>' + esc(name) + '</h1><p>' + esc(t.bio || 'ملف مدرس في دليل Nexora Edu') + '</p>' +
       '<h2>المواد والمرحلة</h2>' + list(t.subjects.map(esc)) + list(t.gradeLevels.map(esc)) +
       (t.governorate ? '<p>المحافظة ' + esc(t.governorate) + '</p>' : '') +
       cta('/teacher/' + t.teacherId, 'عرض المجموعات وطلب الاشتراك');
-    add('/directory/teacher/' + t.teacherId + '/', name + ' | دليل المدرسين', t.bio || 'ملف ' + name + ' في دليل Nexora EDU.', body);
+    add('/directory/teacher/' + t.teacherId + '/', name + ' | دليل المدرسين', t.bio || 'ملف ' + name + ' في دليل Nexora Edu.', body);
   }
   const urls = ['/', '/explore', '/pricing', '/terms', '/refund', '/contact', '/privacy', ...pages.keys()];
   const sitemap = '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' +

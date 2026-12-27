@@ -160,7 +160,7 @@ test.describe('13. One card and the daily work', () => {
     good(await call('payCharge', { studentId: s.id, monthKey: monthKey(), amount: 500, method: 'CASH' }, token));
 
     const page = await teacherPage(open, teacher);
-    await nav(page, 'لوحة التحكم').catch(() => undefined);
+    await nav(page, 'الرئيسية').catch(() => undefined);
     await page.goto(`${APPS.teacher}/dashboard`);
     const classes = page.getByRole('region', { name: 'حصص اليوم' });
     await expect(classes).toContainText(s.groupName, { timeout: 30_000 });

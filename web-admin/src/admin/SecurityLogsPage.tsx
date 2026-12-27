@@ -45,7 +45,7 @@ const EVENT_LABELS: Record<SecurityLogEventType, string> = {
 };
 
 const PORTAL_LABELS: Record<SecurityLogPortal, string> = {
-  teacher: 'بوابة المعلم',
+  teacher: 'بوابة المدرس',
   admin: 'لوحة الأدمن',
   student_portal: 'بوابة الطالب',
 };
@@ -239,7 +239,7 @@ export function SecurityLogsPage({ data, canDelete }: PageProps & { canDelete: b
             className={`${inputCls} w-auto min-w-[150px]`}
           >
             <option value="ALL">كل البوابات</option>
-            <option value="teacher">بوابة المعلم</option>
+            <option value="teacher">بوابة المدرس</option>
             <option value="admin">لوحة الأدمن</option>
             <option value="student_portal">بوابة الطالب</option>
           </select>

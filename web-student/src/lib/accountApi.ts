@@ -45,6 +45,7 @@ export interface TeacherRecord {
   teacherId: string;
   studentUid: string | null;
   studentName: string;
+  /** Empty when a parent is linked, because they read the same record. The student gets it with the agenda. */
   studentCode: string;
   /** The permanent card number; the same on every record of one student. */
   cardId?: string | null;
@@ -59,6 +60,8 @@ export interface TeacherRecord {
   charges?: Record<string, DashCharge>;
   attendance?: Record<string, DashAttendance>;
   exams?: Record<string, DashExam>;
+  /** Online exams handed in whose grade is not published yet: the day of each. */
+  submitted?: Record<string, string>;
 }
 export interface Person {
   /** 'self' for the student's own account, otherwise the child id the parent confirmed. */
@@ -125,6 +128,8 @@ export interface TeacherMessage {
   at: number;
 }
 export interface Agenda {
+  /** The student's own code; empty for a parent. */
+  studentCode?: string;
   schedule: { id: string; groupName: string; dayOfWeek: string; startTime: string; endTime: string | null; location: string | null; notes: string | null }[];
   materials: { id: string; groupName: string; type: string; title: string; description: string | null; url: string | null; dueDate: string | null }[];
   /** Classes cancelled or added on one day, from today on. */

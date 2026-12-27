@@ -4,7 +4,10 @@ import { onAuthStateChanged, type User } from 'firebase/auth';
 import { ArrowRight, CheckCircle2, Loader2, Moon, Printer, ReceiptText, Sun, X } from 'lucide-react';
 import { auth } from '../lib/firebase';
 import { fetchStudentReceipts, toJsDate, type ReceiptRecord } from '../lib/easykashApi';
-import { currencyLabel, formatCairoDateTime } from '../lib/utils';
+import { fetchPeople, type DashCharge, type TeacherRecord } from '../lib/accountApi';
+import { receiptPictureUrl } from '../lib/directPayApi';
+import { METHOD_LABEL, printReceipt } from '../lib/receipt';
+import { currencyLabel, formatCairoDateTime, formatDateDMY, withTitle } from '../lib/utils';
 import { useDarkMode } from '../hooks/useDarkMode';
 import { PaymentReceipt } from '../components/payments/PaymentReceipt';
 import { StudentAuthModal } from '../marketplace/StudentAuthModal';
@@ -13,17 +16,38 @@ import { EducationBackground } from '../backgrounds/EducationBackground';
 const fmt = (n: number) =>
   Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
+/** The months of every teacher record this account sees, the student's own and the children's: the same entries the teacher has. */
+interface Row {
+  key: string;
+  record: TeacherRecord;
+  charge: DashCharge;
+}
+const PICTURE_KEPT_MS = 30 * 86_400_000;
+
+async function loadRows(uid: string): Promise<Row[]> {
+  const people = await fetchPeople(uid);
+  return people
+    .flatMap((p) => p.records)
+    .flatMap((record) => Object.entries(record.charges ?? {}).map(([id, charge]) => ({ key: `${record.studentId}_${id}`, record, charge })))
+    .filter((x) => x.charge.amount > 0)
+    .sort((a, b) => b.charge.monthKey.localeCompare(a.charge.monthKey) || String(b.charge.paidDate).localeCompare(String(a.charge.paidDate)));
+}
+
+const fmtInt = (n: number) => Number(n || 0).toLocaleString('en-US');
+
 export function PaymentsHistoryPage() {
   const [isDark, toggleDark] = useDarkMode();
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
   const [receipts, setReceipts] = useState<ReceiptRecord[]>([]);
+  const [rows, setRows] = useState<Row[]>([]);
+  const [pictureError, setPictureError] = useState('');
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<ReceiptRecord | null>(null);
 
   useEffect(() => {
-    document.title = 'سجل المدفوعات والإيصالات | Nexora EDU';
+    document.title = 'سجل المدفوعات والإيصالات | Nexora Edu';
   }, []);
 
   const [failed, setFailed] = useState(false);
@@ -32,7 +56,9 @@ export function PaymentsHistoryPage() {
     setLoading(true);
     setFailed(false);
     try {
-      setReceipts(await fetchStudentReceipts(uid));
+      const [own, old] = await Promise.all([loadRows(uid), fetchStudentReceipts(uid).catch(() => [])]);
+      setRows(own);
+      setReceipts(old);
     } catch {
       setFailed(true);
     } finally {
@@ -48,10 +74,32 @@ export function PaymentsHistoryPage() {
         await load(u.uid);
       } else {
         setReceipts([]);
+        setRows([]);
         setLoading(false);
       }
     });
   }, []);
+
+  const paid = rows.filter((x) => x.charge.status === 'PAID');
+  const sum = (list: Row[]) => list.reduce((n, x) => n + x.charge.amount, 0);
+  const currency = currencyLabel(rows[0]?.record.currency);
+  const openPicture = async (x: Row) => {
+    setPictureError('');
+    const tab = window.open('', '_blank'); // opened by the click itself, or the browser blocks it
+    try {
+      const url = await receiptPictureUrl(x.record.teacherId, user?.uid ?? '', x.charge.review?.id ?? '');
+      if (tab) tab.location.href = url;
+      else window.location.assign(url);
+    } catch {
+      tab?.close();
+      setPictureError('صورة التحويل مش متاحة. الصور بتتمسح بعد شهر من التحويل، والإيصال نفسه بيفضل موجود.');
+    }
+  };
+  const statusOf = ({ status, review, monthKey }: DashCharge) =>
+    status === 'PAID' ? 'مدفوع'
+      : review?.status === 'pending_review' || review?.status === 'waiting' ? 'قيد المراجعة'
+      : review?.status === 'rejected' ? 'الإيصال مرفوض'
+      : monthKey < new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' }).slice(0, 7) ? 'متأخر' : 'غير مدفوع';
 
   return (
     <div dir="rtl" className="min-h-screen bg-[var(--bg-base)] text-[var(--text-main)]">
@@ -78,7 +126,7 @@ export function PaymentsHistoryPage() {
         <div className="nexora-no-print">
           <h1 className="text-xl font-black">سجل المدفوعات والإيصالات</h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            جميع إيصالاتك الرسمية المؤرشفة قابلة للعرض والطباعة أو الحفظ كـ PDF في أي وقت.
+            كل اللي سجّله المدرس ليك: المبلغ والطريقة ورقم الإيصال والتاريخ.
           </p>
         </div>
 
@@ -89,7 +137,8 @@ export function PaymentsHistoryPage() {
         ) : !user ? (
           <div className="p-8 rounded-3xl glass-card text-center space-y-4">
             <ReceiptText className="w-10 h-10 text-[#1D4ED8] dark:text-[#60A5FA] mx-auto" />
-            <p className="text-sm font-bold">سجّل دخولك لعرض إيصالاتك المؤرشفة.</p>
+            <p className="text-sm font-bold">سجّل دخولك عشان تشوف مدفوعاتك.</p>
+            <p className="text-xs text-[var(--text-muted)]">بتدخل بالكود؟ سجل مدفوعاتك موجود في <a href="/portal" className="font-bold text-[var(--accent)] underline">بوابة الطالب</a>.</p>
             <button
               type="button"
               onClick={() => setAuthOpen(true)}
@@ -105,16 +154,58 @@ export function PaymentsHistoryPage() {
               إعادة المحاولة
             </button>
           </div>
-        ) : receipts.length === 0 ? (
+        ) : receipts.length === 0 && rows.length === 0 ? (
           <div className="p-8 rounded-3xl glass-card text-center space-y-3">
             <ReceiptText className="w-10 h-10 text-slate-500 dark:text-slate-400 mx-auto" />
-            <p className="text-sm font-bold">لا توجد إيصالات دفع مؤرشفة حتى الآن.</p>
+            <p className="text-sm font-bold">مفيش مدفوعات مسجّلة لسه.</p>
             <a href="/explore" className="inline-flex min-h-11 px-5 rounded-xl border border-slate-200 dark:border-[#1F2937] text-xs font-bold items-center">
               تصفح المدرسين
             </a>
           </div>
         ) : (
           <div className="nexora-no-print space-y-3">
+            {rows.length ? (
+              <p className="p-4 rounded-2xl glass-card text-sm font-bold">
+                المدفوع {fmtInt(sum(paid))} من {fmtInt(sum(rows))} {currency} <span className="text-[var(--text-muted)]">({Math.round((sum(paid) / sum(rows)) * 100)}%)</span>
+              </p>
+            ) : null}
+            {pictureError ? <p role="alert" className="text-xs font-bold text-red-600 dark:text-red-400">{pictureError}</p> : null}
+            {rows.map((x) => {
+              const { record: r, charge: c } = x;
+              const picture = c.review?.id && c.review.status !== 'rejected' && r.studentUid === user.uid && (!c.paidDate || Date.now() - Date.parse(c.paidDate) < PICTURE_KEPT_MS);
+              return (
+                <div key={x.key} className="p-4 rounded-2xl glass-card flex flex-wrap items-center justify-between gap-3">
+                  <div className="space-y-1 min-w-0">
+                    <div className="text-sm font-bold">
+                      {c.monthLabel} · {fmtInt(c.amount)} {currencyLabel(r.currency)}
+                      <span className={`ms-2 px-2 py-0.5 rounded-full text-[10px] font-bold ${c.status === 'PAID' ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' : 'bg-amber-500/15 text-amber-800 dark:text-amber-300'}`}>{statusOf(c)}</span>
+                    </div>
+                    <div dir="auto" className="text-xs text-[var(--text-muted)]">{r.studentName} · {withTitle(r.teacherName)}</div>
+                    {c.status === 'PAID' ? <div className="text-xs text-[var(--text-muted)]">{[METHOD_LABEL[c.method ?? ''], c.paidDate ? formatDateDMY(c.paidDate) : ''].filter(Boolean).join(' · ')}</div> : null}
+                    {c.receiptNumber ? <div className="text-xs">رقم الإيصال: <bdi dir="ltr" className="font-mono font-bold">{c.receiptNumber}</bdi></div> : null}
+                  </div>
+                  <div className="flex gap-2">
+                    {picture ? (
+                      <button type="button" onClick={() => void openPicture(x)} className="min-h-11 px-4 rounded-xl border border-[var(--glass-border)] text-xs font-bold cursor-pointer">صورة التحويل</button>
+                    ) : null}
+                    {c.receiptNumber ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          printReceipt({
+                            receiptNumber: c.receiptNumber as string, studentName: r.studentName, teacherName: r.teacherName, subject: r.subject, groupName: c.groupName,
+                            monthKey: c.monthKey, originalAmount: c.originalAmount, discount: c.discount, amount: c.amount, method: c.method, paidDate: c.paidDate,
+                          })
+                        }
+                        className="min-h-11 px-4 rounded-xl accent-btn text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Printer className="w-3.5 h-3.5" /> طباعة الإيصال
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+              );
+            })}
             {receipts.map((r) => {
               const dt = toJsDate(r.paidAt || r.createdAt);
               return (

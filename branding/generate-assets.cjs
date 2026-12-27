@@ -1,4 +1,4 @@
-// Render the canonical NexoraEdu symbol into the asset formats used by each web portal.
+// Render the canonical Nexora Edu symbol into the asset formats used by each web portal.
 const fs = require('node:fs');
 const path = require('node:path');
 const { chromium } = require('../tests/e2e/node_modules/playwright');
@@ -9,9 +9,10 @@ const symbol = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="120 170 800 700
 const icon = (maskable = false) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="${maskable ? 0 : 112}" fill="#F2F6FF"/><svg x="${maskable ? 88 : 59}" y="${maskable ? 88 : 65}" width="${maskable ? 336 : 394}" height="${maskable ? 336 : 382}" viewBox="120 170 800 700">${inner}</svg></svg>`;
 const searchIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" fill="#F2F6FF"/><svg x="44" y="48" width="424" height="416" viewBox="120 170 800 700">${inner}</svg></svg>`;
 const wordmark = fs.readFileSync(path.join(root, 'branding/nexora-wordmark.svg'), 'utf8');
+const wordmarkBox = wordmark.match(/viewBox="([^"]+)"/)[1];
 const wordmarkInner = wordmark.replace(/^[\s\S]*?<svg[^>]*>/, '').replace(/<\/svg>\s*$/, '');
-const full = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 260" role="img" aria-label="NexoraEDU"><svg x="14" y="10" width="270" height="240" viewBox="120 170 800 700">${inner}</svg><svg x="305" y="80" width="665" height="92" viewBox="0 0 665 92">${wordmarkInner}</svg></svg>`;
-const stacked = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 630" role="img" aria-label="NexoraEDU"><svg x="130" y="10" width="560" height="490" viewBox="120 170 800 700">${inner}</svg><svg x="77.5" y="510" width="665" height="92" viewBox="0 0 665 92">${wordmarkInner}</svg></svg>`;
+const full = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 260" role="img" aria-label="Nexora Edu"><svg x="14" y="10" width="270" height="240" viewBox="120 170 800 700">${inner}</svg><svg x="305" y="80" width="665" height="92" viewBox="${wordmarkBox}">${wordmarkInner}</svg></svg>`;
+const stacked = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 630" role="img" aria-label="Nexora Edu"><svg x="130" y="10" width="560" height="490" viewBox="120 170 800 700">${inner}</svg><svg x="77.5" y="510" width="665" height="92" viewBox="${wordmarkBox}">${wordmarkInner}</svg></svg>`;
 const darkFull = full.replaceAll('#2447D8', '#79A1FF').replaceAll('#3882F6', '#5C91FF').replaceAll('#0A9F78', '#28C89B');
 function ico(png) {
   const h = Buffer.alloc(22); h.writeUInt16LE(1, 2); h.writeUInt16LE(1, 4);
@@ -56,6 +57,6 @@ function ico(png) {
       fs.writeFileSync(path.join(dir, 'favicon.svg'), icon());
       if (app === 'web-student') for (const size of [192, 512]) fs.writeFileSync(path.join(dir, `student-icon-${size}.png`), images[`icon-${size}.png`]);
     }
-    console.log('Generated unified NexoraEdu assets for teacher, student and admin portals.');
+    console.log('Generated unified Nexora Edu assets for teacher, student and admin portals.');
   } finally { await browser.close(); }
 })().catch(e => { console.error(e); process.exitCode = 1; });

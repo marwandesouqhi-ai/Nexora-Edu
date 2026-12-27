@@ -130,7 +130,7 @@ if (STAGE === 'join') {
   const logo = 'data:image/png;base64,' + fs.readFileSync(fileURLToPath(new URL('../../../web-teacher/public/icon-512.png', import.meta.url))).toString('base64');
   const b = await chromium.launch({ channel: 'msedge', headless: true });
   await renderCard(b, { title: 'أدِر سنترك بالكامل من مكان واحد', sub: 'الحضور • الاشتراكات • الامتحانات • متابعة أولياء الأمور', logo }, OUT + 'intro.png');
-  await renderCard(b, { title: 'جرّب NexoraEDU الآن', sub: 'منصة متكاملة للمدرسين والسناتر — حضور، اشتراكات، امتحانات أونلاين وبوابة للطالب وولي الأمر', logo }, OUT + 'outro.png');
+  await renderCard(b, { title: 'جرّب Nexora Edu الآن', sub: 'منصة متكاملة للمدرسين والسناتر — حضور، اشتراكات، امتحانات أونلاين وبوابة للطالب وولي الأمر', logo }, OUT + 'outro.png');
   await b.close();
   const card = (png, out) => { const r = spawnSync(ffmpegPath, ['-y', '-loop', '1', '-framerate', '30', '-t', '3.6', '-i', png, '-vf', 'fps=30,fade=t=in:st=0:d=0.6,fade=t=out:st=3:d=0.6,format=yuv420p', '-c:v', 'libx264', '-crf', '17', out], { encoding: 'utf8' }); if (r.status !== 0) throw new Error(r.stderr.slice(-800)); };
   card(OUT + 'intro.png', OUT + 'intro.mp4'); card(OUT + 'outro.png', OUT + 'outro.mp4');

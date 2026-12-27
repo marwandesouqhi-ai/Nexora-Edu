@@ -1,4 +1,4 @@
-name: NexoraEDU CI — Security & Build
+name: Nexora Edu CI — Security & Build
 
 on:
   push:

@@ -1,4 +1,4 @@
-// Nexora EDU transactional email templates: one shared layout + the content of each template.
+// Nexora Edu transactional email templates: one shared layout + the content of each template.
 // The templates are stored in Firestore (`email_templates/<name>`) and rendered by the
 // "Trigger Email from Firestore" extension (Handlebars: {{variable}}).
 //
@@ -131,7 +131,7 @@ function layout({ title, preheader, badge, intro, middle = '' }) {
               <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-top:1px solid ${C.line};">
                 <tr>
                   <td style="padding-top:18px;font-family:${FONT};font-size:12px;line-height:1.9;color:${C.muted};">
-                    <strong style="color:${C.tealDark};">Nexora EDU</strong> &mdash; نظام متكامل لإدارة الحضور والاشتراكات وبوابة ولي الأمر.<br />
+                    <strong style="color:${C.tealDark};">Nexora Edu</strong> &mdash; نظام متكامل لإدارة الحضور والاشتراكات وبوابة ولي الأمر.<br />
                     محتاج مساعدة؟ راسلنا على <a href="mailto:${SUPPORT_EMAIL}" dir="ltr" style="color:${C.tealDark};text-decoration:underline;">${SUPPORT_EMAIL}</a><br />
                     يمكنك الرد على هذه الرسالة مباشرة وسيصل ردك إلى فريق الدعم.
                   </td>
@@ -152,13 +152,13 @@ export const TEMPLATES = {
   teacher_welcome: {
     sample: { teacherName: 'محمد أحمد', planName: 'الباقة التجريبية', maxStudents: '50', portalUrl: `${APP_URL}` },
     html: () => layout({
-      title: 'أهلاً بك يا أ/ {{teacherName}} في Nexora EDU 🎉',
-      preheader: 'تم تفعيل مساحة العمل الخاصة بك في Nexora EDU بنجاح.',
+      title: 'أهلاً بك يا أ/ {{teacherName}} في Nexora Edu 🎉',
+      preheader: 'تم تفعيل مساحة العمل الخاصة بك في Nexora Edu بنجاح.',
       badge: 'حساب جديد',
-      intro: paragraph('سعداء بانضمامك إلى منصة <strong>Nexora EDU</strong> لإدارة الدروس والطلبة والمجموعات باحترافية وسهولة. تم تفعيل مساحة العمل الخاصة بك، وهذه تفاصيل باقتك:'),
+      intro: paragraph('سعداء بانضمامك إلى منصة <strong>Nexora Edu</strong> لإدارة الدروس والطلبة والمجموعات باحترافية وسهولة. تم تفعيل مساحة العمل الخاصة بك، وهذه تفاصيل باقتك:'),
       middle: infoCard([['الباقة الحالية', '{{planName}}'], ['الحد الأقصى للطلبة', '{{maxStudents}} طالب']])
         + `\n          <tr><td style="padding:18px 32px 0 32px;">${paragraph('يمكنك الآن إضافة طلابك، وتقسيمهم إلى مجموعات، ومتابعة الحضور والاشتراكات من لوحة التحكم مباشرة.', 'margin:0;')}</td></tr>`
-        + button('{{portalUrl}}', 'الدخول إلى لوحة المعلم')
+        + button('{{portalUrl}}', 'الدخول إلى بوابة المدرس')
         + fallbackLink('{{portalUrl}}', 'إذا لم يعمل الزر، افتح الرابط التالي مباشرة:'),
     }),
   },
@@ -185,11 +185,11 @@ export const TEMPLATES = {
     sample: { assistantName: 'سارة علي', teacherName: 'محمد أحمد', email: 'sara@example.com', loginUrl: `${APP_URL}` },
     html: () => layout({
       title: 'مرحبًا {{assistantName}}، لديك دعوة للانضمام كمساعد 👋',
-      preheader: 'دعاك أ/ {{teacherName}} للانضمام كمساعد على منصة Nexora EDU.',
+      preheader: 'دعاك أ/ {{teacherName}} للانضمام كمساعد على منصة Nexora Edu.',
       badge: 'دعوة مساعد',
-      intro: paragraph('قام <strong>أ/ {{teacherName}}</strong> بإنشاء حساب مساعد لك لإدارة المهام المصرّح بها على منصة <strong>Nexora EDU</strong>.'),
-      middle: infoCard([['اسم المعلم / السنتر', 'أ/ {{teacherName}}'], ['البريد الإلكتروني للدخول', '{{email}}', true]])
-        + `\n          <tr><td style="padding:18px 32px 0 32px;">${paragraph('سجّل الدخول بالبريد الإلكتروني وكلمة المرور المؤقتة التي زوّدك بها المعلم، وسيُطلب منك تعيين كلمة مرور جديدة عند أول دخول.', 'margin:0;')}</td></tr>`
+      intro: paragraph('قام <strong>أ/ {{teacherName}}</strong> بإنشاء حساب مساعد لك لإدارة المهام المصرّح بها على منصة <strong>Nexora Edu</strong>.'),
+      middle: infoCard([['اسم المدرس / السنتر', 'أ/ {{teacherName}}'], ['البريد الإلكتروني للدخول', '{{email}}', true]])
+        + `\n          <tr><td style="padding:18px 32px 0 32px;">${paragraph('سجّل الدخول بالبريد الإلكتروني وكلمة المرور المؤقتة التي زوّدك بها المدرس، وسيُطلب منك تعيين كلمة مرور جديدة عند أول دخول.', 'margin:0;')}</td></tr>`
         + button('{{loginUrl}}', 'تسجيل الدخول كمساعد')
         + fallbackLink('{{loginUrl}}', 'رابط بوابة الدخول:'),
     }),
@@ -199,9 +199,9 @@ export const TEMPLATES = {
     sample: { userName: 'محمد أحمد', resetLink: `${APP_URL}/reset?token=EXAMPLE`, expiryMinutes: '60' },
     html: () => layout({
       title: 'طلب إعادة تعيين كلمة المرور يا {{userName}}',
-      preheader: 'طلب إعادة تعيين كلمة المرور لحسابك في Nexora EDU.',
+      preheader: 'طلب إعادة تعيين كلمة المرور لحسابك في Nexora Edu.',
       badge: 'أمان الحساب',
-      intro: paragraph('تلقّينا طلبًا لإعادة تعيين كلمة المرور الخاصة بحسابك في منصة <strong>Nexora EDU</strong>.')
+      intro: paragraph('تلقّينا طلبًا لإعادة تعيين كلمة المرور الخاصة بحسابك في منصة <strong>Nexora Edu</strong>.')
         + paragraph('اضغط على الزر التالي لاختيار كلمة مرور جديدة:', 'margin:0;'),
       middle: button('{{resetLink}}', 'إعادة تعيين كلمة المرور')
         + fallbackLink('{{resetLink}}', 'إذا واجهت مشكلة في الزر، انسخ الرابط التالي والصقه في المتصفح:')

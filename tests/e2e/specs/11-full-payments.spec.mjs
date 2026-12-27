@@ -22,7 +22,7 @@ test.describe('11. Full payments and marketplace approval', () => {
 
     const page = await open('teacher', '/?login=1');
     await loginStaff(page, teacher.email);
-    await nav(page, 'الفلوس');
+    await nav(page, 'المدفوعات');
     await page.getByRole('button', { name: 'تسجيل الدفع' }).filter({ visible: true }).first().click();
     const dialog = page.getByRole('dialog', { name: 'تسجيل دفع اشتراك' });
     await dialog.locator('#pay-discount').fill('100');
@@ -88,7 +88,7 @@ test.describe('11. Full payments and marketplace approval', () => {
     await chargeRef(s, past).set({ ...(await chargeRef(s).get()).data(), monthKey: past, monthLabel: 'يناير 2026' });
     const page = await open('teacher', '/?login=1');
     await loginStaff(page, teacher.email);
-    await nav(page, 'الفلوس');
+    await nav(page, 'المدفوعات');
     await page.locator('select').filter({ has: page.locator('option[value=OVERDUE]') }).selectOption('OVERDUE').catch(() => page.getByRole('button', { name: 'متأخرات شهور فاتت' }).click());
     await expect(page.getByText(/يناير 2026/).filter({ visible: true }).first()).toBeVisible({ timeout: 90_000 });
   });

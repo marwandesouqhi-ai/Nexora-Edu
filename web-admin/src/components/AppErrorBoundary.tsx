@@ -37,7 +37,7 @@ export class AppErrorBoundary extends Component<{ children: ReactNode }, State> 
             حدث خطأ غير متوقع أثناء عرض اللوحة
           </h1>
           <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-            نعتذر عن هذا العطل المؤقت. يمكنك إعادة تحميل لوحة التحكم لاستكمال عملك بأمان.
+            نعتذر عن هذا العطل المؤقت. يمكنك إعادة تحميل الصفحة لاستكمال عملك بأمان.
           </p>
           {import.meta.env.DEV && this.state.message ? (
             <div

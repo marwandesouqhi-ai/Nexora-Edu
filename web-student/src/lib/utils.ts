@@ -2,11 +2,10 @@ import type { Student } from '../types/models';
 
 export function formatDateDMY(input?: string | Date | null): string {
   if (!input) return '—';
-  if (typeof input === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(input)) return input.split('-').reverse().join('/');
-  const d = input instanceof Date ? input : new Date(input);
+  const d = input instanceof Date ? input : new Date(/^\d{4}-\d{2}-\d{2}$/.test(input) ? `${input}T12:00:00Z` : input);
   if (Number.isNaN(d.getTime())) return String(input);
-  // the day in Cairo, whatever the time zone of the phone
-  return d.toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' }).split('-').reverse().join('/');
+  // the day in Cairo, whatever the time zone of the phone: 26 ديسمبر 2026
+  return d.toLocaleDateString('ar-EG-u-nu-latn', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Africa/Cairo' });
 }
 
 /** Formats time in Africa/Cairo timezone using Western digits (0-9). */

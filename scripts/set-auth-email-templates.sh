@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Puts the NexoraEDU Arabic text on the emails that Firebase Authentication sends (confirm the address, new password, address changed).
+# Puts the Nexora Edu Arabic text on the emails that Firebase Authentication sends (confirm the address, new password, address changed).
 # Uses the Identity Toolkit Admin API, projects.updateConfig: https://cloud.google.com/identity-platform/docs/reference/rest/v2/projects/updateConfig
 #
 #   bash scripts/set-auth-email-templates.sh            shows what would be sent, changes nothing
@@ -10,7 +10,7 @@ set -euo pipefail
 
 PROJECT_ID="${PROJECT_ID:-gen-lang-client-0125290990}"
 SUPPORT_EMAIL="${SUPPORT_EMAIL:-SUPPORT_EMAIL}"          # reply-to: SUPPORT_EMAIL=someone@example.com bash scripts/...
-SENDER_NAME="NexoraEDU"
+SENDER_NAME="Nexora Edu"
 CALLBACK_URI="https://nexoraedu.app/auth/action"
 API="https://identitytoolkit.googleapis.com/v2/projects/${PROJECT_ID}/config"
 
@@ -29,7 +29,7 @@ const html = (title, text, button) => `<div dir="rtl" lang="ar" style="font-fami
 <p style="margin:0 0 20px;text-align:center"><a href="%LINK%" style="display:inline-block;background:#1d4ed8;color:#ffffff;text-decoration:none;font-weight:bold;padding:12px 28px;border-radius:12px">${button}</a></p>
 <p style="margin:0 0 8px;font-size:13px;color:#475569">الزرار مش شغال؟ انسخ اللينك ده وافتحه في المتصفح:<br><span dir="ltr" style="word-break:break-all">%LINK%</span></p>
 <p style="margin:16px 0 0;font-size:13px;color:#475569">${IGNORE}</p>
-<p style="margin:8px 0 0;font-size:13px;color:#475569">فريق NexoraEDU</p>
+<p style="margin:8px 0 0;font-size:13px;color:#475569">فريق Nexora Edu</p>
 </div>`;
 const sender = { senderDisplayName: SENDER_NAME, replyTo: SUPPORT_EMAIL };
 const template = (subject, body) => (PART === 'sender' ? sender : { ...sender, subject, body, bodyFormat: 'HTML' });
@@ -38,9 +38,9 @@ process.stdout.write(JSON.stringify({
     ...(PART === 'sender' ? {} : { defaultLocale: 'ar' }),
     sendEmail: {
       ...(PART === 'sender' ? {} : { callbackUri: CALLBACK_URI }),
-      verifyEmailTemplate: template('فعّل إيميلك على NexoraEDU', html('خطوة واحدة وحسابك يبقى جاهز', 'أهلًا %DISPLAY_NAME%، دوس على الزرار عشان نتأكد إن %EMAIL% إيميلك.', 'فعّل الإيميل')),
-      resetPasswordTemplate: template('تغيير كلمة المرور على NexoraEDU', html('اختار كلمة مرور جديدة', 'وصلنا طلب تغيير كلمة المرور لحساب %EMAIL%. دوس على الزرار واختار كلمة مرور جديدة.', 'غيّر كلمة المرور')),
-      changeEmailTemplate: template('إيميل حسابك على NexoraEDU اتغيّر', html('إيميل حسابك اتغيّر', 'إيميل الدخول اتغيّر من %EMAIL% إلى %NEW_EMAIL%. لو مش إنت اللي غيّرته، دوس على الزرار ورجّع إيميلك القديم.', 'رجّع إيميلي القديم')),
+      verifyEmailTemplate: template('فعّل إيميلك على Nexora Edu', html('خطوة واحدة وحسابك يبقى جاهز', 'أهلًا %DISPLAY_NAME%، دوس على الزرار عشان نتأكد إن %EMAIL% إيميلك.', 'فعّل الإيميل')),
+      resetPasswordTemplate: template('تغيير كلمة المرور على Nexora Edu', html('اختار كلمة مرور جديدة', 'وصلنا طلب تغيير كلمة المرور لحساب %EMAIL%. دوس على الزرار واختار كلمة مرور جديدة.', 'غيّر كلمة المرور')),
+      changeEmailTemplate: template('إيميل حسابك على Nexora Edu اتغيّر', html('إيميل حسابك اتغيّر', 'إيميل الدخول اتغيّر من %EMAIL% إلى %NEW_EMAIL%. لو مش إنت اللي غيّرته، دوس على الزرار ورجّع إيميلك القديم.', 'رجّع إيميلي القديم')),
     },
   },
 }, null, 2));

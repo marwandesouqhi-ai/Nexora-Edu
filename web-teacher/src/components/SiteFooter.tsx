@@ -30,7 +30,7 @@ export function SiteFooter() {
         <div className="col-span-2 lg:col-span-1 space-y-1.5">
           <Brand subtitle="للمدرسين" />
           <p className="max-w-xs leading-relaxed">حضور واشتراكات وامتحانات ومتابعة ولي الأمر للمدرسين والسناتر.</p>
-          <p>© 2026 <span dir="ltr">Nexora EDU</span></p>
+          <p>© 2026 <span dir="ltr">Nexora Edu</span></p>
         </div>
         <Column title="تصفّح">
           <a href="/for-teachers#features" className={linkCls}>المميزات</a>

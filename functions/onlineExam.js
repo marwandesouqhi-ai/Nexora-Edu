@@ -525,7 +525,9 @@ async function startExamAttempt(db, data, now = Date.now(), callerUid = null) {
 
 /** Grades and closes an attempt exactly once. Returns the stored attempt. */
 async function finalizeAttempt(db, ref, reason, answers, now = Date.now(), exam = null) {
-  return db.runTransaction(async (tx) => {
+  let waiting = null; // set when this call closed the attempt and its grade is not published yet
+  const done = await db.runTransaction(async (tx) => {
+    waiting = null;
     const snap = await tx.get(ref);
     if (!snap.exists) throw new ExamError('not-found', 'المحاولة غير موجودة');
     const a = snap.data();
@@ -551,9 +553,19 @@ async function finalizeAttempt(db, ref, reason, answers, now = Date.now(), exam 
     // the score reaches exam_results (readable by the portal) only when the exam's results mode makes it visible
     if (autoPublishResult(exam, g.pendingManualGrading, now)) {
       tx.set(ref.firestore.collection('exam_results').doc(`attempt_${ref.id}`), resultDoc({ ...a, ...patch }));
-    }
+    } else waiting = a.studentId;
     return { ...a, ...patch };
   });
+  if (waiting) await markSubmitted(db, waiting, ref.id, now).catch((e) => console.error('submitted exam not marked', e?.code || e?.message));
+  return done;
+}
+
+/** The student's page says "handed in" instead of "no grades" while the grade is not published. No title and no score. */
+async function markSubmitted(db, studentId, id, now) {
+  const day = cairoDateKey(new Date(now));
+  const key = `submitted.attempt_${id}`;
+  const { student } = await P.patchStudentCards(db, studentId, { [key]: day });
+  await require('./dashboards').patchDashboard(db, studentId, student, 'submitted', `attempt_${id}`, day);
 }
 
 function resultDoc(a) {

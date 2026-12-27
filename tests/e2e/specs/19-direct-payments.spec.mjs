@@ -39,7 +39,7 @@ test.describe('19. Paying the teacher directly', () => {
     const desk = await open('teacher', '/?login=1');
     await loginStaff(desk, teacher.email);
     await test.step('the teacher adds the ways to pay', async () => {
-      await nav(desk, 'الفلوس');
+      await nav(desk, 'المدفوعات');
       await desk.getByRole('tab', { name: 'طرق استلام الدفع' }).click();
       await desk.getByRole('button', { name: 'حفظ', exact: true }).click({ timeout: 30_000 });
       await expect(desk.getByRole('alert')).toContainText('طريقة استلام واحدة على الأقل');
@@ -178,7 +178,7 @@ test.describe('19. Paying the teacher directly', () => {
     expect((await rules.get(`manual_payments/${p.id}`, await idToken(helper.email))).status).toBe(403);
     const desk = await open('teacher', '/?login=1');
     await loginStaff(desk, helper.email);
-    await expect(desk.locator('aside').getByRole('button', { name: 'الفلوس' })).toBeVisible({ timeout: 60_000 });
+    await expect(desk.locator('aside').getByRole('button', { name: 'المدفوعات' })).toBeVisible({ timeout: 60_000 });
     await expect(desk.locator('aside').getByRole('button', { name: 'مراجعة المدفوعات' })).toHaveCount(0);
 
     await test.step('the teacher turns the permission on from the screen', async () => {

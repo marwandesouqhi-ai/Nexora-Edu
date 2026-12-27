@@ -57,7 +57,7 @@ function fold(s: string): string {
 export async function downloadExamTemplateXlsx(): Promise<void> {
   const ExcelJS = (await import('exceljs')).default;
   const wb = new ExcelJS.Workbook();
-  wb.creator = 'Nexora EDU';
+  wb.creator = 'Nexora Edu';
 
   const ws = wb.addWorksheet('الأسئلة', { views: [{ rightToLeft: true, state: 'frozen', ySplit: 1 }] });
   ws.columns = EXAM_HEADERS.map((h, i) => ({

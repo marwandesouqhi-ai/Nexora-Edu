@@ -22,6 +22,7 @@ import {
   getAggregateFromServer,
   getDoc,
   getDocs,
+  getDocsFromCache,
   increment,
   initializeFirestore,
   limit,
@@ -193,9 +194,15 @@ export async function fetchStudentsPage(
 
   const snap = await getDocs(baseQ);
   trackWorkspaceReads(teacherId, Math.max(1, snap.size));
-  const students = (
+  const students = await toStudents(snap.docs, cryptoKey);
+  const lastVisible = snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null;
+  return { students, lastVisible, hasMore: snap.docs.length === pageSize };
+}
+
+async function toStudents(docs: DocumentSnapshot[], cryptoKey: CryptoKey | null): Promise<Student[]> {
+  return (
     await Promise.all(
-      snap.docs.map(async (d) => {
+      docs.map(async (d) => {
         const data = d.data() as Omit<Student, 'id'>;
         if (data.isDeleted === true) return null;
         const [phone, guardianPhone, notes] = await Promise.all([
@@ -213,8 +220,6 @@ export async function fetchStudentsPage(
       })
     )
   ).filter((s): s is Student => s !== null);
-  const lastVisible = snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null;
-  return { students, lastVisible, hasMore: snap.docs.length === pageSize };
 }
 
 /**
@@ -252,16 +257,28 @@ export async function fetchStudentById(teacherId: string, studentId: string, cry
 }
 
 /** Every active student, for actions that must not stop at the first page. */
-export async function fetchAllStudents(teacherId: string, cryptoKey: CryptoKey | null): Promise<Student[]> {
+export async function fetchAllStudents(teacherId: string, cryptoKey: CryptoKey | null, onPart?: (soFar: Student[]) => void): Promise<Student[]> {
   const all: Student[] = [];
   let last: DocumentSnapshot | null = null;
+  let answered = false;
+  if (onPart) {
+    // what this device already keeps, shown until the server answers; it costs no reads
+    void getDocsFromCache(query(collection(db, 'students'), where('teacherId', '==', teacherId), orderBy('fullName'), limit(500)))
+      .then((snap) => toStudents(snap.docs, cryptoKey))
+      .then((kept) => { if (!answered && kept.length) onPart(kept); })
+      .catch(() => undefined);
+  }
   for (;;) {
-    const page = await fetchStudentsPage(teacherId, cryptoKey, last, 200);
+    const page = await fetchStudentsPage(teacherId, cryptoKey, last, last ? 200 : FIRST_PART);
+    answered = true;
     all.push(...page.students);
     if (!page.hasMore) return all;
+    onPart?.([...all]);
     last = page.lastVisible;
   }
 }
+/** A small first page, so a sheet can be worked on while the rest is on its way. */
+const FIRST_PART = 40;
 
 /** The names of a workspace's groups, one read per group; the roster itself is never downloaded. */
 export async function fetchStudentGroupNames(teacherId: string): Promise<string[]> {
@@ -1651,7 +1668,7 @@ export async function createTeacherExpense(params: {
   );
   await withAudit(
     {
-      action: 'إضافة مصروف للمعلم',
+      action: 'إضافة مصروف للمدرس',
       targetResource: 'teacher_expenses',
       extraDetails: `البند: ${params.title.trim()}`,
     },

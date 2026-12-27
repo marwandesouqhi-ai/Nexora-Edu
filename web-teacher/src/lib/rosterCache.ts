@@ -12,10 +12,14 @@ import type { Student, Subscription } from '../types/models';
 export const SHARED_STALE_MS = 10 * 60 * 1000;
 const SHARED_GC_MS = 30 * 60 * 1000;
 
+/** The students that have arrived while the roster is still loading. For showing and marking one by one, never for a whole-group action. */
+export const rosterPartKey = (teacherId: string) => ['ws-students-part', teacherId];
+
 /** `namesOnly`: an assistant whose only job is attendance gets names, groups and cards from the server. */
 export const rosterQuery = (teacherId: string, cryptoKey: CryptoKey | null, namesOnly = false) => ({
   queryKey: ['ws-students-all', teacherId, namesOnly ? 'names' : Boolean(cryptoKey)],
-  queryFn: () => (namesOnly ? fetchAttendanceRoster() : fetchAllStudents(teacherId, cryptoKey)),
+  queryFn: ({ client }: { client: QueryClient }) =>
+    namesOnly ? fetchAttendanceRoster() : fetchAllStudents(teacherId, cryptoKey, (soFar) => client.setQueryData(rosterPartKey(teacherId), soFar)),
   staleTime: SHARED_STALE_MS,
   gcTime: SHARED_GC_MS,
 });

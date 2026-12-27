@@ -147,7 +147,7 @@ function createdAtMs(t: StudentTicket): number {
   return t.createdAt && typeof t.createdAt.toMillis === 'function' ? t.createdAt.toMillis() : 0;
 }
 
-export function StudentSupportSection({ user, person }: { user: User; person?: Person | null }) {
+export function StudentSupportSection({ user, person, studentCode }: { user: User; person?: Person | null; /** The student's own code; empty for a parent. */ studentCode?: string }) {
   const [tickets, setTickets] = useState<StudentTicket[] | null>(null);
   const [ticketsFailed, setTicketsFailed] = useState(false);
   const [profile, setProfile] = useState<ProfileContacts>({});
@@ -255,7 +255,7 @@ export function StudentSupportSection({ user, person }: { user: User; person?: P
       profile.displayName ||
       user.displayName ||
       user.email?.split('@')[0] ||
-      'طالب Nexora'
+      'طالب Nexora Edu'
     ).slice(0, 80);
     const autoPhone = profile.phone || user.phoneNumber || null;
     const autoParentPhone = profile.parentPhone || null;
@@ -284,7 +284,7 @@ export function StudentSupportSection({ user, person }: { user: User; person?: P
         parentPhone: autoParentPhone ? autoParentPhone.slice(0, 30) : null,
         teacherId: activeRecord?.teacherId || null,
         teacherName: activeRecord?.teacherName?.slice(0, 100) || null,
-        studentCode: activeRecord?.studentCode?.slice(0, 40) || null,
+        studentCode: studentCode?.slice(0, 40) || null,
         attachmentDataUrl: attachment?.dataUrl || null,
         attachmentName: attachment?.name || null,
         // Ticket content
@@ -338,9 +338,9 @@ export function StudentSupportSection({ user, person }: { user: User; person?: P
               {displayPhone}
             </span>
           ) : null}
-          {records[0]?.studentCode ? (
+          {studentCode ? (
             <span dir="ltr" className="font-mono text-[var(--accent)] font-bold">
-              {records[0].studentCode}
+              {studentCode}
             </span>
           ) : null}
         </div>

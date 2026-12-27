@@ -3,7 +3,7 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 /* =====================================================================
- * Nexora EDU — Apple / Linear Liquid Glass • Royal Blue × Amber System
+ * Nexora Edu — Apple / Linear Liquid Glass • Royal Blue × Amber System
  * Light Mode (Academic Slate) on :root • Dark Mode on .dark
  * ===================================================================== */
 :root {

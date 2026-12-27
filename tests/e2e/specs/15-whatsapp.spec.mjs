@@ -31,7 +31,7 @@ const meta = http.createServer((req, res) => {
       sent.push(JSON.parse(body));
       return json({ messages: [{ id: `wamid.OUT${uniq()}` }] });
     }
-    return json({ display_phone_number: '+20 100 683 6041', verified_name: 'NexoraEDU', quality_rating: 'GREEN' });
+    return json({ display_phone_number: '+20 100 683 6041', verified_name: 'Nexora Edu', quality_rating: 'GREEN' });
   });
 });
 test.beforeAll(() => new Promise((ok, bad) => { meta.once('error', bad); meta.listen(9777, '127.0.0.1', ok); }));

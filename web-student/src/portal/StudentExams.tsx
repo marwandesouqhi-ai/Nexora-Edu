@@ -36,13 +36,15 @@ function statusText(e: StudentExamItem): { text: string; cls: string } {
  * in the current portal login, so registered students are NOT asked to re-enter their phone number.
  * Falls back to code + phone only when neither is available or the session is not linked yet.
  */
-export function StudentExams({ card, phone: sessionPhone }: {
+export function StudentExams({ card, phone: sessionPhone, onHandedIn }: {
   card: Pick<PortalCard, 'studentId' | 'teacherId' | 'studentCode' | 'studentName' | 'readOnly' | 'role'>;
   phone?: string;
+  /** The exams already handed in, with the id their grade will have on the card. */
+  onHandedIn?: (items: { id: string; title: string }[]) => void;
 }) {
   const isParentView = Boolean(card.readOnly && card.role === 'PARENT');
   const [stage, setStage] = useState<'closed' | 'gate' | 'list'>('closed');
-  const [code, setCode] = useState(card.studentCode);
+  const [code, setCode] = useState(card.studentCode || '');
   const [phone, setPhone] = useState(sessionPhone || '');
   const [authUid, setAuthUid] = useState<string | null>(() => auth.currentUser?.uid ?? null);
   const [identity, setIdentity] = useState<ExamIdentity | null>(null);
@@ -58,6 +60,7 @@ export function StudentExams({ card, phone: sessionPhone }: {
   const load = async (id: ExamIdentity) => {
     const r = await listStudentExams(id);
     setItems(r.exams);
+    onHandedIn?.(r.exams.filter((e) => e.status === 'submitted').map((e) => ({ id: `attempt_${e.examId}_${card.studentId}`, title: e.title })));
     setFeatureOff(r.featureDisabled === true);
     setIdentity(id);
     setStage('list');
@@ -80,7 +83,7 @@ export function StudentExams({ card, phone: sessionPhone }: {
           return;
         } catch (er) {
           // If the signed-in account isn't linked to this student yet, fall through to phone if already known
-          if (sessionPhone && card.studentCode.startsWith('STU-')) {
+          if (sessionPhone && card.studentCode?.startsWith('STU-')) {
             await load({ code: card.studentCode.trim().toUpperCase(), phone: sessionPhone });
             return;
           }
@@ -90,7 +93,7 @@ export function StudentExams({ card, phone: sessionPhone }: {
         }
       }
       // 2) Student already verified code + phone in this portal session — don't ask again
-      if (sessionPhone && card.studentCode.startsWith('STU-')) {
+      if (sessionPhone && card.studentCode?.startsWith('STU-')) {
         await load({ code: card.studentCode.trim().toUpperCase(), phone: sessionPhone });
         return;
       }

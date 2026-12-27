@@ -62,6 +62,8 @@ interface MarketplaceTeacherSectionProps {
   onApproved?: (studentId?: string) => void;
 }
 
+const OFFER_WAITING = 'عرضك بانتظار موافقة الإدارة، ومش هيظهر للطلاب قبل الموافقة.';
+
 export function MarketplaceTeacherSection({
   teacherId,
   teacherName,
@@ -84,6 +86,8 @@ export function MarketplaceTeacherSection({
   const curLabel = (c?: string) => (!c || c === 'EGP' ? 'ج.م' : c);
   const currencyLabel = curLabel(settings.currency);
   const [profile, setProfile] = useState<PublicTeacher | null>(null);
+  /** The same three fields the directory asks for. */
+  const published = profile?.approvalStatus === 'approved' && profile.listingStatus === 'PUBLISHED' && profile.isPubliclyVisible !== false;
   const [offerings, setOfferings] = useState<PublicOffering[]>([]);
   const [requests, setRequests] = useState<EnrollmentRequest[]>([]);
   const [payouts, setPayouts] = useState<PayoutRequest[]>([]);
@@ -331,7 +335,7 @@ export function MarketplaceTeacherSection({
       );
       setShowAddOffering(false);
       resetOfferingForm();
-      setToast({ ok: true, text: editingOffering ? 'تم حفظ تعديل العرض. السعر الجديد يخص الطلبات الجديدة فقط.' : 'تمت إضافة المجموعة المتاحة للاشتراك' });
+      setToast({ ok: true, text: editingOffering ? 'تم حفظ تعديل العرض. السعر الجديد يخص الطلبات الجديدة فقط.' : published ? 'العرض اتضاف وبقى ظاهر للطلاب.' : `العرض اتضاف. ${OFFER_WAITING}` });
       await loadAll();
     } catch (e: unknown) {
       const code = (e as { code?: string })?.code || '';
@@ -373,7 +377,7 @@ export function MarketplaceTeacherSection({
               : 'تم قبول الطالب وإضافته تلقائياً لمساحتك!',
           `كود الطالب: ${res.joinCode || '—'}`,
           res.receiptNumber ? `إيصال رقم: ${res.receiptNumber}` : '',
-          res.paymentNotRecorded ? 'الدفع لم يُسجَّل: الشهر مدفوع بالفعل أو المطلوب مختلف عن سعر الباقة. راجعه من صفحة الفلوس.' : '',
+          res.paymentNotRecorded ? 'الدفع لم يُسجَّل: الشهر مدفوع بالفعل أو المطلوب مختلف عن سعر الباقة. راجعه من صفحة المدفوعات.' : '',
         ]
           .filter(Boolean)
           .join(' '),
@@ -432,7 +436,7 @@ export function MarketplaceTeacherSection({
   function handleShareWhatsApp() {
     const msg =
       `أهلاً بطلابنا الأعزاء! 🎓\n` +
-      `يمكنكم الآن تصفح مجموعاتي (أونلاين وحضوري) وإرسال طلب الاشتراك مباشرة عبر منصة Nexora EDU:\n${publicUrl}`;
+      `يمكنكم الآن تصفح مجموعاتي (أونلاين وحضوري) وإرسال طلب الاشتراك مباشرة عبر منصة Nexora Edu:\n${publicUrl}`;
     openWhatsApp('', msg);
   }
 
@@ -935,6 +939,11 @@ export function MarketplaceTeacherSection({
             </form>
           ) : null}
 
+          {offerings.length > 0 && !published && !loading ? (
+            <p role="status" className="rounded-2xl border p-4 text-xs font-bold bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/30 text-amber-900 dark:text-amber-200">
+              {profile?.listingStatus === 'PENDING_REVIEW' ? OFFER_WAITING : 'عروضك محفوظة ومش ظاهرة للطلاب. اطلب مراجعة ونشر الحساب من فوق، وهتظهر بعد موافقة الإدارة.'}
+            </p>
+          ) : null}
           {offerings.length === 0 ? (
             <div className="rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-[#1F2937] p-8 text-center text-xs text-slate-500">
               لم تضف أي مجموعات للعرض في الدليل بعد.

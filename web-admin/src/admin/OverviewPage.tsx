@@ -122,7 +122,7 @@ export function OverviewPage({ data, isDark, go, inspect, canExport, canInspect 
 
       {/* Dual Area Chart: نمو الإيرادات الشهرية */}
       <div className={`${cardCls} p-5 sm:p-6`}>
-        <h2 className="font-bold text-base text-[var(--text-main)] mb-4">التحصيل الشهري للطلاب لدى المعلمين</h2>
+        <h2 className="font-bold text-base text-[var(--text-main)] mb-4">التحصيل الشهري للطلاب لدى المدرسين</h2>
         <div className="h-72" dir="ltr">
           <ResponsiveContainer width="100%" height="100%">
             <AreaChart data={chart} margin={{ top: 8, right: 10, left: -12, bottom: 0 }}>
@@ -149,7 +149,7 @@ export function OverviewPage({ data, isDark, go, inspect, canExport, canInspect 
               <Area
                 type="monotone"
                 dataKey="students"
-                name="تحصيل الطلاب لدى المعلمين"
+                name="تحصيل الطلاب لدى المدرسين"
                 stroke={secondaryStroke}
                 fill="url(#gp-neutral)"
                 strokeWidth={2}

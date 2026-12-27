@@ -140,7 +140,7 @@ export function BroadcastsPage({ data, ownerUid, notify }: PageProps) {
             <span>إرسال الإشعارات والرسائل للمستخدمين</span>
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            تصل الإشعارات فوراً عبر Web Push حتى لو كان المتصفح مغلقاً، وتُحفظ في صندوق الإشعارات داخل بوابة المعلم.
+            تصل الإشعارات فوراً عبر Web Push حتى لو كان المتصفح مغلقاً، وتُحفظ في صندوق الإشعارات داخل بوابة المدرس.
           </p>
         </div>
         <button type="button" onClick={() => void refetch()} className={ghostBtn}>
@@ -243,7 +243,7 @@ export function BroadcastsPage({ data, ownerUid, notify }: PageProps) {
               <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
                 <span className="flex items-center gap-1.5 font-bold text-[#10B981]">
                   <span className="w-2 h-2 rounded-full bg-[#10B981]" />
-                  <span>Nexora EDU</span>
+                  <span>Nexora Edu</span>
                 </span>
                 <span>الآن</span>
               </div>
@@ -259,7 +259,7 @@ export function BroadcastsPage({ data, ownerUid, notify }: PageProps) {
           <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-[#1B2836] text-[11px] text-slate-600 dark:text-slate-300 space-y-1">
             <div className="font-bold text-slate-800 dark:text-white">ملاحظة التسليم:</div>
             <p>
-              يصل تنبيه الخلفية (Push) للأجهزة التي فعّل أصحابها إذن الإشعارات، بينما تصل الرسالة دائماً في صندوق الإشعارات داخل بوابة المعلم لجميع الفئة المستهدفة.
+              يصل تنبيه الخلفية (Push) للأجهزة التي فعّل أصحابها إذن الإشعارات، بينما تصل الرسالة دائماً في صندوق الإشعارات داخل بوابة المدرس لجميع الفئة المستهدفة.
             </p>
           </div>
         </div>

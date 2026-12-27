@@ -169,5 +169,5 @@ export async function publishExamResults(examId: string) {
 export function examErrorMessage(e: unknown): string {
   const m = (e as { message?: string } | null)?.message;
   // callable errors arrive as "internal"/"permission-denied" with the Arabic server message when we threw it
-  return m && /[\u0600-\u06FF]/.test(m) ? m : 'تعذر الاتصال بالخادم. تحقق من الإنترنت وحاول مرة أخرى.';
+  return m && /[\u0600-\u06FF]/.test(m) ? m : navigator.onLine === false ? 'مفيش اتصال بالإنترنت. راجع الشبكة وجرّب تاني.' : 'السيرفر ما ردّش دلوقتي. استنى دقيقة وجرّب تاني.';
 }

@@ -109,7 +109,7 @@ function InactiveAssistantScreen({
       <div className="max-w-md w-full p-7 rounded-3xl glass-card text-center space-y-4">
         <h2 className="font-black text-lg">حساب المساعد غير مفعّل أو موقوف</h2>
         <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-          يرجى التواصل مع المعلم لتفعيل صلاحيتك.
+          يرجى التواصل مع المدرس لتفعيل صلاحيتك.
         </p>
         <button
           onClick={onLogout}

@@ -8,7 +8,7 @@
  */
 const nodeCrypto = require('node:crypto');
 const { FieldValue } = require('firebase-admin/firestore');
-const { groupNamesOf, countsForStudent, settlePartPaid } = require('./enrollment');
+const { groupNamesOf, countsForStudent, settlePartPaid, cairoDateKey } = require('./enrollment');
 
 const ENC_PREFIX = 'enc:v1:';
 const AR_DIGITS = '٠١٢٣٤٥٦٧٨٩';
@@ -36,8 +36,8 @@ function safeEqual(a, b) {
   return left.length === right.length && nodeCrypto.timingSafeEqual(left, right);
 }
 
-/** Verify portal credentials server-side without exposing the Firestore card document path. */
-async function lookupStudentPortal(db, code, phone) {
+/** Checks a code with a registered phone. Returns { code, phone, studentId, teacherId, student }, or null when they do not match. */
+async function verifyCode(db, code, phone) {
   const normalizedCode = typeof code === 'string' ? code.trim().toUpperCase() : '';
   const normalizedPhone = normalizePhone(phone);
   if (!/^(STU|PAR)-[A-Z0-9_-]{2,18}$/.test(normalizedCode) || !normalizedPhone) return null;
@@ -60,19 +60,29 @@ async function lookupStudentPortal(db, code, phone) {
     : null;
   const registeredPhones = [student.phone, student.guardianPhone].map((p) => normalizePhone(decrypt(p, key))).filter(Boolean);
   if (!registeredPhones.some((p) => safeEqual(p, normalizedPhone))) return null;
+  return { code: normalizedCode, phone: normalizedPhone, studentId: codeData.studentId, teacherId: codeData.teacherId, student };
+}
 
-  const id = proofId(normalizedCode, normalizedPhone);
-  if (!id) return null;
-  const cardSnap = await db.collection('portal_cards').doc(id).get();
+/** What a parent gets: the same record to read, without the codes the student signs in or attends with. */
+const parentCard = ({ studentUid: _uid, cardId: _card, ...card }) => ({ ...card, studentCode: '', role: 'PARENT', readOnly: true });
+
+/** Verify portal credentials server-side without exposing the Firestore card document path. */
+async function lookupStudentPortal(db, code, phone) {
+  const found = await verifyCode(db, code, phone);
+  if (!found) return null;
+  const { studentId, teacherId, student } = found;
+  const parent = found.code.startsWith('PAR-');
+  const cardSnap = await db.collection('portal_cards').doc(proofId(found.code, found.phone)).get();
   if (!cardSnap.exists) return null;
   const card = cardSnap.data() || {};
-  if (card.studentId !== codeData.studentId || card.teacherId !== codeData.teacherId) return null;
-  if (normalizedCode.startsWith('STU-') && student.status !== 'INACTIVE') {
-    await require('./activeStudents').track(db, { teacherId: codeData.teacherId, studentId: codeData.studentId, studentName: student.fullName, type: 'LOGIN' });
+  if (card.studentId !== studentId || card.teacherId !== teacherId) return null;
+  if (!parent && student.status !== 'INACTIVE') {
+    await require('./activeStudents').track(db, { teacherId, studentId, studentName: student.fullName, type: 'LOGIN' });
   }
   const { studentUid: _studentUid, ...studentPortalCard } = card;
   const [schedule, messages] = await Promise.all([scheduleLines(db, student), require('./groupMessages').messagesFor(db, student)]);
-  return { ...studentPortalCard, active: student.status !== 'INACTIVE', schedule, messages };
+  const view = { ...studentPortalCard, active: student.status !== 'INACTIVE', schedule, messages };
+  return parent ? parentCard(view) : view;
 }
 
 function decrypt(value, keyBuf) {
@@ -122,13 +132,22 @@ async function scheduleLines(db, student) {
     .map((s) => `${groupNames.length > 1 ? `${s.groupName}: ` : ''}${DAY_AR[s.dayOfWeek] || s.dayOfWeek} ${s.startTime}${s.location ? ` — ${s.location}` : ''}`);
 }
 
+/** Online exams the student handed in: { attempt_{id}: day }. Shown as handed in until their grade is published. */
+async function submittedExams(db, teacherId, studentId) {
+  const snap = await db.collection('exam_attempts').where('teacherId', '==', teacherId).where('studentId', '==', studentId).where('status', '==', 'submitted').select('submittedAt').limit(50).get();
+  return Object.fromEntries(snap.docs.map((d) => [`attempt_${d.id}`, submittedDay(d.data().submittedAt)]));
+}
+const submittedDay = (at) => cairoDateKey(at?.toDate?.() ?? new Date());
+const withoutKeys = (map, known) => Object.fromEntries(Object.entries(map).filter(([k]) => !Object.hasOwn(known, k)));
+
 async function buildCard(db, studentId, student) {
   const tid = student.teacherId;
-  const [subsSnap, examsSnap, attSnap, schedule] = await Promise.all([
+  const [subsSnap, examsSnap, attSnap, schedule, submitted] = await Promise.all([
     db.collection('subscriptions').where('teacherId', '==', tid).where('studentId', '==', studentId).orderBy('monthKey', 'desc').limit(24).get(),
     db.collection('exam_results').where('teacherId', '==', tid).where('studentId', '==', studentId).orderBy('createdAt', 'desc').limit(50).get(),
     db.collection('attendance').where('teacherId', '==', tid).where('studentId', '==', studentId).orderBy('dateKey', 'desc').limit(120).get(),
     scheduleLines(db, student),
+    submittedExams(db, tid, studentId),
   ]);
 
   const subs = {};
@@ -158,6 +177,7 @@ async function buildCard(db, studentId, student) {
     subs,
     attendance,
     exams,
+    submitted: withoutKeys(submitted, exams),
     updatedAt: FieldValue.serverTimestamp(),
   };
 }
@@ -171,8 +191,11 @@ const subEntry = (stored) => {
   return {
   amount: Number(s.amount) || 0, original: Number(s.originalAmount ?? s.amount) || 0, discount: Number(s.discount) || 0,
   status: s.status === 'PAID' ? 'PAID' : 'UNPAID', paidDate: s.paidDateLabel ?? null, receipt: s.receiptNumber ?? null,
+  method: s.status === 'PAID' ? s.paymentMethod ?? null : null,
   // a receipt the student sent and the teacher has not answered: the page must not ask for the money again
-  review: s.status === 'PAID' ? null : s.manualPayment?.status ?? null, group: s.kind === 'EXTRA_GROUP' ? s.groupName : null,
+  review: s.status === 'PAID' ? null : s.manualPayment?.status ?? null,
+  reason: s.status !== 'PAID' && s.manualPayment?.status === 'rejected' ? s.manualPayment.reason ?? null : null,
+  group: s.kind === 'EXTRA_GROUP' ? s.groupName : null,
   };
 };
 const attEntry = (a) => ({ status: a.status, group: a.groupName ?? null, checkIn: a.checkInTime ?? null, checkOut: a.checkOutTime ?? null });
@@ -223,5 +246,5 @@ async function patchStudentCards(db, studentId, patch) {
 }
 
 module.exports = {
-  normalizePhone, proofId, safeEqual, lookupStudentPortal, decrypt, proofIdsFor, buildCard, syncStudent, patchStudentCards, subKey, attKey, subEntry, attEntry, examEntry, sameStudent,
+  normalizePhone, proofId, safeEqual, verifyCode, parentCard, submittedExams, withoutKeys, submittedDay, lookupStudentPortal, decrypt, proofIdsFor, buildCard, syncStudent, patchStudentCards, subKey, attKey, subEntry, attEntry, examEntry, sameStudent,
 };

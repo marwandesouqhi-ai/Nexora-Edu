@@ -543,7 +543,7 @@ export function TeacherPortal({
   };
 
   const navItems: { id: PortalTab; label: string; icon: React.ReactNode; visible: boolean }[] = [
-    { id: 'dashboard', label: 'لوحة التحكم', icon: <LayoutDashboard className="w-4 h-4" />, visible: true },
+    { id: 'dashboard', label: 'الرئيسية', icon: <LayoutDashboard className="w-4 h-4" />, visible: true },
     { id: 'students', label: 'الطلاب والمجموعات', icon: <Users className="w-4 h-4" />, visible: true },
     { id: 'attendance', label: 'كشف الحضور السريع', icon: <UserCheck className="w-4 h-4" />, visible: true },
     { id: 'subscriptions', label: 'الاشتراكات والمدفوعات', icon: <CreditCard className="w-4 h-4" />, visible: canManageSubscriptions },
@@ -566,13 +566,13 @@ export function TeacherPortal({
       <aside className="no-print relative z-20 w-64 shrink-0 m-3 me-0 rounded-[28px] glass-strong flex flex-col justify-between p-4 hidden lg:flex overflow-y-auto">
         <div>
           <div className="flex items-center gap-3 px-2 py-3 mb-5">
-            <img src="/icon-192.png" alt="Nexora EDU" className="w-10 h-10 rounded-xl shadow-sm" />
+            <img src="/icon-192.png" alt="Nexora Edu" className="w-10 h-10 rounded-xl shadow-sm" />
             <div>
               <div className="font-black text-lg text-[var(--accent)] dark:text-[var(--accent)] leading-tight">
-                Nexora EDU
+                Nexora Edu
               </div>
               <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                {isAssistant ? 'بوابة مساعد المعلم' : 'منصة المعلم والمساعدين'}
+                {isAssistant ? 'بوابة مساعد المدرس' : 'منصة المدرس والمساعدين'}
               </div>
             </div>
           </div>
@@ -696,7 +696,7 @@ export function TeacherPortal({
             </button>
             <div className="hidden lg:flex flex-col text-end ps-2 border-s border-[var(--glass-border)]">
               <span className="text-xs font-black">{withTitle(workspaceTeacherName)}</span>
-              <span className="text-[10px] text-slate-500 dark:text-slate-400">{workspaceSubject || 'منصة Nexora EDU'}</span>
+              <span className="text-[10px] text-slate-500 dark:text-slate-400">{workspaceSubject || 'منصة Nexora Edu'}</span>
             </div>
           </div>
         </header>
@@ -718,7 +718,7 @@ export function TeacherPortal({
             <div className="p-4 rounded-2xl bg-gradient-to-l from-[var(--accent-from)]/15 to-[var(--accent-to)]/10 border border-[var(--accent-border)]/30 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <div className="font-black text-sm text-slate-900 dark:text-white">
-                  مرحباً بك في Nexora EDU، {withTitle(workspaceTeacherName)}!
+                  مرحباً بك في Nexora Edu، {withTitle(workspaceTeacherName)}!
                 </div>
                 <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
                   تم تفعيل مساحتك بنجاح — مجانية بالكامل وبدون حد للطلاب ولا مدة انتهاء. يمكنك الآن إضافة طلابك وإدارة الحضور والاشتراكات.
@@ -1381,7 +1381,7 @@ export function TeacherPortal({
                         <img src="/icon-192.png" alt="" className="w-9 h-9 rounded-xl" />
                         <div>
                           <div className="font-black text-sm">{withTitle(workspaceTeacherName)}</div>
-                          <div className="text-[11px] text-slate-500">{workspaceSubject || 'منصة Nexora EDU'}</div>
+                          <div className="text-[11px] text-slate-500">{workspaceSubject || 'منصة Nexora Edu'}</div>
                         </div>
                       </div>
                       <button onClick={() => setMoreOpen(false)} className="p-2 rounded-xl bg-[var(--glass-bg-soft)]">
@@ -1676,7 +1676,7 @@ function AssistantsSection({
   };
 
   const shareText = (info: NonNullable<typeof createdInfo>) =>
-    `مرحباً ${info.username}، تم إنشاء حسابك كمساعد للأستاذ ${teacherName} على منصة Nexora EDU:\n` +
+    `مرحباً ${info.username}، تم إنشاء حسابك كمساعد للمدرس ${teacherName} على منصة Nexora Edu:\n` +
     `• رابط الدخول: https://nexora-edu-app.web.app\n` +
     `• البريد الإلكتروني: ${info.email}\n` +
     `• كلمة المرور المؤقتة: ${info.tempPassword}\n` +
@@ -1973,7 +1973,7 @@ function AssistantsSection({
                 onClick={() =>
                   openWhatsApp(
                     inv.assistantPhone,
-                    `كود دعوتك كمساعد للأستاذ ${teacherName} على Nexora EDU هو: ${inv.assistantCode}`
+                    `كود دعوتك كمساعد للمدرس ${teacherName} على Nexora Edu هو: ${inv.assistantCode}`
                   )
                 }
                 className="px-3 py-1 rounded-lg bg-[#15803D] text-white font-bold cursor-pointer"
@@ -2347,7 +2347,7 @@ function FinanceSection({
           onSubmit={handleAdd}
           className="lg:col-span-5 p-5 rounded-2xl glass-card space-y-3"
         >
-          <h3 className="font-bold text-sm">إضافة مصروف تشغيلي (سري للمعلم فقط)</h3>
+          <h3 className="font-bold text-sm">إضافة مصروف تشغيلي (سري للمدرس فقط)</h3>
           <select
             value={category}
             onChange={(e) => setCategory(e.target.value as TeacherExpense['category'])}

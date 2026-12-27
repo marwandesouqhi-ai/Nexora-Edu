@@ -122,7 +122,7 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
     const url = window.location.href;
     const subj = (teacher.subjects || []).slice(0, 2).join(' و ');
     const text = encodeURIComponent(
-      `احجز مكانك الآن مع ${teacher.displayName}${subj ? ` (${subj})` : ''} عبر منصة Nexora EDU:\n${url}`
+      `احجز مكانك الآن مع ${teacher.displayName}${subj ? ` (${subj})` : ''} عبر منصة Nexora Edu:\n${url}`
     );
     window.open(`https://wa.me/?text=${text}`, '_blank', 'noopener,noreferrer');
   }
@@ -161,7 +161,7 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
 
   useEffect(() => {
     if (teacher?.displayName) {
-      document.title = `${teacher.displayName} | Nexora EDU`;
+      document.title = `${teacher.displayName} | Nexora Edu`;
     }
   }, [teacher?.displayName]);
 
@@ -368,7 +368,7 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
         </section>
 
         <div className="rounded-2xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/50 p-4 text-xs leading-relaxed text-emerald-900 dark:text-emerald-200 space-y-1">
-          <div className="font-black text-sm">مزايا الاشتراك الرسمي عبر منصة Nexora EDU</div>
+          <div className="font-black text-sm">مزايا الاشتراك الرسمي عبر منصة Nexora Edu</div>
           <p>
             عند التسجيل من خلال المنصة تحصل تلقائياً على: <strong>بطاقة حضور QR</strong>، <strong>الامتحانات الأونلاين</strong>، <strong>بوابة الطالب</strong>، و<strong>لوحة متابعة ولي الأمر</strong>. تظهر بيانات التواصل المباشرة مع المدرس بعد تأكيد طلب الاشتراك لضمان حقوقك.
           </p>

@@ -1,6 +1,6 @@
-# NexoraEDU Web Portal (React + Vite + TypeScript)
+# Nexora Edu Web Portal (React + Vite + TypeScript)
 
-منصة الويب **PWA** الرسمية لنظام **NexoraEDU (فصلي)**، مبنية بـ React 19 + TypeScript + Tailwind CSS + Recharts + TanStack React Query، ومربوطة بنفس مشروع Firebase وقاعدة بيانات Firestore المسماة (`ai-studio-android-0f4a4d9e-9e81-4fe3-aa3f-f5b62e722633`).
+منصة الويب **PWA** الرسمية لنظام **Nexora Edu (فصلي)**، مبنية بـ React 19 + TypeScript + Tailwind CSS + Recharts + TanStack React Query، ومربوطة بنفس مشروع Firebase وقاعدة بيانات Firestore المسماة (`ai-studio-android-0f4a4d9e-9e81-4fe3-aa3f-f5b62e722633`).
 
 ## التشغيل المحلي
 ```bash

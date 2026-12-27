@@ -35,7 +35,7 @@ export function QrScannerModal({
 
     const parsed = parseFaslyQrPayload(rawText);
     if (!parsed) {
-      setStatusMsg({ type: 'err', text: 'صيغة QR غير صالحة لتطبيق Nexora EDU' });
+      setStatusMsg({ type: 'err', text: 'صيغة QR غير صالحة لتطبيق Nexora Edu' });
       return;
     }
     // Every card is looked up among this workspace's own students, also the old ones printed by another teacher.
@@ -124,7 +124,7 @@ export function QrScannerModal({
               isToday ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'bg-amber-500/15 text-amber-800 dark:text-amber-200'
             }`}
           >
-            {isToday ? 'الحضور بيتسجل على النهارده' : 'انتبه: الحضور بيتسجل على كشف يوم'} <span dir="ltr">{formatDateDMY(dateKey)}</span>
+            {isToday ? 'الحضور بيتسجل على النهارده' : 'انتبه: الحضور بيتسجل على كشف يوم'} <span>{formatDateDMY(dateKey)}</span>
           </p>
           <div
             id="nexora-qr-reader"

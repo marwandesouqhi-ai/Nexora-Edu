@@ -41,6 +41,7 @@ function fakeBucket() {
       getMetadata: async () => [{ size: String(files.get(path).data.length), contentType: files.get(path).type }],
       download: async () => [files.get(path).data],
       delete: async () => files.delete(path),
+      save: async (data, o) => void files.set(path, { data, type: o.contentType }),
     }),
   };
 }
@@ -329,4 +330,77 @@ test('the student page shows the receipt state', () => {
 
 test('the WhatsApp reminder stays off', async () => {
   assert.deepEqual(await M.whatsappReminderHook('t', 1), { sent: false, reason: 'disabled' });
+});
+
+// ---------- without an account: the student's code and phone ----------
+
+async function byCode({ studentUid = null } = {}) {
+  const x = await setup();
+  const tail = uniq('A').toUpperCase().slice(-12);
+  const s = { phone: '01012345678', guardianPhone: '01112345678', joinCode: `STU-${tail}`, guardianCode: `PAR-${tail}`, studentUid };
+  const id = x.student.id;
+  await x.student.update(s);
+  await db.doc(`student_codes/${s.joinCode}`).set({ teacherId: x.t, studentId: id });
+  await db.doc(`guardian_codes/${s.guardianCode}`).set({ teacherId: x.t, studentId: id });
+  const send = (over = {}, body = webp(uniq('img'))) =>
+    M.submitPortalReceipt(db, { bucket: x.bucket }, {
+      code: s.joinCode, phone: s.phone, monthKey: month, method: 'INSTAPAY', amount: 500, reference: uniq('REF'), transferredAt: Date.now() - HOUR,
+      paymentId: uniq('p').padEnd(20, 'x'), image: body.toString('base64'), ...over,
+    });
+  return { ...x, ...s, id, send };
+}
+
+test('by code: the receipt is stored, waits for the teacher, and accepting it pays the month', async () => {
+  const x = await byCode();
+  const { settings } = await M.portalPaymentMethods(db, { code: x.joinCode, phone: x.phone });
+  assert.deepEqual([settings.instapay, settings.wallets.length], ['karim@instapay', 1]);
+  const r = await x.send();
+  const p = await pay(r.paymentId);
+  assert.deepEqual([p.status, p.needsReview, p.studentUid, p.studentName], ['pending_review', true, null, 'أحمد علي']);
+  assert.equal(p.receiptPath, `receipts/${x.t}/code-${x.id}/${r.paymentId}.webp`);
+  assert.equal(x.bucket.files.get(p.receiptPath).type, 'image/webp');
+  assert.equal(await access(x.student), true);
+  assert.equal((await x.send({ paymentId: r.paymentId })).already, true, 'the same receipt sent twice is one receipt');
+  await refuses(x.send(), 'already-exists');
+  assert.equal(x.bucket.files.size, 1, 'the refused picture is removed');
+  await M.reviewManualPayment(db, x.t, { paymentId: r.paymentId, action: 'CONFIRM' });
+  assert.equal((await charge(x.student)).status, 'PAID');
+});
+
+test('by code: a rejected transfer can be sent again, also after an account was linked', async () => {
+  const x = await byCode();
+  const reference = uniq('IP');
+  const first = await x.send({ reference });
+  await M.reviewManualPayment(db, x.t, { paymentId: first.paymentId, action: 'REJECT', reasonCode: 'UNCLEAR' });
+  const uid = uniq('u');
+  await x.student.update({ studentUid: uid });
+  const again = await x.send({ reference });
+  assert.deepEqual([(await pay(again.paymentId)).studentUid, (await pay(again.paymentId)).afterRejection], [uid, true]);
+});
+
+test('by code: wrong phone, a parent, a stopped student and a bad picture are refused and store nothing', async () => {
+  const x = await byCode();
+  await refuses(x.send({ phone: '01099999999' }), 'permission-denied');
+  await refuses(x.send({ code: x.guardianCode, phone: x.guardianPhone }), 'permission-denied');
+  await refuses(M.portalPaymentMethods(db, { code: x.guardianCode, phone: x.guardianPhone }), 'permission-denied');
+  await refuses(M.portalPaymentMethods(db, {}), 'permission-denied');
+  await refuses(x.send({ image: '' }), 'invalid-argument');
+  await refuses(x.send({ image: Buffer.from('not a picture at all, just text').toString('base64') }), 'invalid-argument');
+  await refuses(x.send({}, webp('gps', 'EXIF')), 'invalid-argument');
+  await refuses(x.send({}, webp('x'.repeat(501 * 1024))), 'invalid-argument');
+  await refuses(x.send({ amount: 400 }), 'invalid-argument');
+  await x.student.update({ status: 'INACTIVE' });
+  await refuses(x.send(), 'failed-precondition');
+  assert.equal(x.bucket.files.size, 0);
+});
+
+test('by code: five receipts a day', async () => {
+  const x = await byCode();
+  for (let i = 0; i < M.MAX_PER_DAY; i++) {
+    const r = await x.send();
+    await M.reviewManualPayment(db, x.t, { paymentId: r.paymentId, action: 'REJECT', reasonCode: 'UNCLEAR' });
+  }
+  const kept = x.bucket.files.size;
+  await refuses(x.send(), 'resource-exhausted');
+  assert.equal(x.bucket.files.size, kept);
 });

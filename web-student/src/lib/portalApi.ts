@@ -1,6 +1,7 @@
 import { functions } from './firebase';
 import { httpsCallable } from 'firebase/functions';
 import type { TeacherMessage } from './accountApi';
+import { errorCode, withRetry } from './callErrors';
 
 /**
  * Student / parent portal read-model.
@@ -22,6 +23,9 @@ export interface PortalSub {
   receipt?: string | null;
   /** The receipt the student sent for this month, while the teacher has not confirmed it. */
   review?: string | null;
+  /** Why the teacher refused it. */
+  reason?: string | null;
+  method?: string | null;
   /** Set only on a paid group charge of the earlier design, kept for its receipt. */
   group?: string | null;
 }
@@ -40,6 +44,7 @@ export interface PortalExam {
 export interface PortalCard {
   teacherId: string;
   studentId: string;
+  /** Empty for a parent: it is the student's own login. */
   studentCode: string;
   studentName: string;
   teacherName?: string;
@@ -57,12 +62,14 @@ export interface PortalCard {
   subs?: Record<string, PortalSub>;
   attendance?: Record<string, PortalAttendance>;
   exams?: Record<string, PortalExam>;
+  /** Online exams handed in whose grade is not published yet: the day of each. */
+  submitted?: Record<string, string>;
   messages?: TeacherMessage[];
   role?: 'STUDENT' | 'PARENT';
   readOnly?: boolean;
   /** false when the teacher stopped the student. */
   active?: boolean;
-  updatedAt?: { toDate?: () => Date } | null;
+  updatedAt?: { _seconds?: number } | null;
 }
 
 const AR_DIGITS = '٠١٢٣٤٥٦٧٨٩';
@@ -81,22 +88,20 @@ export function normalizePhone(raw: string | null | undefined): string | null {
 export async function resolveParentMagicLink(token: string): Promise<PortalCard | null> {
   const fn = httpsCallable<{ token: string }, PortalCard>(functions, 'resolveParentMagicLink');
   try {
-    return (await fn({ token })).data;
+    return (await withRetry(() => fn({ token }))).data;
   } catch (error) {
-    const code = (error as { code?: string })?.code;
-    if (code === 'functions/not-found' || code === 'functions/invalid-argument') return null;
+    if (['not-found', 'invalid-argument'].includes(errorCode(error))) return null;
     throw error;
   }
 }
 
 export async function fetchPortalCard(code: string, phone: string): Promise<PortalCard | null> {
-  const lookup = httpsCallable<{ code: string; phone: string }, PortalCard>(functions, 'lookupStudentPortal');
+  const lookup = httpsCallable<{ code: string; phone: string; retryOf?: string }, PortalCard>(functions, 'lookupStudentPortal');
   try {
-    const result = await lookup({ code, phone });
+    const result = await withRetry((retryOf) => lookup({ code, phone, ...(retryOf ? { retryOf } : {}) }));
     return result.data;
   } catch (error) {
-    const code = (error as { code?: string })?.code;
-    if (code === 'functions/not-found' || code === 'functions/invalid-argument') return null;
+    if (['not-found', 'invalid-argument'].includes(errorCode(error))) return null;
     throw error;
   }
 }

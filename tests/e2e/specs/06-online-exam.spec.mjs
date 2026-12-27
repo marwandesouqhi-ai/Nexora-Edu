@@ -259,7 +259,7 @@ test.describe('6. Online exam security', () => {
     const portal = await open('student', '/portal');
     const list = async () => {
       await portal.getByRole('button', { name: 'عرض الامتحانات المتاحة' }).click({ timeout: 60_000 });
-      await expect(portal.getByText(closing.title)).toBeVisible();
+      await expect(portal.getByText(closing.title).last()).toBeVisible();
     };
     const review = portal.getByText('عرض إجاباتي والإجابات الصحيحة');
     await portalLogin(portal, student.joinCode, student.phone); // once: the tab keeps the login through the reloads below

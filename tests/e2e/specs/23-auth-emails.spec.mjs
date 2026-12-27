@@ -32,7 +32,7 @@ test('23.1 student: sign up, one email, welcome once, sign in again without an e
   await shot(page, 'student-signup');
   const { email, uid } = await accountSignUp(page, 'أ. مروان <b>أحمد</b>');
   const welcome = page.getByRole('region', { name: 'الترحيب' });
-  await expect(welcome).toContainText('أهلًا يا مروان، نورت NexoraEDU', { timeout: 60_000 });
+  await expect(welcome).toContainText('أهلًا يا مروان، نورت Nexora Edu', { timeout: 60_000 });
   await expect(welcome).toContainText('InstaPay');
   await shot(page, 'student-welcome');
 
@@ -148,7 +148,7 @@ test('23.4 teacher: sign up by email, verify, welcome with three steps', async (
   await shot(page, 'teacher-verify');
   await confirmEmail(page, email);
   const welcome = page.getByRole('region', { name: 'الترحيب' });
-  await expect(welcome).toContainText('أهلًا يا أحمد، نورت NexoraEDU', { timeout: 60_000 });
+  await expect(welcome).toContainText('أهلًا يا أحمد، نورت Nexora Edu', { timeout: 60_000 });
   await expect(welcome).toContainText('0 من 3');
   await expect(welcome.getByRole('link', { name: 'اعرف أكتر عن المنصة' })).toHaveAttribute('href', '/for-teachers');
   await shot(page, 'teacher-welcome');

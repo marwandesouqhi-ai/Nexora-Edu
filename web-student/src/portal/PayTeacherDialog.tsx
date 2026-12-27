@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Camera, CheckCircle2, Copy, Loader2, X } from 'lucide-react';
 import { DialogGuard } from '../components/DialogGuard';
-import { METHOD, fetchTeacherMethods, sendReceipt, type PayMethod, type TeacherMethods } from '../lib/directPayApi';
+import { METHOD, fetchTeacherMethods, sendReceipt, type CodeLogin, type PayMethod, type TeacherMethods } from '../lib/directPayApi';
 import { prepareReceipt } from '../lib/receiptImage';
 
 export interface PayTarget {
@@ -13,6 +13,8 @@ export interface PayTarget {
   monthLabel: string;
   amount: number;
   currency: string;
+  /** Set when the page was opened with the code, not with an account. */
+  login?: CodeLogin;
 }
 
 const input = 'glass-input w-full min-h-11 rounded-xl px-3 text-sm';
@@ -44,13 +46,13 @@ export function PayTeacherDialog({ target, onClose, onSent }: { target: PayTarge
   const picker = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    fetchTeacherMethods(target.teacherId)
+    fetchTeacherMethods(target.teacherId, target.login)
       .then((v) => {
         setInfo(v);
         if (v?.methods.length === 1) setMethod(v.methods[0].method);
       })
       .catch(() => setLoadError(true));
-  }, [target.teacherId]);
+  }, [target.teacherId, target.login]);
   useEffect(() => () => { if (image) URL.revokeObjectURL(image.url); }, [image]);
 
   const pick = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -90,7 +92,7 @@ export function PayTeacherDialog({ target, onClose, onSent }: { target: PayTarge
     if (!image) return setError('ارفع صورة الإيصال');
     setBusy(true);
     try {
-      const r = await sendReceipt({ teacherId: target.teacherId, studentId: target.studentId, monthKey: target.monthKey, method, amount: Number(amount), reference, transferredAt: at, image: image.blob });
+      const r = await sendReceipt({ teacherId: target.teacherId, studentId: target.studentId, monthKey: target.monthKey, method, amount: Number(amount), reference, transferredAt: at, image: image.blob, login: target.login });
       setSent({ access: r.access !== false });
       onSent(r.access !== false);
     } catch (err) {

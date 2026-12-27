@@ -316,7 +316,7 @@ export async function cardPng(canvas: HTMLCanvasElement): Promise<Blob> {
 
 export async function cardFileName(s: StudentCardData, side: 'Front' | 'Back'): Promise<string> {
   const name = s.fullName.trim().replace(/[\\/:*?"<>|.]+/g, '').replace(/\s+/g, '_').slice(0, 50);
-  return `NexoraEDU_Card_${side}_${name}_${await cardNumber(s)}.png`;
+  return `Nexora_Edu_Card_${side}_${name}_${await cardNumber(s)}.png`;
 }
 
 export async function downloadCardSide(s: StudentCardData, side: 'Front' | 'Back'): Promise<void> {
@@ -346,7 +346,7 @@ export async function cardPrintHtml(students: StudentCardData[], paper: 'A4' | '
       pages.push(`<section>${fronts.slice(i, i + 5).map((f) => `<div class="pair">${face(f)}${face(back)}</div>`).join('')}</section>`);
     }
   }
-  return `<!doctype html><html lang="ar"><head><meta charset="utf-8"><title>Nexora EDU Student Card</title><style>
+  return `<!doctype html><html lang="ar"><head><meta charset="utf-8"><title>Nexora Edu Student Card</title><style>
   @page { size: ${paper === 'A4' ? 'A4 portrait' : `${CARD_MM.w}mm ${CARD_MM.h}mm`}; margin: 0; }
   * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   body { margin: 0; }
