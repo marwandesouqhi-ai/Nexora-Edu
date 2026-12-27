@@ -28,7 +28,6 @@ import {
   BILLING_CYCLE_LABEL,
   DEFAULT_MARKETPLACE_SETTINGS,
   EGYPT_GOVERNORATES,
-  GRADE_LEVELS,
   type MarketplaceSettings,
   type PublicTeacher,
 } from '../types/marketplace';
@@ -36,7 +35,7 @@ import { StudentAuthModal } from './StudentAuthModal';
 import { EducationBackground } from '../backgrounds/EducationBackground';
 import { SiteFooter } from '../components/SiteFooter';
 import { SiteHeader } from '../components/SiteHeader';
-import { matchesStage, matchesSubject, stages, subjects } from '../../seo/arabic-catalog.mjs';
+import { allClasses, classPath, gradeOptions, gradesOverlap, matchesStage, matchesSubject, stages, subjectLabel, subjects } from '../../seo/arabic-catalog.mjs';
 
 /** The price line of a teacher card. */
 function CardPrice({ groups, settings, mode }: { groups?: OfferingSummary[] | null; settings: MarketplaceSettings; mode: 'ALL' | StudyMode }) {
@@ -84,6 +83,7 @@ export function ExplorePage() {
     return {
       topic: subjects.find(s => s.id === params.get('topic'))?.id || '',
       stage: stages.find(s => s.id === params.get('stage'))?.id || '',
+      classId: allClasses.find(c => c.id === params.get('class'))?.id || '',
     };
   });
   const [subjectFilter, setSubjectFilter] = useState('ALL');
@@ -198,7 +198,7 @@ export function ExplorePage() {
   }
   // A search or a filter must look at every teacher, so the rest of the directory is loaded first.
   const narrowed =
-    Boolean(search.trim() || userLoc || catalogFilter.topic || catalogFilter.stage) ||
+    Boolean(search.trim() || userLoc || catalogFilter.topic || catalogFilter.stage || catalogFilter.classId) ||
     [subjectFilter, gradeFilter, modeFilter, govFilter].some((f) => f !== 'ALL');
   useEffect(() => {
     if (narrowed && nextPage && !loadingMore && !moreFailed) void loadMore();
@@ -211,6 +211,8 @@ export function ExplorePage() {
     return Array.from(s);
   }, [teachers]);
 
+  const catalogClass = allClasses.find((c) => c.id === catalogFilter.classId);
+  const catalogSubject = subjects.find((s) => s.id === catalogFilter.topic);
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     const rows = teachers
@@ -226,8 +228,9 @@ export function ExplorePage() {
         if (t.commissionSuspended === true) return false;
         if (catalogFilter.topic && !t.subjects?.some(s => matchesSubject(s, catalogFilter.topic))) return false;
         if (catalogFilter.stage && !t.gradeLevels?.some(g => matchesStage(g, catalogFilter.stage))) return false;
+        if (catalogClass && !t.gradeLevels?.some(g => gradesOverlap(g, catalogClass.value))) return false;
         if (subjectFilter !== 'ALL' && !t.subjects?.includes(subjectFilter)) return false;
-        if (gradeFilter !== 'ALL' && !t.gradeLevels?.includes(gradeFilter)) return false;
+        if (gradeFilter !== 'ALL' && !t.gradeLevels?.some(g => gradesOverlap(g, gradeFilter))) return false;
         if (modeFilter !== 'ALL' && !t.serviceModes?.includes(modeFilter)) return false;
         if (govFilter !== 'ALL' && t.governorate !== govFilter) {
           // Online teachers stay visible in every governorate, unless the student asked for in-person only
@@ -257,7 +260,7 @@ export function ExplorePage() {
       return Number(Boolean(b.teacher.featured)) - Number(Boolean(a.teacher.featured));
     });
     return rows;
-  }, [teachers, search, subjectFilter, gradeFilter, modeFilter, govFilter, userLoc, radiusKm, catalogFilter]);
+  }, [teachers, search, subjectFilter, gradeFilter, modeFilter, govFilter, userLoc, radiusKm, catalogFilter, catalogClass]);
 
   return (
     <div dir="rtl" className="min-h-screen bg-[#F8FAFC] dark:bg-[#0B1120] text-slate-900 dark:text-slate-100">
@@ -265,6 +268,13 @@ export function ExplorePage() {
       <SiteHeader />
 
       <main className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10 lg:py-14 space-y-6">
+        {catalogSubject && catalogClass ? (
+          // from the subject guide: the student already chose, so the result comes first
+          <div>
+            <h1 className="text-2xl sm:text-3xl font-black">مدرسين {subjectLabel(catalogSubject, catalogClass)}</h1>
+            <p className="text-sm font-bold text-slate-600 dark:text-slate-300 mt-1">{catalogClass.value}</p>
+          </div>
+        ) : (
         <section className="rounded-3xl bg-gradient-to-l from-[#0F172A] to-[#1E3A8A] text-white p-6 sm:p-8 shadow-lg">
           <h1 className="text-2xl sm:text-3xl font-black">لاقي مدرسك واحجز مكانك</h1>
           <p className="text-sm text-blue-100 mt-2 max-w-2xl">
@@ -284,18 +294,22 @@ export function ExplorePage() {
             )}
           </div>
         </section>
+        )}
 
         <section className="rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-[#1F2937] p-4 space-y-3">
-          {(catalogFilter.topic || catalogFilter.stage) && (
+          {(catalogSubject || catalogFilter.stage || catalogClass) && (
             <div className="flex flex-wrap items-center gap-3 text-sm font-bold">
               <span>من دليل المواد</span>
-              {catalogFilter.topic && <span>{subjects.find(s => s.id === catalogFilter.topic)?.name}</span>}
+              {catalogSubject && !catalogClass && <span>{catalogSubject.name}</span>}
+              {catalogClass && !catalogSubject && <span>{catalogClass.value}</span>}
+              <a href={catalogClass ? classPath(catalogClass) : '/subjects/'} className="inline-flex items-center min-h-11 underline text-blue-600 dark:text-blue-300">رجوع للمواد</a>
               {catalogFilter.stage && <span>{stages.find(s => s.id === catalogFilter.stage)?.name}</span>}
               <button type="button" className="min-h-11 underline text-blue-600 dark:text-blue-300" onClick={() => {
-                setCatalogFilter({ topic: '', stage: '' });
+                setCatalogFilter({ topic: '', stage: '', classId: '' });
                 const params = new URLSearchParams(window.location.search);
                 params.delete('topic');
                 params.delete('stage');
+                params.delete('class');
                 window.history.replaceState(null, '', '/explore' + (params.size ? '?' + params : ''));
               }}>إزالة فلتر الدليل</button>
             </div>
@@ -320,11 +334,10 @@ export function ExplorePage() {
                 className="w-full rounded-xl border border-slate-200 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] px-3 py-2.5 text-sm font-bold outline-none focus:border-[#1D4ED8]"
               >
                 <option value="ALL">كل المراحل الدراسية</option>
-                {GRADE_LEVELS.map((g) => (
-                  <option key={g} value={g}>
-                    {g}
-                  </option>
-                ))}
+                {gradeOptions.map((group) => {
+                  const options = group.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>);
+                  return group.title ? <optgroup key={group.title} label={group.title}>{options}</optgroup> : options;
+                })}
               </select>
             </div>
             <div>
@@ -439,10 +452,24 @@ export function ExplorePage() {
         ) : filtered.length === 0 && !loadingMore && !moreFailed ? (
           <div className="rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-[#1F2937] p-12 text-center">
             <GraduationCap className="w-12 h-12 mx-auto text-slate-300 dark:text-slate-600 mb-3" />
-            <h3 className="font-bold text-slate-800 dark:text-white">لا توجد نتائج مطابقة حالياً</h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              جرّب تغيير الفلاتر أو البحث بكلمة أخرى، أو تابع إضافة المدرسين المعتمدين قريباً.
-            </p>
+            {catalogSubject && catalogClass ? (
+              <>
+                <h3 className="font-bold text-slate-800 dark:text-white">
+                  لسه مفيش مدرسين {subjectLabel(catalogSubject, catalogClass)} في {catalogClass.value}
+                </h3>
+                <p className="text-sm text-slate-600 dark:text-slate-300 mt-1">بنضيف مدرسين جداد باستمرار. جرّب مادة تانية أو ارجع قريب.</p>
+                <a href={classPath(catalogClass)} className="mt-4 inline-flex items-center justify-center min-h-11 px-5 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-sm font-bold transition">
+                  رجوع للمواد
+                </a>
+              </>
+            ) : (
+              <>
+                <h3 className="font-bold text-slate-800 dark:text-white">لا توجد نتائج مطابقة حالياً</h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                  جرّب تغيير الفلاتر أو البحث بكلمة أخرى، أو تابع إضافة المدرسين المعتمدين قريباً.
+                </p>
+              </>
+            )}
           </div>
         ) : (
           <section className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">

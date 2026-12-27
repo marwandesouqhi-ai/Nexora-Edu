@@ -1,3 +1,4 @@
+import { allClasses } from '../../../web-student/seo/arabic-catalog.mjs';
 import { useEffect, useState } from 'react';
 import { DialogGuard } from './DialogGuard';
 import { CheckCircle2, X } from 'lucide-react';
@@ -261,6 +262,7 @@ export function StudentFormModal({
               />
               <datalist id="stu-grades">
                 {['الإعدادي', 'الثانوي'].flatMap((stage) => ['الأول', 'الثاني', 'الثالث'].map((n) => <option key={n + stage} value={`الصف ${n} ${stage}`} />))}
+                {allClasses.filter((c) => c.system).map((c) => <option key={c.id} value={c.name} />)}
               </datalist>
               {fieldErrors.gradeLevel ? <p className="text-[11px] text-red-600 dark:text-red-400 mt-1 font-bold">{fieldErrors.gradeLevel}</p> : null}
             </div>

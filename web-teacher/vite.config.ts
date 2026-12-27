@@ -200,5 +200,6 @@ export default defineConfig({
       },
     },
   },
-  server: { port: 5173, host: true, allowedHosts: ['.nip.io', 'nexora-edu.web.com'] },
+  // the list of grades and subjects is shared with the student site (../web-student/seo)
+  server: { port: 5173, host: true, fs: { allow: ['.', '../web-student/seo'] }, allowedHosts: ['.nip.io', 'nexora-edu.web.com'] },
 });

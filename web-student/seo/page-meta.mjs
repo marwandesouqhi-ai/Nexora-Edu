@@ -1,4 +1,6 @@
 // Title and description of every public page, in one place: the build writes them into the HTML, the app sets them on navigation.
+import { classSections, subjectLabel } from './arabic-catalog.mjs';
+
 export const SITE_NAME = 'Nexora Edu';
 const withSite = (title) => title + ' | ' + SITE_NAME;
 
@@ -36,3 +38,18 @@ export const pageMeta = {
     description: 'كيف تجمع منصة Nexora Edu بيانات الطلاب وأولياء الأمور والمدرسين، وكيف تستخدمها وتحميها، وحقوقك في تعديلها أو حذفها.',
   },
 };
+
+/** The subjects page: without a class, or opened on one. */
+export function subjectsMeta(c) {
+  if (!c) {
+    return {
+      title: withSite('دليل المواد الدراسية'),
+      description: 'اختار صفك ونظامك (ثانوية عامة أو بكالوريا) وشوف مواده، ومن كل مادة افتح المدرسين اللي بيشرحوها.',
+    };
+  }
+  const names = classSections(c).flatMap((p) => p.subjects.map((s) => subjectLabel(s, c)));
+  return {
+    title: withSite('مواد ' + c.value),
+    description: 'مواد ' + c.name + ' للعام الدراسي 2026/2027: ' + names.join('، ') + '. افتح أي مادة وشوف مدرسينها.',
+  };
+}

@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { pageMeta, SITE_NAME } from './page-meta.mjs';
+import { pageMeta, SITE_NAME, subjectsMeta } from './page-meta.mjs';
 import { isTestRecord, tidyArabic } from './public-text.mjs';
-import { secondLanguages, stages, subjects, matchesStage, matchesSubject, subjectPath, explorePath } from './arabic-catalog.mjs';
+import { allClasses, classesOf, classPath, classSections, classTeachersPath, isHiddenSubject, stages, subjectLabel, subjects, visibleSubjects, matchesStage, matchesSubject, subjectPath, explorePath } from './arabic-catalog.mjs';
 
 const origin = 'https://nexoraedu.app';
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[c]);
@@ -59,13 +59,6 @@ ul{padding-inline-start:24px}li{margin:6px 0}
 .links li{margin:0}
 .links a{display:flex;align-items:center;min-height:52px;height:100%;padding:8px 16px;border:1px solid var(--line);border-radius:16px;background:var(--card);color:var(--text);font-weight:600;text-decoration:none}
 .links a:hover{border-color:var(--accent);color:var(--accent)}
-.classes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:16px}
-.class{padding:20px;border:1px solid var(--line);border-radius:20px;background:var(--card)}
-.chips{display:flex;flex-wrap:wrap;gap:8px;margin:0;padding:0;list-style:none}
-.chips li{margin:0}
-.chips a{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:12px;background:var(--soft);font-size:14px;font-weight:600;text-decoration:none}
-.chips a:hover{text-decoration:underline}
-.class p{margin:16px 0 8px;font-size:14px;font-weight:600}
 .crumb{font-size:14px;color:var(--muted)}.crumb a{display:inline-flex;align-items:center;min-height:44px}
 .foot{border-top:1px solid var(--line);background:var(--card);color:var(--muted);font-size:13px;font-weight:600}
 .foot .wrap{display:grid;grid-template-columns:1fr 1fr;gap:20px 24px;padding-block:24px}
@@ -102,11 +95,12 @@ const footer = '<footer class="foot"><div class="wrap"><div class="about">' + br
 const themeScript = '<script>(function(){var d=false;try{d=localStorage.getItem("nexora_theme")==="dark"}catch(e){}document.documentElement.classList.toggle("dark",d);document.querySelector("meta[name=theme-color]").content=d?"#0B1120":"#F8FAFC"})()</script>';
 const toggleScript = '<script>document.getElementById("theme").onclick=function(){var d=document.documentElement.classList.toggle("dark");document.querySelector("meta[name=theme-color]").content=d?"#0B1120":"#F8FAFC";try{localStorage.setItem("nexora_theme",d?"dark":"light")}catch(e){}};document.onkeydown=function(e){if(e.key==="Escape")document.querySelector(".menu").open=false}</script>';
 
-function documentPage(url, title, description, body) {
+function documentPage(url, title, description, body, hidden) {
   const fullTitle = esc(title + ' | ' + SITE_NAME);
   return '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">' +
     '<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#F8FAFC">' +
     '<title>' + fullTitle + '</title><meta name="description" content="' + esc(description) + '">' +
+    (hidden ? '<meta name="robots" content="noindex">' : '') +
     '<link rel="canonical" href="' + origin + esc(url) + '"><link rel="icon" href="/favicon-96.png" sizes="96x96" type="image/png">' +
     '<meta property="og:title" content="' + fullTitle + '"><meta property="og:description" content="' + esc(description) + '"><meta property="og:url" content="' + origin + esc(url) + '"><meta property="og:image" content="' + origin + '/og-image.png">' +
     '<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>' +
@@ -116,12 +110,8 @@ function documentPage(url, title, description, body) {
 const crumbs = items => '<nav class="crumb" aria-label="مسار الصفحة">' + items.map(([url, label]) => link(url, label)).join(' ‹ ') + '</nav>';
 const grid = items => '<ul class="links">' + items.map(x => '<li>' + x + '</li>').join('') + '</ul>';
 const cta = (url, label) => '<p><a class="cta" href="' + esc(url) + '">' + esc(label) + '</a></p>';
-const stageSubjects = stage => subjects.filter(s => s.stages.includes(stage.id));
-const chips = (ids, stage) => '<ul class="chips">' + ids.map(id => subjects.find(s => s.id === id)).map(s => '<li>' + link(subjectPath(s, stage), s.name) + '</li>').join('') + '</ul>';
-/** One card per class and branch with its own subjects. */
-const classCards = stage => '<div class="classes">' + stage.classes.map(c => '<section class="class"><h3>' + esc(c.name) + '</h3>' +
-  chips(c.subjects.filter(id => !secondLanguages.includes(id)), stage) +
-  '<p>اللغة الأجنبية الثانية</p>' + chips(c.subjects.filter(id => secondLanguages.includes(id)), stage) + '</section>').join('') + '</div>';
+const stageSubjects = stage => visibleSubjects.filter(s => s.stages.includes(stage.id));
+const classLinks = stage => grid(stage.classes.map(c => link(classPath(c), c.name)));
 
 export function createSeoSite(root) {
   // Only approved, public profiles from an explicitly supplied snapshot are rendered.
@@ -133,18 +123,16 @@ export function createSeoSite(root) {
     /^[A-Za-z0-9_-]{1,128}$/.test(t.teacherId || '') && typeof t.displayName === 'string' &&
     Array.isArray(t.subjects) && Array.isArray(t.gradeLevels)).map(t => ({ ...t, subjects: t.subjects.map(tidyArabic) }));
   const pages = new Map();
-  const add = (url, title, desc, body) => pages.set(url, documentPage(url, title, desc, body));
+  // pages of a hidden language keep working for old links, but nothing leads to them
+  const unlisted = new Set();
+  const add = (url, title, desc, body, hidden) => { pages.set(url, documentPage(url, title, desc, body, hidden)); if (hidden) unlisted.add(url); };
   const stageLinks = grid(stages.map(s => link(stagePath(s), s.name)));
-  const subjectLinks = grid(subjects.map(s => link(subjectPath(s), s.name)));
-  add('/subjects/', 'دليل المواد الدراسية', 'مواد كل صف وشعبة في المرحلتين الإعدادية والثانوية، ومنها إلى دليل المدرسين في مصر.',
-    crumbs([['/','الرئيسية']]) + '<h1>دليل المواد الدراسية</h1><p>اختار صفك وشعبتك، وبعدها المادة اللي بتدور على مدرس ليها.</p>' +
-    stages.map(s => '<h2>' + esc(s.name) + '</h2>' + classCards(s)).join('') + '<h2>كل المواد</h2>' + subjectLinks);
   add('/stages/', 'دليل المراحل الدراسية', 'تصفح المواد والمدرسين حسب المرحلة والصف الدراسي.',
-    crumbs([['/','الرئيسية']]) + '<h1>المراحل الدراسية</h1><p>ابدأ بمرحلة الطالب للوصول إلى مواد صفه وشعبته.</p>' + stageLinks + stages.map(s => '<h2>' + esc(s.name) + '</h2>' + list(s.classes.map(c => esc(c.name)))).join(''));
+    crumbs([['/','الرئيسية']]) + '<h1>المراحل الدراسية</h1><p>ابدأ بمرحلة الطالب للوصول إلى مواد صفه وشعبته.</p>' + stageLinks + stages.map(s => '<h2>' + esc(s.name) + '</h2>' + classLinks(s)).join(''));
   for (const stage of stages) {
     add(stagePath(stage), stage.name + ' والمواد الدراسية', 'دليل المواد والمدرسين لمرحلة ' + stage.name + '.',
       crumbs([['/','الرئيسية'],['/stages/','المراحل']]) + '<h1>' + esc(stage.name) + '</h1><p>' + esc(stage.focus) + '</p>' +
-      '<h2>مواد كل صف</h2>' + classCards(stage) +
+      '<h2>اختار صفك وشوف مواده</h2>' + classLinks(stage) + '<h2>مواد المرحلة</h2>' + grid(stageSubjects(stage).map(s => link(subjectPath(s, stage), s.name))) +
       cta(explorePath(null, stage), 'افتح دليل المدرسين لهذه المرحلة'));
   }
   for (const subject of subjects) {
@@ -152,16 +140,16 @@ export function createSeoSite(root) {
     add(subjectPath(subject), 'مدرسين ' + subject.name + ' في مصر', 'تصفح خيارات شرح ' + subject.name + ' حسب المرحلة.',
       crumbs([['/','الرئيسية'],['/subjects/','المواد']]) + '<h1>مدرسين ' + esc(subject.name) + '</h1>' +
       '<p>' + esc(subject.tip) + '</p><h2>اختار المرحلة</h2>' +
-      grid(relevant.map(s => link(subjectPath(subject, s), s.name))) + cta(explorePath(subject), 'تصفح دليل المدرسين'));
+      grid(relevant.map(s => link(subjectPath(subject, s), s.name))) + cta(explorePath(subject), 'تصفح دليل المدرسين'), isHiddenSubject(subject.id));
     for (const stage of relevant) {
       const matching = teachers.filter(t => t.subjects.some(v => matchesSubject(v, subject.id)) &&
         t.gradeLevels.some(v => matchesStage(v, stage.id)));
       const title = 'مدرس ' + subject.name + ' ل' + (stage.name.startsWith('ال') ? stage.name.slice(1) : stage.name);
-      const classNames = stage.classes.filter(c => c.subjects.includes(subject.id)).map(c => esc(c.name));
+      const taught = classesOf(subject).filter(c => stage.classes.includes(c));
       add(subjectPath(subject, stage), title, 'دليل شرح ' + subject.name + ' لطلاب ' + stage.name + ' وخيارات اختيار المدرس.',
         crumbs([['/','الرئيسية'],['/subjects/','المواد'],[subjectPath(subject),subject.name]]) +
         '<h1>' + esc(title) + '</h1><p>' + esc(stage.focus) + ' ' + esc(subject.tip) + '</p>' +
-        '<h2>الصفوف والشعب التي تدرس المادة</h2>' + list(classNames) +
+        '<h2>الصفوف والشعب التي تدرس المادة</h2>' + grid(taught.map(c => link(classTeachersPath(subject, c), c.name))) +
         '<h2>قبل حجز درس ' + esc(subject.name) + '</h2><p>حدد الصف والمنطقة وطريقة الدراسة المناسبة. قارن المواعيد والسعر ومكان المجموعة في ملف المدرس قبل إرسال طلب الاشتراك.</p>' +
         (matching.length ? '<h2>مدرسون منشورون في الدليل</h2>' + list(matching.map(t => link('/directory/teacher/' + t.teacherId + '/', t.displayName))) : '') +
         (matching.some(t => t.serviceModes?.includes('OFFLINE')) ? '<h2>التصفح حسب المحافظة</h2>' +
@@ -169,7 +157,7 @@ export function createSeoSite(root) {
             .map(([slug, gov]) => link(subjectPath(subject, stage) + slug + '/', gov))) : '') +
         cta(explorePath(subject, stage), 'ابحث عن مدرس ' + subject.name) +
         '<h2>مواد ومراحل مرتبطة</h2>' + grid(relevant.filter(s => s.id !== stage.id).map(s => link(subjectPath(subject, s), subject.name + ' — ' + s.name))) +
-        grid(stageSubjects(stage).filter(s => s.id !== subject.id).map(s => link(subjectPath(s, stage), s.name))));
+        grid(stageSubjects(stage).filter(s => s.id !== subject.id).map(s => link(subjectPath(s, stage), s.name))), isHiddenSubject(subject.id));
       for (const [slug, gov] of govNames) {
         const local = matching.filter(t => t.governorate === gov && t.serviceModes?.includes('OFFLINE'));
         if (!local.length) continue;
@@ -178,7 +166,7 @@ export function createSeoSite(root) {
           crumbs([['/','الرئيسية'],[subjectPath(subject, stage),title]]) +
           '<h1>' + esc(title + ' في ' + gov) + '</h1><p>' + esc(subject.tip) + '</p><h2>مدرسون حضوريون</h2>' +
           list(local.map(t => link('/directory/teacher/' + t.teacherId + '/', t.displayName))) +
-          cta(explorePath(subject, stage, gov), 'افتح الدليل في ' + gov));
+          cta(explorePath(subject, stage, gov), 'افتح الدليل في ' + gov), isHiddenSubject(subject.id));
       }
     }
   }
@@ -199,15 +187,16 @@ export function createSeoSite(root) {
       cta('/teacher/' + t.teacherId, 'عرض المجموعات وطلب الاشتراك');
     add('/directory/teacher/' + t.teacherId + '/', name + ' | دليل المدرسين', t.bio || 'ملف ' + name + ' في دليل Nexora Edu.', body);
   }
-  const urls = ['/', '/explore', '/pricing', '/terms', '/refund', '/contact', '/privacy', ...pages.keys()];
+  const urls = ['/', '/explore', '/pricing', '/terms', '/refund', '/contact', '/privacy', ...guidePages().keys(), ...[...pages.keys()].filter(u => !unlisted.has(u))];
   const sitemap = '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' +
     urls.map(u => '<url><loc>' + origin + esc(u) + '</loc></url>').join('') + '</urlset>\n';
   return { pages, sitemap };
 }
 
 /** The app page with the title, description and address of one route, for search engines and link previews that run no script. */
-export function routePage(indexHtml, route) {
-  const { title, description } = pageMeta[route];
+export const routePage = (indexHtml, route) => describe(indexHtml, route, pageMeta[route]);
+
+function describe(indexHtml, route, { title, description }) {
   const url = origin + route;
   const set = (html, pattern, value) => {
     if (!pattern.test(html)) throw new Error('index.html has no ' + pattern);
@@ -218,6 +207,27 @@ export function routePage(indexHtml, route) {
   html = set(html, /(<meta property="og:title" content=")[^"]*(")/, title);
   html = set(html, /(<meta property="og:url" content=")[^"]*(")/, url);
   return set(html, /(<link rel="canonical" href=")[^"]*(")/, url);
+}
+
+/** The addresses of the subject guide (src/marketplace/SubjectsPage.tsx), each with the class it opens on. */
+export const guidePages = () => new Map([['/subjects/', undefined], ...allClasses.map(c => [classPath(c), c])]);
+
+/** The app page of one address of the guide: its own title, and the subjects as real links in the HTML until the app starts. */
+export function guidePage(indexHtml, url, c) {
+  const card = 'flex items-center min-h-16 p-3 rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-[#1F2937] text-sm font-bold leading-snug';
+  const cards = items => '<ul class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">' + items.map(([href, label]) => '<li class="min-w-0"><a class="' + card + '" href="' + esc(href) + '">' + esc(label) + '</a></li>').join('') + '</ul>';
+  const part = (title, items) => '<div>' + (title ? '<h3 class="text-sm font-bold text-[var(--text-muted)] mb-2">' + esc(title) + '</h3>' : '') + cards(items) + '</div>';
+  const body = '<div data-guide dir="rtl" class="min-h-screen text-[var(--text-main)]"><header class="border-b border-[var(--glass-border)] bg-[var(--glass-bg-strong)]"><div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center">' +
+    '<a href="/" class="inline-flex items-center gap-2.5 font-bold text-[#1D4ED8] dark:text-[#60A5FA]"><img src="/icon-192.png" alt="" width="36" height="36" class="rounded-xl"><span dir="ltr">' + SITE_NAME + '</span></a></div></header>' +
+    '<main class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 lg:py-12 space-y-6"><div><h1 class="text-2xl sm:text-3xl font-black">دليل المواد الدراسية</h1>' +
+    '<p class="text-sm text-[var(--text-muted)] mt-2">اختار صفك، وشوف موادك ومدرسين كل مادة.</p></div>' +
+    (c ? '<h2 class="text-xl font-black">مواد ' + esc(c.value) + '</h2>' + classSections(c).map(x => part(x.title, x.subjects.map(s => [classTeachersPath(s, c), subjectLabel(s, c)]))).join('')
+      : stages.map(s => part(s.name, s.classes.map(x => [classPath(x), x.value]))).join('')) + '</main></div>';
+  const html = describe(indexHtml, url, subjectsMeta(c));
+  const start = html.indexOf('<div id="root">');
+  const end = html.indexOf('</noscript>');
+  if (start < 0 || end < start) throw new Error('index.html has no #root followed by <noscript>');
+  return html.slice(0, start) + '<div id="root">' + body + '</div>' + html.slice(end + '</noscript>'.length);
 }
 
 export function seoPlugin(root) {
@@ -257,6 +267,11 @@ export function seoPlugin(root) {
       // firebase.json serves /pricing from /pricing.html and so on
       const indexHtml = fs.readFileSync(path.join(out, 'index.html'), 'utf8');
       for (const route of Object.keys(pageMeta).filter(r => r !== '/')) fs.writeFileSync(path.join(out, route.slice(1) + '.html'), routePage(indexHtml, route));
+      for (const [url, c] of guidePages()) {
+        const dir = path.join(out, ...url.split('/').filter(Boolean));
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(path.join(dir, 'index.html'), guidePage(indexHtml, url, c));
+      }
       fs.writeFileSync(path.join(out, 'sitemap.xml'), getSite().sitemap);
     },
   };

@@ -1,5 +1,5 @@
 import { pathToFileURL } from 'node:url';
-import { stages, subjects, subjectPath, normalize } from './arabic-catalog.mjs';
+import { stages, visibleSubjects, subjectPath, normalize } from './arabic-catalog.mjs';
 
 // Planning queries share canonical destinations. They do not create separate pages.
 const gradeWords = {
@@ -14,7 +14,7 @@ const patterns = [
   s => 'مدرس ' + s + ' حضوري', s => 'سعر درس ' + s,
 ];
 export function* searchIntents() {
-  for (const subject of subjects) {
+  for (const subject of visibleSubjects) {
     for (const stage of stages.filter(s => subject.stages.includes(s.id))) {
       const seen = new Set();
       const terms = [subject.name, ...subject.aliases];
