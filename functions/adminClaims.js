@@ -34,4 +34,29 @@ async function syncAdminClaims(db, auth, uid) {
   return { changed: true };
 }
 
-module.exports = { adminClaimsFor, syncAdminClaims };
+const fail = (code, message) => Object.assign(new Error(message), { code });
+
+/** Owner only. The sign-in account goes too: left behind, its email could never be added to the team again. */
+async function removeTeamMember(db, auth, actorUid, data = {}) {
+  if (!actorUid) throw fail('unauthenticated', 'سجّل الدخول أولاً');
+  const uid = String(data.uid || '');
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(uid)) throw fail('invalid-argument', 'العضو غير معروف');
+  const at = (c, id) => db.collection(c).doc(id);
+  const [actor, target, member, user] = await Promise.all([at('platform_owners', actorUid), at('platform_owners', uid), at('admin_team', uid), at('users', uid)].map((r) => r.get()));
+  if (!actor.exists) throw fail('permission-denied', 'حذف أعضاء الفريق لصاحب المنصة فقط');
+  if (uid === actorUid || target.exists) throw fail('failed-precondition', 'لا يمكن حذف حساب صاحب المنصة');
+  const staffAccount = user.exists ? user.data().accountMode === 'ADMIN_STAFF' : false;
+  if (!member.exists && !staffAccount) throw fail('not-found', 'العضو غير موجود');
+  if (staffAccount) {
+    await auth.deleteUser(uid).catch((e) => {
+      if (e?.code !== 'auth/user-not-found') throw e;
+    });
+  }
+  const batch = db.batch();
+  batch.delete(at('admin_team', uid));
+  if (staffAccount) batch.delete(at('users', uid)); // an account that is also something else keeps its profile
+  await batch.commit();
+  return { ok: true };
+}
+
+module.exports = { adminClaimsFor, syncAdminClaims, removeTeamMember };

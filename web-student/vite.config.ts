@@ -138,7 +138,7 @@ self.addEventListener('push', (event) => {
   const title = data.title || 'Nexora EDU';
   const body = data.body || '';
   const url = data.url || '/';
-  const tag = data.messageId || 'nexora-broadcast';
+  const tag = data.messageId || data.tag || 'nexora-broadcast';
 
   event.waitUntil(
     self.registration.showNotification(title, {
@@ -148,6 +148,7 @@ self.addEventListener('push', (event) => {
       dir: 'rtl',
       lang: 'ar',
       tag,
+      renotify: true, // a newer alert about the same lesson rings again
       data: { url },
     })
   );
@@ -170,7 +171,11 @@ self.addEventListener('notificationclick', (event) => {
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
       for (const client of clients) {
-        if ('focus' in client && client.url.startsWith(self.location.origin)) {
+        // only a page already at that address: another one may be in the middle of an exam
+        const at = new URL(client.url);
+        const target = new URL(targetUrl);
+        if ('focus' in client && at.origin === target.origin && at.pathname === target.pathname) {
+          client.postMessage({ type: 'nexora-alert-opened' });
           return client.focus();
         }
       }

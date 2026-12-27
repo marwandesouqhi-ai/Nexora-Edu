@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { signOutHere } from '../lib/deviceSession';
+import { signOutAccount } from '../lib/accountPush';
 import { CheckCircle2, GraduationCap, Loader2 } from 'lucide-react';
 import { fetchChildren, pendingInvite, previewInvite, redeemInvite, type InvitePreview } from '../lib/accountApi';
 import { examErrorMessage } from '../lib/examApi';
@@ -18,6 +18,8 @@ export function InviteOnboarding() {
   const { user, verified, markVerified } = useAccount();
   const [invite, setInvite] = useState<InvitePreview | null>(null);
   const [error, setError] = useState('');
+  const [tries, setTries] = useState(0);
+  const [canRetry, setCanRetry] = useState(false);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const [children, setChildren] = useState<{ id: string; name: string }[]>([]);
@@ -52,14 +54,17 @@ export function InviteOnboarding() {
       })
       .catch((e) => {
         if (!alive) return;
-        pendingInvite.set('');
+        // only an answer about the invitation itself ends it; a lost connection does not
+        const refused = ['functions/not-found', 'functions/failed-precondition', 'functions/invalid-argument'].includes((e as { code?: string }).code ?? '');
+        if (refused) pendingInvite.set('');
+        setCanRetry(!refused);
         setError(examErrorMessage(e));
       });
     return () => {
       alive = false;
     };
     // asked again after sign-in: the answer then says whether this account is already linked
-  }, [token, uid, user === undefined]);
+  }, [token, uid, user === undefined, tries]);
 
   const acceptInvite = async () => {
     if (!invite) return;
@@ -147,7 +152,7 @@ export function InviteOnboarding() {
                 {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
                 {guardian ? 'تأكيد إني ولي الأمر وربط الحساب' : 'تأكيد وربط الحساب'}
               </button>
-              <button type="button" disabled={busy} onClick={() => void signOutHere()} className="w-full min-h-11 text-xs font-bold text-[var(--accent)] cursor-pointer">
+              <button type="button" disabled={busy} onClick={() => void signOutAccount()} className="w-full min-h-11 text-xs font-bold text-[var(--accent)] cursor-pointer">
                 استخدام حساب تاني
               </button>
             </div>
@@ -160,6 +165,11 @@ export function InviteOnboarding() {
         <div role="alert" className="rounded-2xl border border-red-500/30 bg-red-50 dark:bg-[#3D161E] p-4 text-sm font-bold text-center text-red-700 dark:text-red-200">
           {error}
         </div>
+      ) : null}
+      {!invite && error && canRetry ? (
+        <button type="button" onClick={() => { setError(''); setTries(tries + 1); }} className="w-full min-h-11 rounded-xl accent-btn text-sm font-black cursor-pointer">
+          جرّب تاني
+        </button>
       ) : null}
       {!invite && error ? (
         <a href="/account" className="block text-center text-sm font-bold text-[var(--accent)]">

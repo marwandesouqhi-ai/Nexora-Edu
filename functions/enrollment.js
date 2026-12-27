@@ -71,12 +71,17 @@ function groupFields(groups) {
 // ---------- access ----------
 
 /** The teacher, or an active assistant of that teacher holding `perm`. */
+/** Accounts older than these two switches follow the permissions that covered them before (same in firestore.rules). */
+const managesLessons = (s) => (s.canManageLessons ?? (s.canManageStudents === true || s.canSendGroupMessages === true)) === true;
+const managesRequests = (s) => (s.canManageRequests ?? s.canManageStudents) === true;
+
+/** `perm`: the name of an assistant's permission, or a check of their record. */
 async function authorize(db, uid, teacherId, perm) {
   if (!uid) throw fail('unauthenticated', 'سجّل الدخول أولاً');
   if (uid !== teacherId) {
     const snap = await db.collection('staff_access').doc(uid).get();
     const s = snap.exists ? snap.data() : {};
-    if (!(s.active === true && s.teacherId === teacherId && s[perm] === true)) {
+    if (!(s.active === true && s.teacherId === teacherId && (typeof perm === 'function' ? perm(s) : s[perm] === true))) {
       throw fail('permission-denied', 'ليس لديك صلاحية لهذا الإجراء');
     }
   }
@@ -661,7 +666,8 @@ async function followFee(db, studentId) {
     writeFeeOnCharge(tx, snap, round2(sSnap.data().monthlyFee));
     return sSnap.data();
   });
-  await issueCharge(db, studentId, student);
+  // a stopped student owes nothing new; the charge is issued when they come back
+  if (student.status !== 'INACTIVE') await issueCharge(db, studentId, student);
 }
 
 /** First day of the month: one unpaid charge per active student of every active workspace. Safe to run again. */
@@ -684,10 +690,16 @@ async function issueMonthlyCharges(db, monthKey = currentMonthKey()) {
 /**
  * Paid once a month per teacher: it opens the lessons of all the student's groups with this teacher. A receipt the
  * student sent opens them too while it waits for review (manualPayments.js); a rejected one closes them at once.
+ * A student with a fee of 0 has no charge to pay, so nothing is locked for them.
  */
 async function hasAccessFor(db, studentId, monthKey) {
   const snap = await chargeRef(db, studentId, monthKey).get();
-  return snap.exists && (snap.data().status === 'PAID' || snap.data().manualPayment?.status === 'pending_review');
+  if (snap.exists) {
+    const c = snap.data();
+    return c.status === 'PAID' || c.manualPayment?.status === 'pending_review' || Number(c.amount) === 0;
+  }
+  const student = await db.collection('students').doc(studentId).get();
+  return student.exists && Number(student.data().monthlyFee) === 0;
 }
 
 /**
@@ -717,7 +729,7 @@ const sessionKey = (studentId, groupId) => `${studentId}${groupId ? `_${groupId}
 module.exports = {
   attendanceId, sessionKey, getMany,
   NO_GROUP, fail, round2, cairoDateKey, currentMonthKey, isMonthKey, isId, arabicMonthLabel, cleanGroupName, groupIdFor, groupsOf, groupNamesOf, groupFields,
-  authorize, groupRef, memberRef, chargeRef, counterRef, writeGroup, writeJoin, writePayment, chargeDoc, countsForStudent, settlePartPaid, writeFeeOnCharge, bumpExpectedFee, writeActiveCount, workspaceQuery,
+  authorize, managesLessons, managesRequests, groupRef, memberRef, chargeRef, counterRef, writeGroup, writeJoin, writePayment, chargeDoc, countsForStudent, settlePartPaid, writeFeeOnCharge, bumpExpectedFee, writeActiveCount, workspaceQuery,
   createGroup, addStudentToGroup, removeStudentFromGroup, transferStudentGroup,
   setStudentStatus, setMonthlyFee, setChargeDiscount, payCharge, cancelPayment,
   issueCharge, reconcileStudent, issueMonthlyCharges, hasAccessFor, removeStudent,

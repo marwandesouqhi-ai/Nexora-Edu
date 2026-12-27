@@ -334,3 +334,27 @@ test('resultView: the grade of an essay is shown on it only when it is the only 
   assert.deepEqual(view([q('a', 'mcq'), q('e1', 'essay'), q('e2', 'essay')]).map((r) => r.earned), [3, null, null]);
   assert.equal(one[1].correctAnswer, null, 'the model answer never leaves the server');
 });
+
+test('saveExamAnswers keeps the answers while time is left, and changes nothing after', async () => {
+  const id = X.attemptId('e1', 's1');
+  const questions = [{ id: 'q1', type: 'mcq', options: ['أ', 'ب'], correctAnswer: 'أ', points: 1 }];
+  const attempts = { [id]: { teacherId: 't1', status: 'in_progress', questions, answers: {}, expiresAt: { toMillis: () => 1_000_000 } } };
+  const students = { s1: { teacherId: 't1', joinCode: 'STU-ABC12', studentUid: 'u1', status: 'ACTIVE', groupName: 'G' } };
+  const base = fakeSessionDb({ students });
+  const db = {
+    collection: (name) => (name === 'exam_attempts' ? { doc: (d) => ({ id: d }) } : base.collection(name)),
+    runTransaction: (fn) => fn({
+      get: async (ref) => ({ exists: ref.id in attempts, data: () => attempts[ref.id] }),
+      update: (ref, patch) => Object.assign(attempts[ref.id], patch),
+    }),
+  };
+  const save = (answer, now, examId = 'e1') => X.saveExamAnswers(db, { useSession: true, studentId: 's1', examId, answers: { q1: answer, other: 'x' } }, now, 'u1');
+  assert.equal((await save('أ', 900_000)).saved, true);
+  assert.deepEqual(attempts[id].answers, { q1: 'أ' });
+  assert.equal((await save('ب', 1_000_000 + X.GRACE_MS + 1)).saved, false);
+  attempts[id].status = 'submitted';
+  assert.equal((await save('ب', 900_000)).saved, false);
+  assert.equal((await save('ب', 900_000, 'e2')).saved, false);
+  assert.deepEqual(attempts[id].answers, { q1: 'أ' });
+  await assert.rejects(save('ب', 900_000, '../x'), { code: 'invalid-argument' });
+});

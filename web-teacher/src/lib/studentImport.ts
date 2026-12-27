@@ -1,6 +1,6 @@
 import type { Student } from '../types/models';
 import { namesOf } from './groups';
-import { normalizeArabicName } from './utils';
+import { localMobile, normalizeArabicName } from './utils';
 
 /**
  * Excel (.xlsx) student import. The file is untrusted input: everything is size-capped and
@@ -157,7 +157,7 @@ function cleanPhone(raw: unknown, label: string): string {
   if (!text) return '';
   if (/^1[0125]\d{8}$/.test(text)) text = `0${text}`; // Excel dropped the leading zero
   if (!/^\+?\d{10,15}$/.test(text)) throw new Error(`${label} غير صالح`);
-  return text;
+  return localMobile(text);
 }
 
 export function parseImportRow(cells: unknown[]): ImportRow {

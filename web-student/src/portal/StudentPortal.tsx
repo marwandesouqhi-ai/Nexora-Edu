@@ -9,6 +9,7 @@ import {
   GraduationCap,
   Loader2,
   LogOut,
+  MessageSquare,
   Plus,
   RefreshCw,
 } from 'lucide-react';
@@ -19,12 +20,14 @@ import {
   type PortalCard,
 } from '../lib/portalApi';
 import { logSecurityEvent } from '../lib/securityLog';
+import { stopCodeAlerts } from '../lib/accountPush';
 import { InstallAndNotifyBanner } from '../components/InstallAndNotifyBanner';
 import { currencyLabel, formatDateDMY, formatCairoDateTime } from '../lib/utils';
 import { HelpCircle } from 'lucide-react';
 import { StudentExams } from './StudentExams';
 import { StudentRequestsSection } from '../marketplace/StudentRequestsSection';
 import { StudentLessons } from './StudentLessons';
+import { MessageList } from './TeacherMessages';
 import { EducationBackground } from '../backgrounds/EducationBackground';
 import { AccountAuthForm, useAccount } from '../components/AccountAuthForm';
 import { SiteHeader } from '../components/SiteHeader';
@@ -36,10 +39,39 @@ interface SavedProfile {
   name: string;
 }
 
-const monthKeyNow = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-};
+/** The open login by code, kept for this tab only: a reload or another page of the site does not ask for the code again. */
+interface OpenLogin {
+  code: string;
+  phone: string;
+  card: PortalCard;
+  at: number;
+}
+const OPEN_KEY = 'nexora_portal_open';
+const OPEN_FRESH_MS = 10 * 60_000;
+function saveOpen(login: OpenLogin | null) {
+  try {
+    if (login) sessionStorage.setItem(OPEN_KEY, JSON.stringify(login));
+    else sessionStorage.removeItem(OPEN_KEY);
+  } catch {
+    // storage is off: the code is asked again
+  }
+}
+function readOpen(): OpenLogin | null {
+  const q = new URLSearchParams(window.location.search);
+  if (q.has('parent') || q.has('c')) {
+    saveOpen(null); // the link is about someone else
+    return null;
+  }
+  if (q.get('tab') === 'account') return null;
+  try {
+    const login = JSON.parse(sessionStorage.getItem(OPEN_KEY) || 'null');
+    return login?.card && login.code && login.phone ? login : null;
+  } catch {
+    return null;
+  }
+}
+
+const monthKeyNow = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' }).slice(0, 7);
 const AR_MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
 const monthName = (k: string) => `${AR_MONTHS[Number(k.split('-')[1]) - 1] ?? k} ${k.split('-')[0]}`;
 const fmt = (n: number) => Number(n || 0).toLocaleString('en-US');
@@ -68,10 +100,11 @@ export function StudentPortal() {
       // Ignore storage restrictions; the portal no longer reads or writes these values.
     }
   }, []);
-  const [sessionProfiles, setSessionProfiles] = useState<SavedProfile[]>([]);
-  const [activeId, setActiveId] = useState<string | null>(null);
-  const [activePhone, setActivePhone] = useState<string>('');
-  const [card, setCard] = useState<PortalCard | null>(null);
+  const [open] = useState(readOpen);
+  const [sessionProfiles, setSessionProfiles] = useState<SavedProfile[]>(open ? [{ id: open.code, code: open.code, name: open.card.studentName }] : []);
+  const [activeId, setActiveId] = useState<string | null>(open?.code ?? null);
+  const [activePhone, setActivePhone] = useState<string>(open?.phone ?? '');
+  const [card, setCard] = useState<PortalCard | null>(open?.card ?? null);
   const [adding, setAdding] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
 
@@ -115,6 +148,8 @@ export function StudentPortal() {
     setActiveId(id);
     setActivePhone(phone);
     setAdding(false);
+    saveOpen({ code: id, phone, card: c, at: Date.now() });
+    if (urlCode) window.history.replaceState(window.history.state, '', '/portal'); // the link did its job
   };
 
   const logout = () => {
@@ -122,7 +157,25 @@ export function StudentPortal() {
     setAdding(false);
     setCard(null);
     setActiveId(null);
+    setActivePhone('');
+    saveOpen(null);
+    stopCodeAlerts();
   };
+
+  // a login kept for a while is shown at once, then brought up to date
+  useEffect(() => {
+    if (!open || Date.now() - open.at < OPEN_FRESH_MS) return;
+    let alive = true;
+    fetchPortalCard(open.code, open.phone)
+      .then((c) => {
+        if (!alive || readOpen()?.at !== open.at) return; // signed out or changed meanwhile
+        if (c) onLoggedIn(open.code, c, open.phone);
+        else logout();
+      })
+      .catch(() => undefined);
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const showLogin = !card || adding;
   const account = useAccount();
@@ -413,12 +466,15 @@ function Dashboard({ card, phone }: { card: PortalCard; phone?: string }) {
   // One subscription a month whatever the groups, paid in full or not at all. `group` marks a paid group charge of the
   // earlier design, kept for its receipt.
   const subs = Object.entries(card.subs ?? {}).map(([key, s]) => ({ key, month: key.slice(0, 7), ...s }));
-  const unpaid = subs.filter((s) => s.status !== 'PAID' && s.amount > 0);
+  // a receipt under review is not owed, and a stopped student gets no new month
+  const reviewing = subs.filter((s) => s.status !== 'PAID' && (s.review === 'pending_review' || s.review === 'waiting'));
+  const unpaid = subs.filter((s) => s.status !== 'PAID' && s.amount > 0 && !reviewing.includes(s));
   const overdue = unpaid.filter((s) => s.month < now).sort((a, b) => a.month.localeCompare(b.month));
   const issued = subs.some((s) => s.month === now && !s.group);
-  const currentDue = unpaid.filter((s) => s.month === now).reduce((sum, s) => sum + s.amount, 0) + (issued ? 0 : card.monthlyFee ?? 0);
+  const currentDue = unpaid.filter((s) => s.month === now).reduce((sum, s) => sum + s.amount, 0) + (issued || card.active === false ? 0 : card.monthlyFee ?? 0);
   const totalDue = overdue.reduce((sum, s) => sum + s.amount, 0) + currentDue;
-  const state: 'paid' | 'late' | 'due' = overdue.length > 0 ? 'late' : currentDue === 0 ? 'paid' : 'due';
+  const stopped = card.active === false && !issued;
+  const state = overdue.length > 0 ? 'late' : currentDue > 0 ? 'due' : reviewing.length > 0 ? 'review' : stopped ? 'stopped' : 'paid';
   const lastPayment = subs.filter((s) => s.status === 'PAID' && s.paidDate).sort((a, b) => String(b.paidDate).localeCompare(String(a.paidDate)))[0];
 
   // ---- attendance ----
@@ -439,6 +495,8 @@ function Dashboard({ card, phone }: { card: PortalCard; phone?: string }) {
     paid: { text: 'مدفوع', cls: 'accent-btn' },
     late: { text: 'متأخر', cls: 'bg-red-500 text-white' },
     due: { text: 'مستحق', cls: 'bg-amber-500 text-white' },
+    review: { text: 'قيد المراجعة', cls: 'bg-amber-500 text-white' },
+    stopped: { text: 'متوقف', cls: 'bg-slate-500 text-white' },
   }[state];
 
   return (
@@ -492,7 +550,7 @@ function Dashboard({ card, phone }: { card: PortalCard; phone?: string }) {
             <div className={`text-xl font-black ${totalDue > 0 ? 'text-red-600 dark:text-red-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
               {fmt(totalDue)} <span className="text-xs font-bold">{currency}</span>
             </div>
-            {totalDue === 0 ? (
+            {state === 'paid' ? (
               <span className="inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
                 مدفوع بالكامل
               </span>
@@ -517,19 +575,30 @@ function Dashboard({ card, phone }: { card: PortalCard; phone?: string }) {
             ))}
           </div>
         ) : null}
-        <div className="text-[11px] text-slate-500 dark:text-slate-400">
-          اشتراك {monthName(now)}: {currentDue === 0 ? 'تم السداد بالكامل' : `لم يُسدد بعد (${fmt(currentDue)} ${currency})`}
-        </div>
-        <div className="pt-2 border-t border-[var(--glass-border)]">
-          <a
-            href="/payments-history"
-            className="text-xs font-bold text-[#1D4ED8] dark:text-[#60A5FA] hover:underline inline-flex items-center gap-1.5"
-          >
-            <CreditCard className="w-3.5 h-3.5" />
-            <span>سجل المدفوعات والإيصالات</span>
-          </a>
-        </div>
+        {reviewing.length > 0 ? (
+          <div className="text-xs font-bold text-amber-800 dark:text-amber-300">
+            إيصال {reviewing.map((s) => monthName(s.month)).join('، ')} وصل للمدرس ومستني مراجعته. مش محتاج تدفع تاني.
+          </div>
+        ) : null}
+        {card.active === false ? (
+          <div className="text-xs font-bold text-amber-800 dark:text-amber-300">الطالب متوقف مع المدرس ده، ومفيش اشتراك جديد عليه.</div>
+        ) : null}
+        {stopped || (currentDue === 0 && reviewing.some((s) => s.month === now)) ? null : (
+          <div className="text-[11px] text-slate-500 dark:text-slate-400">
+            اشتراك {monthName(now)}: {currentDue === 0 ? 'تم السداد بالكامل' : `لم يُسدد بعد (${fmt(currentDue)} ${currency})`}
+          </div>
+        )}
       </section>
+
+      {/* Messages from the teacher */}
+      {card.messages?.length ? (
+        <section className={`${cardCls} space-y-2`} aria-label="رسايل المدرس">
+          <h3 className="font-black text-sm flex items-center gap-2">
+            <MessageSquare className="w-4 h-4 text-[var(--accent)]" /> رسايل المدرس
+          </h3>
+          <MessageList items={card.messages} />
+        </section>
+      ) : null}
 
       {/* Attendance */}
       <section className={`${cardCls} space-y-3`}>

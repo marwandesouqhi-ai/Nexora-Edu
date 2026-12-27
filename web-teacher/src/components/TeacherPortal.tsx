@@ -60,6 +60,7 @@ import {
   countActiveStudents,
   fetchStudentGroupNames,
   fetchAttendanceSession,
+  fetchStudentById,
   fetchStudentsByGroup,
   fetchStudentsPage,
   fetchStudyMaterials,
@@ -346,12 +347,14 @@ export function TeacherPortal({
   const [dateKey, setDateKey] = useState(today);
   // A sheet left open on "today" moves to the new day after midnight; a day picked by hand stays.
   const lastToday = useRef(today);
+  const [monthKey, setMonthKey] = useState(currentMonthKey());
   useEffect(() => {
     const before = lastToday.current;
     lastToday.current = today;
-    if (before !== today) setDateKey((d) => (d === before ? today : d));
+    if (before === today) return;
+    setDateKey((d) => (d === before ? today : d));
+    setMonthKey((m) => (m === before.slice(0, 7) ? today.slice(0, 7) : m));
   }, [today]);
-  const [monthKey, setMonthKey] = useState(currentMonthKey());
   const [subStatusFilter, setSubStatusFilter] = useState<'ALL' | 'UNPAID' | 'PAID' | 'OVERDUE' | 'TODAY' | 'CANCELLED'>(() => {
     try {
       const f = new URLSearchParams(window.location.search).get('filter')?.toLowerCase();
@@ -731,7 +734,10 @@ export function TeacherPortal({
   // screen uses it and the paged, search, count and group queries below stay off.
   const needsAllStudents = tab === 'attendance' || tab === 'subscriptions';
   // the stopped students are spread over the whole list, so showing them needs all of it
-  const wantRoster = namesOnly ? canScanQr : needsAllStudents || (tab === 'students' && showStopped);
+  // and a grade can be for any student
+  const wantRoster = namesOnly
+    ? canScanQr
+    : needsAllStudents || (tab === 'students' && showStopped) || (tab === 'academics' && canManageExams && !qbOpen);
   const keyReady = !canManageStudents || keyFetched;
   const {
     data: fullRosterData = null,
@@ -762,7 +768,7 @@ export function TeacherPortal({
     enabled:
       keyReady &&
       !rosterFresh &&
-      (tab === 'students' || tab === 'announcements' || tab === 'academics' || rosterError),
+      (tab === 'students' || tab === 'announcements' || (tab === 'academics' && qbOpen) || rosterError),
     staleTime: 2 * 60 * 1000,
   });
 
@@ -800,7 +806,9 @@ export function TeacherPortal({
   });
 
   const allLoadedStudents = useMemo(() => {
-    const whole = wantRoster || rosterFresh ? fullRosterData : filteringGroup ? groupRoster : null;
+    // the server finds only how a name starts, so an older copy in memory is searched too (middle names, phones, codes)
+    const searchOld = debouncedSearch.length >= 2 && fullRosterData;
+    const whole = wantRoster || rosterFresh || searchOld ? fullRosterData : filteringGroup ? groupRoster : null;
     const map = new Map<string, Student>();
     (whole ?? firstPageData?.students ?? []).forEach((s) => map.set(s.id, s));
     if (!whole) extraStudents.forEach((s) => map.set(s.id, s));
@@ -858,6 +866,8 @@ export function TeacherPortal({
     entries: {},
   });
 
+  /** Right after the date changes, the sheet in memory is still the other day's. */
+  const sheetReady = attendanceSession.dateKey === dateKey;
   // a stopped student stays on the sheets of the days they came
   const attendanceRows = useMemo(
     () => groupRows(filteredStudents, selectedGroup).filter((s) => s.status !== 'INACTIVE' || attendanceSlot(attendanceSession, s).entry),
@@ -898,9 +908,11 @@ export function TeacherPortal({
     return () => unsub();
   }, [workspaceTeacherId, sheetDate, tab, showQrModal]);
 
+  // the attendance sheet shows its own month, whatever month the money screen is on
+  const chargeMonth = tab === 'attendance' ? dateKey.slice(0, 7) : monthKey;
   // The whole month, not a first page: a student missing from the list would show as unpaid.
-  const { data: monthSubs = [], isFetching: loadingSubs } = useQuery({
-    ...monthSubsQuery(workspaceTeacherId, monthKey),
+  const { data: monthSubs = [], isFetching: loadingSubs, isSuccess: subsLoaded } = useQuery({
+    ...monthSubsQuery(workspaceTeacherId, chargeMonth),
     enabled: canManageSubscriptions && needsAllStudents,
   });
 
@@ -909,7 +921,7 @@ export function TeacherPortal({
     monthSubs.forEach((s) => map.set(s.studentId, [...(map.get(s.studentId) ?? []), s]));
     return map;
   }, [monthSubs]);
-  const chargesFor = (stu: Student) => chargesOf(stu, monthKey, subsByStudentId.get(stu.id));
+  const chargesFor = (stu: Student) => chargesOf(stu, chargeMonth, subsByStudentId.get(stu.id));
 
   // Unpaid charges of earlier months, downloaded only when that list is opened.
   const { data: overdueCharges, isFetching: loadingOverdue, isError: overdueError } = useQuery({
@@ -963,7 +975,9 @@ export function TeacherPortal({
     setDetailStudent((d) => (d?.id === next.id ? next : d));
     setGroupsTarget((g) => (g?.id === next.id ? next : g));
     for (const key of ['ws-groups', 'ws-group', 'ws-students-p1', 'ws-students-search', 'ws-summary']) {
-      void qc.invalidateQueries({ queryKey: [key] });
+      const refreshed = qc.invalidateQueries({ queryKey: [key] });
+      // the first page starts again without the pages under it: keep the changed student on screen
+      if (key === 'ws-students-p1') void refreshed.then(() => setExtraStudents((list) => [...list.filter((s) => s.id !== next.id), next]));
     }
     // the server settles this month's charge a moment after the record changes
     if (canManageSubscriptions) window.setTimeout(() => void refreshCharges(next.id, currentMonthKey()).catch(() => undefined), 3000);
@@ -1066,7 +1080,8 @@ export function TeacherPortal({
   const { data: expensesPage = [] } = useQuery({
     queryKey: ['ws-expenses', workspaceTeacherId, monthKey],
     queryFn: async () => {
-      const page = await fetchTeacherExpensesPage(workspaceTeacherId, monthKey, null, 25);
+      // the whole month: the net profit is wrong with a part of it
+      const page = await fetchTeacherExpensesPage(workspaceTeacherId, monthKey, null, 500);
       setExpCursor(page.lastVisible);
       setHasMoreExp(page.hasMore);
       setExtraExpenses([]);
@@ -1157,7 +1172,9 @@ export function TeacherPortal({
     const sheet =
       attendanceSession.dateKey === day && sheetLoaded.current === day ? attendanceSession : await fetchAttendanceSession(workspaceTeacherId, day);
     const prev = attendanceSlot(sheet, row).entry;
-    const isSecondScan = Boolean(prev?.checkInTime && !prev?.checkOutTime);
+    // corrected to absent or excused, the student is arriving now and not leaving
+    const cameIn = prev?.status === 'PRESENT' || prev?.status === 'LATE';
+    const isSecondScan = Boolean(cameIn && prev?.checkInTime && !prev?.checkOutTime);
     // a card left in front of the camera must not check the student straight out
     if (isSecondScan && Date.now() - (prev?.checkInMillis ?? 0) < 5 * 60 * 1000) {
       return `حضور ${stu.fullName} مسجّل بالفعل`;
@@ -2168,6 +2185,7 @@ export function TeacherPortal({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
+                  {namesOnly ? null : (
                   <button
                     type="button"
                     onClick={() => setAddonModal('digest')}
@@ -2175,10 +2193,11 @@ export function TeacherPortal({
                   >
                     ملخص يومي لولي الأمر
                   </button>
+                  )}
                   {canScanQr && filteredStudents.length > 0 ? (
                     <button
                       type="button"
-                      disabled={bulkBusy}
+                      disabled={bulkBusy || !sheetReady}
                       onClick={async () => {
                         setBulkBusy(true);
                         try {
@@ -2289,10 +2308,10 @@ export function TeacherPortal({
 
               <div className="space-y-2.5">
                 {attendanceRows.map((stu) => {
-                  const entry = attendanceSlot(attendanceSession, stu).entry;
+                  const entry = sheetReady ? attendanceSlot(attendanceSession, stu).entry : undefined;
                   const paid = chargesFor(stu).every((c) => c.status === 'PAID');
                   const setStatus = async (status: AttendanceStatus) => {
-                    if (!canScanQr) return;
+                    if (!canScanQr || !sheetReady) return;
                     try {
                       await recordAttendanceEntry({
                         teacherId: workspaceTeacherId,
@@ -2319,7 +2338,7 @@ export function TeacherPortal({
                       <div>
                         <div className="flex items-center gap-2">
                           <span className="font-bold text-sm">{stu.fullName}</span>
-                          {canManageSubscriptions ? <span
+                          {canManageSubscriptions && subsLoaded ? <span
                             className={`text-[11px] px-2 py-0.5 rounded-full font-bold ${
                               paid
                                 ? 'bg-emerald-100 text-emerald-700 dark:bg-[var(--accent-soft)] dark:text-emerald-300'
@@ -2348,7 +2367,7 @@ export function TeacherPortal({
                         ).map(([st, label]) => (
                           <button
                             key={st}
-                            disabled={!canScanQr}
+                            disabled={!canScanQr || !sheetReady}
                             onClick={() => setStatus(st)}
                             className={`px-3 py-1.5 rounded-xl text-xs font-bold transition ${
                               entry?.status === st
@@ -2929,6 +2948,7 @@ export function TeacherPortal({
               <OnlineLessonsSection
                 teacherId={workspaceTeacherId}
                 groupNames={groups}
+                canDelete={!isAssistant}
               />
             </Suspense>
           ) : null}
@@ -2943,6 +2963,13 @@ export function TeacherPortal({
                 existingGroups={groups.filter((g) => g !== 'الكل')}
                 initialOfferGroup={offerGroupDraft}
                 onInitialOfferHandled={() => setOfferGroupDraft(null)}
+                onApproved={async (studentId) => {
+                  const next = studentId ? await fetchStudentById(workspaceTeacherId, studentId, cryptoKey).catch(() => null) : null;
+                  if (next) storeStudent(next);
+                  else void qc.resetQueries({ queryKey: ['ws-students-all', workspaceTeacherId] });
+                  for (const key of ['ws-count', 'ws-day-payments']) void qc.invalidateQueries({ queryKey: [key] });
+                  void planUsage.invalidate();
+                }}
               />
             </Suspense>
           ) : null}
@@ -3338,6 +3365,8 @@ export function TeacherPortal({
               storeStudent({ ...stopTarget, status: r.status });
               void qc.invalidateQueries({ queryKey: ['ws-count'] });
               void planUsage.invalidate();
+              // the list of stopped students would hide the one who just came back
+              if (active) setShowStopped(false);
               setStopTarget(null);
               showToast(active ? 'الطالب رجع نشط' : 'تم إيقاف الطالب، وكل بياناته محفوظة');
             } catch (err) {
@@ -3441,6 +3470,7 @@ export function TeacherPortal({
             try {
               await deleteStudentRecord(deleteStudentTarget);
               removeRosterStudent(qc, workspaceTeacherId, deleteStudentTarget.id);
+              setExtraStudents((list) => list.filter((s) => s.id !== deleteStudentTarget.id));
               await Promise.all([
                 qc.invalidateQueries({ queryKey: ['ws-count'] }),
                 qc.invalidateQueries({ queryKey: ['ws-groups'] }),
@@ -4033,11 +4063,19 @@ function AnnouncementsSection({
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [sendError, setSendError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  /** The number of students is shown only when the whole roster is here: a first page would give a wrong one. */
+  const countOf = (g: string) => (roster ? ` (${students.filter((s) => g === 'الكل' || inGroup(s, g)).length})` : '');
 
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim() || !body.trim()) return;
+    if (busy) return;
+    if (!title.trim() || !body.trim()) {
+      setSendError('اكتب عنوان الرسالة ونصها.');
+      return;
+    }
     setSendError(null);
+    setBusy(true);
     try {
       await sendGroupAnnouncement({
         teacherId,
@@ -4052,6 +4090,8 @@ function AnnouncementsSection({
     } catch (err) {
       setSendError(userMessage(err, 'تعذر إرسال الإشعار. لم يصل لأي طالب، حاول مرة أخرى.'));
       return;
+    } finally {
+      setBusy(false);
     }
     setTitle('');
     setBody('');
@@ -4075,10 +4115,10 @@ function AnnouncementsSection({
             onChange={(e) => setGroupName(e.target.value)}
             className="w-full px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-base sm:text-xs font-bold outline-none focus:border-[var(--accent-border)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50"
           >
-            <option value="الكل">جميع الطلاب ({students.length})</option>
+            <option value="الكل">جميع الطلاب{countOf('الكل')}</option>
             {groups.map((g) => (
               <option key={g} value={g}>
-                {g} ({students.filter((s) => inGroup(s, g)).length})
+                {g}{countOf(g)}
               </option>
             ))}
           </select>
@@ -4106,14 +4146,14 @@ function AnnouncementsSection({
         {title.trim() && body.trim() ? (
           <div className="p-2.5 rounded-xl bg-[var(--accent-soft)] border border-[var(--accent-border)] text-[11px] text-[var(--accent)] font-semibold">
             معاينة الإرسال: ستصل إلى{' '}
-            <strong>{groupName === 'الكل' ? `جميع الطلاب (${students.length})` : `${groupName} (${students.filter((s) => inGroup(s, groupName)).length})`}</strong>{' '}
+            <strong>{groupName === 'الكل' ? 'جميع الطلاب' : groupName}{countOf(groupName)}</strong>{' '}
             داخل البوابة.
           </div>
         ) : null}
-        {sendError ? <p className="text-xs font-bold text-red-600 dark:text-red-400">{sendError}</p> : null}
-        <button className="w-full py-2.5 rounded-xl accent-btn text-xs font-bold flex items-center justify-center gap-2">
+        {sendError ? <p role="alert" className="text-xs font-bold text-red-600 dark:text-red-400">{sendError}</p> : null}
+        <button disabled={busy} className="w-full py-2.5 rounded-xl accent-btn text-xs font-bold flex items-center justify-center gap-2 disabled:opacity-60">
           <Send className="w-4 h-4" />
-          <span>إرسال فوري</span>
+          <span>{busy ? 'جارٍ الإرسال...' : 'إرسال فوري'}</span>
         </button>
       </form>
 
@@ -4218,9 +4258,11 @@ function AcademicsSection({
     return Array.from(new Set(out)).slice(0, 500);
   };
 
-  const [studentId, setStudentId] = useState(students[0]?.id || '');
+  const [studentId, setStudentId] = useState('');
   const [examGroup, setExamGroup] = useState('');
-  const examGroups = groupsOf(students.find((s) => s.id === studentId) ?? {});
+  // the list can arrive after the screen opens: until one is chosen it is the first student, as the field shows
+  const examStudent = students.find((s) => s.id === studentId) ?? students[0];
+  const examGroups = groupsOf(examStudent ?? {});
   const [examTitle, setExamTitle] = useState('');
   const [score, setScore] = useState('');
   const [maxScore, setMaxScore] = useState('100');
@@ -4420,8 +4462,11 @@ function AcademicsSection({
   const [examBusy, setExamBusy] = useState(false);
   const handleAddExam = async (e: React.FormEvent) => {
     e.preventDefault();
-    const stu = students.find((s) => s.id === studentId);
-    if (!stu || !examTitle.trim() || !score) return;
+    const stu = examStudent;
+    if (!stu || !examTitle.trim() || !score) {
+      setExamError('اكتب اسم الامتحان ودرجة الطالب.');
+      return;
+    }
     const max = Number(maxScore) || 100;
     const value = Number(score);
     if (max <= 0) {
@@ -4489,7 +4534,7 @@ function AcademicsSection({
         {canEdit && students.length > 0 ? (
           <form onSubmit={handleAddExam} className="space-y-2 pb-3 border-b border-[var(--glass-border)]">
             <select
-              value={studentId}
+              value={examStudent?.id ?? ''}
               onChange={(e) => setStudentId(e.target.value)}
               className="w-full px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-base sm:text-xs outline-none focus:border-[var(--accent-border)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50"
             >
@@ -4909,28 +4954,41 @@ function FinanceSection({
   const [title, setTitle] = useState('');
   const [amount, setAmount] = useState('');
   const [category, setCategory] = useState<TeacherExpense['category']>('HALL_RENT');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
 
   const totalExpenses = expenses.reduce((acc, e) => acc + e.amount, 0);
   const netProfit = totalCollected - totalExpenses;
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim() || !amount) return;
-    await createTeacherExpense({
-      teacherId,
-      monthKey,
-      category,
-      title,
-      amount: Number(amount),
-      expenseDateLabel: todayDateKey(),
-    });
-    setTitle('');
-    setAmount('');
-    onRefresh();
+    if (busy) return;
+    if (!title.trim() || !(Number(amount) > 0)) {
+      setError('اكتب بيان المصروف ومبلغ أكبر من صفر.');
+      return;
+    }
+    setError('');
+    setBusy(true);
+    try {
+      await createTeacherExpense({
+        teacherId,
+        monthKey,
+        category,
+        title,
+        amount: Number(amount),
+        expenseDateLabel: todayDateKey(),
+      });
+      setTitle('');
+      setAmount('');
+      onRefresh();
+    } catch (err) {
+      setError(userMessage(err, 'المصروف ما اتحفظش. حاول مرة أخرى.'));
+    } finally {
+      setBusy(false);
+    }
   };
 
   const [delExpense, setDelExpense] = useState<{ id: string; title: string } | null>(null);
-
 
   return (
     <div className="space-y-5">
@@ -4977,8 +5035,9 @@ function FinanceSection({
             placeholder="المبلغ (ج.م)"
             className="w-full px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-base sm:text-xs outline-none focus:border-[var(--accent-border)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50"
           />
-          <button className="w-full py-2.5 rounded-xl accent-btn text-xs font-bold">
-            حفظ المصروف
+          {error ? <p role="alert" className="text-xs font-bold text-red-600 dark:text-red-400">{error}</p> : null}
+          <button disabled={busy} className="w-full py-2.5 rounded-xl accent-btn text-xs font-bold disabled:opacity-60">
+            {busy ? 'جارٍ الحفظ...' : 'حفظ المصروف'}
           </button>
         </form>
 
@@ -5023,10 +5082,19 @@ function FinanceSection({
           title="تأكيد حذف المصروف"
           message={`هل تريد حذف "${delExpense.title}"؟`}
           confirmLabel="حذف"
+          busy={busy}
           onConfirm={async () => {
-            await deleteTeacherExpense(delExpense.id);
-            onRefresh();
-            setDelExpense(null);
+            setError('');
+            setBusy(true);
+            try {
+              await deleteTeacherExpense(delExpense.id);
+              onRefresh();
+            } catch (err) {
+              setError(userMessage(err, 'المصروف ما اتحذفش. حاول مرة أخرى.'));
+            } finally {
+              setBusy(false);
+              setDelExpense(null);
+            }
           }}
           onClose={() => setDelExpense(null)}
         />
@@ -5052,24 +5120,38 @@ function SupportSection({
 }) {
   const [subject, setSubject] = useState('');
   const [description, setDescription] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!subject.trim() || !description.trim()) return;
-    await createSupportTicket({
-      reporterUid: profile.userId,
-      reporterName: profile.displayName,
-      reporterEmail: userEmail,
-      reporterRole: profile.accountMode,
-      affiliatedTeacherId: teacherId,
-      affiliatedTeacherName: teacherName,
-      category: 'TECHNICAL',
-      subject,
-      description,
-    });
-    setSubject('');
-    setDescription('');
-    onCreated();
+    if (busy) return;
+    if (!subject.trim() || !description.trim()) {
+      setError('اكتب عنوان المشكلة وتفاصيلها.');
+      return;
+    }
+    setError('');
+    setBusy(true);
+    try {
+      await createSupportTicket({
+        reporterUid: profile.userId,
+        reporterName: profile.displayName,
+        reporterEmail: userEmail,
+        reporterRole: profile.accountMode,
+        affiliatedTeacherId: teacherId,
+        affiliatedTeacherName: teacherName,
+        category: 'TECHNICAL',
+        subject,
+        description,
+      });
+      setSubject('');
+      setDescription('');
+      onCreated();
+    } catch (err) {
+      setError(userMessage(err, 'التذكرة ما اتبعتتش. حاول مرة أخرى.'));
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -5102,8 +5184,9 @@ function SupportSection({
           placeholder="اشرح التفاصيل..."
           className="w-full px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-base sm:text-xs outline-none focus:border-[var(--accent-border)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50"
         />
-        <button className="w-full py-2.5 rounded-xl accent-btn text-xs font-bold">
-          إرسال التذكرة
+        {error ? <p role="alert" className="text-xs font-bold text-red-600 dark:text-red-400">{error}</p> : null}
+        <button disabled={busy} className="w-full py-2.5 rounded-xl accent-btn text-xs font-bold disabled:opacity-60">
+          {busy ? 'جارٍ الإرسال...' : 'إرسال التذكرة'}
         </button>
       </form>
 

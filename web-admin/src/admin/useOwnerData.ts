@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { DocumentSnapshot } from 'firebase/firestore';
 import {
   fetchAllPlatformAds,
@@ -9,7 +9,7 @@ import {
   fetchOwnerOverview,
   fetchSecurityLogsPage,
   fetchStudentCountsByTeacher,
-  fetchSupportTickets,
+  fetchSupportTicketsPage,
   fetchTeacherContactsByUid,
 } from '../lib/firestoreApi';
 import type { AdminPermissionKey, AdminPermissions, SecurityLog } from '../types/models';
@@ -56,7 +56,7 @@ export function useOwnerData(access?: AdminAccessContext, activePage: AdminPage 
     (can('canManageSupport') || can('canManageTeachers') || can('canViewOverview'));
 
   const needOverview =
-    ['overview', 'reports'].includes(activePage) && (can('canViewOverview') || can('canViewReports'));
+    ['overview', 'reports', 'students'].includes(activePage) && (can('canViewOverview') || can('canViewReports'));
 
   const needAds = ['overview', 'ads'].includes(activePage) && (can('canManageAds') || can('canViewOverview'));
 
@@ -79,9 +79,11 @@ export function useOwnerData(access?: AdminAccessContext, activePage: AdminPage 
   });
 
 
-  const tickets = useQuery({
+  const tickets = useInfiniteQuery({
     queryKey: ['owner', 'tickets'],
-    queryFn: () => fetchSupportTickets(),
+    queryFn: ({ pageParam }) => fetchSupportTicketsPage(pageParam),
+    initialPageParam: null as DocumentSnapshot | null,
+    getNextPageParam: (last) => (last.hasMore ? last.lastVisible : null),
     enabled: needTickets,
     staleTime: STALE,
   });
@@ -140,6 +142,8 @@ export function useOwnerData(access?: AdminAccessContext, activePage: AdminPage 
   });
 
 
+  const allTickets = useMemo(() => (tickets.data?.pages ?? []).flatMap((p) => p.items), [tickets.data]);
+
   const mergedLogs = useMemo(() => {
     const map = new Map<string, SecurityLog>();
     (securityLogs.data ?? []).forEach((l) => map.set(l.id, l));
@@ -171,7 +175,10 @@ export function useOwnerData(access?: AdminAccessContext, activePage: AdminPage 
 
   return {
     workspaces: workspaces.data ?? [],
-    tickets: tickets.data ?? [],
+    tickets: allTickets,
+    hasMoreTickets: tickets.hasNextPage,
+    loadingMoreTickets: tickets.isFetchingNextPage,
+    loadMoreTickets: () => tickets.fetchNextPage(),
     staff: staff.data ?? [],
     overview: overview.data,
     ads: ads.data ?? [],

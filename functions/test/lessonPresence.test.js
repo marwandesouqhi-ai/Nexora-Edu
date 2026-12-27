@@ -149,3 +149,17 @@ test('a recorded lesson still marks attendance, and also counts views and watche
   assert.deepEqual([v.views, v.watchedMinutes], [2, 2]);
   assert.ok(E);
 });
+
+test('an assistant whose lessons switch is off is refused; one from before the switch follows the old permissions', async () => {
+  const x = await setup();
+  const staff = async (perms) => {
+    const uid = uniq('a');
+    await db.doc(`staff_access/${uid}`).set({ teacherId: x.t, active: true, ...perms });
+    return E.authorize(db, uid, x.t, E.managesLessons);
+  };
+  assert.equal(await staff({ canManageLessons: true }), 'ASSISTANT');
+  assert.equal(await staff({ canSendGroupMessages: true }), 'ASSISTANT');
+  await refuses(staff({ canManageStudents: true, canSendGroupMessages: true, canManageLessons: false }), 'permission-denied');
+  await refuses(staff({ canScanQr: true }), 'permission-denied');
+  assert.deepEqual([{ canManageStudents: true }, { canManageStudents: true, canManageRequests: false }, { canManageRequests: true }, {}].map(E.managesRequests), [true, false, true, false]);
+});

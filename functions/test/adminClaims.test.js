@@ -40,3 +40,28 @@ test('a team record without an account is skipped', async () => {
   const auth = { getUser: async () => { throw Object.assign(new Error('x'), { code: 'auth/user-not-found' }); } };
   assert.deepEqual(await A.syncAdminClaims(fakeDb({}), auth, 'NONE'), { changed: false });
 });
+
+test('removing a team member: owner only, with the sign-in account, and never another kind of account', async () => {
+  const docs = {
+    'platform_owners/OWN': {}, 'platform_owners/OWN2': {},
+    'admin_team/M': { active: true }, 'users/M': { accountMode: 'ADMIN_STAFF' },
+    'admin_team/T': { active: true }, 'users/T': { accountMode: 'TEACHER' },
+  };
+  const db = {
+    collection: (c) => ({ doc: (id) => ({ path: `${c}/${id}`, get: async () => ({ exists: `${c}/${id}` in docs, data: () => docs[`${c}/${id}`] }) }) }),
+    batch: () => ({ delete: (r) => delete docs[r.path], commit: async () => undefined }),
+  };
+  const removed = [];
+  const auth = { deleteUser: async (uid) => removed.push(uid) };
+  const go = (actor, uid) => A.removeTeamMember(db, auth, actor, { uid });
+  await assert.rejects(go(null, 'M'), { code: 'unauthenticated' });
+  await assert.rejects(go('T', 'M'), { code: 'permission-denied' });
+  await assert.rejects(go('OWN', 'OWN'), { code: 'failed-precondition' });
+  await assert.rejects(go('OWN', 'OWN2'), { code: 'failed-precondition' });
+  await assert.rejects(go('OWN', 'NOBODY'), { code: 'not-found' });
+  assert.deepEqual(removed, []);
+  await go('OWN', 'M');
+  await go('OWN', 'T');
+  assert.deepEqual(removed, ['M']);
+  assert.deepEqual(Object.keys(docs).sort(), ['platform_owners/OWN', 'platform_owners/OWN2', 'users/T']);
+});

@@ -375,7 +375,7 @@ async function resolveParentMagicLink(db, data = {}) {
 
   const built = await P.buildCard(db, link.studentId, student);
   const { studentUid: _uid, updatedAt: _ts, ...safeCard } = built;
-  return { ...safeCard, role: 'PARENT', readOnly: true };
+  return { ...safeCard, active: student.status !== 'INACTIVE', messages: await require('./groupMessages').messagesFor(db, student), role: 'PARENT', readOnly: true };
 }
 
 module.exports = {

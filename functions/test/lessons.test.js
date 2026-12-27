@@ -39,6 +39,7 @@ function makeFakeDb(initial) {
         }),
       }),
     }),
+    getAll: async (...refs) => Promise.all(refs.map((r) => r.get())),
     runTransaction: async (fn) => {
       const tx = {
         get: async (ref) => ({ exists: store.has(ref.path), data: () => store.get(ref.path) }),
@@ -233,6 +234,10 @@ test('sendLiveLessonNotifications isolates strictly by teacherId, groupId, and P
   const db = makeFakeDb({
     'public_teachers/t1': { displayName: 'أستاذ أحمد' },
     'public_teachers/t2': { displayName: 'أستاذ محمد' },
+    'students/s1': { teacherId: 't1', groupName: 'جروب 1', monthlyFee: 100 },
+    'students/s2': { teacherId: 't1', groupName: 'جروب 1', monthlyFee: 100 },
+    'students/s3': { teacherId: 't1', groupName: 'جروب 2', monthlyFee: 100 },
+    'students/s4': { teacherId: 't2', groupName: 'جروب أ', monthlyFee: 100 },
     'online_lessons/l1': {
       teacherId: 't1',
       title: 'مراجعة جبر',
@@ -291,4 +296,68 @@ test('sendLiveLessonNotifications isolates strictly by teacherId, groupId, and P
   // Re-sending without force must be skipped (idempotent liveNotifiedAt guard)
   const r1Again = await LESSONS.sendLiveLessonNotifications(db, { FieldValue: fv, messaging: fakeMessaging }, 'l1', db.store.get('online_lessons/l1'), { nowMs: now });
   assert.equal(r1Again.status, 'SKIPPED_ALREADY_NOTIFIED');
+});
+
+const messagingSpy = () => {
+  const sent = [];
+  return { sent, sendEachForMulticast: async (m) => (sent.push(m), { successCount: m.tokens.length, failureCount: 0, responses: m.tokens.map(() => ({ success: true })) }) };
+};
+
+test('lesson alerts follow the group the student is in now, and skip stopped students', async () => {
+  const lesson = { teacherId: 't1', title: 'حصة', groupId: 'B', type: 'RECORDED', isPublished: true, requiresActiveSubscription: false };
+  const tok = (studentId, over = {}) => ({ studentId, teacherId: 't1', groupNames: ['A'], token: `tok_${studentId}`, ...over });
+  const db = makeFakeDb({
+    'online_lessons/l1': lesson,
+    'students/moved': { teacherId: 't1', groupNames: ['B'], groupName: 'B' },
+    'students/stayed': { teacherId: 't1', groupNames: ['A'], groupName: 'A' },
+    'students/stopped': { teacherId: 't1', groupNames: ['B'], groupName: 'B', status: 'INACTIVE' },
+    'students/unlinked': { teacherId: 't1', groupNames: ['B'], groupName: 'B', studentUid: null },
+    'student_push_tokens/1': tok('moved'),
+    'student_push_tokens/2': tok('stayed', { groupNames: ['B'] }),
+    'student_push_tokens/3': tok('stopped'),
+    'student_push_tokens/4': tok('unlinked', { uid: 'u4' }),
+  });
+  const messaging = messagingSpy();
+  await LESSONS.sendLiveLessonNotifications(db, { FieldValue: fv, messaging }, 'l1', lesson);
+  assert.deepEqual(messaging.sent.flatMap((m) => m.tokens), ['tok_moved']);
+});
+
+test('a live lesson published ahead of time is announced with its time, and the "on now" alert is still to come', async () => {
+  const startsAt = Date.UTC(2027, 0, 5, 15, 0); // 17:00 in Cairo
+  const lesson = { teacherId: 't1', title: 'حصة', groupId: 'A', type: 'LIVE', startsAt, isPublished: true, requiresActiveSubscription: false };
+  const db = makeFakeDb({ 'online_lessons/l1': lesson, 'students/s1': { teacherId: 't1', groupName: 'A' }, 'student_push_tokens/1': { studentId: 's1', teacherId: 't1', token: 'tok' } });
+  const messaging = messagingSpy();
+  const send = (nowMs) => LESSONS.sendLiveLessonNotifications(db, { FieldValue: fv, messaging }, 'l1', db.store.get('online_lessons/l1'), { nowMs });
+  await send(startsAt - 3 * 86_400_000);
+  assert.match(messaging.sent[0].data.title, /^حصة أونلاين جديدة/);
+  assert.match(messaging.sent[0].data.body, /الثلاثاء.*يناير/);
+  assert.equal(db.store.get('online_lessons/l1').liveNotifiedAt, undefined);
+  await send(startsAt);
+  assert.match(messaging.sent[1].data.title, /^بث مباشر الآن/);
+  assert.equal(db.store.get('online_lessons/l1').liveNotifiedAt, 'TS');
+});
+
+test('a student with a fee of 0 opens the lessons; one who owes the month does not', async () => {
+  const access = (docs) => LESSONS.hasCurrentSubscription(makeFakeDb(docs), 's1', Date.UTC(2027, 0, 10));
+  assert.equal(await access({ 'students/s1': { monthlyFee: 0 } }), true);
+  assert.equal(await access({ 'students/s1': { monthlyFee: 0 }, 'subscriptions/s1_2027-01': { status: 'UNPAID', amount: 0 } }), true);
+  assert.equal(await access({ 'students/s1': { monthlyFee: 300 } }), false);
+  assert.equal(await access({ 'students/s1': {} }), false);
+  assert.equal(await access({ 'students/s1': { monthlyFee: 300 }, 'subscriptions/s1_2027-01': { status: 'UNPAID', amount: 300 } }), false);
+});
+
+test('a lesson alert opens the account for signed-in students and the code page for the others', async () => {
+  const lesson = { teacherId: 't1', title: 'حصة', groupId: 'A', type: 'RECORDED', isPublished: true, requiresActiveSubscription: false };
+  const db = makeFakeDb({
+    'online_lessons/l1': lesson,
+    'students/a': { teacherId: 't1', groupName: 'A', studentUid: 'ua' },
+    'students/b': { teacherId: 't1', groupName: 'A' },
+    'student_push_tokens/1': { studentId: 'a', teacherId: 't1', token: 'tok_a', uid: 'ua' },
+    'student_push_tokens/2': { studentId: 'b', teacherId: 't1', token: 'tok_b' },
+  });
+  const messaging = messagingSpy();
+  await LESSONS.sendLiveLessonNotifications(db, { FieldValue: fv, messaging }, 'l1', lesson);
+  const urls = Object.fromEntries(messaging.sent.map((m) => [m.tokens.join(), m.data.url]));
+  assert.equal(urls.tok_a, '/account');
+  assert.match(urls.tok_b, /^\/portal/);
 });

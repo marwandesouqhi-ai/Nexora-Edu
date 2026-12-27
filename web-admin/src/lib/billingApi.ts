@@ -1,5 +1,5 @@
 import { httpsCallable } from 'firebase/functions';
-import { collection, doc, getCountFromServer, getDoc, getDocs, orderBy, query, where, type Timestamp } from 'firebase/firestore';
+import { collection, doc, getCountFromServer, getDoc, getDocs, limit, orderBy, query, Timestamp, where } from 'firebase/firestore';
 import { db, functions } from './firebase';
 
 /** The monthly bill per active student. Everything is written by functions/billing.js; this site only reads and asks. */
@@ -70,6 +70,24 @@ export const REASON_LABEL: Record<string, string> = {
 async function list<T>(name: string, field: string, value: string): Promise<T[]> {
   const snap = await getDocs(query(collection(db, name), where(field, '==', value)));
   return snap.docs.map((d) => ({ ...d.data(), id: d.id }) as T);
+}
+
+export interface PlatformPayment {
+  teacherName: string;
+  amount: number;
+  at: Date;
+}
+
+/** Money teachers really paid to the platform since a date, newest first (a paid bill writes one row). */
+export async function fetchPlatformPayments(since: Date, max: number): Promise<{ rows: PlatformPayment[]; capped: boolean }> {
+  const snap = await getDocs(
+    query(collection(db, 'platform_payments'), where('createdAt', '>=', Timestamp.fromDate(since)), orderBy('createdAt', 'desc'), limit(max))
+  );
+  const rows = snap.docs
+    .map((d) => d.data())
+    .filter((p) => p.isDeleted !== true)
+    .map((p) => ({ teacherName: String(p.teacherName || 'غير معروف'), amount: Number(p.amount || 0), at: (p.createdAt as Timestamp).toDate() }));
+  return { rows, capped: snap.size >= max };
 }
 
 export async function fetchBillingMonth(monthKey: string) {

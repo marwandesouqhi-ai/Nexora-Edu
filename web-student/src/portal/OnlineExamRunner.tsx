@@ -5,6 +5,7 @@ import { enterExamFullscreen, installExamGuard, type ExamGuard, type ViolationEv
 import {
   examErrorMessage,
   logExamViolation,
+  saveExamAnswers,
   submitExamAttempt,
   type ExamIdentity,
   type ExamQuestion,
@@ -30,6 +31,7 @@ function loadDraft(key: string, examId: string): Record<string, string> {
 
 /** Seconds before each new try to send the answers once the time is over: the server accepts them for a short while only. */
 const RETRY_SECONDS = [2, 3, 5, 8, 12, 20, 40, 60];
+const SAVE_EVERY_MS = 60_000;
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const clock = (ms: number) => {
@@ -148,6 +150,32 @@ export function OnlineExamRunner({
       window.removeEventListener('online', online);
     };
   }, [exam.expiresAt, finish]);
+
+  // a copy of the answers on the server: a connection lost at the end, or a closed page, does not lose them
+  const savedRef = useRef(JSON.stringify(exam.answers ?? {}));
+  useEffect(() => {
+    const save = () => {
+      if (finishedRef.current || sendingRef.current || exam.expiresAt <= Date.now() + offset.current) return;
+      const before = savedRef.current;
+      const now = JSON.stringify(answersRef.current);
+      if (now === before) return;
+      savedRef.current = now;
+      saveExamAnswers(identity, exam.examId, answersRef.current).catch(() => {
+        if (savedRef.current === now) savedRef.current = before; // tried again next time; the draft is still here
+      });
+    };
+    const hidden = () => {
+      if (document.visibilityState === 'hidden') save();
+    };
+    const t = setInterval(save, SAVE_EVERY_MS);
+    document.addEventListener('visibilitychange', hidden);
+    window.addEventListener('online', save);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener('visibilitychange', hidden);
+      window.removeEventListener('online', save);
+    };
+  }, [identity, exam.examId, exam.expiresAt]);
 
   // anti-cheat guard
   useEffect(() => {

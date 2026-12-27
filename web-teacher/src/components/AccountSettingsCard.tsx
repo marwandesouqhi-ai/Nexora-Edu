@@ -1,8 +1,6 @@
-import { useQuery } from '@tanstack/react-query';
-import { doc, getDoc } from 'firebase/firestore';
 import { UserRound } from 'lucide-react';
-import { db } from '../lib/firebase';
 import { ChangePasswordCard } from './ChangePasswordCard';
+import { PRICE } from './PlatformBillSection';
 import type { UserProfile } from '../types/models';
 
 const row = 'flex items-center justify-between gap-3 py-2 text-xs';
@@ -21,17 +19,6 @@ export function AccountSettingsCard({
   notify: (msg: string) => void;
   onShowWelcome?: () => void;
 }) {
-  const feeQ = useQuery({
-    queryKey: ['platform-fee'],
-    enabled: showPlatformFee,
-    staleTime: 10 * 60 * 1000,
-    queryFn: async () => {
-      const snap = await getDoc(doc(db, 'platform_settings', 'marketplace')).catch(() => null);
-      const v = Number(snap?.data()?.platformFeePerStudent ?? snap?.data()?.feeAmount);
-      return Number.isFinite(v) && v >= 0 ? v : null;
-    },
-  });
-
   return (
     <div className="p-5 rounded-[26px] glass-card space-y-3">
       <div className="flex items-center gap-3">
@@ -75,16 +62,7 @@ export function AccountSettingsCard({
       {showPlatformFee ? (
         <div className="rounded-2xl bg-[var(--glass-bg-soft)] p-3.5 text-xs leading-6">
           <div className="font-black mb-1">رسوم المنصة</div>
-          {feeQ.isLoading ? (
-            <span className="text-[var(--text-muted)]">جارٍ التحميل...</span>
-          ) : feeQ.data ? (
-            // a directory commission, only while the admin panel sets one
-            <span>
-              تحصّل المنصة <b>{feeQ.data} ج.م</b> عن كل طالب مشترك عبر دليل المنصة.
-            </span>
-          ) : (
-            <span className="text-[var(--text-muted)]">10 ج.م لكل طالب نشط شهرياً، ومن غير عمولة على طلبات الدليل.</span>
-          )}
+          <span className="text-[var(--text-muted)]">{PRICE} ج.م عن كل طالب نشط في الشهر، وأول 30 يوم مجانًا.</span>
         </div>
       ) : null}
     </div>

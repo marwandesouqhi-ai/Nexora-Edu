@@ -308,7 +308,7 @@ test('one student account, two teachers; one parent, two children; nothing is ma
   await refuses(M.redeemStudentInviteLink(db, sdk, parent, { token: await invite(t1, sister) }), 'failed-precondition');
 
   const agenda = await D.getStudentAgenda(db, parent, { studentId: math.id });
-  assert.deepEqual(agenda, { schedule: [], materials: [], changes: [] });
+  assert.deepEqual(agenda, { schedule: [], materials: [], changes: [], messages: [] });
   await refuses(D.getStudentAgenda(db, uniq('stranger'), { studentId: math.id }), 'permission-denied');
 
   await withTrigger(math, () => M.unlinkAccount(db, sdk, t1, { studentId: math.id, kind: 'GUARDIAN' }));
@@ -328,4 +328,26 @@ test('the dashboard follows charges and attendance of both groups', async () => 
   assert.equal(d.charges[month].status, 'PAID');
   assert.match(d.charges[month].receiptNumber, /^R-/);
   assert.equal(d.attendance['2026-12-20_gabc'].groupName, 'السبت');
+});
+
+test('changing the fee of a stopped student makes no debt; the month is charged when they come back', async () => {
+  const t = uniq('t');
+  const s = await addStudent(t, { status: 'INACTIVE' });
+  assert.equal(await charge(s), undefined);
+  await withTrigger(s, () => s.update({ monthlyFee: 300 }));
+  assert.equal(await charge(s), undefined);
+  await withTrigger(s, () => s.update({ status: 'ACTIVE' }));
+  assert.equal((await charge(s)).amount, 300);
+});
+
+test('homework: the newest is shown even when the teacher has more than fits', async () => {
+  const t = uniq('t');
+  const s = await addStudent(t, { studentUid: uniq('u') });
+  const { studentUid } = (await s.get()).data();
+  await D.syncDashboard(db, s.id, null, (await s.get()).data());
+  const batch = db.batch();
+  for (let i = 0; i < 70; i++) batch.set(db.collection('study_materials').doc(), { teacherId: t, groupName: 'السبت', title: `m${i}`, materialType: 'HOMEWORK', createdAt: new Date(1_700_000_000_000 + i * 1000) });
+  await batch.commit();
+  const { materials } = await D.getStudentAgenda(db, studentUid, { studentId: s.id });
+  assert.deepEqual([materials.length, materials[0].title, materials[59].title], [60, 'm69', 'm10']);
 });

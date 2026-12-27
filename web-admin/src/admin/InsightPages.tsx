@@ -28,14 +28,16 @@ import { Badge, ConfirmModal, Empty, StatCard, cardCls, ghostBtn } from './ui';
 import { userMessage } from '../lib/userMessage';
 
 export function StudentsPage({ data }: PageProps) {
-  const total = data.overview?.totalStudents ?? 0;
   const rows = data.workspaces
     .filter((w) => w.ownerUid)
     .map((w) => ({ w, n: data.studentCounts[w.ownerUid as string] ?? 0 }))
     .sort((a, b) => b.n - a.n);
+  const counted = rows.reduce((sum, r) => sum + r.n, 0);
+  // The platform total needs the overview permission; without it the total is the sum of the table.
+  const total = data.overview?.totalStudents ?? counted;
   // Students in the total whose teacher has no workspace in the table: shown, so the column adds up.
   const countsReady = Object.keys(data.studentCounts).length > 0;
-  const unassigned = countsReady && data.overview ? Math.max(0, total - rows.reduce((sum, r) => sum + r.n, 0)) : 0;
+  const unassigned = countsReady && data.overview ? Math.max(0, total - counted) : 0;
 
   return (
     <div className="space-y-5">
@@ -44,8 +46,10 @@ export function StudentsPage({ data }: PageProps) {
       </h1>
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <StatCard title="إجمالي الطلاب" value={fmtNum(total)} icon={<GraduationCap className="w-5 h-5" />} />
-        <StatCard title="حسابات المعلمين" value={fmtNum(data.overview?.teacherAccounts ?? 0)} icon={<Users className="w-5 h-5" />} iconCls="bg-indigo-50 text-indigo-600 dark:bg-indigo-900/30 dark:text-indigo-300" />
-        <StatCard title="حسابات المساعدين" value={fmtNum(data.overview?.assistantAccounts ?? 0)} icon={<Users className="w-5 h-5" />} iconCls="bg-sky-50 text-sky-600 dark:bg-sky-900/30 dark:text-sky-300" />
+        {data.overview ? <>
+        <StatCard title="حسابات المعلمين" value={fmtNum(data.overview.teacherAccounts)} icon={<Users className="w-5 h-5" />} iconCls="bg-indigo-50 text-indigo-600 dark:bg-indigo-900/30 dark:text-indigo-300" />
+        <StatCard title="حسابات المساعدين" value={fmtNum(data.overview.assistantAccounts)} icon={<Users className="w-5 h-5" />} iconCls="bg-sky-50 text-sky-600 dark:bg-sky-900/30 dark:text-sky-300" />
+        </> : null}
       </div>
       <div className={`${cardCls} p-5 overflow-x-auto`}>
         <p className="text-[11px] text-slate-500 dark:text-slate-400 mb-3">
@@ -100,7 +104,7 @@ const CAT_LABEL: Record<string, string> = {
 };
 const STATUS_LABEL = { OPEN: 'مفتوحة', IN_PROGRESS: 'قيد المعالجة', RESOLVED: 'تم الحل' } as const;
 
-export function AssistantsPanel({ data, notify }: PageProps) {
+export function AssistantsPanel({ data, notify, canToggle }: PageProps & { canToggle: boolean }) {
   const [toggleTarget, setToggleTarget] = useState<{ uid: string; name: string; active: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -151,12 +155,14 @@ export function AssistantsPanel({ data, notify }: PageProps) {
                     <td>{perms.join(' · ') || '—'}</td>
                     <td><Badge tone={s.active ? 'ok' : 'bad'}>{s.active ? 'نشط' : 'موقوف'}</Badge></td>
                     <td className="text-left">
-                      <button
-                        className={ghostBtn}
-                        onClick={() => setToggleTarget({ uid: s.assistantUid, name: s.assistantName, active: s.active })}
-                      >
-                        {s.active ? 'إيقاف' : 'تفعيل'}
-                      </button>
+                      {canToggle ? (
+                        <button
+                          className={ghostBtn}
+                          onClick={() => setToggleTarget({ uid: s.assistantUid, name: s.assistantName, active: s.active })}
+                        >
+                          {s.active ? 'إيقاف' : 'تفعيل'}
+                        </button>
+                      ) : null}
                     </td>
                   </tr>
                 );
@@ -514,6 +520,16 @@ export function SupportPage({ data, notify, openReply, openWhatsApp }: PageProps
             })}
           </div>
         )}
+        {data.hasMoreTickets ? (
+          <button
+            type="button"
+            disabled={data.loadingMoreTickets}
+            onClick={() => void data.loadMoreTickets()}
+            className={`w-full mt-4 ${ghostBtn}`}
+          >
+            {data.loadingMoreTickets ? 'جارٍ التحميل...' : 'تحميل تذاكر أقدم'}
+          </button>
+        ) : null}
       </div>
 
       {previewImg ? (

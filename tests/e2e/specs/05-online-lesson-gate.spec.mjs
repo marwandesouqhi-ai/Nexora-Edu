@@ -54,7 +54,7 @@ test.describe('5. Online lesson gate', () => {
     expect((await log.get()).exists).toBe(true);
     await test.step('refreshing and entering again does not add a second record', async () => {
       await portal.reload();
-      await portalLogin(portal, student.joinCode, student.phone); // the portal asks for the code again after a refresh
+      await expect(portal.getByLabel('كود الطالب أو ولي الأمر', { exact: true }), 'the code is kept for the tab').toHaveCount(0);
       await portal.getByRole('button', { name: 'ادخل الحصة' }).click({ timeout: 60_000 });
       await expect(portal.locator(`iframe[src*="${room}"]`)).toHaveCount(1);
       await Promise.all([enter(student, lesson.id), enter(student, lesson.id), enter(student, lesson.id)]);

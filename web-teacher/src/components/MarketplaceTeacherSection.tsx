@@ -5,6 +5,7 @@ import QRCode from 'qrcode';
 import { openWhatsApp, tidyArabic } from '../lib/utils';
 import { buildDirectionsUrl, parseLatLngFromMapsUrl, roundCoord } from '../lib/geo';
 import { TeacherPaymentsSection } from './TeacherPaymentsSection';
+import { PRICE } from './PlatformBillSection';
 import {
   approveEnrollmentRequestApi,
   deletePublicOffering,
@@ -57,6 +58,8 @@ interface MarketplaceTeacherSectionProps {
   /** Opens the add-offering form prefilled for this group (from the students page). */
   initialOfferGroup?: string | null;
   onInitialOfferHandled?: () => void;
+  /** A request was accepted: the student is new here, or came back. */
+  onApproved?: (studentId?: string) => void;
 }
 
 export function MarketplaceTeacherSection({
@@ -68,6 +71,7 @@ export function MarketplaceTeacherSection({
   existingGroups = [],
   initialOfferGroup = null,
   onInitialOfferHandled,
+  onApproved,
 }: MarketplaceTeacherSectionProps) {
   const [subTab, setSubTab] = useState<'requests' | 'offerings' | 'earnings' | 'online_payments' | 'profile'>(
     view === 'earnings' ? 'earnings' : 'requests'
@@ -358,6 +362,7 @@ export function MarketplaceTeacherSection({
     try {
       const res = await approveEnrollmentRequestApi({ requestId: r.id, teacherReply: reply, markPaidNow, ...(linkStudentId ? { linkStudentId } : {}) });
       setPendingAction(null);
+      onApproved?.(res.studentId);
       setToast({
         ok: true,
         text: [
@@ -517,7 +522,7 @@ export function MarketplaceTeacherSection({
                 <span>تحميل QR</span>
               </button>
               <a
-                href={`/teacher/${encodeURIComponent(teacherId)}`}
+                href={publicUrl}
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-[#1F2937] px-3 py-1.5 text-xs font-bold hover:border-[#1D4ED8]"
@@ -766,12 +771,7 @@ export function MarketplaceTeacherSection({
         <div className="space-y-4">
           <div className="flex justify-between items-center">
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              {(settings.feeType === 'PERCENT' ? settings.platformFeePercent : settings.platformFeePerStudent) ? (
-              <>
-              رسوم المنصة الحالية: <strong>{settings.feeType === 'PERCENT' ? `${settings.platformFeePercent ?? 0}%` : `${settings.platformFeePerStudent} ${currencyLabel}`}</strong> {settings.feeType === 'PERCENT' ? 'من سعر كل اشتراك' : 'لكل طالب'} (
-              تُخصم من سعرك).
-              </>
-              ) : 'من غير عمولة على طلبات الدليل: سعرك بيوصلك كامل.'}
+              سعرك بيوصلك كامل. رسوم المنصة {PRICE} ج.م عن كل طالب نشط في الشهر، وأول 30 يوم مجانًا.
             </p>
             <button
               type="button"

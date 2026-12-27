@@ -138,6 +138,7 @@ describe('magicLinks', () => {
     assert.equal(card.phone, undefined);
     assert.equal(card.guardianPhone, undefined);
     assert.equal(card.subs['2026-12'].status, 'PAID');
+    assert.equal(card.active, true);
 
     await MAGIC.revokeParentMagicLink(db, { Timestamp }, 't1', { studentId: 'stu1' });
     const afterRevoke = await MAGIC.resolveParentMagicLink(db, { token });

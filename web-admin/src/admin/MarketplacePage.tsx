@@ -145,7 +145,8 @@ const LISTING_BADGE: Record<string, string> = {
   REJECTED: 'bg-red-100 text-red-800 dark:bg-red-500/15 dark:text-red-300',
 };
 
-export function MarketplacePage({ notify }: PageProps) {
+/** canReview: decides on teachers. canBill: commissions and payment settings. Each matches what the server accepts. */
+export function MarketplacePage({ notify, canReview, canBill }: PageProps & { canReview: boolean; canBill: boolean }) {
   const [tab, setTab] = useState<'teachers' | 'commissions' | 'settings'>('teachers');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -172,21 +173,22 @@ export function MarketplacePage({ notify }: PageProps) {
 
   async function loadAll() {
     setLoading(true);
-    try {
-      const [allTeachers, eSnap] = await Promise.all([
-        fetchAllListings(),
-        getDocs(query(collection(db, 'enrollment_requests'), orderBy('createdAt', 'desc'), limit(50))).catch(() =>
-          getDocs(query(collection(db, 'enrollment_requests'), limit(50)))
-        ),
-        loadSettings(),
-      ]);
-      setTeachers(allTeachers);
-      setEnrollments(eSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<EnrollmentRow, 'id'>) })));
-    } catch {
-      notify('تعذر تحميل بيانات دليل المنصة', 'err');
-    } finally {
-      setLoading(false);
+    // Loaded apart: a list that fails does not hide the other one.
+    const [allTeachers, eSnap] = await Promise.allSettled([
+      fetchAllListings(),
+      getDocs(query(collection(db, 'enrollment_requests'), orderBy('createdAt', 'desc'), limit(50))).catch(() =>
+        getDocs(query(collection(db, 'enrollment_requests'), limit(50)))
+      ),
+      loadSettings(),
+    ]);
+    if (allTeachers.status === 'fulfilled') setTeachers(allTeachers.value);
+    if (eSnap.status === 'fulfilled') {
+      setEnrollments(eSnap.value.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<EnrollmentRow, 'id'>) })));
     }
+    if (allTeachers.status === 'rejected' && eSnap.status === 'rejected') notify('تعذر تحميل بيانات دليل المنصة', 'err');
+    else if (allTeachers.status === 'rejected') notify('تعذر تحميل قائمة المدرسين', 'err');
+    else if (eSnap.status === 'rejected') notify('تعذر تحميل الطلبات والعمولات', 'err');
+    setLoading(false);
   }
 
   useEffect(() => {
@@ -355,7 +357,7 @@ export function MarketplacePage({ notify }: PageProps) {
         >
           الطلبات والعمولات ({enrollments.length})
         </button>
-        <button
+        {canBill ? <button
           type="button"
           onClick={() => setTab('settings')}
           className={`rounded-xl px-4 py-2 text-xs font-bold ${
@@ -363,7 +365,7 @@ export function MarketplacePage({ notify }: PageProps) {
           }`}
         >
           إعدادات العمولة وبوابة الدفع
-        </button>
+        </button> : null}
       </div>
 
       {tab === 'teachers' ? (
@@ -435,6 +437,7 @@ export function MarketplacePage({ notify }: PageProps) {
                       <span>تواصل واتساب</span>
                     </a>
                   ) : null}
+                  {canReview ? <>
                   {t.approvalStatus !== 'approved' || !t.isPubliclyVisible || t.listingStatus !== 'PUBLISHED' ? (
                     <button
                       type="button"
@@ -486,6 +489,7 @@ export function MarketplacePage({ notify }: PageProps) {
                     <EyeOff className="w-3.5 h-3.5" />
                     <span>إخفاء</span>
                   </button> : null}
+                  </> : null}
                 </div>
               </div>
             ))
@@ -504,7 +508,7 @@ export function MarketplacePage({ notify }: PageProps) {
                 <th className="p-3">سعر المدرس</th>
                 <th className="p-3">عمولة المنصة</th>
                 <th className="p-3">حالة العمولة</th>
-                <th className="p-3">إجراء</th>
+                {canBill ? <th className="p-3">إجراء</th> : null}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-[#1F2937]">
@@ -522,7 +526,7 @@ export function MarketplacePage({ notify }: PageProps) {
                     {r.platformFee} {currencyLabel(r.currency)}
                   </td>
                   <td className="p-3">{COMMISSION_LABEL[r.commissionStatus] || r.commissionStatus}</td>
-                  <td className="p-3">
+                  {canBill ? <td className="p-3">
                     <div className="flex gap-1.5">
                       <button
                         type="button"
@@ -541,7 +545,7 @@ export function MarketplacePage({ notify }: PageProps) {
                         إعفاء
                       </button>
                     </div>
-                  </td>
+                  </td> : null}
                 </tr>
               ))}
               {enrollments.length === 0 ? (
@@ -556,7 +560,7 @@ export function MarketplacePage({ notify }: PageProps) {
         </div>
       ) : null}
 
-      {tab === 'settings' ? (
+      {tab === 'settings' && canBill ? (
         <form
           onSubmit={handleSaveSettings}
           className="rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-[#1F2937] p-5 space-y-4 text-xs"

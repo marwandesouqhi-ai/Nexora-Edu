@@ -115,11 +115,21 @@ export async function fetchPeople(uid: string): Promise<Person[]> {
   return Array.from(people.values());
 }
 
+/** A message from a teacher to one group or to all students. */
+export interface TeacherMessage {
+  id: string;
+  title: string;
+  body: string;
+  groupName: string;
+  sender: string;
+  at: number;
+}
 export interface Agenda {
   schedule: { id: string; groupName: string; dayOfWeek: string; startTime: string; endTime: string | null; location: string | null; notes: string | null }[];
   materials: { id: string; groupName: string; type: string; title: string; description: string | null; url: string | null; dueDate: string | null }[];
   /** Classes cancelled or added on one day, from today on. */
   changes?: SessionChange[];
+  messages?: TeacherMessage[];
 }
 const AGENDA_TTL_MS = 10 * 60 * 1000;
 const agendas = new Map<string, { at: number; data: Promise<Agenda> }>();

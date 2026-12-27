@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { signOutHere } from '../lib/deviceSession';
+import { signOutAccount } from '../lib/accountPush';
 import { Bell, BookOpen, CalendarDays, CheckCircle2, ClipboardList, CreditCard, LogOut, Printer, RefreshCw } from 'lucide-react';
 import { cardOf, fetchAgenda, fetchPeople, type Agenda, type DashCharge, type Person, type TeacherRecord } from '../lib/accountApi';
 import { METHOD_LABEL, printReceipt } from '../lib/receipt';
@@ -9,6 +9,7 @@ import { AccountAuthForm, useAccount } from '../components/AccountAuthForm';
 import { AccountShell, accountCard } from '../components/AccountShell';
 import { StudentRequestsSection } from '../marketplace/StudentRequestsSection';
 import { AttendanceQr } from './AttendanceQr';
+import { TeacherMessages } from './TeacherMessages';
 import { StudentExams } from './StudentExams';
 import { StudentLessons } from './StudentLessons';
 import { PayTeacherDialog, type PayTarget } from './PayTeacherDialog';
@@ -132,6 +133,15 @@ export function AccountDashboard() {
     if (records.length && (section === 'home' || section === 'homework')) void loadAgendas(records);
   }, [records, section, loadAgendas]);
 
+  // an alert was tapped while this page was open: show the message it is about
+  useEffect(() => {
+    const opened = (e: MessageEvent) => {
+      if (e.data?.type === 'nexora-alert-opened') void loadAgendas(records, true);
+    };
+    navigator.serviceWorker?.addEventListener('message', opened);
+    return () => navigator.serviceWorker?.removeEventListener('message', opened);
+  }, [records, loadAgendas]);
+
   const refresh = () => {
     if (!uid) return;
     void load(uid);
@@ -227,6 +237,9 @@ export function AccountDashboard() {
   const coming = section === 'home' ? upcoming(records, agendas) : [];
   const todayKey = cairoToday();
   const updates = section === 'home' ? news(records, agendas).slice(0, 5) : [];
+  const messages = section === 'home'
+    ? records.flatMap((r) => (agendas[r.studentId]?.messages ?? []).map((m) => ({ ...m, who: teacherTitle(r) }))).sort((a, b) => b.at - a.at)
+    : [];
   const homework = section === 'home'
     ? records
         .flatMap((r) => (agendas[r.studentId]?.materials ?? []).filter((m) => m.type === 'HOMEWORK' && /^\d{4}-\d{2}-\d{2}$/.test(m.dueDate ?? '') && (m.dueDate as string) >= todayKey).map((m) => ({ ...m, r })))
@@ -264,7 +277,7 @@ export function AccountDashboard() {
           <button type="button" onClick={refresh} aria-label="تحديث البيانات" className="w-10 h-10 flex items-center justify-center rounded-full hover:bg-[var(--glass-bg-soft)] cursor-pointer">
             <RefreshCw className="w-4 h-4" />
           </button>
-          <button type="button" onClick={() => void signOutHere()} aria-label="تسجيل الخروج" className="w-10 h-10 flex items-center justify-center rounded-full text-red-500 hover:bg-[var(--glass-bg-soft)] cursor-pointer">
+          <button type="button" onClick={() => void signOutAccount()} aria-label="تسجيل الخروج" className="w-10 h-10 flex items-center justify-center rounded-full text-red-500 hover:bg-[var(--glass-bg-soft)] cursor-pointer">
             <LogOut className="w-4 h-4" />
           </button>
         </>
@@ -373,6 +386,7 @@ export function AccountDashboard() {
                   none('المدرس لسه ما ضافش مواعيد.')
                 )}
               </section>
+              <TeacherMessages uid={uid} recordIds={(people ?? []).flatMap((p) => p.records.map((r) => r.studentId))} items={messages} className={accountCard} />
               <section className={`${accountCard} space-y-2`} aria-label="آخر الأخبار">
                 <div className="flex items-center justify-between gap-2">
                   <h2 className="font-black text-sm flex items-center gap-2"><Bell className="w-4 h-4 text-[var(--accent)]" /> آخر الأخبار</h2>

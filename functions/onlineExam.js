@@ -592,6 +592,22 @@ async function submitExamAttempt(db, data, now = Date.now(), callerUid = null) {
   return { serverNow: now, ...resultView(done, exam, now) };
 }
 
+/** Keeps the answers while the student is still writing, so a lost connection at the end does not lose them. */
+async function saveExamAnswers(db, data, now = Date.now(), callerUid = null) {
+  const { card } = await verifyStudent(db, data, callerUid);
+  const examId = String(data?.examId ?? '');
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(examId)) throw new ExamError('invalid-argument', 'امتحان غير معروف');
+  const ref = db.collection('exam_attempts').doc(attemptId(examId, card.studentId));
+  const saved = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const a = snap.exists ? snap.data() : null;
+    if (!a || a.teacherId !== card.teacherId || a.status !== 'in_progress' || submitTiming(a, now) !== 'on_time') return false;
+    tx.update(ref, { answers: cleanAnswers(a.questions, data?.answers) });
+    return true;
+  });
+  return { serverNow: now, saved };
+}
+
 async function logExamViolation(db, data, now = Date.now(), callerUid = null) {
   const { card } = await verifyStudent(db, data, callerUid);
   const { exam } = await loadExam(db, data?.examId, card, now);
@@ -699,5 +715,5 @@ module.exports = {
   ExamError, GRACE_MS, COUNTED, VIOLATION_TYPES, attemptId, seededRandom, shuffled, windowState, computeExpiresAtMs, submitTiming,
   examAvailable, workspaceHasFeature, buildPaper, sanitizeQuestions, gradeAnswers, cleanAnswers,
   normalizeAnswerText, resultView, resultsVisible, resultsMode, autoPublishResult, resultDoc, finalizeAttempt, examQuestionCount,
-  verifyStudent, listStudentExams, startExamAttempt, submitExamAttempt, logExamViolation, approveExamAttempt, publishExamResults,
+  verifyStudent, listStudentExams, startExamAttempt, submitExamAttempt, saveExamAnswers, logExamViolation, approveExamAttempt, publishExamResults,
 };

@@ -1,10 +1,8 @@
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { useQuery } from '@tanstack/react-query';
-import { collection, getDocs, limit, orderBy, query, Timestamp, where } from 'firebase/firestore';
 import { Coins, Download } from 'lucide-react';
-import { db } from '../lib/firebase';
+import { fetchPlatformPayments } from '../lib/billingApi';
 import { exportXlsx } from '../lib/utils';
-import { tsToDate } from '../lib/firestoreApi';
 import { fmtNum, lastKeys, monthKeyOf, monthLabel } from './derive';
 import { Empty, StatCard, cardCls, ghostBtn } from './ui';
 
@@ -18,37 +16,27 @@ interface CommissionData {
   capped: boolean;
 }
 
-/** Platform commission report built on per-student `transactions` (the platform's fee model). */
+/** Platform fee report: the monthly bills teachers paid (`platform_payments`). */
 export function CommissionsReport({ isDark, canExport }: { isDark: boolean; canExport: boolean }) {
   const keys = lastKeys(12);
   const q = useQuery({
-    queryKey: ['reports', 'commissions', keys[0]],
+    queryKey: ['owner', 'platformFees', 'report', keys[0]],
     staleTime: 2 * 60 * 1000,
     queryFn: async (): Promise<CommissionData> => {
       const [y, m] = keys[0].split('-').map(Number);
       const start = new Date(y, m - 1, 1);
-      const snap = await getDocs(
-        query(collection(db, 'transactions'), where('paidAt', '>=', Timestamp.fromDate(start)), orderBy('paidAt', 'desc'), limit(MAX_ROWS))
-      );
+      const { rows, capped } = await fetchPlatformPayments(start, MAX_ROWS);
       const byMonth: CommissionData['byMonth'] = {};
       const byTeacher = new Map<string, number>();
       let total = 0;
-      let count = 0;
-      snap.docs.forEach((d) => {
-        const t = d.data();
-        if (t.status !== 'paid') return;
-        const fee = Number(t.platformFee || 0);
-        const when = tsToDate(t.paidAt);
-        if (!when) return;
-        const k = monthKeyOf(when);
+      rows.forEach(({ teacherName, amount, at }) => {
+        const k = monthKeyOf(at);
         const cur = byMonth[k] ?? { fee: 0, count: 0 };
-        byMonth[k] = { fee: cur.fee + fee, count: cur.count + 1 };
-        const name = String(t.teacherName || 'غير معروف');
-        byTeacher.set(name, (byTeacher.get(name) || 0) + fee);
-        total += fee;
-        count += 1;
+        byMonth[k] = { fee: cur.fee + amount, count: cur.count + 1 };
+        byTeacher.set(teacherName, (byTeacher.get(teacherName) || 0) + amount);
+        total += amount;
       });
-      return { byMonth, byTeacher, total, count, capped: snap.size >= MAX_ROWS };
+      return { byMonth, byTeacher, total, count: rows.length, capped };
     },
   });
 
@@ -63,39 +51,39 @@ export function CommissionsReport({ isDark, canExport }: { isDark: boolean; canE
 
   const exportMonthly = () =>
     exportXlsx(
-      'nexora-monthly-commissions.xlsx',
-      ['الشهر', 'عمولة المنصة', 'عدد العمليات'],
+      'nexora-monthly-fees.xlsx',
+      ['الشهر', 'رسوم المنصة', 'عدد الدفعات'],
       keys.map((k) => [k, data?.byMonth[k]?.fee ?? 0, data?.byMonth[k]?.count ?? 0])
     );
 
   return (
-    <section className="space-y-4" aria-label="تقارير العمولات">
+    <section className="space-y-4" aria-label="تقارير رسوم المنصة">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-lg font-black text-slate-900 dark:text-white">عمولات المنصة (لكل طالب)</h2>
+        <h2 className="text-lg font-black text-slate-900 dark:text-white">رسوم المنصة المحصّلة من المدرسين</h2>
         {canExport && data ? (
           <button className={ghostBtn} onClick={exportMonthly}>
             <Download className="w-4 h-4 inline me-1.5" />
-            العمولات شهريًا
+            الرسوم شهريًا
           </button>
         ) : null}
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <StatCard
-          title="عمولات آخر 12 شهرًا"
+          title="رسوم آخر 12 شهرًا"
           value={q.isLoading ? '…' : data ? `${fmtNum(data.total)} ج.م` : '—'}
           icon={<Coins className="w-5 h-5" />}
           iconCls="bg-[var(--mint-soft)] text-[var(--mint)]"
-          footer={data ? `عن ${fmtNum(data.count)} عملية مسددة${data.capped ? ` (أحدث ${fmtNum(MAX_ROWS)} معاملة فقط)` : ''}` : q.isError ? 'تعذر تحميل العمولات' : 'جارٍ التحميل...'}
+          footer={data ? `عن ${fmtNum(data.count)} دفعة${data.capped ? ` (أحدث ${fmtNum(MAX_ROWS)} دفعة فقط)` : ''}` : q.isError ? 'تعذر تحميل الرسوم' : 'جارٍ التحميل...'}
         />
         <StatCard
-          title="عمولات هذا الشهر"
-          value={q.isLoading ? '…' : `${fmtNum(thisFee)} ج.م`}
+          title="رسوم هذا الشهر"
+          value={q.isLoading ? '…' : data ? `${fmtNum(thisFee)} ج.م` : '—'}
           icon={<Coins className="w-5 h-5" />}
           iconCls="bg-[var(--accent-soft)] text-[var(--accent)]"
           footer={
-            delta === null ? (
-              'لا توجد عمولات في الشهر السابق للمقارنة'
+            !data ? undefined : delta === null ? (
+              'لا توجد رسوم في الشهر السابق للمقارنة'
             ) : (
               <span className={`font-bold tabular-nums ${delta >= 0 ? 'text-[var(--mint)]' : 'text-rose-500'}`}>
                 {delta >= 0 ? '+' : ''}
@@ -105,15 +93,15 @@ export function CommissionsReport({ isDark, canExport }: { isDark: boolean; canE
           }
         />
         <StatCard
-          title="متوسط العمولة للعملية"
-          value={q.isLoading ? '…' : `${fmtNum(data && data.count ? data.total / data.count : 0)} ج.م`}
+          title="متوسط الدفعة"
+          value={q.isLoading ? '…' : data ? `${fmtNum(data.count ? data.total / data.count : 0)} ج.م` : '—'}
           icon={<Coins className="w-5 h-5" />}
           iconCls="bg-indigo-50 text-indigo-600 dark:bg-indigo-900/30 dark:text-indigo-300"
         />
       </div>
 
       <div className={`${cardCls} p-5`}>
-        <h3 className="font-black text-sm mb-3 text-slate-900 dark:text-white">العمولات الشهرية</h3>
+        <h3 className="font-black text-sm mb-3 text-slate-900 dark:text-white">الرسوم الشهرية</h3>
         <div className="h-64" dir="ltr">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={chart}>
@@ -128,7 +116,7 @@ export function CommissionsReport({ isDark, canExport }: { isDark: boolean; canE
                   color: isDark ? '#F8FAFC' : '#0F172A',
                   fontSize: '12px',
                 }}
-                formatter={(v) => [`${fmtNum(Number(v))} ج.م`, 'العمولة']}
+                formatter={(v) => [`${fmtNum(Number(v))} ج.م`, 'الرسوم']}
               />
               <Bar dataKey="fee" fill="#10B981" radius={[6, 6, 0, 0]} />
             </BarChart>
@@ -137,9 +125,9 @@ export function CommissionsReport({ isDark, canExport }: { isDark: boolean; canE
       </div>
 
       <div className={`${cardCls} p-5`}>
-        <h3 className="font-black text-sm mb-3 text-slate-900 dark:text-white">أعلى المدرسين عمولةً</h3>
+        <h3 className="font-black text-sm mb-3 text-slate-900 dark:text-white">أعلى المدرسين سدادًا</h3>
         {top.length === 0 ? (
-          <Empty>{q.isLoading ? 'جارٍ التحميل...' : 'لا توجد عمولات مسددة بعد.'}</Empty>
+          <Empty>{q.isLoading ? 'جارٍ التحميل...' : q.isError ? 'تعذر تحميل الرسوم.' : 'لا توجد رسوم مدفوعة بعد.'}</Empty>
         ) : (
           <ul className="space-y-2 text-xs">
             {top.map(([name, fee]) => (

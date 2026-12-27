@@ -96,9 +96,12 @@ function toDatetimeLocal(ts?: Timestamp | null): string {
 export function OnlineLessonsSection({
   teacherId,
   groupNames,
+  canDelete,
 }: {
   teacherId: string;
   groupNames: string[];
+  /** Deleting is the teacher's alone (firestore.rules). */
+  canDelete: boolean;
 }) {
   const [lessons, setLessons] = useState<LessonDoc[]>([]);
   const [loading, setLoading] = useState(true);
@@ -496,14 +499,16 @@ export function OnlineLessonsSection({
                   >
                     <Pencil className="w-3.5 h-3.5" />
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setDeleteTarget(l)}
-                    className="p-1.5 rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
-                    title="حذف"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                  {canDelete ? (
+                    <button
+                      type="button"
+                      onClick={() => setDeleteTarget(l)}
+                      className="p-1.5 rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
+                      title="حذف"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  ) : null}
                 </div>
               </div>
             </article>
@@ -706,7 +711,9 @@ export function OnlineLessonsSection({
                 onClick={() => {
                   const target = deleteTarget;
                   setDeleteTarget(null);
-                  void deleteDoc(doc(db, 'online_lessons', target.id)).then(() => loadLessons());
+                  void deleteDoc(doc(db, 'online_lessons', target.id))
+                    .then(() => loadLessons())
+                    .catch((err) => setToast({ ok: false, text: userMessage(err, 'الحصة ما اتحذفتش. حاول مرة أخرى.') }));
                 }}
                 className="rounded-xl bg-red-600 text-white px-4 py-2 font-bold"
               >

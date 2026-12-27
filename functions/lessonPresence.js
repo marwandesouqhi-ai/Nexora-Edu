@@ -144,19 +144,7 @@ async function lessonFor(db, uid, lessonId) {
   const snap = await db.collection('online_lessons').doc(lessonId).get();
   if (!snap.exists) throw fail('not-found', 'الحصة غير موجودة');
   const lesson = snap.data();
-  let role = null;
-  let denied = null;
-  for (const perm of ['canManageLessons', 'canManageStudents', 'canSendGroupMessages']) {
-    try {
-      role = await ENR.authorize(db, uid, lesson.teacherId, perm);
-      break;
-    } catch (e) {
-      if (e.code !== 'permission-denied') throw e;
-      denied = e;
-    }
-  }
-  if (!role) throw denied;
-  return { lesson, role };
+  return { lesson, role: await ENR.authorize(db, uid, lesson.teacherId, ENR.managesLessons) };
 }
 
 async function generateLessonCode(db, uid, data = {}, nowMs = Date.now()) {

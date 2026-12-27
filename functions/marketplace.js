@@ -133,7 +133,7 @@ async function canActForTeacher(db, actorUid, teacherId) {
   const staffSnap = await db.collection('staff_access').doc(actorUid).get();
   if (!staffSnap.exists) return false;
   const s = staffSnap.data() || {};
-  return s.active === true && s.teacherId === teacherId && s.canManageStudents === true;
+  return s.active === true && s.teacherId === teacherId && ENR.managesRequests(s);
 }
 
 async function loadMarketplaceSettings(db) {

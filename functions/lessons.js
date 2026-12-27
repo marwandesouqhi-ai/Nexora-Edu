@@ -349,6 +349,8 @@ async function registerStudentPushToken(db, { FieldValue }, data, callerUid = nu
     groupNames,
     joinCode: student.joinCode || '',
     token,
+    // a signed-in student: signing out on this device stops its alerts (groupMessages.js)
+    ...(callerUid && student.studentUid === callerUid ? { uid: callerUid, role: 'STUDENT', deviceId } : {}),
     updatedAt: FieldValue.serverTimestamp(),
   });
 
@@ -386,9 +388,20 @@ async function sendLiveLessonNotifications(
     .where('teacherId', '==', teacherId)
     .get();
 
-  const matchingDocs = tokensSnap.docs.filter((d) =>
-    groupMatches(lesson.groupId, d.data()?.groupNames || d.data()?.groupName)
-  );
+  // parents get the group messages, not the live-lesson alerts
+  const mine = tokensSnap.docs.filter((d) => d.data()?.role !== 'GUARDIAN' && d.data()?.studentId);
+  // the student records decide who is in the group now, not the groups saved with the device
+  const ids = [...new Set(mine.map((d) => d.data().studentId))];
+  const students = new Map();
+  for (let i = 0; i < ids.length; i += 300) {
+    (await db.getAll(...ids.slice(i, i + 300).map((x) => db.collection('students').doc(x)))).forEach((d) => d.exists && students.set(d.id, d.data()));
+  }
+  const matchingDocs = mine.filter((d) => {
+    const s = students.get(d.data().studentId);
+    if (!s || s.isDeleted === true || s.status === 'INACTIVE' || s.teacherId !== teacherId) return false;
+    if (d.data().uid && s.studentUid !== d.data().uid) return false;
+    return groupMatches(lesson.groupId, ENR.groupNamesOf(s));
+  });
   if (matchingDocs.length === 0) {
     return { status: 'NO_RECIPIENTS', sent: 0, targeted: 0 };
   }
@@ -396,6 +409,7 @@ async function sendLiveLessonNotifications(
   const requiresSub = lesson.requiresActiveSubscription !== false;
   const subCache = new Map();
   const tokenToRef = new Map();
+  const signedIn = new Set(); // these open their account, the others the code page
 
   for (const docSnap of matchingDocs) {
     const tData = docSnap.data() || {};
@@ -413,6 +427,7 @@ async function sendLiveLessonNotifications(
     }
 
     tokenToRef.set(tok, docSnap.ref);
+    if (tData.uid) signedIn.add(tok);
   }
 
   const tokens = Array.from(tokenToRef.keys());
@@ -423,10 +438,15 @@ async function sendLiveLessonNotifications(
   const teacherSnap = await db.collection('public_teachers').doc(teacherId).get().catch(() => null);
   const teacherName = teacherSnap?.exists ? String(teacherSnap.data()?.displayName || '').trim() : '';
   const isLive = lesson.type === 'LIVE';
-  const title = isLive
+  // published ahead of its time: say when it is, not that it is on now
+  const upcoming = isLive && computeLessonStatus(lesson, true, nowMs) === 'UPCOMING';
+  const title = upcoming
+    ? `حصة أونلاين جديدة${teacherName ? ` — ${teacherName}` : ''}`
+    : isLive
     ? `بث مباشر الآن${teacherName ? ` — ${teacherName}` : ''}`
     : `حصة جديدة متاحة${teacherName ? ` — ${teacherName}` : ''}`;
-  const body = `${String(lesson.title || 'حصة أونلاين').slice(0, 120)} — اضغط للدخول المباشر`;
+  const when = upcoming ? new Intl.DateTimeFormat('ar-EG', { timeZone: 'Africa/Cairo', weekday: 'long', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' }).format(toMillis(lesson.startsAt)) : '';
+  const body = `${String(lesson.title || 'حصة أونلاين').slice(0, 120)} — ${upcoming ? when : 'اضغط للدخول المباشر'}`;
   const tag = `lesson_${teacherId}_${lessonId}`;
   const dataPayload = {
     title,
@@ -441,11 +461,14 @@ async function sendLiveLessonNotifications(
   let failed = 0;
   const deadTokens = [];
 
-  for (let i = 0; i < tokens.length; i += 500) {
-    const part = tokens.slice(i, i + 500);
+  const parts = [];
+  for (const [list, url] of [[tokens.filter((t) => signedIn.has(t)), '/account'], [tokens.filter((t) => !signedIn.has(t)), dataPayload.url]]) {
+    for (let i = 0; i < list.length; i += 500) parts.push([list.slice(i, i + 500), url]);
+  }
+  for (const [part, url] of parts) {
     const res = await messaging.sendEachForMulticast({
       tokens: part,
-      data: dataPayload,
+      data: { ...dataPayload, url },
       webpush: { headers: { Urgency: 'high', TTL: '3600' } },
     });
     sent += res.successCount;
@@ -466,7 +489,8 @@ async function sendLiveLessonNotifications(
     await batch.commit();
   }
 
-  await db
+  // an announcement ahead of time leaves the "on now" alert still to be sent
+  if (!upcoming) await db
     .collection('online_lessons')
     .doc(lessonId)
     .update({
@@ -493,6 +517,7 @@ module.exports = {
   extractJitsiEmbedUrl,
   groupMatches,
   computeLessonStatus,
+  hasCurrentSubscription,
   listStudentLessons,
   getLessonAccess,
   registerStudentPushToken,

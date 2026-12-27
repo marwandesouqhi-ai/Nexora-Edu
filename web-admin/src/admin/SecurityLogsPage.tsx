@@ -62,7 +62,7 @@ function fmtDateTime(v: unknown): string {
   });
 }
 
-export function SecurityLogsPage({ data }: PageProps) {
+export function SecurityLogsPage({ data, canDelete }: PageProps & { canDelete: boolean }) {
   const [query, setQuery] = useState('');
   const [severityFilter, setSeverityFilter] = useState<'ALL' | SecurityLogSeverity>('ALL');
   const [eventFilter, setEventFilter] = useState<'ALL' | SecurityLogEventType>('ALL');
@@ -381,14 +381,16 @@ export function SecurityLogsPage({ data }: PageProps) {
                               <CheckCircle2 className="w-3.5 h-3.5" />
                             )}
                           </button>
-                          <button
-                            title="حذف السجل"
-                            disabled={isBusy}
-                            onClick={() => setDelLog(log)}
-                            className="p-1.5 rounded-lg border border-slate-200 dark:border-[#243447] text-red-500 hover:border-red-500 cursor-pointer disabled:opacity-50"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          {canDelete ? (
+                            <button
+                              title="حذف السجل"
+                              disabled={isBusy}
+                              onClick={() => setDelLog(log)}
+                              className="p-1.5 rounded-lg border border-slate-200 dark:border-[#243447] text-red-500 hover:border-red-500 cursor-pointer disabled:opacity-50"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          ) : null}
                         </div>
                       </td>
                     </tr>

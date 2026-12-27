@@ -96,3 +96,10 @@ if (import.meta.env.VITE_USE_EMULATORS === 'true') {
 
 // Every page that signs people in loads this file: from here the signed-in browser is reported to the server.
 void import('./deviceSession').then((m) => m.startDeviceSession()).catch(() => undefined);
+
+// Alerts turned on here by an account stop when that account is no longer the one signed in (accountPush.ts).
+try {
+  if (localStorage.getItem('nexora_push_owner') || localStorage.getItem('nexora_account_push')) void import('./accountPush').catch(() => undefined);
+} catch {
+  // storage is off: nothing was turned on
+}

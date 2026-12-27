@@ -1,6 +1,6 @@
 ﻿import { useEffect, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
-import { signOutHere } from '../lib/deviceSession';
+import { signOutAccount } from '../lib/accountPush';
 import { Compass, Loader2, LogOut, UserRound, XCircle } from 'lucide-react';
 import { doc, getDoc } from 'firebase/firestore';
 import { auth, db } from '../lib/firebase';
@@ -100,7 +100,7 @@ export function StudentRequestsSection() {
           {user ? (
             <button
               type="button"
-              onClick={() => void signOutHere()}
+              onClick={() => void signOutAccount()}
               className="min-h-11 px-3 py-2 rounded-xl border border-slate-200 dark:border-[#1F2937] text-slate-500 dark:text-slate-400 hover:text-red-500 inline-flex items-center"
               title="تسجيل الخروج من حسابك"
             >
