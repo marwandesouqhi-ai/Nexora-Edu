@@ -133,7 +133,11 @@ class WorkspaceExtensionRepository(
         canScanQr: Boolean,
         canManageStudents: Boolean,
         canManageSubscriptions: Boolean,
-        canSendGroupMessages: Boolean
+        canSendGroupMessages: Boolean,
+        canManageExams: Boolean = false,
+        canManageLessons: Boolean = false,
+        canManageRequests: Boolean = false,
+        canReviewPayments: Boolean = false
     ): Result<AssistantInvite> {
         var path = "assistant_codes"
         return try {
@@ -157,6 +161,10 @@ class WorkspaceExtensionRepository(
                 "canManageStudents" to canManageStudents,
                 "canManageSubscriptions" to canManageSubscriptions,
                 "canSendGroupMessages" to canSendGroupMessages,
+                "canManageExams" to canManageExams,
+                "canManageLessons" to canManageLessons,
+                "canManageRequests" to canManageRequests,
+                "canReviewPayments" to canReviewPayments,
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             ).filterValues { it != null } as Map<String, Any>
@@ -190,7 +198,11 @@ class WorkspaceExtensionRepository(
         canScanQr: Boolean,
         canManageStudents: Boolean,
         canManageSubscriptions: Boolean,
-        canSendGroupMessages: Boolean
+        canSendGroupMessages: Boolean,
+        canManageExams: Boolean = false,
+        canManageLessons: Boolean = false,
+        canManageRequests: Boolean = false,
+        canReviewPayments: Boolean = false
     ): Result<Unit> {
         val path = "staff_access/${staff.assistantUid}"
         return try {
@@ -202,6 +214,10 @@ class WorkspaceExtensionRepository(
                     "canManageStudents" to canManageStudents,
                     "canManageSubscriptions" to canManageSubscriptions,
                     "canSendGroupMessages" to canSendGroupMessages,
+                    "canManageExams" to canManageExams,
+                    "canManageLessons" to canManageLessons,
+                    "canManageRequests" to canManageRequests,
+                    "canReviewPayments" to canReviewPayments,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()

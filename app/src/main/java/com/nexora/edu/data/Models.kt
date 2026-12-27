@@ -124,14 +124,22 @@ data class UserProfile(
     @DocumentId val id: String = "",
     val userId: String = "",
     val displayName: String = "",
+    val email: String? = null,
     val accountMode: String = AccountMode.TEACHER.name,
     val webPortalAllowed: Boolean = true,
     val subject: String? = null,
+    val educationalStage: String? = null,
+    val gradeLevel: String? = null,
     val phone: String? = null,
+    val guardianPhone: String? = null,
+    val governorate: String? = null,
+    val city: String? = null,
     val workspaceCode: String? = null,
     val assignedTeacherId: String? = null,
     val assignedTeacherName: String? = null,
     val assistantCode: String? = null,
+    val username: String? = null,
+    val mustChangePassword: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
@@ -184,6 +192,10 @@ data class AssistantInvite(
     val canManageStudents: Boolean = false,
     val canManageSubscriptions: Boolean = false,
     val canSendGroupMessages: Boolean = false,
+    val canManageExams: Boolean = false,
+    val canManageLessons: Boolean = false,
+    val canManageRequests: Boolean = false,
+    val canReviewPayments: Boolean = false,
     val claimedByUid: String? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
@@ -207,6 +219,10 @@ data class StaffAccess(
     val canManageStudents: Boolean = false,
     val canManageSubscriptions: Boolean = false,
     val canSendGroupMessages: Boolean = false,
+    val canManageExams: Boolean = false,
+    val canManageLessons: Boolean = false,
+    val canManageRequests: Boolean = false,
+    val canReviewPayments: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -330,6 +346,7 @@ data class AttendanceRecord(
     val checkOutTime: String? = null,
     val recordedBy: String = RecordedBy.TEACHER.name,
     val notes: String? = null,
+    @get:com.google.firebase.firestore.Exclude val hasPendingWrites: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {

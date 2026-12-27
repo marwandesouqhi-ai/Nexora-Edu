@@ -189,6 +189,14 @@ class FaslyRepository(
         var path = "users/unauthenticated"
         return try {
             val uid = requireUserId()
+            val email = com.google.firebase.Firebase.auth.currentUser?.email.orEmpty()
+            // firestore.rules:719 forbids direct client mutation of accountMode/webPortalAllowed
+            // on existing non-owner users/{uid} documents.
+            if (!email.equals(PLATFORM_OWNER_EMAIL, ignoreCase = true)) {
+                return Result.failure(
+                    IllegalStateException("لا يمكن تغيير نوع الحساب بعد إنشائه. سجّل الدخول بحساب آخر.")
+                )
+            }
             val docRef = db.collection("users").document(uid)
             path = docRef.path
             docRef.update(
@@ -357,16 +365,19 @@ class FaslyRepository(
             val userRef = db.collection("users").document(uid)
             val userSnap = userRef.get().await()
             if (userSnap.exists()) {
-                userRef.update(
-                    mapOf(
-                        "displayName" to workspace.teacherName,
-                        "subject" to workspace.subject,
-                        "accountMode" to AccountMode.TEACHER.name,
-                        "webPortalAllowed" to true,
-                        "workspaceCode" to workspace.workspaceCode,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
+                // Respect firestore.rules:719 — never mutate accountMode or webPortalAllowed on existing doc.
+                val existingMode = userSnap.getString("accountMode")
+                val updateMap = mutableMapOf<String, Any>(
+                    "displayName" to workspace.teacherName,
+                    "subject" to workspace.subject,
+                    "workspaceCode" to workspace.workspaceCode,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                if (existingMode == AccountMode.PLATFORM_OWNER.name) {
+                    updateMap["accountMode"] = AccountMode.TEACHER.name
+                    updateMap["webPortalAllowed"] = true
+                }
+                userRef.update(updateMap).await()
             } else {
                 userRef.set(
                     mapOf(
@@ -582,7 +593,8 @@ class FaslyRepository(
                             AttendanceSessionDoc::class.java,
                             DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
                         )
-                        sessionDoc?.toAttendanceRecords().orEmpty()
+                        val isPending = snap.metadata.hasPendingWrites()
+                        sessionDoc?.toAttendanceRecords().orEmpty().map { it.copy(hasPendingWrites = isPending) }
                     } else {
                         // One-time bounded fallback for legacy attendance docs or student self-check-ins
                         val legacySnap = runCatching {
@@ -1244,10 +1256,70 @@ class FaslyRepository(
             } else {
                 null
             }
+            // firestore.rules:1231 forbids direct client writes to subscriptions/{id}.
+            // Always route payments through the payCharge Cloud Function (europe-west2).
+            val discount = (expected - paidAmount).coerceAtLeast(0.0).takeIf { paidAmount in 0.01..(expected - 0.01) } ?: 0.0
+            val cfResult = CloudFunctionsClient.call(
+                "payCharge",
+                mapOf(
+                    "studentId" to student.id,
+                    "monthKey" to monthKey,
+                    "amount" to paidAmount,
+                    "method" to paymentMethod.name,
+                    "paidDate" to (resolvedPaidDate ?: ParityUtils.cairoTodayDateKey()),
+                    "discount" to discount,
+                    "discountReason" to if (discount > 0.0) "دفع جزئي / خصم" else "",
+                    "notes" to cleanNotes.orEmpty()
+                )
+            )
+            val monthLabel = ArabicDateHelper.formatMonthArabic(monthKey)
+            return Result.success(
+                Subscription(
+                    id = cfResult["chargeId"]?.toString() ?: docId,
+                    teacherId = student.teacherId,
+                    studentId = student.id,
+                    studentName = student.fullName,
+                    groupName = student.groupName,
+                    monthKey = monthKey,
+                    monthLabel = monthLabel,
+                    amount = expected,
+                    paidAmount = paidAmount,
+                    status = if (paidAmount > 0.0) SubscriptionStatus.PAID.name else SubscriptionStatus.UNPAID.name,
+                    paymentMethod = paymentMethod.name,
+                    paidDateLabel = cfResult["paidDate"]?.toString() ?: resolvedPaidDate,
+                    notes = cleanNotes,
+                    currency = student.currency
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    @Suppress("unused")
+    private suspend fun legacyUnusedBatchPlaceholder(
+        student: Student,
+        monthKey: String,
+        paidAmount: Double,
+        paymentMethod: PaymentMethod,
+        paidDateLabel: String?,
+        notes: String?,
+        existingSubscription: Subscription?
+    ): Result<Subscription> {
+        val docId = "${student.id}_$monthKey"
+        val path = "subscriptions/$docId"
+        return try {
+            val expected = student.monthlyFee.coerceAtLeast(0.0)
+            val status = SubscriptionStatus.PAID
+            val cleanNotes = notes?.trim()?.take(300)?.takeIf { it.isNotEmpty() }
+            val resolvedPaidDate = paidDateLabel?.trim()?.take(30)?.takeIf { it.isNotEmpty() }
+                ?: ArabicDateHelper.todayShortDate()
             val docRef = db.collection("subscriptions").document(docId)
             val summaryRef = db.collection("workspace_summaries").document(student.teacherId)
             val monthLabel = ArabicDateHelper.formatMonthArabic(monthKey)
-
             val batch = db.batch()
             if (existingSubscription != null) {
                 val updateMap = mutableMapOf<String, Any?>(
@@ -1344,7 +1416,8 @@ class FaslyRepository(
         status: AttendanceStatus,
         existingRecord: AttendanceRecord?,
         notes: String? = existingRecord?.notes,
-        recordedBy: RecordedBy = RecordedBy.TEACHER
+        recordedBy: RecordedBy = RecordedBy.TEACHER,
+        onSyncRejected: ((studentName: String, error: Exception) -> Unit)? = null
     ): Result<AttendanceRecord> {
         val docId = "${student.id}_$dateKey"
         val sessionId = "${student.teacherId}_$dateKey"
@@ -1436,7 +1509,14 @@ class FaslyRepository(
                 }
             }
 
-            batch.commit().await()
+            // Queue write locally immediately so airplane mode confirms in < 100ms instead of hanging.
+            // Firestore persists the batch and syncs automatically upon reconnect.
+            batch.commit()
+                .addOnFailureListener { err ->
+                    handleFirestoreError(err, OperationType.WRITE, path)
+                    com.nexora.edu.util.CrashReporter.recordWriteError("attendance_sessions", "recordAttendance", err)
+                    onSyncRejected?.invoke(student.fullName, err)
+                }
 
             Result.success(
                 AttendanceRecord(
@@ -1452,7 +1532,8 @@ class FaslyRepository(
                     checkInTime = checkInTime,
                     checkOutTime = checkOutTime,
                     recordedBy = recordedBy.name,
-                    notes = cleanNotes
+                    notes = cleanNotes,
+                    hasPendingWrites = true
                 )
             )
         } catch (e: CancellationException) {
@@ -1467,7 +1548,8 @@ class FaslyRepository(
         student: Student,
         dateKey: String,
         existingRecord: AttendanceRecord?,
-        recordedBy: RecordedBy = RecordedBy.TEACHER
+        recordedBy: RecordedBy = RecordedBy.TEACHER,
+        onSyncRejected: ((studentName: String, error: Exception) -> Unit)? = null
     ): Result<AttendanceRecord> {
         val docId = "${student.id}_$dateKey"
         val sessionId = "${student.teacherId}_$dateKey"
@@ -1523,7 +1605,12 @@ class FaslyRepository(
                 ).filterValues { it != null } as Map<String, Any>
                 batch.set(individualRef, individualPayload)
             }
-            batch.commit().await()
+            batch.commit()
+                .addOnFailureListener { err ->
+                    handleFirestoreError(err, OperationType.UPDATE, path)
+                    com.nexora.edu.util.CrashReporter.recordWriteError("attendance_sessions", "recordCheckOut", err)
+                    onSyncRejected?.invoke(student.fullName, err)
+                }
 
             Result.success(
                 AttendanceRecord(
@@ -1539,7 +1626,8 @@ class FaslyRepository(
                     checkInTime = resolvedCheckIn,
                     checkOutTime = nowTime,
                     recordedBy = existingRecord?.recordedBy ?: recordedBy.name,
-                    notes = existingRecord?.notes
+                    notes = existingRecord?.notes,
+                    hasPendingWrites = true
                 )
             )
         } catch (e: CancellationException) {

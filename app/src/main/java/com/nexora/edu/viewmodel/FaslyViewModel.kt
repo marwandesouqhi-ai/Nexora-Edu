@@ -912,7 +912,8 @@ class FaslyViewModel(
             return
         }
         val matched = students.firstOrNull { stu ->
-            (parsed.studentId != null && stu.id == parsed.studentId) ||
+            (parsed.cardId != null && com.nexora.edu.data.ParityUtils.cardIdFor(stu.id).equals(parsed.cardId, ignoreCase = true)) ||
+                (parsed.studentId != null && stu.id == parsed.studentId) ||
                 (parsed.joinCode != null && stu.joinCode.equals(parsed.joinCode, ignoreCase = true)) ||
                 (parsed.studentUid != null && stu.studentUid == parsed.studentUid)
         }
@@ -933,7 +934,10 @@ class FaslyViewModel(
                     status = AttendanceStatus.PRESENT,
                     existingRecord = existing,
                     notes = "تسجيل عبر مسح QR",
-                    recordedBy = recordedBy
+                    recordedBy = recordedBy,
+                    onSyncRejected = { stuName, _ ->
+                        _snackbarMessage.value = "تعذرت مزامنة حضور الطالب $stuName، يرجى إعادة المحاولة"
+                    }
                 ).map { rec ->
                     patchLocalAttendanceCache(rec)
                     "تم تسجيل حضور ${matched.fullName} (${matched.groupName}) الساعة ${ArabicDateHelper.currentTimeLabel()}"
@@ -943,7 +947,10 @@ class FaslyViewModel(
                     student = matched,
                     dateKey = todayKey,
                     existingRecord = existing,
-                    recordedBy = recordedBy
+                    recordedBy = recordedBy,
+                    onSyncRejected = { stuName, _ ->
+                        _snackbarMessage.value = "تعذرت مزامنة انصراف الطالب $stuName، يرجى إعادة المحاولة"
+                    }
                 ).map { rec ->
                     patchLocalAttendanceCache(rec)
                     "تم تسجيل انصراف ${matched.fullName} الساعة ${ArabicDateHelper.currentTimeLabel()}"

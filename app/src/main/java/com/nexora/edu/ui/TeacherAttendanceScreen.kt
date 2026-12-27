@@ -849,6 +849,17 @@ private fun AttendanceStudentCard(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     AttendanceStatusBadge(status = currentStatus)
+                    if (record?.hasPendingWrites == true) {
+                        val (wBg, wFg) = com.nexora.edu.ui.theme.adaptiveWarningColors()
+                        Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(999.dp), color = wBg) {
+                            Text(
+                                text = androidx.compose.ui.res.stringResource(com.nexora.edu.R.string.attendance_pending_sync),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = wFg,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
                     SubscriptionStatusBadge(status = subscriptionStatus)
                 }
             }

@@ -2,35 +2,48 @@ package com.nexora.edu.util
 
 import android.graphics.Bitmap
 import android.graphics.Color
-import com.nexora.edu.data.Student
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
+import com.nexora.edu.data.ParityUtils
+import com.nexora.edu.data.Student
 
 data class ParsedStudentQr(
     val studentId: String? = null,
     val teacherId: String? = null,
     val studentUid: String? = null,
-    val joinCode: String? = null
+    val joinCode: String? = null,
+    val cardId: String? = null
 )
 
 object QrCodeHelper {
 
     private const val PREFIX = "FASLY_QR|v1|"
-
-    /** v2: the student's account id only, so one card is valid with every teacher the student belongs to. */
     private const val PREFIX_V2 = "FASLY_QR|v2|"
+    private val CARD_ID_REGEX = Regex("^NX-[0-9A-HJKMNP-TV-Z]{5}-[0-9A-HJKMNP-TV-Z]{5}$")
 
-    fun buildStudentQrPayload(student: Student): String {
-        val uid = student.studentUid?.takeIf { it.isNotBlank() }
-        // A student without an account yet keeps the per-teacher v1 payload.
-        if (uid != null) return "${PREFIX_V2}uid=$uid"
-        return "${PREFIX}sid=${student.id}|tid=${student.teacherId}|uid=PENDING|code=${student.joinCode}"
-    }
+    /**
+     * Generates the unified Nexora CR80 permanent card ID (NX-XXXXX-XXXXX) matching web-teacher & web-student.
+     */
+    fun buildStudentQrPayload(student: Student): String =
+        ParityUtils.cardIdFor(student.id)
 
+    /**
+     * Parses:
+     * 1) Current Nexora Card ID: NX-XXXXX-XXXXX
+     * 2) Legacy v2 payload: FASLY_QR|v2|uid=...
+     * 3) Legacy v1 payload: FASLY_QR|v1|sid=...&tid=...&uid=...&code=...
+     * 4) Fallback direct joinCode / studentId / UID
+     */
     fun parseStudentQrPayload(raw: String): ParsedStudentQr? {
         val trimmed = raw.trim()
         if (trimmed.isEmpty()) return null
+        val upper = trimmed.uppercase()
+
+        if (upper.matches(CARD_ID_REGEX)) {
+            return ParsedStudentQr(cardId = upper)
+        }
+
         val prefix = when {
             trimmed.startsWith(PREFIX_V2) -> PREFIX_V2
             trimmed.startsWith(PREFIX) -> PREFIX
@@ -56,8 +69,7 @@ object QrCodeHelper {
                 joinCode = code
             )
         }
-        // Fallback: direct join code or UID entry
-        val upper = trimmed.uppercase()
+
         return if (upper.startsWith("STU-") || upper.startsWith("FSL-")) {
             ParsedStudentQr(joinCode = upper)
         } else {
@@ -82,7 +94,7 @@ object QrCodeHelper {
             val width = bitMatrix.width
             val height = bitMatrix.height
             val pixels = IntArray(width * height)
-            val darkColor = Color.rgb(15, 61, 62) // DeepTeal #0F3D3E
+            val darkColor = Color.rgb(10, 15, 28) // Midnight Navy #0A0F1C
             val lightColor = Color.WHITE
             for (y in 0 until height) {
                 val offset = y * width

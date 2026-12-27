@@ -801,6 +801,7 @@ fun FinanceLedgerSheet(
     BackHandler(onBack = onBack)
 
     var showAddDialog by remember { mutableStateOf(false) }
+    var expenseToDelete by remember { mutableStateOf<TeacherExpense?>(null) }
 
     val monthLabel = remember(selectedMonthKey) { ArabicDateHelper.formatMonthArabic(selectedMonthKey) }
     val monthSubs = remember(subscriptions, selectedMonthKey) {
@@ -1061,7 +1062,7 @@ fun FinanceLedgerSheet(
                                 color = StatusDangerFg
                             )
                             IconButton(
-                                onClick = { onDeleteExpense(exp.id) },
+                                onClick = { expenseToDelete = exp },
                                 modifier = Modifier.testTag("delete_expense_${exp.id}")
                             ) {
                                 Icon(Icons.Filled.DeleteOutline, contentDescription = "حذف المصروف", tint = MaterialTheme.colorScheme.error)
@@ -1071,6 +1072,29 @@ fun FinanceLedgerSheet(
                 }
             }
         }
+    }
+
+    if (expenseToDelete != null) {
+        val target = expenseToDelete!!
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { expenseToDelete = null },
+            title = { Text("تأكيد حذف المصروف") },
+            text = { Text("هل أنت متأكد من حذف «${target.title}» بقيمة ${ArabicDateHelper.formatCurrency(target.amount, target.currency)}؟ لا يمكن التراجع عن هذا الإجراء.") },
+            confirmButton = {
+                androidx.compose.material3.Button(
+                    onClick = {
+                        onDeleteExpense(target.id)
+                        expenseToDelete = null
+                    },
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error
+                    )
+                ) { Text("حذف") }
+            },
+            dismissButton = {
+                TextButton(onClick = { expenseToDelete = null }) { Text("إلغاء") }
+            }
+        )
     }
 
     if (showAddDialog) {

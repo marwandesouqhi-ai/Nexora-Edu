@@ -58,6 +58,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import com.google.firebase.auth.auth
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -499,39 +500,65 @@ fun AccountSettingsDialog(
                     }
                 }
 
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-                Text(
-                    text = "التبديل بين البوابات",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                availableModes.forEach { targetMode ->
-                    val (labelRes, icon) = when (targetMode) {
-                        AccountMode.PLATFORM_OWNER -> R.string.switch_to_owner_mode to Icons.Filled.AdminPanelSettings
-                        AccountMode.TEACHER -> R.string.switch_to_teacher_mode to Icons.Filled.School
-                        AccountMode.ASSISTANT -> R.string.switch_to_assistant_mode to Icons.Filled.ManageAccounts
-                        AccountMode.STUDENT -> R.string.switch_to_student_mode to Icons.Filled.Person
-                        AccountMode.GUARDIAN -> R.string.switch_to_guardian_mode to Icons.Filled.FamilyRestroom
-                    }
+                var showChangePasswordDialog by remember { mutableStateOf(false) }
+                val isPasswordAccount = remember {
+                    com.nexora.edu.auth.EmailAuthHelper.isPasswordProvider(
+                        com.google.firebase.Firebase.auth.currentUser
+                    )
+                }
+                if (isPasswordAccount) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     OutlinedButton(
-                        onClick = {
-                            onSwitchMode(targetMode)
-                            onDismiss()
-                        },
+                        onClick = { showChangePasswordDialog = true },
                         shape = MaterialTheme.shapes.medium,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("switch_mode_${targetMode.name.lowercase()}")
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(text = stringResource(labelRes))
+                        Text("تغيير كلمة المرور")
+                    }
+                }
+                if (showChangePasswordDialog) {
+                    ChangePasswordDialog(
+                        onDismiss = { showChangePasswordDialog = false },
+                        onSuccess = onStatusMessage
+                    )
+                }
+
+                // firestore.rules:719: only Platform Owner may switch accountMode on existing docs.
+                if (isPlatformOwner && availableModes.isNotEmpty()) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                    Text(
+                        text = "التبديل بين البوابات (مالك المنصة)",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    availableModes.forEach { targetMode ->
+                        val (labelRes, icon) = when (targetMode) {
+                            AccountMode.PLATFORM_OWNER -> R.string.switch_to_owner_mode to Icons.Filled.AdminPanelSettings
+                            AccountMode.TEACHER -> R.string.switch_to_teacher_mode to Icons.Filled.School
+                            AccountMode.ASSISTANT -> R.string.switch_to_assistant_mode to Icons.Filled.ManageAccounts
+                            AccountMode.STUDENT -> R.string.switch_to_student_mode to Icons.Filled.Person
+                            AccountMode.GUARDIAN -> R.string.switch_to_guardian_mode to Icons.Filled.FamilyRestroom
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                onSwitchMode(targetMode)
+                                onDismiss()
+                            },
+                            shape = MaterialTheme.shapes.medium,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("switch_mode_${targetMode.name.lowercase()}")
+                        ) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(text = stringResource(labelRes))
+                        }
                     }
                 }
 

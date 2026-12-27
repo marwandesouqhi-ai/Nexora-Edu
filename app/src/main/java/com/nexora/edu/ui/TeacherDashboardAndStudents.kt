@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -25,6 +26,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.CreditCard
+import androidx.compose.material.icons.filled.EditNote
+import androidx.compose.material.icons.filled.FactCheck
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Quiz
+import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material.icons.filled.UploadFile
+import androidx.compose.material.icons.filled.VideoCall
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Call
@@ -152,6 +162,19 @@ fun TeacherDashboardTab(
     onOpenSmartAlerts: () -> Unit = {},
     onOpenLeaderboard: () -> Unit = {},
     onOpenFinance: () -> Unit = {},
+    onOpenSessionsBoard: () -> Unit = {},
+    onOpenOnlineLessons: () -> Unit = {},
+    onOpenOnlineExams: () -> Unit = {},
+    onOpenBulkGrading: () -> Unit = {},
+    onOpenPaymentReview: () -> Unit = {},
+    onOpenPaymentMethods: () -> Unit = {},
+    onOpenOnlinePayments: () -> Unit = {},
+    onOpenWallet: () -> Unit = {},
+    onOpenPlatformBill: () -> Unit = {},
+    onOpenMarketplace: () -> Unit = {},
+    onOpenActivityLog: () -> Unit = {},
+    onOpenStudentImport: () -> Unit = {},
+    canReviewPayments: Boolean = false,
     onCheckOutNow: (Student, AttendanceRecord) -> Unit,
     onSelectStudent: (Student) -> Unit
 ) {
@@ -197,18 +220,20 @@ fun TeacherDashboardTab(
         subscriptions.filter { it.monthKey == currentMonthKey }.associateBy { it.studentId }
     }
     val monthExpected = remember(students, workspaceSummary) {
-        maxOf(
-            students.sumOf { it.monthlyFee },
-            workspaceSummary?.totalExpectedMonthlyFee ?: 0.0
-        )
+        val localExpected = students.sumOf { it.monthlyFee }
+        if (students.isNotEmpty()) localExpected else (workspaceSummary?.totalExpectedMonthlyFee ?: 0.0)
     }
     val monthCollected = remember(monthSubsMap, workspaceAggregates, workspaceSummary, currentMonthKey) {
         val localSum = monthSubsMap.values.sumOf { it.paidAmount }
-        val serverAggSum = workspaceAggregates?.monthlyCollectedSum ?: 0.0
-        val summarySum = if (workspaceSummary?.currentMonthKey == currentMonthKey) {
-            workspaceSummary.monthlyCollectedRevenue
-        } else 0.0
-        maxOf(localSum, serverAggSum, summarySum)
+        if (monthSubsMap.isNotEmpty() || students.isNotEmpty()) {
+            localSum
+        } else {
+            val serverAggSum = workspaceAggregates?.monthlyCollectedSum ?: 0.0
+            val summarySum = if (workspaceSummary?.currentMonthKey == currentMonthKey) {
+                workspaceSummary.monthlyCollectedRevenue
+            } else 0.0
+            maxOf(serverAggSum, summarySum)
+        }
     }
     val collectionRate = remember(monthCollected, monthExpected) {
         if (monthExpected > 0.0) ((monthCollected / monthExpected) * 100.0).toInt().coerceIn(0, 100) else 0
@@ -333,31 +358,6 @@ fun TeacherDashboardTab(
                                 }
                             }
                         }
-
-                        if (!profile.workspaceCode.isNullOrBlank()) {
-                            Surface(
-                                shape = RoundedCornerShape(999.dp),
-                                color = if (isDark) NexoraCyanGlow.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.16f)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.EnhancedEncryption,
-                                        contentDescription = null,
-                                        tint = if (isDark) NexoraCyanGlow else Color(0xFFD1FAE5),
-                                        modifier = Modifier.size(13.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(5.dp))
-                                    Text(
-                                        text = "${profile.workspaceCode} • تشفير معزول AES-256",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (isDark) MaterialTheme.colorScheme.onSurface else Color.White
-                                    )
-                                }
-                            }
-                        }
                     }
                 }
 
@@ -366,6 +366,7 @@ fun TeacherDashboardTab(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .height(androidx.compose.foundation.layout.IntrinsicSize.Max)
                         .padding(
                             start = 16.dp,
                             end = 16.dp,
@@ -378,7 +379,7 @@ fun TeacherDashboardTab(
                         label = "إجمالي الطلاب",
                         value = "$resolvedTotalStudents طالب",
                         isDark = isDark,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f).fillMaxHeight()
                     )
                     NexoraKpiCard(
                         icon = Icons.Filled.CheckCircle,
@@ -386,7 +387,7 @@ fun TeacherDashboardTab(
                         label = "نسبة حضور اليوم",
                         value = "$todayAttendanceRate%",
                         isDark = isDark,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f).fillMaxHeight()
                     )
                     NexoraKpiCard(
                         icon = Icons.Filled.Payments,
@@ -395,7 +396,7 @@ fun TeacherDashboardTab(
                         value = "$collectionRate%",
                         subtitle = ArabicDateHelper.formatCurrency(monthCollected),
                         isDark = isDark,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f).fillMaxHeight()
                     )
                 }
             }
@@ -565,13 +566,25 @@ fun TeacherDashboardTab(
         // Quick Actions Grid (respecting RBAC)
         item {
             Column(modifier = Modifier.padding(horizontal = 16.dp)) {
-                Text(
-                    text = stringResource(R.string.dashboard_quick_actions),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                Spacer(modifier = Modifier.height(10.dp))
+                var showAllTools by remember { mutableStateOf(false) }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(R.string.dashboard_quick_actions),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                    androidx.compose.material3.TextButton(
+                        onClick = { showAllTools = !showAllTools }
+                    ) {
+                        Text(if (showAllTools) "عرض أقل" else "كل الأدوات")
+                    }
+                }
+                Spacer(modifier = Modifier.height(6.dp))
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -681,12 +694,14 @@ fun TeacherDashboardTab(
                     )
                 }
                 Spacer(modifier = Modifier.height(10.dp))
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    QuickActionCard(
-                        icon = Icons.Filled.NotificationsActive,
+                androidx.compose.animation.AnimatedVisibility(visible = showAllTools) {
+                    Column {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            QuickActionCard(
+                                icon = Icons.Filled.NotificationsActive,
                         label = if (totalAlertsCount > 0) "التنبيهات ($totalAlertsCount)" else "التنبيهات",
                         tint = if (totalAlertsCount > 0) dangerFg else warnFg,
                         onClick = onOpenSmartAlerts,
@@ -713,6 +728,122 @@ fun TeacherDashboardTab(
                                 .weight(1f)
                                 .testTag("quick_finance_card")
                         )
+                    }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    QuickActionCard(
+                        icon = Icons.Filled.CalendarMonth,
+                        label = "الحصص والجدول",
+                        tint = infoFg,
+                        onClick = onOpenSessionsBoard,
+                        modifier = Modifier.weight(1f)
+                    )
+                    QuickActionCard(
+                        icon = Icons.Filled.VideoCall,
+                        label = "حصص أونلاين",
+                        tint = MaterialTheme.colorScheme.primary,
+                        onClick = onOpenOnlineLessons,
+                        modifier = Modifier.weight(1f)
+                    )
+                    QuickActionCard(
+                        icon = Icons.Filled.Quiz,
+                        label = "امتحانات أونلاين",
+                        tint = warnFg,
+                        onClick = onOpenOnlineExams,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    QuickActionCard(
+                        icon = Icons.Filled.EditNote,
+                        label = "رصد جماعي",
+                        tint = MaterialTheme.colorScheme.secondary,
+                        onClick = onOpenBulkGrading,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (canReviewPayments) {
+                        QuickActionCard(
+                            icon = Icons.Filled.FactCheck,
+                            label = "مراجعة الإيصالات",
+                            tint = warnFg,
+                            onClick = onOpenPaymentReview,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    QuickActionCard(
+                        icon = Icons.Filled.History,
+                        label = "سجل النشاط",
+                        tint = infoFg,
+                        onClick = onOpenActivityLog,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                if (canManageAssistants) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        QuickActionCard(
+                            icon = Icons.Filled.CreditCard,
+                            label = "طرق الدفع",
+                            tint = successFg,
+                            onClick = onOpenPaymentMethods,
+                            modifier = Modifier.weight(1f)
+                        )
+                        QuickActionCard(
+                            icon = Icons.Filled.AccountBalanceWallet,
+                            label = "المحفظة والسحب",
+                            tint = MaterialTheme.colorScheme.primary,
+                            onClick = onOpenWallet,
+                            modifier = Modifier.weight(1f)
+                        )
+                        QuickActionCard(
+                            icon = Icons.Filled.ReceiptLong,
+                            label = "فاتورة المنصة",
+                            tint = dangerFg,
+                            onClick = onOpenPlatformBill,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        QuickActionCard(
+                            icon = Icons.Filled.Storefront,
+                            label = "صفحة المتجر",
+                            tint = MaterialTheme.colorScheme.primary,
+                            onClick = onOpenMarketplace,
+                            modifier = Modifier.weight(1f)
+                        )
+                        QuickActionCard(
+                            icon = Icons.Filled.Payments,
+                            label = "دفع أونلاين",
+                            tint = successFg,
+                            onClick = onOpenOnlinePayments,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (canManageStudents) {
+                            QuickActionCard(
+                                icon = Icons.Filled.UploadFile,
+                                label = "استيراد طلاب",
+                                tint = infoFg,
+                                onClick = onOpenStudentImport,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
                     }
                 }
             }
@@ -1525,23 +1656,6 @@ fun StudentDetailSheet(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    if (student.encrypted) {
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Filled.EnhancedEncryption,
-                                contentDescription = null,
-                                tint = StatusSuccessFg,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = "بيانات الاتصال والملاحظات مشفرة بـ AES-256-GCM",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = StatusSuccessFg
-                            )
-                        }
-                    }
                 }
                 if (canEdit) {
                     IconButton(onClick = onEdit, modifier = Modifier.testTag("edit_student_button")) {
