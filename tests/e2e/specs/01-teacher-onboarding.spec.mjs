@@ -90,7 +90,7 @@ test.describe('1. Teacher onboarding', () => {
 
     await test.step('the template downloads', async () => {
       const [d] = await Promise.all([page.waitForEvent('download'), dialog.getByRole('button', { name: /حمّل القالب/ }).click()]);
-      expect(d.suggestedFilename()).toBe('NexoraEDU_students_template.xlsx');
+      expect(d.suggestedFilename()).toBe('Nexora_Edu_students_template.xlsx');
     });
     await test.step('missing required fields are listed row by row', async () => {
       await upload(await xlsx([row(), row({ name: '' }), row({ grade: '' }), row({ group: '' }), row({ phone: '' })]));

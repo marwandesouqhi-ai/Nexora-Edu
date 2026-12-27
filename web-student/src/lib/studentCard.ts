@@ -316,7 +316,7 @@ export async function cardPng(canvas: HTMLCanvasElement): Promise<Blob> {
 
 export async function cardFileName(s: StudentCardData, side: 'Front' | 'Back'): Promise<string> {
   const name = s.fullName.trim().replace(/[\\/:*?"<>|.]+/g, '').replace(/\s+/g, '_').slice(0, 50);
-  return `NexoraEDU_Card_${side}_${name}_${await cardNumber(s)}.png`;
+  return `Nexora_Edu_Card_${side}_${name}_${await cardNumber(s)}.png`;
 }
 
 export async function downloadCardSide(s: StudentCardData, side: 'Front' | 'Back'): Promise<void> {

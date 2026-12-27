@@ -142,8 +142,8 @@ export function StudentLandingPage() {
             <span>Nexora Edu — للطلاب</span>
           </div>
           <h1 className="text-3xl sm:text-4xl lg:text-5xl font-black leading-[1.25]">
-            لاقي مدرسك، احجز مجموعتك،{' '}
-            <span className="text-[#1D4ED8] dark:text-[#3B82F6]">وتابع مستواك في مكان واحد</span>
+            ابدأ صح مع المدرس اللي يناسبك:{' '}
+            <span className="text-[#1D4ED8] dark:text-[#3B82F6]">احجز مجموعتك وتابع مستواك أول بأول</span>
           </h1>
           <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed">
             دليل مدرسين بالمادة والمرحلة والمنطقة، وبوابة تتابع منها حضورك ودرجاتك.

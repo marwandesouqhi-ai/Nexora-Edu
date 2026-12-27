@@ -208,7 +208,7 @@ export async function renderBadge(browser, file) {
   const ctx = await browser.newContext({ viewport: { width: W, height: H }, locale: 'ar-EG' });
   const page = await ctx.newPage();
   await page.setContent(`<html dir="rtl"><body style="margin:0;background:transparent;width:${W}px;height:${H}px;position:relative;font-family:${FONT}">
-    <div style="position:absolute;left:50%;bottom:7px;transform:translateX(-50%);color:#d1fae5;font-size:14px;font-weight:600;letter-spacing:.3px;text-shadow:0 1px 4px rgba(0,0,0,.8);opacity:.95">منصة NexoraEDU — تحت تطوير شركة <b style="color:#34d399">Nexora Tech</b></div></body></html>`);
+    <div style="position:absolute;left:50%;bottom:7px;transform:translateX(-50%);color:#d1fae5;font-size:14px;font-weight:600;letter-spacing:.3px;text-shadow:0 1px 4px rgba(0,0,0,.8);opacity:.95">منصة Nexora Edu — تحت تطوير شركة <b style="color:#34d399">Nexora Tech</b></div></body></html>`);
   await page.waitForTimeout(250);
   await page.screenshot({ path: file, omitBackground: true });
   await ctx.close();
@@ -220,7 +220,7 @@ export async function renderCard(browser, { title, sub, logo }, file) {
   const page = await ctx.newPage();
   await page.setContent(`<html dir="rtl"><body style="margin:0;width:${W}px;height:${H}px;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:20px;font-family:${FONT};background:radial-gradient(circle at 50% 35%,#0d7a5a,#06281e 70%);color:#fff;text-align:center">
     <img src="${logo}" style="width:132px;height:132px;border-radius:30px;box-shadow:0 12px 40px rgba(0,0,0,.4)">
-    <div style="font-size:64px;font-weight:800;letter-spacing:1px">NexoraEDU</div>
+    <div style="font-size:64px;font-weight:800;letter-spacing:1px">Nexora Edu</div>
     <div style="font-size:36px;font-weight:700;max-width:980px;line-height:1.5">${title}</div>
     <div style="font-size:25px;color:#a7f3d0;max-width:980px;line-height:1.6">${sub}</div>
     <div style="margin-top:14px;font-size:24px;font-weight:700;padding:10px 28px;border:1.5px solid rgba(52,211,153,.7);border-radius:999px;background:rgba(0,0,0,.25)">تحت تطوير شركة <span style="color:#34d399">Nexora Tech</span></div></body></html>`);

@@ -1,7 +1,7 @@
 {
   "name": "nexoraedu-functions",
   "version": "1.0.0",
-  "description": "NexoraEDU Cloud Functions: keeps portal_cards in sync for Android + web writes",
+  "description": "Nexora Edu Cloud Functions: keeps portal_cards in sync for Android + web writes",
   "main": "index.js",
   "private": true,
   "engines": {

@@ -94,7 +94,7 @@ export async function downloadImportTemplate(): Promise<void> {
   });
   const link = document.createElement('a');
   link.href = URL.createObjectURL(blob);
-  link.download = 'NexoraEDU_students_template.xlsx';
+  link.download = 'Nexora_Edu_students_template.xlsx';
   link.click();
   URL.revokeObjectURL(link.href);
 }

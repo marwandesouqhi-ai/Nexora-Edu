@@ -327,9 +327,9 @@ if (STAGE === 'guardian') {
 if (STAGE.startsWith('join-')) {
   const kind = STAGE.slice(5);
   const CFG = {
-    teacher: { files: ['v1-teacher-a.mp4', 'v1-teacher-b.mp4'], out: 'nexora-teachers.mp4', intro: ['دليلك الكامل لإدارة سنترك مع NexoraEDU', 'من إنشاء الحساب وإضافة الطلاب والمساعدين… إلى الحضور بـQR والامتحانات وتحصيل الاشتراكات والرسائل'], outro: ['ابدأ مجانًا الآن مع NexoraEDU', 'منصة متكاملة للمدرسين والسناتر'] },
-    student: { files: ['v2-student.mp4'], out: 'nexora-students.mp4', intro: ['بوابة الطالب في NexoraEDU', 'اشتراكاتك وحضورك وامتحاناتك ودرجاتك في مكان واحد — بكودك فقط'], outro: ['كل ما يخص دراستك… في جيبك', 'اطلب الكود من مدرّسك وادخل بوابتك الآن'] },
-    guardian: { files: ['v3-guardian.mp4'], out: 'nexora-guardians.mp4', intro: ['بوابة ولي الأمر في NexoraEDU', 'تابع حضور أبنائك واشتراكاتهم ودرجاتهم لحظة بلحظة'], outro: ['اطمئن على أبنائك في أي وقت', 'اطلب كود ولي الأمر من مدرّس ابنك وادخل الآن'] },
+    teacher: { files: ['v1-teacher-a.mp4', 'v1-teacher-b.mp4'], out: 'nexora-teachers.mp4', intro: ['دليلك الكامل لإدارة سنترك مع Nexora Edu', 'من إنشاء الحساب وإضافة الطلاب والمساعدين… إلى الحضور بـQR والامتحانات وتحصيل الاشتراكات والرسائل'], outro: ['ابدأ مجانًا الآن مع Nexora Edu', 'منصة متكاملة للمدرسين والسناتر'] },
+    student: { files: ['v2-student.mp4'], out: 'nexora-students.mp4', intro: ['بوابة الطالب في Nexora Edu', 'اشتراكاتك وحضورك وامتحاناتك ودرجاتك في مكان واحد — بكودك فقط'], outro: ['كل ما يخص دراستك… في جيبك', 'اطلب الكود من مدرّسك وادخل بوابتك الآن'] },
+    guardian: { files: ['v3-guardian.mp4'], out: 'nexora-guardians.mp4', intro: ['بوابة ولي الأمر في Nexora Edu', 'تابع حضور أبنائك واشتراكاتهم ودرجاتهم لحظة بلحظة'], outro: ['اطمئن على أبنائك في أي وقت', 'اطلب كود ولي الأمر من مدرّس ابنك وادخل الآن'] },
   }[kind];
   const { chromium } = await import('playwright');
   const logo = 'data:image/png;base64,' + fs.readFileSync(fileURLToPath(new URL('../../../web-teacher/public/icon-512.png', import.meta.url))).toString('base64');
