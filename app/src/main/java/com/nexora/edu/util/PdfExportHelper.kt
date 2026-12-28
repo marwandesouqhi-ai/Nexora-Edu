@@ -56,11 +56,11 @@ object PdfExportHelper {
         drawHeaderBanner(
             canvas = canvas,
             title = "إيصال سداد اشتراك شهري",
-            subtitle = "منصة فصلي • أستاذ ${teacherName.ifBlank { "المعلم" }}"
+            subtitle = "منصة Nexora Edu • أستاذ ${teacherName.ifBlank { "المعلم" }}"
         )
 
         var y = 138f
-        val receiptNo = "RCP-${subscription.id.takeLast(6).uppercase()}"
+        val receiptNo = subscription.receiptNumber?.takeIf { it.isNotBlank() } ?: "RCP-${subscription.id.takeLast(6).uppercase()}"
         val statusAr = when (subscription.statusEnum) {
             SubscriptionStatus.PAID -> "مدفوع بالكامل"
             SubscriptionStatus.PARTIAL -> "دفع جزئي"
@@ -126,7 +126,7 @@ object PdfExportHelper {
             y = drawRtlLine(canvas, "ملاحظات: $note", y + 8f, 11.5f, false, TEXT_MUTED)
         }
 
-        drawFooter(canvas, "تم إصدار هذا الإيصال إلكترونياً عبر منصة فصلي المعزولة والمشفرة")
+        drawFooter(canvas, "تم إصدار هذا الإيصال إلكترونياً عبر منصة Nexora Edu المعزولة والمشفرة")
         doc.finishPage(page)
 
         val safeName = "receipt_${subscription.monthKey}_${subscription.id.takeLast(6)}.pdf"
@@ -157,7 +157,7 @@ object PdfExportHelper {
         drawHeaderBanner(
             canvas = canvas,
             title = "تقرير الحضور والانصراف الشهري - $monthLabel",
-            subtitle = "منصة فصلي • أستاذ ${teacherName.ifBlank { "المعلم" }} • تاريخ الإصدار: ${ArabicDateHelper.todayShortDate()}"
+            subtitle = "منصة Nexora Edu • أستاذ ${teacherName.ifBlank { "المعلم" }} • تاريخ الإصدار: ${ArabicDateHelper.todayShortDate()}"
         )
 
         var y = 132f
@@ -186,7 +186,7 @@ object PdfExportHelper {
 
         sortedStudents.forEachIndexed { idx, stu ->
             if (y > PAGE_HEIGHT - 90f) {
-                drawFooter(canvas, "صفحة $pageNum • تقرير الحضور الشهري - منصة فصلي")
+                drawFooter(canvas, "صفحة $pageNum • تقرير الحضور الشهري - منصة Nexora Edu")
                 doc.finishPage(page)
                 pageNum++
                 page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNum).create())
@@ -221,7 +221,7 @@ object PdfExportHelper {
             y += 54f
         }
 
-        drawFooter(canvas, "صفحة $pageNum • تقرير الحضور الشهري - منصة فصلي")
+        drawFooter(canvas, "صفحة $pageNum • تقرير الحضور الشهري - منصة Nexora Edu")
         doc.finishPage(page)
 
         val file = savePdfToCache(context, doc, "attendance_report_${monthKey}.pdf")
@@ -241,9 +241,9 @@ object PdfExportHelper {
         val monthSubs = subscriptions.filter { it.monthKey == monthKey }
         val subByStudent = monthSubs.associateBy { it.studentId }
 
-        val totalExpected = students.sumOf { subByStudent[it.id]?.amount ?: it.monthlyFee }
         val totalCollected = monthSubs.sumOf { it.paidAmount }
-        val totalRemaining = (totalExpected - totalCollected).coerceAtLeast(0.0)
+        val totalRemaining = students.sumOf { com.nexora.edu.data.PaymentRules.owed(it.monthlyFee, subByStudent[it.id]) }
+        val totalExpected = totalCollected + totalRemaining
         val currency = students.firstOrNull()?.currency ?: "ج.م"
 
         var pageNum = 1
@@ -253,7 +253,7 @@ object PdfExportHelper {
         drawHeaderBanner(
             canvas = canvas,
             title = "كشف الاشتراكات والتحصيل الشهري - $monthLabel",
-            subtitle = "منصة فصلي • أستاذ ${teacherName.ifBlank { "المعلم" }} • تاريخ الإصدار: ${ArabicDateHelper.todayShortDate()}"
+            subtitle = "منصة Nexora Edu • أستاذ ${teacherName.ifBlank { "المعلم" }} • تاريخ الإصدار: ${ArabicDateHelper.todayShortDate()}"
         )
 
         var y = 132f
@@ -279,7 +279,7 @@ object PdfExportHelper {
         val sortedStudents = students.sortedWith(compareBy<Student> { it.groupName }.thenBy { it.fullName })
         sortedStudents.forEachIndexed { idx, stu ->
             if (y > PAGE_HEIGHT - 90f) {
-                drawFooter(canvas, "صفحة $pageNum • كشف الاشتراكات الشهري - منصة فصلي")
+                drawFooter(canvas, "صفحة $pageNum • كشف الاشتراكات الشهري - منصة Nexora Edu")
                 doc.finishPage(page)
                 pageNum++
                 page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNum).create())
@@ -289,7 +289,7 @@ object PdfExportHelper {
 
             val sub = subByStudent[stu.id]
             val paid = sub?.paidAmount ?: 0.0
-            val due = sub?.amount ?: stu.monthlyFee
+            val due = paid + com.nexora.edu.data.PaymentRules.owed(stu.monthlyFee, sub)
             val statusText = when (sub?.statusEnum) {
                 SubscriptionStatus.PAID -> "مدفوع"
                 SubscriptionStatus.PARTIAL -> "جزئي"
@@ -322,7 +322,7 @@ object PdfExportHelper {
             y += 54f
         }
 
-        drawFooter(canvas, "صفحة $pageNum • كشف الاشتراكات الشهري - منصة فصلي")
+        drawFooter(canvas, "صفحة $pageNum • كشف الاشتراكات الشهري - منصة Nexora Edu")
         doc.finishPage(page)
 
         val file = savePdfToCache(context, doc, "subscriptions_ledger_${monthKey}.pdf")
@@ -389,7 +389,7 @@ object PdfExportHelper {
             y = drawRtlLine(canvas, "تفاصيل المصروفات التشغيلية:", y, 13f, true, TEAL_DARK) + 10f
             monthExpenses.forEachIndexed { idx, exp ->
                 if (y > PAGE_HEIGHT - 90f) {
-                    drawFooter(canvas, "صفحة $pageNum • التقرير المالي الشهري - منصة فصلي")
+                    drawFooter(canvas, "صفحة $pageNum • التقرير المالي الشهري - منصة Nexora Edu")
                     doc.finishPage(page)
                     pageNum++
                     page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNum).create())
@@ -418,7 +418,7 @@ object PdfExportHelper {
             }
         }
 
-        drawFooter(canvas, "صفحة $pageNum • تقرير مالي سري للمعلم - منصة فصلي")
+        drawFooter(canvas, "صفحة $pageNum • تقرير مالي سري للمعلم - منصة Nexora Edu")
         doc.finishPage(page)
 
         val file = savePdfToCache(context, doc, "finance_summary_${monthKey}.pdf")

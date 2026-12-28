@@ -125,86 +125,63 @@ class WorkspaceExtensionRepository(
         }
     }
 
-    suspend fun createAssistantInvite(
-        teacherId: String,
-        teacherName: String,
-        assistantName: String,
-        assistantPhone: String?,
-        canScanQr: Boolean,
-        canManageStudents: Boolean,
-        canManageSubscriptions: Boolean,
-        canSendGroupMessages: Boolean
-    ): Result<AssistantInvite> {
-        var path = "assistant_codes"
+    suspend fun createAssistantAccount(teacherId: String, teacherName: String, input: NewAssistant): Result<CreatedAssistant> {
         return try {
             requireUserId()
-            val cleanName = assistantName.trim().take(80)
-            val cleanPhone = assistantPhone?.trim()?.take(30)?.takeIf { it.isNotEmpty() }
-            val cleanTeacherName = teacherName.trim().take(80).ifEmpty { "المعلم" }
-            require(cleanName.isNotEmpty()) { "يرجى إدخال اسم المساعد" }
-
-            val code = generateCode("AST")
-            val docRef = db.collection("assistant_codes").document(code)
-            path = docRef.path
-
-            val payload = mapOf(
-                "teacherId" to teacherId,
-                "teacherName" to cleanTeacherName,
-                "assistantName" to cleanName,
-                "assistantPhone" to cleanPhone,
-                "assistantCode" to code,
-                "canScanQr" to canScanQr,
-                "canManageStudents" to canManageStudents,
-                "canManageSubscriptions" to canManageSubscriptions,
-                "canSendGroupMessages" to canSendGroupMessages,
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp()
-            ).filterValues { it != null } as Map<String, Any>
-
-            docRef.set(payload).await()
-            Result.success(
-                AssistantInvite(
-                    id = code,
-                    teacherId = teacherId,
-                    teacherName = cleanTeacherName,
-                    assistantName = cleanName,
-                    assistantPhone = cleanPhone,
-                    assistantCode = code,
-                    canScanQr = canScanQr,
-                    canManageStudents = canManageStudents,
-                    canManageSubscriptions = canManageSubscriptions,
-                    canSendGroupMessages = canSendGroupMessages
-                )
-            )
+            Result.success(AssistantAccountCreator(db).create(teacherId, teacherName, generateCode("AST"), input))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.CREATE, path)
+            if (e is FirebaseFirestoreException) handleFirestoreError(e, OperationType.CREATE, "staff_access")
             Result.failure(e)
         }
     }
 
-    suspend fun updateStaffPermissions(
-        staff: StaffAccess,
-        active: Boolean,
-        canScanQr: Boolean,
-        canManageStudents: Boolean,
-        canManageSubscriptions: Boolean,
-        canSendGroupMessages: Boolean
-    ): Result<Unit> {
+    /** Writes the one switch that moved: the others may have been changed on the web since this list was loaded. */
+    suspend fun setStaffPermission(assistantUid: String, permission: StaffPermission, on: Boolean): Result<Unit> {
+        val path = "staff_access/$assistantUid"
+        return try {
+            requireUserId()
+            db.collection("staff_access").document(assistantUid).update(
+                mapOf(permission.field to on, "updatedAt" to FieldValue.serverTimestamp())
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    /** Stops or restarts an assistant. The rules restart one only when the workspace's count moves in the same write. */
+    suspend fun setStaffActive(staff: StaffAccess, active: Boolean): Result<Unit> {
         val path = "staff_access/${staff.assistantUid}"
         return try {
             requireUserId()
-            db.collection("staff_access").document(staff.assistantUid).update(
-                mapOf(
-                    "active" to active,
-                    "canScanQr" to canScanQr,
-                    "canManageStudents" to canManageStudents,
-                    "canManageSubscriptions" to canManageSubscriptions,
-                    "canSendGroupMessages" to canSendGroupMessages,
-                    "updatedAt" to FieldValue.serverTimestamp()
+            val staffRef = db.collection("staff_access").document(staff.assistantUid)
+            // the count moves only when the state really changes, whatever this list says
+            if (staffRef.get().await().getBoolean("active") == active) return Result.success(Unit)
+            val workspace = db.collection("teacher_workspaces")
+                .whereEqualTo("ownerUid", staff.teacherId)
+                .limit(1)
+                .get()
+                .await()
+                .documents
+                .firstOrNull()
+            val batch = db.batch()
+            batch.update(staffRef, mapOf("active" to active, "updatedAt" to FieldValue.serverTimestamp()))
+            if (workspace != null && (active || (workspace.getLong("assistantsCount") ?: 0L) > 0L)) {
+                batch.update(
+                    workspace.reference,
+                    mapOf(
+                        "assistantsCount" to FieldValue.increment(if (active) 1L else -1L),
+                        "lastCounterEventId" to staff.assistantUid,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
                 )
-            ).await()
+            }
+            batch.commit().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -218,7 +195,21 @@ class WorkspaceExtensionRepository(
         val path = "assistant_codes/${invite.assistantCode}"
         return try {
             requireUserId()
-            db.collection("assistant_codes").document(invite.assistantCode).delete().await()
+            val workspace = db.collection("teacher_workspaces").whereEqualTo("ownerUid", invite.teacherId).limit(1)
+                .get().await().documents.firstOrNull()
+            val batch = db.batch().delete(db.collection("assistant_codes").document(invite.assistantCode))
+            // an unused invite holds a place in the assistants' count
+            if (workspace != null && (workspace.getLong("assistantsCount") ?: 0L) > 0L) {
+                batch.update(
+                    workspace.reference,
+                    mapOf(
+                        "assistantsCount" to FieldValue.increment(-1),
+                        "lastCounterEventId" to invite.assistantCode,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }
+            batch.commit().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -441,7 +432,7 @@ class WorkspaceExtensionRepository(
             require(cleanSubject.isNotEmpty()) { "يرجى كتابة عنوان المشكلة" }
             require(cleanDesc.isNotEmpty()) { "يرجى شرح المشكلة بالتفصيل" }
 
-            val cleanReporter = reporterName.trim().take(80).ifEmpty { "مستخدم فصلي" }
+            val cleanReporter = reporterName.trim().take(80).ifEmpty { "مستخدم Nexora Edu" }
             val cleanEmail = reporterEmail.trim().take(120)
             val cleanAffTeacherId = affiliatedTeacherId?.takeIf { it.isNotBlank() }
             val cleanAffTeacherName = affiliatedTeacherName?.trim()?.take(80)?.takeIf { it.isNotEmpty() }

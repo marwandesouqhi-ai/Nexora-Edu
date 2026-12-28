@@ -711,7 +711,8 @@ fun GuardianPortalOverviewTab(
     materials: List<StudyMaterial> = emptyList(),
     homeworkSubmissions: List<HomeworkSubmission> = emptyList(),
     isBusy: Boolean,
-    onLinkGuardianCode: (String) -> Unit
+    onLinkGuardianCode: (String) -> Unit,
+    onOpenInviteLink: () -> Unit
 ) {
     var showAddAnotherChild by remember { mutableStateOf(false) }
     val todayKey = remember { ArabicDateHelper.todayDateKey() }
@@ -726,7 +727,8 @@ fun GuardianPortalOverviewTab(
             item {
                 LinkGuardianCodeCard(
                     isBusy = isBusy,
-                    onLinkCode = onLinkGuardianCode
+                    onLinkCode = onLinkGuardianCode,
+                    onOpenInviteLink = onOpenInviteLink
                 )
             }
         } else {
@@ -799,7 +801,8 @@ fun GuardianPortalOverviewTab(
                         onLinkCode = { code ->
                             onLinkGuardianCode(code)
                             showAddAnotherChild = false
-                        }
+                        },
+                        onOpenInviteLink = onOpenInviteLink
                     )
                 } else {
                     OutlinedButton(
@@ -822,7 +825,8 @@ fun GuardianPortalOverviewTab(
 @Composable
 private fun LinkGuardianCodeCard(
     isBusy: Boolean,
-    onLinkCode: (String) -> Unit
+    onLinkCode: (String) -> Unit,
+    onOpenInviteLink: () -> Unit
 ) {
     var codeInput by remember { mutableStateOf("") }
 
@@ -896,6 +900,15 @@ private fun LinkGuardianCodeCard(
                         style = MaterialTheme.typography.titleSmall
                     )
                 }
+            }
+
+            OutlinedButton(
+                enabled = !isBusy,
+                onClick = onOpenInviteLink,
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier.fillMaxWidth().testTag("guardian_open_invite_link_button")
+            ) {
+                Text("معايا رابط دعوة من المعلم")
             }
         }
     }

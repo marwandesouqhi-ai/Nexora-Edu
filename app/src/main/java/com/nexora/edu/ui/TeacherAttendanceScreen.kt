@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -67,15 +68,24 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nexora.edu.R
 import com.nexora.edu.data.ArabicDateHelper
 import com.nexora.edu.data.AttendanceRecord
+import com.nexora.edu.data.AttendanceRow
+import com.nexora.edu.data.AttendanceSlots
 import com.nexora.edu.data.AttendanceStatus
+import com.nexora.edu.data.ClassSchedule
+import com.nexora.edu.data.SessionChange
 import com.nexora.edu.data.Student
+import com.nexora.edu.data.StudentGroups
+import com.nexora.edu.data.StudentStatus
 import com.nexora.edu.data.Subscription
 import com.nexora.edu.data.SubscriptionStatus
+import com.nexora.edu.util.DayClass
+import com.nexora.edu.util.DayClasses
 import com.nexora.edu.ui.theme.LocalIsDarkTheme
 import com.nexora.edu.ui.theme.NexoraCyanGlow
 import com.nexora.edu.ui.theme.NexoraEmerald
@@ -105,23 +115,36 @@ fun TeacherAttendanceTab(
     isBusy: Boolean,
     teacherName: String = "",
     canScanQr: Boolean = true,
+    /** False while the rest of the students are still being loaded. */
+    allLoaded: Boolean = true,
+    /** An assistant who only takes attendance: no fees, payments or phones. */
+    namesOnly: Boolean = false,
+    canAddStudent: Boolean = true,
+    schedules: List<ClassSchedule> = emptyList(),
+    sessionChanges: List<SessionChange> = emptyList(),
     onDebouncedSearch: (String) -> Unit = {},
-    onOpenQrScanner: () -> Unit = {},
+    onOpenQrScanner: (group: String?) -> Unit = {},
+    onOpenDigest: (group: String?) -> Unit = {},
     onShiftDate: (Int) -> Unit,
     onResetToday: () -> Unit,
     onShiftMonth: (Int) -> Unit,
-    onSetStatus: (Student, AttendanceStatus, AttendanceRecord?) -> Unit,
-    onRecordCheckOut: (Student, AttendanceRecord?) -> Unit,
-    onMarkAllPresent: (List<Student>, Map<String, AttendanceRecord>) -> Unit,
+    onSetStatus: (AttendanceRow, AttendanceStatus, AttendanceRecord?) -> Unit,
+    onRecordCheckOut: (AttendanceRow, AttendanceRecord?) -> Unit,
+    onMarkAllPresent: (List<AttendanceRow>) -> Unit,
     onExportMonthlyPdf: (String, List<Student>, List<AttendanceRecord>) -> Unit = { _, _, _ -> },
     onExportMonthlyExcel: (String, List<Student>, List<AttendanceRecord>) -> Unit = { _, _, _ -> },
     onAddStudent: () -> Unit
 ) {
     var subTab by rememberSaveable { mutableIntStateOf(0) }
     var selectedGroup by remember { mutableStateOf<String?>(null) }
-    val groups = remember(students) { students.map { it.groupName }.distinct().sorted() }
-    val filteredStudents = remember(students, selectedGroup) {
-        if (selectedGroup == null) students else students.filter { it.groupName == selectedGroup }
+    val groups = remember(students) { AttendanceSlots.groupNames(students) }
+    // the month counts each student once: under the chosen group, or under all their groups together
+    val monthStudents = remember(students, selectedGroup) {
+        if (selectedGroup != null) AttendanceSlots.rows(students, selectedGroup).map { it.student }
+        else students.map { s -> s.copy(groupName = StudentGroups.of(s).joinToString("، ") { it.name }.ifEmpty { s.groupName }) }
+    }
+    val monthAttendance = remember(attendance, selectedGroup) {
+        if (selectedGroup == null) attendance else attendance.filter { it.groupName == selectedGroup }
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -156,7 +179,12 @@ fun TeacherAttendanceTab(
                 groups = groups,
                 selectedGroup = selectedGroup,
                 onSelectGroup = { selectedGroup = it },
-                filteredStudents = filteredStudents,
+                students = students,
+                allLoaded = allLoaded,
+                namesOnly = namesOnly,
+                canAddStudent = canAddStudent,
+                schedules = schedules,
+                sessionChanges = sessionChanges,
                 subscriptions = subscriptions,
                 serverSearchResults = serverSearchResults,
                 attendance = attendance,
@@ -165,7 +193,8 @@ fun TeacherAttendanceTab(
                 teacherName = teacherName,
                 canScanQr = canScanQr,
                 onDebouncedSearch = onDebouncedSearch,
-                onOpenQrScanner = onOpenQrScanner,
+                onOpenQrScanner = { onOpenQrScanner(selectedGroup) },
+                onOpenDigest = { onOpenDigest(selectedGroup) },
                 onShiftDate = onShiftDate,
                 onResetToday = onResetToday,
                 onSetStatus = onSetStatus,
@@ -178,8 +207,8 @@ fun TeacherAttendanceTab(
                 groups = groups,
                 selectedGroup = selectedGroup,
                 onSelectGroup = { selectedGroup = it },
-                filteredStudents = filteredStudents,
-                attendance = attendance,
+                filteredStudents = monthStudents,
+                attendance = monthAttendance,
                 selectedMonthKey = selectedMonthKey,
                 onShiftMonth = onShiftMonth,
                 onExportMonthlyPdf = onExportMonthlyPdf,
@@ -195,7 +224,12 @@ private fun DailyAttendanceContent(
     groups: List<String>,
     selectedGroup: String?,
     onSelectGroup: (String?) -> Unit,
-    filteredStudents: List<Student>,
+    students: List<Student>,
+    allLoaded: Boolean,
+    namesOnly: Boolean,
+    canAddStudent: Boolean,
+    schedules: List<ClassSchedule>,
+    sessionChanges: List<SessionChange>,
     subscriptions: List<Subscription> = emptyList(),
     serverSearchResults: List<Student>,
     attendance: List<AttendanceRecord>,
@@ -205,11 +239,12 @@ private fun DailyAttendanceContent(
     canScanQr: Boolean,
     onDebouncedSearch: (String) -> Unit,
     onOpenQrScanner: () -> Unit,
+    onOpenDigest: () -> Unit,
     onShiftDate: (Int) -> Unit,
     onResetToday: () -> Unit,
-    onSetStatus: (Student, AttendanceStatus, AttendanceRecord?) -> Unit,
-    onRecordCheckOut: (Student, AttendanceRecord?) -> Unit,
-    onMarkAllPresent: (List<Student>, Map<String, AttendanceRecord>) -> Unit,
+    onSetStatus: (AttendanceRow, AttendanceStatus, AttendanceRecord?) -> Unit,
+    onRecordCheckOut: (AttendanceRow, AttendanceRecord?) -> Unit,
+    onMarkAllPresent: (List<AttendanceRow>) -> Unit,
     onAddStudent: () -> Unit
 ) {
     var searchQuery by remember { mutableStateOf("") }
@@ -236,38 +271,36 @@ private fun DailyAttendanceContent(
         }
     }
 
-    val searchedStudents = remember(filteredStudents, serverSearchResults, debouncedQuery, selectedGroup) {
+    val dayRecords = remember(attendance, selectedDateKey) {
+        attendance.filter { it.dateKey == selectedDateKey }.associateBy { it.id }
+    }
+    val found = remember(students, serverSearchResults, debouncedQuery) {
         val q = debouncedQuery
         if (q.isEmpty()) {
-            filteredStudents
+            students
         } else {
-            val pool = LinkedHashMap<String, Student>(filteredStudents.size + serverSearchResults.size)
-            filteredStudents.forEach { pool[it.id] = it }
-            serverSearchResults
-                .filter { selectedGroup == null || it.groupName == selectedGroup }
-                .forEach { pool[it.id] = it }
-            pool.values.filter {
-                it.fullName.contains(q, ignoreCase = true) ||
-                    it.joinCode.contains(q, ignoreCase = true) ||
-                    it.groupName.contains(q, ignoreCase = true)
+            (serverSearchResults + students).associateBy { it.id }.values.filter { s ->
+                s.fullName.contains(q, ignoreCase = true) ||
+                    s.joinCode.contains(q, ignoreCase = true) ||
+                    AttendanceSlots.groupNames(listOf(s)).any { it.contains(q, ignoreCase = true) }
             }.sortedBy { it.fullName }
         }
     }
+    // one row per student and group; a stopped student stays on the sheets of the days they came
+    val sheet = remember(found, selectedGroup, dayRecords) {
+        AttendanceSlots.rows(found, selectedGroup)
+            .map { it to AttendanceSlots.find(dayRecords, it, selectedDateKey) }
+            .filter { (row, record) -> record != null || row.student.statusEnum != StudentStatus.INACTIVE }
+    }
+    val presentCount = remember(sheet) {
+        sheet.count { (_, r) -> r?.statusEnum == AttendanceStatus.PRESENT || r?.statusEnum == AttendanceStatus.LATE }
+    }
+    val absentCount = remember(sheet) { sheet.count { (_, r) -> r?.statusEnum == AttendanceStatus.ABSENT } }
+    val checkedOutCount = remember(sheet) { sheet.count { (_, r) -> !r?.checkOutTime.isNullOrBlank() } }
+    val studentCount = remember(sheet) { sheet.distinctBy { (row, _) -> row.student.id }.size }
 
-    val dateMap = remember(attendance, selectedDateKey) {
-        attendance.filter { it.dateKey == selectedDateKey }.associateBy { it.studentId }
-    }
-    val presentCount = remember(searchedStudents, dateMap) {
-        searchedStudents.count {
-            val s = dateMap[it.id]?.statusEnum
-            s == AttendanceStatus.PRESENT || s == AttendanceStatus.LATE
-        }
-    }
-    val absentCount = remember(searchedStudents, dateMap) {
-        searchedStudents.count { dateMap[it.id]?.statusEnum == AttendanceStatus.ABSENT }
-    }
-    val checkedOutCount = remember(searchedStudents, dateMap) {
-        searchedStudents.count { !dateMap[it.id]?.checkOutTime.isNullOrBlank() }
+    val dayClasses = remember(selectedDateKey, schedules, sessionChanges, dayRecords) {
+        DayClasses.of(selectedDateKey, ArabicDateHelper.todayDateKey(), schedules, sessionChanges, dayRecords.values)
     }
 
     val currentMonthKey = remember { ArabicDateHelper.currentMonthKey() }
@@ -282,6 +315,8 @@ private fun DailyAttendanceContent(
             selectedGroup = selectedGroup,
             onSelectGroup = onSelectGroup
         )
+
+        DayClassesStrip(classes = dayClasses, selectedGroup = selectedGroup, onSelectGroup = onSelectGroup)
 
         // Search Input (NexoraEDU Attendance Sheet style)
         OutlinedTextField(
@@ -372,12 +407,14 @@ private fun DailyAttendanceContent(
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             StatusBadge("حاضر: $presentCount", successBg, successFg)
                             StatusBadge("غائب: $absentCount", dangerBg, dangerFg)
-                            StatusBadge("إجمالي: ${searchedStudents.size}", infoBg, infoFg)
+                            StatusBadge("إجمالي: $studentCount", infoBg, infoFg)
                         }
-                        if (searchedStudents.isNotEmpty() && canScanQr) {
+                        if (sheet.isNotEmpty() && canScanQr) {
                             FilledTonalButton(
-                                enabled = !isBusy,
-                                onClick = { onMarkAllPresent(searchedStudents, dateMap) },
+                                enabled = !isBusy && allLoaded,
+                                onClick = {
+                                    onMarkAllPresent(sheet.filter { (_, r) -> r == null }.map { (row, _) -> row })
+                                },
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                 shape = MaterialTheme.shapes.small,
                                 modifier = Modifier.testTag("mark_all_present_button")
@@ -392,6 +429,24 @@ private fun DailyAttendanceContent(
                             }
                         }
                     }
+                }
+
+                if (!allLoaded) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "تقدر تبدأ التسجيل. باقي الطلاب بيتحملوا...",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                if (sheet.size > studentCount) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "في طلاب في أكتر من مجموعة، وكل مجموعة ليها حضورها (${sheet.size} تسجيل)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
 
                 if (checkedOutCount > 0) {
@@ -426,19 +481,32 @@ private fun DailyAttendanceContent(
                         )
                     }
                 }
+
+                if (!namesOnly) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    OutlinedButton(
+                        onClick = onOpenDigest,
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("attendance_open_digest_button")
+                    ) {
+                        Text("ملخص اليوم لولي الأمر", fontWeight = FontWeight.Bold)
+                    }
+                }
             }
         }
 
         Spacer(modifier = Modifier.height(6.dp))
 
-        if (searchedStudents.isEmpty()) {
+        if (sheet.isEmpty()) {
             Box(modifier = Modifier.padding(16.dp)) {
                 EmptyStateCard(
                     icon = Icons.Filled.HowToReg,
                     title = stringResource(R.string.empty_students_title),
                     subtitle = stringResource(R.string.empty_students_desc),
-                    actionLabel = stringResource(R.string.action_add_student),
-                    onAction = onAddStudent
+                    actionLabel = if (canAddStudent) stringResource(R.string.action_add_student) else null,
+                    onAction = if (canAddStudent) onAddStudent else null
                 )
             }
         } else {
@@ -447,17 +515,18 @@ private fun DailyAttendanceContent(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
-                items(searchedStudents, key = { it.id }) { student ->
-                    val record = dateMap[student.id]
+                items(sheet, key = { (row, _) -> row.key }) { (row, record) ->
+                    val student = row.student
                     val subStatus = currentMonthSubByStudent[student.id]?.statusEnum ?: SubscriptionStatus.UNPAID
                     AttendanceStudentCard(
                         student = student,
                         record = record,
                         subscriptionStatus = subStatus,
+                        namesOnly = namesOnly,
                         selectedDateKey = selectedDateKey,
                         teacherName = teacherName,
-                        onSetStatus = { status -> onSetStatus(student, status, record) },
-                        onCheckOut = { onRecordCheckOut(student, record) }
+                        onSetStatus = { status -> onSetStatus(row, status, record) },
+                        onCheckOut = { onRecordCheckOut(row, record) }
                     )
                 }
             }
@@ -807,6 +876,7 @@ private fun AttendanceStudentCard(
     student: Student,
     record: AttendanceRecord?,
     subscriptionStatus: SubscriptionStatus = SubscriptionStatus.UNPAID,
+    namesOnly: Boolean,
     selectedDateKey: String,
     teacherName: String,
     onSetStatus: (AttendanceStatus) -> Unit,
@@ -837,7 +907,8 @@ private fun AttendanceStudentCard(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "${student.groupName} • ${ArabicDateHelper.formatCurrency(student.monthlyFee, student.currency)}",
+                        text = if (namesOnly) student.groupName
+                        else "${student.groupName} • ${ArabicDateHelper.formatCurrency(student.monthlyFee, student.currency)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -849,7 +920,18 @@ private fun AttendanceStudentCard(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     AttendanceStatusBadge(status = currentStatus)
-                    SubscriptionStatusBadge(status = subscriptionStatus)
+                    if (record?.hasPendingWrites == true) {
+                        val (wBg, wFg) = com.nexora.edu.ui.theme.adaptiveWarningColors()
+                        Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(999.dp), color = wBg) {
+                            Text(
+                                text = androidx.compose.ui.res.stringResource(com.nexora.edu.R.string.attendance_pending_sync),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = wFg,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                    if (!namesOnly) SubscriptionStatusBadge(status = subscriptionStatus)
                 }
             }
 
@@ -978,7 +1060,7 @@ private fun AttendanceStudentCard(
                         style = MaterialTheme.typography.labelLarge
                     )
                 }
-            } else if (currentStatus == AttendanceStatus.ABSENT) {
+            } else if (currentStatus == AttendanceStatus.ABSENT && !namesOnly) {
                 Spacer(modifier = Modifier.height(8.dp))
                 FilledTonalButton(
                     onClick = {
@@ -1008,6 +1090,47 @@ private fun AttendanceStudentCard(
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold
                     )
+                }
+            }
+        }
+    }
+}
+
+/** The classes of the chosen day. Pressing one shows its group's sheet. */
+@Composable
+private fun DayClassesStrip(classes: List<DayClass>, selectedGroup: String?, onSelectGroup: (String?) -> Unit) {
+    if (classes.isEmpty()) return
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+            .testTag("attendance_day_classes")
+    ) {
+        items(classes, key = { it.key }) { c ->
+            val selected = selectedGroup == c.groupName
+            Surface(
+                onClick = { onSelectGroup(if (selected) null else c.groupName) },
+                enabled = !c.cancelled,
+                shape = MaterialTheme.shapes.medium,
+                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerLowest,
+                contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
+                    Text(
+                        text = if (c.time.isBlank()) c.groupName else "${c.groupName} • ${c.time}",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        textDecoration = if (c.cancelled) TextDecoration.LineThrough else null
+                    )
+                    val state = when {
+                        c.cancelled -> "اتلغت"
+                        c.recorded > 0 -> "اتسجل ${c.recorded}"
+                        else -> "لسه ما اتسجلتش"
+                    }
+                    Text(text = if (c.extra) "$state • تعويضية" else state, style = MaterialTheme.typography.labelSmall)
                 }
             }
         }

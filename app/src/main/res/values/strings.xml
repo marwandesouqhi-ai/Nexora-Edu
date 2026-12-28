@@ -16,7 +16,7 @@
     <string name="action_take_attendance">تحضير اليوم</string>
     <string name="add_student_title">إضافة طالب جديد</string>
     <string name="all_groups">الكل</string>
-    <string name="app_name">فصلي</string>
+    <string name="app_name">Nexora Edu</string>
     <string name="app_tagline">دفتر المعلم والطالب الذكي</string>
     <string name="attendance_tab_daily">التسجيل اليومي</string>
     <string name="attendance_tab_monthly_stats">إحصائيات الشهر</string>
@@ -42,7 +42,7 @@
     <string name="cd_previous_month">الشهر السابق</string>
     <string name="cd_welcome_illustration">رسم توضيحي لدفتر المعلم والمتابعة الدراسية</string>
     <string name="choose_account_mode_subtitle">مساحات معزولة ومشفرة لكل معلم، وطالب، وولي أمر.</string>
-    <string name="choose_account_mode_title">كيف ستستخدم فصلي؟</string>
+    <string name="choose_account_mode_title">كيف ستستخدم Nexora Edu؟</string>
     <string name="confirm_delete_student_msg">سيتم حذف بيانات الطالب %1$s من قائمتك. لا يمكن التراجع عن هذا الإجراء.</string>
     <string name="confirm_delete_student_title">حذف ملف الطالب؟</string>
     <string name="copied_code_message">تم نسخ الكود: %1$s</string>
@@ -168,4 +168,48 @@
     <string name="workspace_pending">بانتظار المعلم</string>
     <string name="workspace_status_active">نشطة</string>
     <string name="workspace_status_suspended">موقوفة</string>
+
+    <!-- Phase 1: Offline, Sync, Payments, Lessons, Exams, App Links -->
+    <string name="offline_banner_text">أنت غير متصل بالإنترنت — يتم حفظ التعديلات ومزامنتها تلقائياً</string>
+    <string name="offline_cf_disabled">يتطلب هذا الإجراء اتصالاً بالإنترنت</string>
+    <string name="attendance_pending_sync">في انتظار المزامنة</string>
+    <string name="attendance_sync_rejected">تعذرت مزامنة حضور الطالب %1$s، يرجى إعادة المحاولة</string>
+    <string name="attendance_qr_invalid">كود QR غير صالح أو لا يخص تطبيق Nexora Edu.</string>
+    <string name="payment_copied">تم النسخ</string>
+    <string name="payment_step_1">1. اختر طريقة الدفع</string>
+    <string name="payment_step_2">2. انسخ الرقم أو العنوان</string>
+    <string name="payment_step_3">3. حوّل المبلغ المطلوب (%1$s)</string>
+    <string name="payment_step_4">4. ارفع صورة الإيصال وأدخل المرجع</string>
+    <string name="payment_step_5">5. انتظر مراجعة المعلم</string>
+    <string name="payment_status_pending">قيد المراجعة</string>
+    <string name="payment_status_approved">مقبول</string>
+    <string name="payment_status_rejected">مرفوض</string>
+    <string name="payment_status_paid">مدفوع</string>
+    <string name="payment_uploading">جارٍ ضغط ورفع الإيصال...</string>
+    <string name="payment_retry">إعادة المحاولة</string>
+    <string name="payment_copy_label">نسخ</string>
+    <string name="lesson_fullscreen_enter">ملء الشاشة</string>
+    <string name="lesson_fullscreen_exit">الخروج من ملء الشاشة</string>
+    <string name="lesson_speed_label">السرعة: %1$s</string>
+    <string name="lesson_open_external">فتح الحصة خارج التطبيق</string>
+    <string name="lesson_watermark_caption">هذه الحصة مخصصة للطالب:</string>
+    <string name="exam_saved_local">تم حفظ إجاباتك تلقائياً</string>
+    <string name="exam_secure_hint">التصوير وتسجيل الشاشة معطّلان لحماية الامتحان</string>
+    <string name="invite_received_title">لديك دعوة انضمام</string>
+    <string name="invite_sign_in_prompt">سجّل الدخول أو أنشئ حساباً لإتمام قبول الدعوة تلقائياً</string>
+    <string name="back_action_cd">رجوع</string>
+    <string name="push_channel_name">إشعارات Nexora Edu</string>
+    <string name="push_channel_description">رسائل المدرس، الحصص الأونلاين، وإيصالات الدفع</string>
+    <string name="push_ask_title">تفعيل الإشعارات على الموبايل؟</string>
+    <string name="push_ask_staff">هيوصلك إشعار لما ييجي إيصال دفع محتاج مراجعة أو رسالة من المنصة، حتى لو التطبيق مقفول.</string>
+    <string name="push_ask_account">هيوصلك إشعار برسائل المدرس ومواعيد الحصص الأونلاين، حتى لو التطبيق مقفول.</string>
+    <string name="push_ask_yes">تفعيل</string>
+    <string name="push_ask_later">مش دلوقتي</string>
+    <string name="push_enabled">الإشعارات شغالة على الموبايل ده</string>
+    <string name="push_waiting">تمام. الإشعارات هتبدأ أول ما تنضم لمدرس</string>
+    <string name="push_failed">تعذر تفعيل الإشعارات دلوقتي. هنجرّب تاني لما تفتح التطبيق</string>
+    <string name="push_blocked">الإشعارات مقفولة من إعدادات الموبايل. اسمح بيها وجرّب تاني</string>
+    <string name="push_switch_title">إشعارات الموبايل</string>
+    <string name="push_switch_on">شغالة على الموبايل ده</string>
+    <string name="push_switch_off">مقفولة</string>
 </resources>

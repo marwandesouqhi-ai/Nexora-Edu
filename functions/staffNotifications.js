@@ -19,7 +19,7 @@ async function push(db, messaging, teacherId, uids, { title, body, url }) {
   const snap = await db.collection('push_tokens').where('ownerUid', '==', teacherId).limit(200).get();
   const tokens = [...new Set(snap.docs.filter((d) => uids.has(d.data().uid)).map((d) => d.data().token).filter(Boolean))];
   if (!tokens.length) return 0;
-  const res = await messaging.sendEachForMulticast({ tokens, data: { title, body, url }, webpush: { headers: { Urgency: 'high', TTL: '86400' } } });
+  const res = await messaging.sendEachForMulticast({ tokens, data: { title, body, url }, webpush: { headers: { Urgency: 'high', TTL: '86400' } }, android: { priority: 'high', ttl: 86_400_000 } });
   return res.successCount;
 }
 

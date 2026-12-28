@@ -76,7 +76,8 @@ test('push: the student and the parent of the group only, one alert per device, 
     ['/account', [token('student'), token('parent'), token('dead')].sort()],
     ['/portal', [token('by-code')]],
   ]);
-  assert.deepEqual(messaging.batches[0].data, { title: 'أ. منى: ميعاد', body: 'سطر تاني', url: '/account', messageId: 'group_m1' });
+  assert.deepEqual(messaging.batches[0].data, { title: 'أ. منى: ميعاد', body: 'سطر تاني', url: '/account', messageId: 'group_m1', teacherId: 't1' });
+  assert.equal(messaging.batches[0].android.priority, 'high', 'a sleeping phone gets it at once');
   assert.deepEqual(r, { targeted: 4, sent: 3 });
   assert.equal(db.store.has('student_push_tokens/s2_d7'), false);
 

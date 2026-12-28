@@ -6,6 +6,7 @@ plugins {
   alias(libs.plugins.google.devtools.ksp)
   alias(libs.plugins.secrets)
   alias(libs.plugins.google.services)
+  alias(libs.plugins.firebase.crashlytics)
 }
 
 android {
@@ -13,7 +14,7 @@ android {
   compileSdk { version = release(36) { minorApiLevel = 1 } }
 
   defaultConfig {
-    applicationId = "com.aistudio.fasly.qkmxrv"
+    applicationId = "com.nexora.edu"
     minSdk = 24
     targetSdk = 36
     versionCode = 1
@@ -107,14 +108,20 @@ implementation(platform(libs.androidx.compose.bom))
   // implementation(libs.androidx.navigation.compose)
   // implementation(libs.androidx.room.ktx)
   // implementation(libs.androidx.room.runtime)
-  // implementation(libs.coil.compose)
+  implementation(libs.coil.compose)
   // implementation(libs.converter.moshi)
   // implementation(libs.firebase.ai)
   implementation(libs.firebase.firestore)
   implementation(libs.firebase.auth)
+  implementation(libs.firebase.functions)
+  implementation(libs.firebase.storage)
+  implementation(libs.firebase.crashlytics)
+  implementation(libs.firebase.messaging)
+  implementation(libs.android.youtube.player)
   implementation(libs.androidx.credentials)
   implementation(libs.androidx.credentials.play.services)
   implementation(libs.googleid)
+  implementation(libs.play.services.auth)
   // implementation(libs.firebase.appcheck.recaptcha)
   // implementation(libs.firebase.appcheck.debug)
   implementation(libs.kotlinx.coroutines.android)
@@ -139,16 +146,6 @@ implementation(platform(libs.androidx.compose.bom))
   debugImplementation(libs.androidx.compose.ui.tooling)
   // "ksp"(libs.androidx.room.compiler)
   // "ksp"(libs.moshi.kotlin.codegen)
-  implementation("androidx.activity:activity-compose:1.8.2")
-  implementation(platform("androidx.compose:compose-bom:2024.02.00"))
-  implementation("androidx.compose.ui:ui")
-  implementation("androidx.compose.ui:ui-graphics")
-  implementation("androidx.compose.ui:ui-tooling-preview")
-  implementation("androidx.compose.material3:material3")
-  implementation("androidx.compose.foundation:foundation:1.9.0")
   implementation("androidx.constraintlayout:constraintlayout-compose:1.1.0")
-  implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.7.0")
-  debugImplementation("androidx.compose.ui:ui-tooling")
-  implementation("androidx.lifecycle:lifecycle-runtime-compose:2.7.0")
   implementation("com.github.bumptech.glide:compose:1.0.0-beta01")
 }

@@ -3174,6 +3174,7 @@ export function TeacherPortal({
         <StudentImportModal
           loadRoster={() => fetchAllStudents(workspaceTeacherId, cryptoKey)}
           onImport={importStudents}
+          brand={branding}
           onOpenCard={setCardTarget}
           onClose={() => setShowImport(false)}
         />
@@ -3369,6 +3370,7 @@ export function TeacherPortal({
       {cardTarget ? (
         <StudentCardModal
           student={cardTarget}
+          brand={branding}
           onInvite={canManageStudents ? () => void sendInvite(cardTarget, false) : undefined}
           onClose={() => setCardTarget(null)}
         />

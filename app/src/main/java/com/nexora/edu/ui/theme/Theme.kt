@@ -17,10 +17,10 @@ import androidx.compose.ui.unit.dp
 val LocalIsDarkTheme = staticCompositionLocalOf { false }
 
 private val NexoraLightColorScheme = lightColorScheme(
-    primary = NexoraEmerald,
+    primary = RoyalBlue,
     onPrimary = Color.White,
-    primaryContainer = TealContainer,
-    onPrimaryContainer = OnTealContainer,
+    primaryContainer = RoyalBlueContainer,
+    onPrimaryContainer = OnRoyalBlueContainer,
     secondary = NexoraCyan,
     onSecondary = Color.White,
     secondaryContainer = NexoraCyanContainer,
@@ -48,14 +48,14 @@ private val NexoraLightColorScheme = lightColorScheme(
 )
 
 private val NexoraDarkColorScheme = darkColorScheme(
-    primary = NexoraEmerald,
-    onPrimary = Color(0xFF03241A),
-    primaryContainer = Color(0xFF0B352A),
-    onPrimaryContainer = Color(0xFFA7F3D0),
+    primary = RoyalBlueLight,
+    onPrimary = Color(0xFF0A0F1C),
+    primaryContainer = RoyalBlueDarkContainer,
+    onPrimaryContainer = OnRoyalBlueDarkContainer,
     secondary = NexoraCyanDark,
     onSecondary = Color(0xFF042F3A),
     secondaryContainer = NexoraCyanContainerDark,
-    onSecondaryContainer = Color(0xFFA5F3FC),
+    onSecondaryContainer = Color(0xFFBAE6FD),
     tertiary = Color(0xFF38BDF8),
     onTertiary = Color(0xFF082F49),
     tertiaryContainer = StatusInfoBgDark,
@@ -68,8 +68,8 @@ private val NexoraDarkColorScheme = darkColorScheme(
     onSurfaceVariant = IvoryMuted,
     surfaceContainerLowest = SlateSurface,
     surfaceContainerLow = SlateSurfaceHigh,
-    surfaceContainer = Color(0xFF203040),
-    surfaceContainerHigh = Color(0xFF26384B),
+    surfaceContainer = Color(0xFF243447),
+    surfaceContainerHigh = Color(0xFF2C3E55),
     outline = DarkBorder,
     outlineVariant = Color(0xFF1F2E3D),
     error = StatusDangerFgDark,

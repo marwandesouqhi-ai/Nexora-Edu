@@ -1,11 +1,13 @@
 package com.nexora.edu.data
 
+import android.net.Uri
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.tasks.await
 
@@ -358,18 +360,21 @@ class AcademicRepository(
         title: String,
         description: String?,
         resourceUrl: String?,
+        file: Uri?,
         dueDateLabel: String?,
         studentsInWorkspace: List<Student>
     ): Result<StudyMaterial> {
         val docRef = db.collection("study_materials").document()
         val path = docRef.path
+        var uploadedUrl: String? = null
         return try {
             requireUserId()
             val cleanGroup = groupName.trim().take(60)
             val cleanTitle = title.trim().take(120)
-            val rawUrl = resourceUrl?.trim()?.take(600)?.takeIf { it.isNotEmpty() }
             require(cleanGroup.isNotEmpty()) { "يرجى اختيار المجموعة" }
             require(cleanTitle.isNotEmpty()) { "يرجى كتابة عنوان المذكرة أو الواجب" }
+            uploadedUrl = file?.let { MaterialFiles.upload(db.app.applicationContext, teacherId, it) }
+            val rawUrl = uploadedUrl ?: resourceUrl?.trim()?.take(600)?.takeIf { it.isNotEmpty() }
             if (rawUrl != null) {
                 val safeScheme = rawUrl.startsWith("https://", ignoreCase = true) ||
                     rawUrl.startsWith("http://", ignoreCase = true)
@@ -413,7 +418,8 @@ class AcademicRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.CREATE, path)
+            uploadedUrl?.let { MaterialFiles.discard(it) }
+            if (e is FirebaseFirestoreException) handleFirestoreError(e, OperationType.CREATE, path)
             Result.failure(e)
         }
     }

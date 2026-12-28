@@ -166,11 +166,11 @@ data class HomeworkSubmission(
 }
 
 enum class ExpenseCategory(val arabicLabel: String) {
-    HALL_RENT("إيجار سنتر / قاعة"),
+    HALL_RENT("إيجار قاعة / سنتر"),
     PRINTING("طباعة وملازم"),
     ASSISTANT_SALARY("رواتب المساعدين"),
-    EQUIPMENT("أدوات ومستلزمات"),
-    OTHER("مصروفات أخرى");
+    EQUIPMENT("أدوات ومعدات"),
+    OTHER("أخرى");
 
     companion object {
         fun fromRaw(raw: String?): ExpenseCategory =

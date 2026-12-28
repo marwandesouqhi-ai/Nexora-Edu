@@ -3,6 +3,7 @@ import { DialogGuard } from './DialogGuard';
 import { Download, Loader2, Upload, X } from 'lucide-react';
 import type { Student } from '../types/models';
 import { downloadImportTemplate, parseImportFile, planImport, type ImportKind, type PlannedRow } from '../lib/studentImport';
+import type { CardBrand } from '../lib/studentCard';
 import { groupsLabel } from '../lib/groups';
 import { userMessage } from '../lib/userMessage';
 import { formatCurrency } from '../lib/utils';
@@ -30,6 +31,7 @@ const HINT: Partial<Record<ImportKind, string>> = {
 export function StudentImportModal({
   loadRoster,
   onImport,
+  brand,
   onOpenCard,
   onClose,
 }: {
@@ -37,6 +39,8 @@ export function StudentImportModal({
   loadRoster: () => Promise<Student[]>;
   /** Saves the chosen rows; throws with a readable reason. */
   onImport: (plan: PlannedRow[], chosen: Set<number>, progress: (done: number) => void) => Promise<ImportResult>;
+  /** The centre name and logo printed on the cards. */
+  brand?: CardBrand | null;
   onOpenCard: (s: Student) => void;
   onClose: () => void;
 }) {
@@ -168,7 +172,7 @@ export function StudentImportModal({
           </div>
         ) : null}
         {message ? <p role="status" className="text-xs font-bold leading-relaxed">{message}</p> : null}
-        {created.length ? <StudentCardsList students={created} onOpen={onOpenCard} /> : null}
+        {created.length ? <StudentCardsList students={created} brand={brand} onOpen={onOpenCard} /> : null}
       </div>
     </div>
   );

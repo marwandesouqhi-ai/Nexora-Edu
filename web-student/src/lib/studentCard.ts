@@ -1,5 +1,6 @@
 /**
- * The student attendance card: one permanent number, one QR, one design for every teacher.
+ * The student attendance card: one permanent number, one QR, one design for every teacher. The teacher site puts the
+ * centre's own name and logo at the top; the number and the QR never depend on them.
  *
  * This file and components/StudentCardView.tsx are the same in web-teacher and web-student: change both together.
  * The number is explained in functions/cards.js, which is the only place that stores it.
@@ -14,6 +15,12 @@ export interface StudentCardData {
   gradeLevel?: string | null;
   cardId?: string | null;
   studentUid?: string | null;
+}
+
+/** The centre's name and logo, shown in place of the platform's logo on the front. */
+export interface CardBrand {
+  centerName?: string | null;
+  logoDataUrl?: string | null;
 }
 
 const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
@@ -118,7 +125,12 @@ function text(ctx: CanvasRenderingContext2D, value: string, x: number, y: number
 }
 
 /** One line while it is still large, otherwise two balanced lines; it never leaves its area. */
-function nameLines(ctx: CanvasRenderingContext2D, name: string, max: number): { lines: string[]; size: number } {
+function nameLines(
+  ctx: CanvasRenderingContext2D,
+  name: string,
+  max: number,
+  sizes = { one: 62, least: 44, two: 50 }
+): { lines: string[]; size: number } {
   const clean = name.replace(/\s+/g, ' ').trim() || 'طالب';
   const fit = (lines: string[], from: number) => {
     let size = from;
@@ -128,13 +140,13 @@ function nameLines(ctx: CanvasRenderingContext2D, name: string, max: number): { 
     }
     return size;
   };
-  const one = fit([clean], 62);
-  if (one >= 44) return { lines: [clean], size: one };
+  const one = fit([clean], sizes.one);
+  if (one >= sizes.least) return { lines: [clean], size: one };
   const words = clean.split(' ');
   let best = { lines: [clean], size: one };
   for (let i = 1; i < words.length; i++) {
     const lines = [words.slice(0, i).join(' '), words.slice(i).join(' ')];
-    const size = fit(lines, 50);
+    const size = fit(lines, sizes.two);
     if (size > best.size) best = { lines, size };
   }
   return best;
@@ -155,8 +167,45 @@ function drawQr(ctx: CanvasRenderingContext2D, payload: string, frame: { x: numb
   }
 }
 
-export async function drawCardFront(s: StudentCardData): Promise<HTMLCanvasElement> {
-  const [number, payload, mark] = await Promise.all([cardNumber(s), cardQrPayload(s), logo('nexora-logo.svg', '0 0 1000 260', 1000, 260), fontsReady()]);
+/** The centre's logo, or null when it has none or the picture cannot be opened. */
+async function centerLogo(dataUrl?: string | null): Promise<HTMLImageElement | null> {
+  if (!dataUrl || !/^data:image\/(webp|jpeg|png);base64,/.test(dataUrl)) return null;
+  const img = new Image();
+  img.src = dataUrl;
+  return img.decode().then(
+    () => (img.naturalWidth && img.naturalHeight ? img : null),
+    () => null
+  );
+}
+
+/** The logo at the right edge with the name beside it, inside the area the platform's logo takes. */
+function drawCenter(ctx: CanvasRenderingContext2D, name: string, picture: HTMLImageElement | null, right: number, width: number) {
+  const top = 36;
+  const height = 104;
+  let taken = 0;
+  if (picture) {
+    const scale = Math.min((name ? 150 : 385) / picture.naturalWidth, height / picture.naturalHeight);
+    const w = picture.naturalWidth * scale;
+    const h = picture.naturalHeight * scale;
+    ctx.drawImage(picture, right - w, top + (height - h) / 2, w, h);
+    taken = w + 18;
+  }
+  if (!name) return;
+  const { lines, size } = nameLines(ctx, name, width - taken, { one: 44, least: 30, two: 34 });
+  lines.forEach((l, i) =>
+    text(ctx, l, right - taken, top + height / 2 + (i - (lines.length - 1) / 2) * size * 1.3, { size, color: C.navy, max: width - taken })
+  );
+}
+
+export async function drawCardFront(s: StudentCardData, brand?: CardBrand | null): Promise<HTMLCanvasElement> {
+  const [number, payload, mark, own] = await Promise.all([
+    cardNumber(s),
+    cardQrPayload(s),
+    logo('nexora-logo.svg', '0 0 1000 260', 1000, 260),
+    centerLogo(brand?.logoDataUrl),
+    fontsReady(),
+  ]);
+  const centerName = brand?.centerName?.trim() ?? '';
   const [canvas, ctx] = newCanvas();
 
   const bg = ctx.createLinearGradient(0, 0, CARD_W, CARD_H);
@@ -204,7 +253,8 @@ export async function drawCardFront(s: StudentCardData): Promise<HTMLCanvasEleme
 
   const right = 957;
   const width = right - 468;
-  ctx.drawImage(mark, right - 372, 40, 385, 100);
+  if (centerName || own) drawCenter(ctx, centerName, own, right, width);
+  else ctx.drawImage(mark, right - 372, 40, 385, 100);
   const pill = 'بطاقة حضور الطالب';
   ctx.font = `600 27px ${FONT}`;
   const pillW = ctx.measureText(pill).width + 52;
@@ -319,8 +369,8 @@ export async function cardFileName(s: StudentCardData, side: 'Front' | 'Back'): 
   return `Nexora_Edu_Card_${side}_${name}_${await cardNumber(s)}.png`;
 }
 
-export async function downloadCardSide(s: StudentCardData, side: 'Front' | 'Back'): Promise<void> {
-  const blob = await cardPng(side === 'Front' ? await drawCardFront(s) : await drawCardBack());
+export async function downloadCardSide(s: StudentCardData, side: 'Front' | 'Back', brand?: CardBrand | null): Promise<void> {
+  const blob = await cardPng(side === 'Front' ? await drawCardFront(s, brand) : await drawCardBack());
   const link = document.createElement('a');
   link.href = URL.createObjectURL(blob);
   link.download = await cardFileName(s, side);
@@ -333,10 +383,10 @@ export async function downloadCardSide(s: StudentCardData, side: 'Front' | 'Back
  *   A4    front and back side by side, five students a page, with cut lines
  *   CR80  one card face per page, for a card printer
  */
-export async function cardPrintHtml(students: StudentCardData[], paper: 'A4' | 'CR80'): Promise<string> {
+export async function cardPrintHtml(students: StudentCardData[], paper: 'A4' | 'CR80', brand?: CardBrand | null): Promise<string> {
   const back = (await drawCardBack()).toDataURL('image/png');
   const fronts: string[] = [];
-  for (const s of students) fronts.push((await drawCardFront(s)).toDataURL('image/png'));
+  for (const s of students) fronts.push((await drawCardFront(s, brand)).toDataURL('image/png'));
   const size = `width:${CARD_MM.w}mm;height:${CARD_MM.h}mm;`;
   const face = (src: string) => `<img class="face" src="${src}" alt="">`;
   const pages: string[] = [];
@@ -357,8 +407,8 @@ export async function cardPrintHtml(students: StudentCardData[], paper: 'A4' | '
 </style></head><body>${pages.join('')}</body></html>`;
 }
 
-export async function printCards(students: StudentCardData[], paper: 'A4' | 'CR80' = 'A4'): Promise<void> {
-  const html = await cardPrintHtml(students, paper);
+export async function printCards(students: StudentCardData[], paper: 'A4' | 'CR80' = 'A4', brand?: CardBrand | null): Promise<void> {
+  const html = await cardPrintHtml(students, paper, brand);
   const frame = document.createElement('iframe');
   frame.setAttribute('aria-hidden', 'true');
   frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;';

@@ -1,7 +1,7 @@
 import { CheckCircle2, Link2, Printer, X } from 'lucide-react';
 import { DialogGuard } from './DialogGuard';
 import type { Student } from '../types/models';
-import { printCards } from '../lib/studentCard';
+import { printCards, type CardBrand } from '../lib/studentCard';
 import { guardianUidsOf } from '../lib/utils';
 import { StudentCardView } from './StudentCardView';
 
@@ -16,7 +16,7 @@ function Close({ onClose }: { onClose: () => void }) {
   );
 }
 
-export function StudentCardModal({ student, onInvite, onClose }: { student: Student; onInvite?: () => void; onClose: () => void }) {
+export function StudentCardModal({ student, brand, onInvite, onClose }: { student: Student; brand?: CardBrand | null; onInvite?: () => void; onClose: () => void }) {
   const linked = Boolean(student.studentUid || guardianUidsOf(student).length);
   return (
     <div className={shell} onClick={onClose}>
@@ -29,7 +29,7 @@ export function StudentCardModal({ student, onInvite, onClose }: { student: Stud
           </div>
           <Close onClose={onClose} />
         </div>
-        <StudentCardView student={student} />
+        <StudentCardView student={student} brand={brand} />
         {linked ? (
           <p className="rounded-xl bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 p-3 text-xs font-bold flex items-start gap-2">
             <CheckCircle2 className="w-4 h-4 shrink-0" /> الطالب مربوط بحساب، فنفس البطاقة شغالة عند كل مدرسينه على المنصة.
@@ -51,10 +51,10 @@ export function StudentCardModal({ student, onInvite, onClose }: { student: Stud
 }
 
 /** The cards of the students just imported: all on A4, or one by one. */
-export function StudentCardsList({ students, onOpen }: { students: Student[]; onOpen: (s: Student) => void }) {
+export function StudentCardsList({ students, brand, onOpen }: { students: Student[]; brand?: CardBrand | null; onOpen: (s: Student) => void }) {
   return (
     <div className="space-y-2">
-      <button type="button" onClick={() => void printCards(students, 'A4')} className="w-full min-h-11 rounded-xl accent-btn font-bold text-xs flex items-center justify-center gap-2 cursor-pointer">
+      <button type="button" onClick={() => void printCards(students, 'A4', brand)} className="w-full min-h-11 rounded-xl accent-btn font-bold text-xs flex items-center justify-center gap-2 cursor-pointer">
         <Printer className="w-4 h-4" /> طباعة بطاقاتهم كلها على A4 ({students.length})
       </button>
       <ul className="max-h-48 overflow-y-auto rounded-xl border border-[var(--glass-border)] divide-y divide-[var(--glass-border)] text-xs">

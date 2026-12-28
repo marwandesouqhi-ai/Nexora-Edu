@@ -67,3 +67,6 @@ dist-e2e/
 !scripts/check-student-dashboards.cjs
 !scripts/repair-student-dashboards.cjs
 !.env.emulators
+
+# JVM crash logs
+hs_err_pid*.log

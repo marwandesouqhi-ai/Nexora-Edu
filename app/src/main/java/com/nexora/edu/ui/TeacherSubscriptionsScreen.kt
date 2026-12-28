@@ -76,11 +76,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nexora.edu.R
 import com.nexora.edu.data.ArabicDateHelper
+import com.nexora.edu.data.ParityUtils
 import com.nexora.edu.data.PaymentMethod
+import com.nexora.edu.data.PaymentRules
 import com.nexora.edu.data.Student
 import com.nexora.edu.data.Subscription
 import com.nexora.edu.data.SubscriptionStatus
@@ -110,12 +113,14 @@ fun TeacherSubscriptionsTab(
     onSavePayment: (
         student: Student,
         monthKey: String,
-        paidAmount: Double,
+        deal: PaymentRules.Deal,
         method: PaymentMethod,
         paidDateLabel: String?,
         notes: String?,
         existing: Subscription?
     ) -> Unit,
+    onSaveDiscount: (Student, String, PaymentRules.Deal, Subscription?) -> Unit,
+    onCancelPayment: (Subscription, String) -> Unit,
     onExportReceiptPdf: (Student, Subscription) -> Unit = { _, _ -> },
     onExportMonthlyPdf: (String, List<Student>, List<Subscription>) -> Unit = { _, _, _ -> },
     onExportMonthlyExcel: (String, List<Student>, List<Subscription>) -> Unit = { _, _, _ -> },
@@ -205,13 +210,28 @@ fun TeacherSubscriptionsTab(
     }
 
     paymentTarget?.let { (student, existingSub, targetMonthKey) ->
-        RecordPaymentDialog(
+        if (existingSub?.statusEnum == SubscriptionStatus.PAID) {
+            PaidMonthDialog(
+                student = student,
+                charge = existingSub,
+                isBusy = isBusy,
+                onCancelPayment = { reason ->
+                    onCancelPayment(existingSub, reason)
+                    paymentTarget = null
+                },
+                onDismiss = { paymentTarget = null }
+            )
+        } else RecordPaymentDialog(
             student = student,
             monthLabel = ArabicDateHelper.formatMonthArabic(targetMonthKey),
             existingSubscription = existingSub,
             isBusy = isBusy,
-            onSave = { amount, method, paidDate, notes ->
-                onSavePayment(student, targetMonthKey, amount, method, paidDate, notes, existingSub)
+            onSave = { deal, method, paidDate, notes ->
+                onSavePayment(student, targetMonthKey, deal, method, paidDate, notes, existingSub)
+                paymentTarget = null
+            },
+            onSaveDiscount = { deal ->
+                onSaveDiscount(student, targetMonthKey, deal, existingSub)
                 paymentTarget = null
             },
             onDismiss = { paymentTarget = null }
@@ -235,14 +255,14 @@ private fun UnpaidCurrentMonthContent(
     val (successBg, successFg) = adaptiveSuccessColors()
     val (warnBg, warnFg) = adaptiveWarningColors()
     val (dangerBg, dangerFg) = adaptiveDangerColors()
-    val totalExpected = remember(allStudents) { allStudents.sumOf { it.monthlyFee } }
     val totalCollected = remember(allStudents, currentMonthSubs) {
         val subsMap = currentMonthSubs.associateBy { it.studentId }
         allStudents.sumOf { subsMap[it.id]?.paidAmount ?: 0.0 }
     }
     val totalDueRemaining = remember(unpaidRows) {
-        unpaidRows.sumOf { (stu, sub) -> (stu.monthlyFee - (sub?.paidAmount ?: 0.0)).coerceAtLeast(0.0) }
+        unpaidRows.sumOf { (stu, sub) -> PaymentRules.owed(stu.monthlyFee, sub) }
     }
+    val totalExpected = totalCollected + totalDueRemaining
 
     if (unpaidRows.isEmpty()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -351,7 +371,7 @@ private fun UnpaidCurrentMonthContent(
         items(unpaidRows, key = { "unpaid_cur_${it.first.id}" }) { (student, sub) ->
             val status = sub?.statusEnum ?: SubscriptionStatus.UNPAID
             val paid = sub?.paidAmount ?: 0.0
-            val due = (student.monthlyFee - paid).coerceAtLeast(0.0)
+            val due = PaymentRules.owed(student.monthlyFee, sub)
 
             Card(
                 shape = MaterialTheme.shapes.large,
@@ -541,13 +561,14 @@ private fun AllMonthsSubscriptionsContent(
     val isDark = LocalIsDarkTheme.current
     val (successBg, successFg) = adaptiveSuccessColors()
     val (dangerBg, dangerFg) = adaptiveDangerColors()
-    val totalExpected = remember(students) { students.sumOf { it.monthlyFee } }
     val totalCollected = remember(students, monthSubsMap) {
         students.sumOf { monthSubsMap[it.id]?.paidAmount ?: 0.0 }
     }
-    val remaining = (totalExpected - totalCollected).coerceAtLeast(0.0)
-    val progress = if (totalExpected > 0.0) (totalCollected / totalExpected).toFloat().coerceIn(0f, 1f) else 0f
-    val collectedPct = (progress * 100f).toInt().coerceIn(0, 100)
+    // agreed discounts are not money still to come
+    val remaining = remember(students, monthSubsMap) {
+        students.sumOf { PaymentRules.owed(it.monthlyFee, monthSubsMap[it.id]) }
+    }
+    val totalExpected = totalCollected + remaining
 
     val rows = remember(students, monthSubsMap, statusFilter) {
         students.map { stu -> stu to monthSubsMap[stu.id] }
@@ -723,7 +744,7 @@ private fun AllMonthsSubscriptionsContent(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "${student.groupName} • المطلوب: ${ArabicDateHelper.formatCurrency(student.monthlyFee, student.currency)}",
+                                        text = "${student.groupName} • المطلوب: ${ArabicDateHelper.formatCurrency(sub?.amount ?: student.monthlyFee, student.currency)}",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -763,6 +784,7 @@ private fun AllMonthsSubscriptionsContent(
                                 }
 
                                 Button(
+                                    // a paid month opens its receipt details, where a wrong payment can be cancelled
                                     onClick = { onOpenPayment(student, sub) },
                                     shape = MaterialTheme.shapes.small,
                                     colors = if (status == SubscriptionStatus.PAID) {
@@ -779,14 +801,14 @@ private fun AllMonthsSubscriptionsContent(
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = if (status == SubscriptionStatus.PAID) "تعديل الدفع" else "تسجيل الدفع",
+                                        text = if (status == SubscriptionStatus.PAID) "تفاصيل الدفع" else "تسجيل الدفع",
                                         style = MaterialTheme.typography.labelMedium
                                     )
                                 }
                             }
 
                             if (status != SubscriptionStatus.PAID) {
-                                val dueAmt = ((sub?.amount ?: student.monthlyFee) - paid).coerceAtLeast(0.0)
+                                val dueAmt = PaymentRules.owed(student.monthlyFee, sub)
                                 Spacer(modifier = Modifier.height(8.dp))
                                 FilledTonalButton(
                                     onClick = {
@@ -872,31 +894,118 @@ private fun AllMonthsSubscriptionsContent(
 }
 
 @Composable
+private fun PaymentLine(label: String, value: String) {
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+    }
+}
+
+/** A paid month: its receipt details, and cancelling the payment when it was recorded by mistake. */
+@Composable
+private fun PaidMonthDialog(
+    student: Student,
+    charge: Subscription,
+    isBusy: Boolean,
+    onCancelPayment: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var cancelling by remember { mutableStateOf(false) }
+    var reason by remember { mutableStateOf("") }
+    fun money(value: Double) = "${PaymentRules.formatAmount(value)} ${charge.currency}"
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Column {
+                Text("تفاصيل الدفع", style = MaterialTheme.typography.headlineSmall)
+                Text(
+                    text = "${student.fullName} • ${charge.monthLabel.ifBlank { ArabicDateHelper.formatMonthArabic(charge.monthKey) }}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        },
+        text = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.verticalScroll(rememberScrollState())
+            ) {
+                charge.receiptNumber?.takeIf { it.isNotBlank() }?.let { PaymentLine("رقم الإيصال", it) }
+                PaymentLine("اشتراك الشهر", money(charge.originalAmount ?: charge.amount))
+                if (charge.discount > 0.0) {
+                    PaymentLine("الخصم", money(charge.discount))
+                    charge.discountReason?.takeIf { it.isNotBlank() }?.let { PaymentLine("سبب الخصم", it) }
+                }
+                PaymentLine("المدفوع", money(charge.amount))
+                PaymentLine("طريقة الدفع", paymentMethodLabel(charge.paymentMethodEnum))
+                charge.paidDateLabel?.takeIf { it.isNotBlank() }?.let { PaymentLine("تاريخ الدفع", PaymentRules.toShortDate(it)) }
+                charge.notes?.takeIf { it.isNotBlank() }?.let { PaymentLine("ملاحظات", it) }
+
+                if (!charge.paymentId.isNullOrBlank()) {
+                    HorizontalDivider()
+                    if (!cancelling) {
+                        TextButton(onClick = { cancelling = true }, modifier = Modifier.testTag("cancel_payment_open")) {
+                            Text("الدفعة اتسجلت بالغلط؟ إلغاء الدفعة", color = MaterialTheme.colorScheme.error)
+                        }
+                    } else {
+                        OutlinedTextField(
+                            value = reason,
+                            onValueChange = { reason = it.take(200) },
+                            label = { Text("سبب إلغاء الدفعة") },
+                            supportingText = { Text("الاشتراك هيرجع غير مدفوع، والإيصال هيفضل محفوظ ومكتوب عليه ملغي.") },
+                            modifier = Modifier.fillMaxWidth().testTag("cancel_payment_reason")
+                        )
+                        Button(
+                            enabled = !isBusy && reason.trim().length >= 3,
+                            onClick = { onCancelPayment(reason.trim()) },
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                            modifier = Modifier.fillMaxWidth().testTag("cancel_payment_confirm")
+                        ) { Text("تأكيد إلغاء الدفعة") }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("إغلاق") } }
+    )
+}
+
+@Composable
 private fun RecordPaymentDialog(
     student: Student,
     monthLabel: String,
     existingSubscription: Subscription?,
     isBusy: Boolean,
-    onSave: (paidAmount: Double, method: PaymentMethod, paidDateLabel: String?, notes: String?) -> Unit,
+    onSave: (deal: PaymentRules.Deal, method: PaymentMethod, paidDateLabel: String?, notes: String?) -> Unit,
+    onSaveDiscount: (PaymentRules.Deal) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val defaultAmount = existingSubscription?.paidAmount?.takeIf { it > 0.0 } ?: student.monthlyFee
-    var paidText by remember(student, existingSubscription) {
-        mutableStateOf(
-            if (defaultAmount % 1.0 == 0.0) defaultAmount.toLong().toString() else defaultAmount.toString()
-        )
+    val terms = remember(student.monthlyFee, existingSubscription) {
+        PaymentRules.termsFor(student.monthlyFee, existingSubscription)
     }
-    var paymentDateText by remember(existingSubscription) {
-        mutableStateOf(
-            existingSubscription?.paidDateLabel?.takeIf { it.isNotBlank() }
-                ?: ArabicDateHelper.todayShortDate()
-        )
+    var discountText by remember(terms) {
+        mutableStateOf(if (terms.discount > 0.0) PaymentRules.formatAmount(terms.discount) else "")
     }
+    var reason by remember(terms) { mutableStateOf(terms.reason) }
+    val discount = PaymentRules.parseDiscount(discountText)
+    val deal = PaymentRules.dealFor(terms, discount, reason)
+    val todayKey = remember { ParityUtils.cairoTodayDateKey() }
+    var paymentDateText by remember(existingSubscription) { mutableStateOf(PaymentRules.toShortDate(todayKey)) }
     var selectedMethod by remember(existingSubscription) {
         mutableStateOf(existingSubscription?.paymentMethodEnum ?: PaymentMethod.CASH)
     }
     var notes by remember(existingSubscription) { mutableStateOf(existingSubscription?.notes ?: "") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    /** The agreed terms, or null after saying what is wrong with the discount. */
+    fun checkedDeal(): PaymentRules.Deal? {
+        errorMsg = when {
+            deal == null -> "الخصم لازم يكون بين صفر والمبلغ المطلوب."
+            (discount ?: 0.0) > 0.0 && reason.isBlank() -> "اكتب سبب الخصم."
+            else -> null
+        }
+        return deal.takeIf { errorMsg == null }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -915,41 +1024,54 @@ private fun RecordPaymentDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.verticalScroll(rememberScrollState())
             ) {
+                PaymentLine("اشتراك الشهر", "${PaymentRules.formatAmount(terms.original)} ${student.currency}")
+                OutlinedTextField(
+                    value = discountText,
+                    onValueChange = { discountText = it.take(10); errorMsg = null },
+                    label = { Text("الخصم (اختياري)") },
+                    isError = deal == null,
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth().testTag("payment_discount_input")
+                )
+                if (discountText.isNotBlank()) {
+                    OutlinedTextField(
+                        value = reason,
+                        onValueChange = { reason = it.take(200); errorMsg = null },
+                        label = { Text("سبب الخصم") },
+                        placeholder = { Text("مثلًا: أخوات، ظروف خاصة") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("payment_discount_reason")
+                    )
+                }
+
                 Row(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth()
                 ) {
+                    Text(text = "المبلغ المطلوب", style = MaterialTheme.typography.labelLarge)
                     Text(
-                        text = "المطلوب: ${ArabicDateHelper.formatCurrency(student.monthlyFee, student.currency)}",
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                    AssistChip(
-                        onClick = {
-                            paidText = if (student.monthlyFee % 1.0 == 0.0) {
-                                student.monthlyFee.toLong().toString()
-                            } else {
-                                student.monthlyFee.toString()
-                            }
-                        },
-                        label = { Text(stringResource(R.string.btn_full_amount)) }
+                        text = "${PaymentRules.formatAmount(deal?.amount ?: terms.askable)} ${student.currency}",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.testTag("payment_amount_due")
                     )
                 }
-
-                OutlinedTextField(
-                    value = paidText,
-                    onValueChange = { paidText = it; errorMsg = null },
-                    label = { Text("${stringResource(R.string.field_paid_amount)} (${student.currency})") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("payment_amount_input")
+                Text(
+                    text = if (terms.priorPaid > 0.0) {
+                        "بعد خصم ${PaymentRules.formatAmount(terms.priorPaid)} ${student.currency} مدفوعة قبل كده. الباقي بيتدفع كله مرة واحدة."
+                    } else {
+                        "اشتراك الشهر بيتدفع كله مرة واحدة، ومفيش دفع جزئي."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
                 OutlinedTextField(
                     value = paymentDateText,
-                    onValueChange = { paymentDateText = it },
+                    onValueChange = { paymentDateText = it; errorMsg = null },
                     label = { Text(stringResource(R.string.field_payment_date)) },
                     placeholder = { Text("14/12/2026") },
                     leadingIcon = { Icon(Icons.Filled.CalendarToday, contentDescription = null, modifier = Modifier.size(18.dp)) },
@@ -961,11 +1083,14 @@ private fun RecordPaymentDialog(
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     AssistChip(
-                        onClick = { paymentDateText = ArabicDateHelper.todayShortDate() },
+                        onClick = { paymentDateText = PaymentRules.toShortDate(todayKey); errorMsg = null },
                         label = { Text(stringResource(R.string.btn_today)) }
                     )
                     AssistChip(
-                        onClick = { paymentDateText = ArabicDateHelper.yesterdayShortDate() },
+                        onClick = {
+                            paymentDateText = PaymentRules.toShortDate(ParityUtils.cairoAddDays(todayKey, -1))
+                            errorMsg = null
+                        },
                         label = { Text(stringResource(R.string.btn_yesterday)) }
                     )
                 }
@@ -993,6 +1118,14 @@ private fun RecordPaymentDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
 
+                if (deal?.changed == true) {
+                    OutlinedButton(
+                        enabled = !isBusy,
+                        onClick = { checkedDeal()?.let(onSaveDiscount) },
+                        modifier = Modifier.fillMaxWidth().testTag("save_discount_only_button")
+                    ) { Text("حفظ الخصم بس، والدفع بعدين") }
+                }
+
                 if (errorMsg != null) {
                     Text(
                         text = errorMsg!!,
@@ -1006,14 +1139,15 @@ private fun RecordPaymentDialog(
             Button(
                 enabled = !isBusy,
                 onClick = {
-                    val parsed = paidText.trim().toDoubleOrNull()
-                    if (parsed == null || parsed < 0.0) {
-                        errorMsg = "يرجى إدخال مبلغ صحيح"
+                    val agreed = checkedDeal() ?: return@Button
+                    val paidDate = PaymentRules.toPaidDateKey(paymentDateText)
+                    if (paidDate == null) {
+                        errorMsg = "اكتب تاريخ صحيح زي 14/12/2026، ومينفعش يكون بعد النهارده"
                     } else {
                         onSave(
-                            parsed,
+                            agreed,
                             selectedMethod,
-                            paymentDateText.trim().takeIf { it.isNotEmpty() },
+                            paidDate,
                             notes.trim().takeIf { it.isNotEmpty() }
                         )
                     }

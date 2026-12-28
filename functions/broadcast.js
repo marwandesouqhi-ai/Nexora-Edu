@@ -130,6 +130,7 @@ async function handleBroadcast(db, snap, messaging = getMessaging()) {
       tokens: part,
       data: payloadData,
       webpush: { headers: { Urgency: 'high', TTL: '86400' } },
+      android: { priority: 'high', ttl: 86_400_000 },
     });
     sent += res.successCount;
     failed += res.failureCount;

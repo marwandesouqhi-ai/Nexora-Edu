@@ -93,7 +93,7 @@ async function notifyGroupMessage(db, { messaging }, id, message) {
     for (let i = 0; i < tokens.length; i += MULTICAST_LIMIT) {
       const part = tokens.slice(i, i + MULTICAST_LIMIT);
       // the service worker shows it, also when no page is open; a phone that is off gets it within a day
-      const res = await messaging.sendEachForMulticast({ tokens: part, data: { title, body, url, messageId: `group_${id}` }, webpush: { headers: { Urgency: 'high', TTL: '86400' } } });
+      const res = await messaging.sendEachForMulticast({ tokens: part, data: { title, body, url, messageId: `group_${id}`, teacherId: message.teacherId }, webpush: { headers: { Urgency: 'high', TTL: '86400' } }, android: { priority: 'high', ttl: 86_400_000 } });
       sent += res.successCount;
       await Promise.all(res.responses.flatMap((r, n) => (!r.success && DEAD.has(r.error?.code) ? targets.get(part[n]).refs.map((ref) => ref.delete()) : [])));
     }

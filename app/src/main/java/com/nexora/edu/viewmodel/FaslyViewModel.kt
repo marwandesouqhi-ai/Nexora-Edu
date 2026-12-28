@@ -1,5 +1,6 @@
 package com.nexora.edu.viewmodel
 
+import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -7,6 +8,11 @@ import com.nexora.edu.data.AcademicRepository
 import com.nexora.edu.data.AccountMode
 import com.nexora.edu.data.ArabicDateHelper
 import com.nexora.edu.data.AssistantInvite
+import com.nexora.edu.data.AttendanceRoster
+import com.nexora.edu.data.AttendanceRow
+import com.nexora.edu.data.AttendanceSlots
+import com.nexora.edu.data.CreatedAssistant
+import com.nexora.edu.data.NewAssistant
 import com.nexora.edu.data.AttendanceRecord
 import com.nexora.edu.data.AttendanceStatus
 import com.nexora.edu.data.ClassSchedule
@@ -15,19 +21,28 @@ import com.nexora.edu.data.ExamResult
 import com.nexora.edu.data.ExpenseCategory
 import com.nexora.edu.data.FaslyRepository
 import com.nexora.edu.data.GroupAnnouncement
+import com.nexora.edu.data.GuardianPortalMapper
 import com.nexora.edu.data.HomeworkStatus
 import com.nexora.edu.data.HomeworkSubmission
 import com.nexora.edu.data.MaterialType
 import com.nexora.edu.data.PLATFORM_OWNER_EMAIL
 import com.nexora.edu.data.PaymentMethod
+import com.nexora.edu.data.PaymentRules
+import com.nexora.edu.data.ParityUtils
 import com.nexora.edu.data.RecordedBy
+import com.nexora.edu.data.SessionChange
 import com.nexora.edu.data.StaffAccess
+import com.nexora.edu.data.StaffPermission
+import com.nexora.edu.data.StaffPermissions
 import com.nexora.edu.data.Student
+import com.nexora.edu.data.StudentCloudRepository
+import com.nexora.edu.data.StudentStatus
 import com.nexora.edu.data.StudyMaterial
 import com.nexora.edu.data.Subscription
 import com.nexora.edu.data.SupportCategory
 import com.nexora.edu.data.SupportStatus
 import com.nexora.edu.data.SupportTicket
+import com.nexora.edu.data.TeacherCloudRepository
 import com.nexora.edu.data.TeacherExpense
 import com.nexora.edu.data.TeacherWorkspace
 import com.nexora.edu.data.UserProfile
@@ -40,6 +55,9 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -65,6 +83,8 @@ class FaslyViewModel(
     private val repository: FaslyRepository,
     private val extRepository: WorkspaceExtensionRepository,
     private val academicRepository: AcademicRepository,
+    private val studentCloudRepository: StudentCloudRepository,
+    private val teacherCloudRepository: TeacherCloudRepository,
     val currentUserId: String,
     val defaultDisplayName: String,
     val userEmail: String
@@ -77,13 +97,14 @@ class FaslyViewModel(
     private val lastFetchedAt = mutableMapOf<String, Long>()
     private var studentsLastSnapshot: DocumentSnapshot? = null
     private var loadedStudentsTeacherId: String? = null
+    private var loadedNamesOnly = false
     private var activeTeacherIdCache: String? = null
     private var serverSearchJob: Job? = null
 
-    private fun isFresh(key: String, forceRefresh: Boolean = false): Boolean {
+    private fun isFresh(key: String, forceRefresh: Boolean = false, maxAgeMs: Long = CACHE_STALE_TIME_MS): Boolean {
         if (forceRefresh) return false
         val ts = lastFetchedAt[key] ?: return false
-        return (System.currentTimeMillis() - ts) < CACHE_STALE_TIME_MS
+        return (System.currentTimeMillis() - ts) < maxAgeMs
     }
 
     private fun markFresh(key: String) {
@@ -163,19 +184,23 @@ class FaslyViewModel(
 
     // 3. Single-document live listener for TODAY / SELECTED DATE grouped attendance session
     // (/attendance_sessions/{teacherId}_{dateKey} — 1 read for entire class!)
-    private val liveDailyAttendanceFlow: Flow<List<AttendanceRecord>> = combine(
+    private val liveDailyAttendanceFlow: Flow<Pair<String?, List<AttendanceRecord>>> = combine(
         activeWorkspaceTeacherId,
         _selectedDateKey
     ) { tId, dateKey -> tId to dateKey }
         .distinctUntilChanged()
         .flatMapLatest { (tId, dateKey) ->
-            if (tId.isNullOrBlank()) flowOf(emptyList())
+            if (tId.isNullOrBlank()) flowOf(null to emptyList<AttendanceRecord>())
             else repository.observeDailyAttendanceSession(tId, dateKey)
+                .map<List<AttendanceRecord>, Pair<String?, List<AttendanceRecord>>> { dateKey to it }
+                .catch { err ->
+                    Log.w(TAG, "liveDailyAttendance error", err)
+                    emit(null to emptyList())
+                }
         }
-        .catch { err ->
-            Log.w(TAG, "liveDailyAttendance error", err)
-            emit(emptyList())
-        }
+
+    /** The day whose sheet has arrived. A card is not recorded before that: it could cover what is already there. */
+    private var openSheetDate: String? = null
 
     // --- CACHED ONE-TIME READ STATE FLOWS ---
 
@@ -218,10 +243,11 @@ class FaslyViewModel(
     val teacherAttendanceState: StateFlow<UiState<List<AttendanceRecord>>> = combine(
         _monthlyAttendanceCache,
         liveDailyAttendanceFlow
-    ) { monthly, liveDaily ->
+    ) { monthly, (sheetDate, liveDaily) ->
+        openSheetDate = sheetDate
         val merged = LinkedHashMap<String, AttendanceRecord>(monthly.size + liveDaily.size)
-        monthly.forEach { merged["${it.studentId}_${it.dateKey}"] = it }
-        liveDaily.forEach { merged["${it.studentId}_${it.dateKey}"] = it }
+        monthly.forEach { merged[it.id] = it }
+        liveDaily.forEach { merged[it.id] = it }
         UiState.Success(merged.values.toList()) as UiState<List<AttendanceRecord>>
     }.stateIn(
         scope = viewModelScope,
@@ -247,7 +273,7 @@ class FaslyViewModel(
     private val _studentAttendanceState = MutableStateFlow<UiState<List<AttendanceRecord>>>(UiState.Success(emptyList()))
     val studentAttendanceState: StateFlow<UiState<List<AttendanceRecord>>> = _studentAttendanceState.asStateFlow()
 
-    private val _guardianStudentsState = MutableStateFlow<UiState<List<Student>>>(UiState.Success(emptyList()))
+    private val _guardianStudentsState = MutableStateFlow<UiState<List<Student>>>(UiState.Loading)
     val guardianStudentsState: StateFlow<UiState<List<Student>>> = _guardianStudentsState.asStateFlow()
 
     private val _guardianSubscriptionsState = MutableStateFlow<UiState<List<Subscription>>>(UiState.Success(emptyList()))
@@ -388,11 +414,31 @@ class FaslyViewModel(
 
             // 2. First page of students (cursor paginated, limit 25)
             val studentsKey = "ws_students_$teacherId"
-            if (loadedStudentsTeacherId != teacherId || !isFresh(studentsKey, forceRefresh)) {
+            val staff = (myStaffAccessState.value as? UiState.Success)?.data
+            val isAssistant = (profileState.value as? UiState.Success)?.data?.modeEnum == AccountMode.ASSISTANT
+            val namesOnly = isAssistant && staff != null && StaffPermissions.namesOnly(StaffPermissions.granted(staff))
+            val sameList = loadedStudentsTeacherId == teacherId && loadedNamesOnly == namesOnly
+            if (namesOnly && (!sameList || !isFresh(studentsKey, forceRefresh))) {
+                studentsLastSnapshot = null
+                _hasMoreStudents.value = false
+                try {
+                    val names = AttendanceRoster.fetch()
+                    loadedStudentsTeacherId = teacherId
+                    loadedNamesOnly = true
+                    _teacherStudentsState.value = UiState.Success(names)
+                    markFresh(studentsKey)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    _snackbarMessage.value = "تعذر تحميل أسماء الطلاب. اتأكد من الإنترنت واعمل تحديث."
+                    if (!sameList) _teacherStudentsState.value = UiState.Error(e.message ?: "تعذر تحميل قائمة الطلاب")
+                }
+            } else if (!namesOnly && (!sameList || !isFresh(studentsKey, forceRefresh))) {
                 studentsLastSnapshot = null
                 repository.fetchTeacherStudentsPage(teacherId, FaslyRepository.STUDENTS_PAGE_SIZE, null)
                     .onSuccess { page ->
                         loadedStudentsTeacherId = teacherId
+                        loadedNamesOnly = false
                         studentsLastSnapshot = page.lastSnapshot
                         _hasMoreStudents.value = page.hasMore
                         _teacherStudentsState.value = UiState.Success(page.items)
@@ -402,7 +448,7 @@ class FaslyViewModel(
             }
 
             // 3. Subscriptions strictly for the active monthKey (limit 50)
-            loadSubscriptionsForMonth(teacherId, monthKey, forceRefresh)
+            if (!namesOnly) loadSubscriptionsForMonth(teacherId, monthKey, forceRefresh)
 
             // 4. Grouped monthly attendance sessions (max 31 docs/month instead of 15,000!)
             loadMonthlyAttendance(teacherId, monthKey, forceRefresh)
@@ -446,18 +492,39 @@ class FaslyViewModel(
         }
     }
 
-    private fun loadGuardianPortalData(forceRefresh: Boolean) {
+    /**
+     * A parent reads student_dashboards only: one read per child instead of one per payment, grade and attendance entry.
+     * [waitForNewChild]: the server writes the new child's copy a moment after the link, so it is asked for again.
+     */
+    private fun loadGuardianPortalData(forceRefresh: Boolean, waitForNewChild: Boolean = false) {
         viewModelScope.launch {
             val key = "guardian_portal_$currentUserId"
             if (isFresh(key, forceRefresh)) return@launch
-            repository.fetchGuardianStudents(currentUserId).onSuccess { _guardianStudentsState.value = UiState.Success(it) }
-            repository.fetchGuardianSubscriptions(currentUserId).onSuccess { _guardianSubscriptionsState.value = UiState.Success(it) }
-            repository.fetchGuardianAttendance(currentUserId).onSuccess { _guardianAttendanceState.value = UiState.Success(it) }
-            extRepository.fetchRecipientAnnouncements(currentUserId).onSuccess { _recipientAnnouncementsState.value = UiState.Success(it) }
-            academicRepository.fetchGuardianExams(currentUserId).onSuccess { _guardianExamsState.value = UiState.Success(it) }
-            academicRepository.fetchRecipientSchedules(currentUserId).onSuccess { _recipientSchedulesState.value = UiState.Success(it) }
-            academicRepository.fetchRecipientMaterials(currentUserId).onSuccess { _recipientMaterialsState.value = UiState.Success(it) }
-            academicRepository.fetchGuardianHomeworkSubmissions(currentUserId).onSuccess { _guardianHomeworkSubmissionsState.value = UiState.Success(it) }
+            val knownChildren = (_guardianStudentsState.value as? UiState.Success)?.data?.size ?: 0
+            var result = studentCloudRepository.fetchGuardianDashboards(currentUserId)
+            var retries = if (waitForNewChild) GUARDIAN_LINK_RETRIES else 0
+            while (retries-- > 0 && (result.getOrNull()?.size ?: 0) <= knownChildren) {
+                delay(GUARDIAN_LINK_RETRY_MS)
+                result = studentCloudRepository.fetchGuardianDashboards(currentUserId)
+            }
+            val dashboards = result.getOrElse {
+                if (_guardianStudentsState.value !is UiState.Success) {
+                    _guardianStudentsState.value = UiState.Error("تعذر تحميل بيانات أبنائك. راجع الإنترنت وحاول تاني.")
+                }
+                return@launch
+            }
+            val data = GuardianPortalMapper.fromDashboards(dashboards)
+            _guardianStudentsState.value = UiState.Success(data.children)
+            _guardianAttendanceState.value = UiState.Success(data.attendance)
+            _guardianSubscriptionsState.value = UiState.Success(data.subscriptions)
+            _guardianExamsState.value = UiState.Success(data.exams)
+            val agendas = data.children.filter { it.statusEnum == StudentStatus.ACTIVE }
+                .map { child -> async { child to studentCloudRepository.getStudentAgenda(child.id) } }
+                .awaitAll()
+            val agenda = GuardianPortalMapper.fromAgendas(agendas)
+            _recipientSchedulesState.value = UiState.Success(agenda.schedules)
+            _recipientMaterialsState.value = UiState.Success(agenda.materials)
+            _recipientAnnouncementsState.value = UiState.Success(agenda.announcements)
             markFresh(key)
         }
     }
@@ -513,6 +580,24 @@ class FaslyViewModel(
         }
     }
 
+    private val _sessionChanges = MutableStateFlow<List<SessionChange>>(emptyList())
+    val sessionChanges: StateFlow<List<SessionChange>> = _sessionChanges.asStateFlow()
+
+    /** The timetable with its cancelled and extra classes, for the strip above the attendance sheet. */
+    fun ensureDayClassesLoaded() {
+        val tId = activeTeacherIdCache ?: return
+        if (!isFresh("ws_schedules_$tId", maxAgeMs = TIMETABLE_STALE_TIME_MS)) ensureWorkspaceSchedulesLoaded(forceRefresh = true)
+        val key = "ws_session_changes_$tId"
+        if (isFresh(key, maxAgeMs = TIMETABLE_STALE_TIME_MS)) return
+        markFresh(key)
+        viewModelScope.launch { _sessionChanges.value = teacherCloudRepository.fetchSessionChanges(tId) }
+    }
+
+    /** A class was cancelled or added: the next look at the attendance sheet reads the changes again. */
+    fun forgetSessionChanges() {
+        lastFetchedAt.keys.removeAll { it.startsWith("ws_session_changes_") }
+    }
+
     fun ensureWorkspaceMaterialsAndHomeworkLoaded(forceRefresh: Boolean = false) {
         val tId = activeTeacherIdCache ?: return
         val key = "ws_materials_$tId"
@@ -551,6 +636,35 @@ class FaslyViewModel(
     }
 
     // --- CURSOR-BASED PAGINATION & DEBOUNCED PREFIX SEARCH ---
+
+    /** Attendance needs every student: a list that stops at the first page would hide a part of the class. */
+    fun ensureAllStudentsLoaded() {
+        if (!_hasMoreStudents.value || loadingAllStudents) return
+        viewModelScope.launch {
+            loadingAllStudents = true
+            try {
+                while (_hasMoreStudents.value) {
+                    val tId = activeTeacherIdCache ?: break
+                    val cursor = studentsLastSnapshot ?: break
+                    val page = repository.fetchTeacherStudentsPage(tId, FaslyRepository.ALL_STUDENTS_PAGE_SIZE, cursor).getOrElse {
+                        _snackbarMessage.value = "تعذر تحميل باقي الطلاب"
+                        null
+                    } ?: break
+                    // the list was started again, or another workspace was opened, while this page was on its way
+                    if (studentsLastSnapshot !== cursor || activeTeacherIdCache != tId) continue
+                    val existing = (_teacherStudentsState.value as? UiState.Success)?.data.orEmpty()
+                    val known = existing.map { it.id }.toSet()
+                    _teacherStudentsState.value = UiState.Success(existing + page.items.filter { it.id !in known })
+                    studentsLastSnapshot = page.lastSnapshot ?: cursor
+                    _hasMoreStudents.value = page.hasMore
+                }
+            } finally {
+                loadingAllStudents = false
+            }
+        }
+    }
+
+    private var loadingAllStudents = false
 
     fun loadMoreStudents() {
         val tId = activeTeacherIdCache ?: return
@@ -621,6 +735,11 @@ class FaslyViewModel(
             _isRefreshing.value = false
             _snackbarMessage.value = "تم تحديث البيانات بنجاح"
         }
+    }
+
+    fun reloadGuardianPortal(afterLinking: Boolean = false) {
+        if (_guardianStudentsState.value is UiState.Error) _guardianStudentsState.value = UiState.Loading
+        loadGuardianPortalData(forceRefresh = true, waitForNewChild = afterLinking)
     }
 
     fun consumeSnackbar() {
@@ -755,73 +874,49 @@ class FaslyViewModel(
 
     // --- ASSISTANT STAFF MANAGEMENT ---
 
-    fun createAssistantInvite(
-        teacherId: String,
-        teacherName: String,
-        assistantName: String,
-        assistantPhone: String?,
-        canScanQr: Boolean,
-        canManageStudents: Boolean,
-        canManageSubscriptions: Boolean,
-        canSendGroupMessages: Boolean,
-        onCreated: (AssistantInvite) -> Unit = {}
-    ) {
+    private val _createdAssistant = MutableStateFlow<CreatedAssistant?>(null)
+    /** Sign-in details of the assistant just added. Kept here so turning the phone does not lose the password. */
+    val createdAssistant: StateFlow<CreatedAssistant?> = _createdAssistant.asStateFlow()
+
+    fun createAssistantAccount(teacherId: String, teacherName: String, input: NewAssistant, onError: (String) -> Unit) {
+        if (_isBusy.value) return
         viewModelScope.launch {
             _isBusy.value = true
-            val result = extRepository.createAssistantInvite(
-                teacherId = teacherId,
-                teacherName = teacherName,
-                assistantName = assistantName,
-                assistantPhone = assistantPhone,
-                canScanQr = canScanQr,
-                canManageStudents = canManageStudents,
-                canManageSubscriptions = canManageSubscriptions,
-                canSendGroupMessages = canSendGroupMessages
-            )
+            val result = extRepository.createAssistantAccount(teacherId, teacherName, input)
             _isBusy.value = false
-            result.onSuccess { invite ->
-                val cur = (_teacherAssistantInvitesState.value as? UiState.Success)?.data.orEmpty()
-                _teacherAssistantInvitesState.value = UiState.Success(listOf(invite) + cur)
-                _snackbarMessage.value = "تم إنشاء حساب المساعد بكود: ${invite.assistantCode}"
-                onCreated(invite)
+            result.onSuccess {
+                _createdAssistant.value = it
+                ensureWorkspaceStaffLoaded(forceRefresh = true)
             }.onFailure {
-                _snackbarMessage.value = it.localizedMessage ?: "تعذر إنشاء كود المساعد"
+                onError(
+                    when {
+                        it is FirebaseFirestoreException && it.code == FirebaseFirestoreException.Code.UNAVAILABLE -> "تعذر الاتصال بالإنترنت، أعد المحاولة."
+                        it is FirebaseFirestoreException -> "تعذر إنشاء حساب المساعد، أعد المحاولة."
+                        else -> it.localizedMessage ?: "تعذر إنشاء حساب المساعد"
+                    }
+                )
             }
         }
     }
 
-    fun updateStaffPermissions(
-        staff: StaffAccess,
-        active: Boolean,
-        canScanQr: Boolean,
-        canManageStudents: Boolean,
-        canManageSubscriptions: Boolean,
-        canSendGroupMessages: Boolean
-    ) {
+    fun clearCreatedAssistant() {
+        _createdAssistant.value = null
+    }
+
+    fun setStaffPermission(staff: StaffAccess, permission: StaffPermission, on: Boolean) =
+        saveStaff(staff, { extRepository.setStaffPermission(staff.assistantUid, permission, on) }) { StaffPermissions.with(it, permission, on) }
+
+    fun setStaffActive(staff: StaffAccess, active: Boolean) =
+        saveStaff(staff, { extRepository.setStaffActive(staff, active) }) { it.copy(active = active) }
+
+    private fun saveStaff(staff: StaffAccess, save: suspend () -> Result<Unit>, change: (StaffAccess) -> StaffAccess) {
         viewModelScope.launch {
-            val result = extRepository.updateStaffPermissions(
-                staff = staff,
-                active = active,
-                canScanQr = canScanQr,
-                canManageStudents = canManageStudents,
-                canManageSubscriptions = canManageSubscriptions,
-                canSendGroupMessages = canSendGroupMessages
-            )
+            _isBusy.value = true
+            val result = save()
+            _isBusy.value = false
             result.onSuccess {
                 val cur = (_teacherStaffState.value as? UiState.Success)?.data.orEmpty()
-                _teacherStaffState.value = UiState.Success(
-                    cur.map {
-                        if (it.assistantUid == staff.assistantUid) {
-                            it.copy(
-                                active = active,
-                                canScanQr = canScanQr,
-                                canManageStudents = canManageStudents,
-                                canManageSubscriptions = canManageSubscriptions,
-                                canSendGroupMessages = canSendGroupMessages
-                            )
-                        } else it
-                    }
-                )
+                _teacherStaffState.value = UiState.Success(cur.map { if (it.assistantUid == staff.assistantUid) change(it) else it })
                 _snackbarMessage.value = "تم تحديث صلاحيات المساعد ${staff.assistantName}"
             }.onFailure {
                 _snackbarMessage.value = it.localizedMessage ?: "تعذر تحديث صلاحيات المساعد"
@@ -898,58 +993,137 @@ class FaslyViewModel(
         rawQr: String,
         workspaceTeacherId: String,
         students: List<Student>,
-        todayAttendance: List<AttendanceRecord>,
+        /** The earlier day whose sheet is being filled in, or null for today. */
+        scanDate: String?,
         recordedBy: RecordedBy,
+        /** The class being recorded. Without it, a student of several groups is asked about through [onPickGroup]. */
+        groupName: String?,
+        onPickGroup: (student: Student, groups: List<String>) -> Unit,
         onResult: (success: Boolean, message: String) -> Unit
     ) {
         val parsed = QrCodeHelper.parseStudentQrPayload(rawQr)
         if (parsed == null) {
-            onResult(false, "كود QR غير صالح أو لا يخص تطبيق فصلي.")
+            onResult(false, "كود QR غير صالح أو لا يخص تطبيق Nexora Edu.")
             return
         }
         if (parsed.teacherId != null && parsed.teacherId != workspaceTeacherId) {
             onResult(false, "عذراً: هذا الطالب يتبع لمساحة معلم آخر (العزل التام مفعّل).")
             return
         }
-        val matched = students.firstOrNull { stu ->
-            (parsed.studentId != null && stu.id == parsed.studentId) ||
-                (parsed.joinCode != null && stu.joinCode.equals(parsed.joinCode, ignoreCase = true)) ||
-                (parsed.studentUid != null && stu.studentUid == parsed.studentUid)
+        val hits = QrCodeHelper.studentsOf(parsed, workspaceTeacherId, students)
+        if (hits.isEmpty() && _hasMoreStudents.value) {
+            onResult(false, "لسه بنحمّل باقي الطلاب. امسح الكارت تاني بعد لحظات.")
+            return
         }
+        if (hits.isEmpty() && loadedNamesOnly) {
+            // a student added after the names were loaded
+            if (_isBusy.value) return
+            viewModelScope.launch {
+                _isBusy.value = true
+                val found = try {
+                    AttendanceRoster.fetch(parsed)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    null
+                } finally {
+                    _isBusy.value = false
+                }
+                when {
+                    found == null -> onResult(false, "تعذر البحث عن الكارت. اتأكد من الإنترنت وامسحه تاني.")
+                    QrCodeHelper.studentsOf(parsed, workspaceTeacherId, found).isEmpty() ->
+                        onResult(false, "عذراً: لم يتم العثور على هذا الطالب داخل مساحتك (بطاقة غير تابعة لك).")
+                    else -> {
+                        val known = (_teacherStudentsState.value as? UiState.Success)?.data.orEmpty()
+                        val all = known.filter { k -> found.none { it.id == k.id } } + found
+                        _teacherStudentsState.value = UiState.Success(all)
+                        handleQrScanAttendance(rawQr, workspaceTeacherId, all, scanDate, recordedBy, groupName, onPickGroup, onResult)
+                    }
+                }
+            }
+            return
+        }
+        if (hits.size > 1) {
+            onResult(false, "البطاقة دي على أكتر من سجل عندك. راجع السجلين واربط الصح أو احذف المكرر، وبعدها سجّل الحضور.")
+            return
+        }
+        val matched = hits.firstOrNull()
         if (matched == null) {
-            onResult(false, "لم يتم العثور على هذا الطالب داخل مساحتك.")
+            onResult(false, "عذراً: لم يتم العثور على هذا الطالب داخل مساحتك (بطاقة غير تابعة لك).")
             return
         }
 
+        if (matched.statusEnum == StudentStatus.INACTIVE) {
+            onResult(false, "${matched.fullName} موقوف عندك. رجّعه من صفحته الأول.")
+            return
+        }
+        val rows = AttendanceSlots.rows(listOf(matched))
+        val row = rows.firstOrNull { it.student.groupName == groupName } ?: rows.singleOrNull()
+        if (row == null) {
+            onPickGroup(matched, rows.map { it.student.groupName })
+            return
+        }
+        // read at the moment of the scan: the scanner can stay open past midnight
         val todayKey = ArabicDateHelper.todayDateKey()
-        val existing = todayAttendance.firstOrNull { it.studentId == matched.id && it.dateKey == todayKey }
+        val day = scanDate ?: todayKey
+        if (openSheetDate != day) {
+            _selectedDateKey.value = day
+            onResult(false, "لسه بنفتح كشف اليوم. امسح الكارت تاني بعد لحظات.")
+            return
+        }
+        val sheet = (teacherAttendanceState.value as? UiState.Success)?.data.orEmpty()
+        val existing = AttendanceSlots.find(sheet.associateBy { it.id }, row, day)
+        val action = com.nexora.edu.util.AttendanceRules.decideQrAction(existing, System.currentTimeMillis(), isToday = day == todayKey)
+
+        when (action) {
+            com.nexora.edu.util.AttendanceRules.QrScanAction.DuplicateRecentlyCheckedIn -> {
+                onResult(true, "تم تسجيل حضور ${matched.fullName} بالفعل")
+                return
+            }
+            com.nexora.edu.util.AttendanceRules.QrScanAction.AlreadyCheckedOut -> {
+                val msg = "تم تسجيل حضور وانصراف ${matched.fullName} اليوم مسبقاً (${existing?.checkInTime} - ${existing?.checkOutTime})"
+                _snackbarMessage.value = msg
+                onResult(true, msg)
+                return
+            }
+            com.nexora.edu.util.AttendanceRules.QrScanAction.CheckIn,
+            com.nexora.edu.util.AttendanceRules.QrScanAction.CheckOut -> Unit
+        }
 
         viewModelScope.launch {
             _isBusy.value = true
-            val res = if (existing == null || existing.statusEnum == AttendanceStatus.ABSENT || existing.statusEnum == AttendanceStatus.EXCUSED) {
+            val res = if (action == com.nexora.edu.util.AttendanceRules.QrScanAction.CheckIn) {
                 repository.recordTeacherAttendance(
-                    student = matched,
-                    dateKey = todayKey,
+                    student = row.student,
+                    groupId = row.groupId,
+                    dateKey = day,
                     status = AttendanceStatus.PRESENT,
                     existingRecord = existing,
                     notes = "تسجيل عبر مسح QR",
-                    recordedBy = recordedBy
+                    recordedBy = recordedBy,
+                    viaQr = true,
+                    onSyncRejected = { stuName, _ ->
+                        _snackbarMessage.value = "تعذرت مزامنة حضور الطالب $stuName، يرجى إعادة المحاولة"
+                    }
                 ).map { rec ->
                     patchLocalAttendanceCache(rec)
-                    "تم تسجيل حضور ${matched.fullName} (${matched.groupName}) الساعة ${ArabicDateHelper.currentTimeLabel()}"
+                    "تم تسجيل حضور ${matched.fullName} (${row.student.groupName}) " +
+                        if (day == todayKey) "الساعة ${ArabicDateHelper.currentTimeLabel()}" else "في كشف ${ArabicDateHelper.formatDateArabic(day)}"
                 }
-            } else if (existing.checkOutTime.isNullOrBlank()) {
+            } else {
                 repository.recordTeacherCheckOut(
-                    student = matched,
-                    dateKey = todayKey,
+                    student = row.student,
+                    dateKey = day,
                     existingRecord = existing,
-                    recordedBy = recordedBy
+                    recordedBy = recordedBy,
+                    viaQr = true,
+                    onSyncRejected = { stuName, _ ->
+                        _snackbarMessage.value = "تعذرت مزامنة انصراف الطالب $stuName، يرجى إعادة المحاولة"
+                    }
                 ).map { rec ->
                     patchLocalAttendanceCache(rec)
                     "تم تسجيل انصراف ${matched.fullName} الساعة ${ArabicDateHelper.currentTimeLabel()}"
                 }
-            } else {
-                Result.success("تم تسجيل حضور وانصراف ${matched.fullName} اليوم مسبقاً (${existing.checkInTime} - ${existing.checkOutTime})")
             }
             _isBusy.value = false
             res.onSuccess { msg ->
@@ -1120,6 +1294,27 @@ class FaslyViewModel(
         }
     }
 
+    /** Groups or fee changed on the server: the lists on screen follow without reading them again. */
+    fun applyStudentUpdate(updated: Student) {
+        fun List<Student>.patched() = map { if (it.id == updated.id) updated else it }
+        val cur = (_teacherStudentsState.value as? UiState.Success)?.data.orEmpty()
+        val previousFee = (cur + _serverSearchResults.value).firstOrNull { it.id == updated.id }?.monthlyFee ?: updated.monthlyFee
+        _teacherStudentsState.value = UiState.Success(cur.patched())
+        _serverSearchResults.value = _serverSearchResults.value.patched()
+        if (previousFee == updated.monthlyFee) return
+
+        if (updated.statusEnum == StudentStatus.ACTIVE) {
+            _workspaceSummary.value = _workspaceSummary.value?.let {
+                it.copy(totalExpectedMonthlyFee = (it.totalExpectedMonthlyFee + updated.monthlyFee - previousFee).coerceAtLeast(0.0))
+            }
+        }
+        val thisMonth = ParityUtils.cairoCurrentMonthKey()
+        val subs = (_teacherSubscriptionsState.value as? UiState.Success)?.data ?: return
+        _teacherSubscriptionsState.value = UiState.Success(
+            subs.map { if (it.studentId == updated.id && it.monthKey == thisMonth) PaymentRules.withNewFee(it, updated.monthlyFee) else it }
+        )
+    }
+
     fun deleteStudent(student: Student, onSuccess: () -> Unit = {}) {
         viewModelScope.launch {
             _isBusy.value = true
@@ -1151,12 +1346,13 @@ class FaslyViewModel(
 
     private fun patchLocalAttendanceCache(record: AttendanceRecord) {
         val current = _monthlyAttendanceCache.value
-        val updated = current.filterNot { it.studentId == record.studentId && it.dateKey == record.dateKey } + record
+        val updated = current.filterNot { it.id == record.id } + record
         _monthlyAttendanceCache.value = updated
     }
 
     fun recordTeacherAttendance(
         student: Student,
+        groupId: String?,
         dateKey: String,
         status: AttendanceStatus,
         existingRecord: AttendanceRecord?,
@@ -1165,10 +1361,12 @@ class FaslyViewModel(
         viewModelScope.launch {
             val result = repository.recordTeacherAttendance(
                 student = student,
+                groupId = groupId,
                 dateKey = dateKey,
                 status = status,
                 existingRecord = existingRecord,
-                recordedBy = recordedBy
+                recordedBy = recordedBy,
+                onSyncRejected = { name, _ -> _snackbarMessage.value = "حضور $name ما اتسجلش، حاول تاني" }
             )
             result.onSuccess { rec ->
                 patchLocalAttendanceCache(rec)
@@ -1185,7 +1383,13 @@ class FaslyViewModel(
         recordedBy: RecordedBy = RecordedBy.TEACHER
     ) {
         viewModelScope.launch {
-            val result = repository.recordTeacherCheckOut(student, dateKey, existingRecord, recordedBy)
+            val result = repository.recordTeacherCheckOut(
+                student = student,
+                dateKey = dateKey,
+                existingRecord = existingRecord,
+                recordedBy = recordedBy,
+                onSyncRejected = { name, _ -> _snackbarMessage.value = "انصراف $name ما اتسجلش، حاول تاني" }
+            )
             result.onSuccess { rec ->
                 patchLocalAttendanceCache(rec)
                 _snackbarMessage.value = "تم تسجيل انصراف ${student.fullName}"
@@ -1195,43 +1399,22 @@ class FaslyViewModel(
         }
     }
 
-    fun markAllPresent(
-        students: List<Student>,
-        dateKey: String,
-        existingMap: Map<String, AttendanceRecord>,
-        recordedBy: RecordedBy = RecordedBy.TEACHER
-    ) {
+    fun markAllPresent(rows: List<AttendanceRow>, dateKey: String, recordedBy: RecordedBy = RecordedBy.TEACHER) {
+        if (rows.isEmpty()) {
+            _snackbarMessage.value = "تم تسجيل حضور جميع الطلاب في هذا اليوم بالفعل"
+            return
+        }
+        if (_isBusy.value) return
         viewModelScope.launch {
             _isBusy.value = true
-            val result = repository.markAllPresentForDate(students, dateKey, existingMap, recordedBy)
+            val result = repository.markPresent(rows, dateKey, recordedBy)
             _isBusy.value = false
-            result.onSuccess { count ->
-                if (count > 0) {
-                    val nowTime = ArabicDateHelper.currentTimeLabel()
-                    val added = students.filter { it.id !in existingMap }.map { student ->
-                        AttendanceRecord(
-                            id = "${student.id}_$dateKey",
-                            teacherId = student.teacherId,
-                            studentId = student.id,
-                            studentName = student.fullName,
-                            groupName = student.groupName,
-                            studentUid = student.studentUid,
-                            guardianUid = student.guardianUid,
-                            dateKey = dateKey,
-                            status = AttendanceStatus.PRESENT.name,
-                            checkInTime = nowTime,
-                            recordedBy = recordedBy.name
-                        )
-                    }
-                    _monthlyAttendanceCache.value = _monthlyAttendanceCache.value + added
-                }
-                _snackbarMessage.value = if (count > 0) {
-                    "تم تسجيل حضور $count طالب بنجاح"
-                } else {
-                    "تم تسجيل حضور جميع الطلاب في هذا اليوم بالفعل"
-                }
-            }.onFailure {
-                _snackbarMessage.value = it.localizedMessage ?: "تعذر تحضير الجميع"
+            val ids = result.saved.map { it.id }.toSet()
+            _monthlyAttendanceCache.value = _monthlyAttendanceCache.value.filterNot { it.id in ids } + result.saved
+            _snackbarMessage.value = when {
+                result.failed == 0 -> "تم تسجيل حضور ${result.saved.size} طالب بنجاح"
+                result.saved.isEmpty() -> "الحضور الجماعي ما اتسجلش. حاول تاني."
+                else -> "اتسجل ${result.saved.size}، و${result.failed} لسه. اضغط الزرار تاني يكمّل الباقي."
             }
         }
     }
@@ -1239,39 +1422,57 @@ class FaslyViewModel(
     fun saveSubscriptionPayment(
         student: Student,
         monthKey: String,
-        paidAmount: Double,
+        deal: PaymentRules.Deal,
         paymentMethod: PaymentMethod,
         paidDateLabel: String?,
         notes: String?,
-        existingSubscription: Subscription?,
-        onSuccess: () -> Unit = {}
+        existingSubscription: Subscription?
+    ) = changeCharge(existingSubscription, monthKey, "تم حفظ اشتراك ${student.fullName}", "تعذر حفظ الاشتراك") {
+        repository.saveSubscriptionPayment(
+            student = student,
+            monthKey = monthKey,
+            deal = deal,
+            paymentMethod = paymentMethod,
+            paidDateLabel = paidDateLabel,
+            notes = notes,
+            existingSubscription = existingSubscription
+        )
+    }
+
+    fun saveChargeDiscount(student: Student, monthKey: String, deal: PaymentRules.Deal, existing: Subscription?) =
+        changeCharge(existing, monthKey, "تم حفظ الخصم", "تعذر حفظ الخصم") {
+            repository.saveChargeDiscount(student, monthKey, deal, existing)
+        }
+
+    fun cancelPayment(charge: Subscription, reason: String) =
+        changeCharge(charge, charge.monthKey, "تم إلغاء الدفعة، والاشتراك رجع غير مدفوع", "تعذر إلغاء الدفعة") {
+            repository.cancelPayment(charge, reason)
+        }
+
+    /** Runs one change to a month's charge, then shows it in the list and in the month's income without reading again. */
+    private fun changeCharge(
+        before: Subscription?,
+        monthKey: String,
+        done: String,
+        failed: String,
+        work: suspend () -> Result<Subscription>
     ) {
         viewModelScope.launch {
             _isBusy.value = true
-            val result = repository.saveSubscriptionPayment(
-                student = student,
-                monthKey = monthKey,
-                paidAmount = paidAmount,
-                paymentMethod = paymentMethod,
-                paidDateLabel = paidDateLabel,
-                notes = notes,
-                existingSubscription = existingSubscription
-            )
+            val result = work()
             _isBusy.value = false
             result.onSuccess { saved ->
                 val cur = (_teacherSubscriptionsState.value as? UiState.Success)?.data.orEmpty()
-                val nextList = cur.filterNot { it.id == saved.id } + saved
-                _teacherSubscriptionsState.value = UiState.Success(nextList)
-                val delta = saved.paidAmount - (existingSubscription?.paidAmount ?: 0.0)
+                _teacherSubscriptionsState.value = UiState.Success(cur.filterNot { it.id == saved.id } + saved)
+                val delta = saved.paidAmount - (before?.paidAmount ?: 0.0)
                 if (monthKey == _selectedMonthKey.value && delta != 0.0) {
                     _workspaceAggregates.value = _workspaceAggregates.value?.let {
                         it.copy(monthlyCollectedSum = (it.monthlyCollectedSum + delta).coerceAtLeast(0.0))
                     }
                 }
-                _snackbarMessage.value = "تم حفظ اشتراك ${student.fullName}"
-                onSuccess()
+                _snackbarMessage.value = done
             }.onFailure {
-                _snackbarMessage.value = it.localizedMessage ?: "تعذر حفظ الاشتراك"
+                _snackbarMessage.value = it.localizedMessage ?: failed
             }
         }
     }
@@ -1400,10 +1601,12 @@ class FaslyViewModel(
         title: String,
         description: String?,
         resourceUrl: String?,
+        file: Uri?,
         dueDateLabel: String?,
         studentsInWorkspace: List<Student>,
-        onSuccess: () -> Unit = {}
+        onDone: (error: String?) -> Unit
     ) {
+        if (_isBusy.value) return
         viewModelScope.launch {
             _isBusy.value = true
             val res = academicRepository.addStudyMaterial(
@@ -1414,6 +1617,7 @@ class FaslyViewModel(
                 title = title,
                 description = description,
                 resourceUrl = resourceUrl,
+                file = file,
                 dueDateLabel = dueDateLabel,
                 studentsInWorkspace = studentsInWorkspace
             )
@@ -1422,9 +1626,12 @@ class FaslyViewModel(
                 val cur = (_workspaceMaterialsState.value as? UiState.Success)?.data.orEmpty()
                 _workspaceMaterialsState.value = UiState.Success(listOf(created) + cur)
                 _snackbarMessage.value = "تم نشر ${materialType.arabicLabel} لمجموعة $groupName"
-                onSuccess()
+                onDone(null)
             }.onFailure {
-                _snackbarMessage.value = it.localizedMessage ?: "تعذر نشر المحتوى الدراسي"
+                val message = if (it is FirebaseFirestoreException) "تعذر نشر المحتوى الدراسي، أعد المحاولة." else it.localizedMessage ?: "تعذر نشر المحتوى الدراسي"
+                // also here: the form may have been closed while the file was going up
+                _snackbarMessage.value = message
+                onDone(message)
             }
         }
     }
@@ -1586,7 +1793,7 @@ class FaslyViewModel(
             val result = repository.linkGuardianByCode(code)
             _isBusy.value = false
             result.onSuccess { msg ->
-                loadGuardianPortalData(forceRefresh = true)
+                loadGuardianPortalData(forceRefresh = true, waitForNewChild = true)
                 _snackbarMessage.value = msg
                 onSuccess()
             }.onFailure {
@@ -1627,5 +1834,8 @@ class FaslyViewModel(
         const val TAG = "FaslyVM"
         const val STOP_TIMEOUT_MILLIS = 5000L
         const val CACHE_STALE_TIME_MS = 120_000L // 2 minutes client-side stale-time
+        const val TIMETABLE_STALE_TIME_MS = 600_000L // as on the teacher site
+        const val GUARDIAN_LINK_RETRIES = 4
+        const val GUARDIAN_LINK_RETRY_MS = 2_000L
     }
 }

@@ -470,6 +470,7 @@ async function sendLiveLessonNotifications(
       tokens: part,
       data: { ...dataPayload, url },
       webpush: { headers: { Urgency: 'high', TTL: '3600' } },
+      android: { priority: 'high', ttl: 3_600_000 }, // the app: a phone that sleeps gets it at once
     });
     sent += res.successCount;
     failed += res.failureCount;

@@ -8,20 +8,22 @@ import com.nexora.edu.data.TeacherWorkspace
 
 object WhatsAppShareHelper {
 
-    private fun normalizePhoneForWhatsApp(rawPhone: String?): String? {
-        if (rawPhone.isNullOrBlank()) return null
-        val digits = rawPhone.replace(Regex("[^0-9]"), "")
+    /** The number as wa.me wants it, or null when it cannot be one. */
+    fun whatsAppNumber(rawPhone: String?): String? {
+        // Arabic and Persian digits count too
+        val digits = rawPhone.orEmpty().mapNotNull { c -> Character.digit(c, 10).takeIf { it >= 0 } }.joinToString("")
         if (digits.length < 8) return null
         return when {
             digits.startsWith("00") -> digits.drop(2)
-            digits.startsWith("01") && digits.length == 11 -> "20${digits.drop(1)}"
+            digits.startsWith("01") && digits.length == 11 -> "2$digits"
+            Regex("1[0125]\\d{8}").matches(digits) -> "20$digits"
             digits.startsWith("05") && digits.length == 10 -> "966${digits.drop(1)}"
             else -> digits
         }
     }
 
     fun sendViaWhatsApp(context: Context, phone: String?, message: String) {
-        val normalized = normalizePhoneForWhatsApp(phone)
+        val normalized = whatsAppNumber(phone)
         val encoded = Uri.encode(message)
         val waUrl = if (normalized != null) {
             "https://wa.me/$normalized?text=$encoded"
@@ -47,53 +49,47 @@ object WhatsAppShareHelper {
 
     fun buildTeacherInviteMessage(workspace: TeacherWorkspace): String = buildString {
         appendLine("مرحباً أستاذ ${workspace.teacherName} 🎓")
-        appendLine("تم إنشاء مساحتك المعزولة والمشفرة على منصة فصلي.")
+        appendLine("تم إنشاء مساحتك المعزولة والمشفرة على منصة Nexora Edu.")
         appendLine()
         appendLine("📌 المادة: ${workspace.subject}")
         appendLine("🔑 كود تفعيل مساحة المعلم: ${workspace.workspaceCode}")
         appendLine()
         appendLine("خطوات الدخول:")
-        appendLine("1) افتح تطبيق فصلي وسجّل الدخول بحساب Google.")
+        appendLine("1) افتح تطبيق Nexora Edu وسجّل الدخول بحساب Google.")
         appendLine("2) اختر (حساب معلم) وأدخل كود التفعيل أعلاه لفتح مساحتك الخاصة وإضافة طلابك.")
     }
 
     fun buildStudentInviteMessage(student: Student): String = buildString {
         appendLine("أهلاً يا ${student.fullName} 👋")
-        appendLine("تم تسجيلك في فصل أستاذ ${student.teacherName} على تطبيق فصلي.")
+        appendLine("تم تسجيلك في فصل أستاذ ${student.teacherName} على تطبيق Nexora Edu.")
         appendLine()
         appendLine("📚 الصف: ${student.gradeLevel}")
         appendLine("🕒 المجموعة: ${student.groupName}")
         appendLine("🔑 كود دخول الطالب: ${student.joinCode}")
         appendLine()
-        appendLine("افتح تطبيق فصلي، اختر (حساب طالب)، وأدخل الكود أعلاه لمتابعة حضورك واشتراكاتك.")
+        appendLine("افتح تطبيق Nexora Edu، اختر (حساب طالب)، وأدخل الكود أعلاه لمتابعة حضورك واشتراكاتك.")
     }
 
     fun buildGuardianInviteMessage(student: Student): String = buildString {
         appendLine("السلام عليكم ولي أمر الطالب ${student.fullName} 🌿")
-        appendLine("يمكنكم الآن متابعة حضور وانصراف واشتراكات الطالب مع أستاذ ${student.teacherName} بشكل آمن ومعزول عبر تطبيق فصلي.")
+        appendLine("يمكنكم الآن متابعة حضور وانصراف واشتراكات الطالب مع أستاذ ${student.teacherName} بشكل آمن ومعزول عبر تطبيق Nexora Edu.")
         appendLine()
         appendLine("📚 الصف: ${student.gradeLevel}")
         appendLine("🕒 المجموعة: ${student.groupName}")
         appendLine("🔐 كود متابعة ولي الأمر: ${student.guardianCode ?: student.joinCode}")
         appendLine()
-        appendLine("افتح تطبيق فصلي، اختر (حساب ولي أمر)، وأدخل الكود أعلاه لعرض التقارير الفورية.")
+        appendLine("افتح تطبيق Nexora Edu، اختر (حساب ولي أمر)، وأدخل الكود أعلاه لعرض التقارير الفورية.")
     }
 
-    fun buildAssistantInviteMessage(invite: com.nexora.edu.data.AssistantInvite): String = buildString {
-        val perms = buildList {
-            if (invite.canScanQr) add("مسح QR وتسجيل الحضور")
-            if (invite.canManageStudents) add("إضافة وتعديل بيانات الطلاب")
-            if (invite.canManageSubscriptions) add("متابعة الاشتراكات")
-            if (invite.canSendGroupMessages) add("مراسلة المجموعات")
-        }.joinToString(" • ").ifEmpty { "عرض البيانات فقط" }
-
-        appendLine("أهلاً يا ${invite.assistantName} 👋")
-        appendLine("تمت إضافتك كـ (مساعد معلم) في مساحة أستاذ ${invite.teacherName} على منصة فصلي.")
-        appendLine()
-        appendLine("🔑 كود تفعيل المساعد: ${invite.assistantCode}")
-        appendLine("🛡️ الصلاحيات الممنوحة: $perms")
-        appendLine()
-        appendLine("افتح تطبيق فصلي (أو منصة الويب بنفس الحساب)، اختر (مساعد معلم)، وأدخل الكود أعلاه للبدء فوراً.")
+    fun buildAssistantAccountMessage(created: com.nexora.edu.data.CreatedAssistant): String = buildString {
+        val account = created.account
+        appendLine("مرحباً ${account.name}، تم إنشاء حسابك كمساعد للمدرس ${created.teacherName} على منصة Nexora Edu:")
+        appendLine("• رابط الدخول: https://teachers.nexoraedu.app (أو من تطبيق Nexora Edu)")
+        appendLine("• البريد الإلكتروني: ${account.email}")
+        appendLine("• كلمة المرور المؤقتة: ${account.password}")
+        val permissions = com.nexora.edu.data.StaffPermission.entries.filter { it in account.permissions }
+        if (permissions.isNotEmpty()) appendLine("• الصلاحيات: ${permissions.joinToString("، ") { it.label }}")
+        append("ملاحظة: عند أول تسجيل دخول سيُطلب منك إجبارياً تعيين كلمة مرور جديدة.")
     }
 
     fun buildAbsenceAlertMessage(
@@ -108,21 +104,21 @@ object WhatsAppShareHelper {
         appendLine("📅 التاريخ: $dateAr")
         appendLine("🕒 المجموعة: ${student.groupName} (${student.gradeLevel})")
         appendLine()
-        appendLine("نرجو التواصل للاطمئنان على الطالب، كما يمكنكم متابعة السجل الكامل عبر تطبيق فصلي.")
+        appendLine("نرجو التواصل للاطمئنان على الطالب، كما يمكنكم متابعة السجل الكامل عبر تطبيق Nexora Edu.")
     }
 
     fun buildPaymentReceiptWhatsAppMessage(
         teacherName: String,
         subscription: com.nexora.edu.data.Subscription
     ): String = buildString {
-        val receiptNo = "RCP-${subscription.id.takeLast(6).uppercase()}"
+        val receiptNo = subscription.receiptNumber?.takeIf { it.isNotBlank() } ?: "RCP-${subscription.id.takeLast(6).uppercase()}"
         val statusAr = when (subscription.statusEnum) {
             com.nexora.edu.data.SubscriptionStatus.PAID -> "مدفوع بالكامل ✅"
             com.nexora.edu.data.SubscriptionStatus.PARTIAL -> "دفع جزئي ⏳"
             com.nexora.edu.data.SubscriptionStatus.UNPAID -> "غير مدفوع"
         }
         val remaining = (subscription.amount - subscription.paidAmount).coerceAtLeast(0.0)
-        appendLine("🧾 *إيصال سداد اشتراك - منصة فصلي*")
+        appendLine("🧾 *إيصال سداد اشتراك - منصة Nexora Edu*")
         appendLine("أستاذ ${teacherName.ifBlank { "المعلم" }}")
         appendLine("────────────────")
         appendLine("🔢 رقم الإيصال: $receiptNo")
@@ -166,7 +162,7 @@ object WhatsAppShareHelper {
         } else null
 
         appendLine("📊 *تقرير ولي الأمر الشهري - $monthAr*")
-        appendLine("فصل أستاذ ${teacherName.ifBlank { student.teacherName }} (منصة فصلي)")
+        appendLine("فصل أستاذ ${teacherName.ifBlank { student.teacherName }} (منصة Nexora Edu)")
         appendLine("────────────────")
         appendLine("👤 الطالب: ${student.fullName}")
         appendLine("📚 الصف والمجموعة: ${student.gradeLevel} • ${student.groupName}")
@@ -199,7 +195,7 @@ object WhatsAppShareHelper {
         appendLine("نود إحاطتكم علماً بتكرار غياب الطالب ($absenceCount مرات) خلال شهر $monthAr في مجموعة ${student.groupName} مع أستاذ ${teacherName.ifBlank { student.teacherName }}.")
         appendLine()
         appendLine("نحرص على انتظام الطالب حتى لا يتأثر مستواه الدراسي، ويسعدنا تواصلكم معنا للاطمئنان.")
-        appendLine("تطبيق فصلي • المتابعة المستمرة 🎓")
+        appendLine("تطبيق Nexora Edu • المتابعة المستمرة 🎓")
     }
 
     fun buildSubscriptionReminderMessage(

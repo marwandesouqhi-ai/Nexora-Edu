@@ -124,14 +124,22 @@ data class UserProfile(
     @DocumentId val id: String = "",
     val userId: String = "",
     val displayName: String = "",
+    val email: String? = null,
     val accountMode: String = AccountMode.TEACHER.name,
     val webPortalAllowed: Boolean = true,
     val subject: String? = null,
+    val educationalStage: String? = null,
+    val gradeLevel: String? = null,
     val phone: String? = null,
+    val guardianPhone: String? = null,
+    val governorate: String? = null,
+    val city: String? = null,
     val workspaceCode: String? = null,
     val assignedTeacherId: String? = null,
     val assignedTeacherName: String? = null,
     val assistantCode: String? = null,
+    val username: String? = null,
+    val mustChangePassword: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
@@ -184,6 +192,10 @@ data class AssistantInvite(
     val canManageStudents: Boolean = false,
     val canManageSubscriptions: Boolean = false,
     val canSendGroupMessages: Boolean = false,
+    val canManageExams: Boolean = false,
+    val canManageLessons: Boolean = false,
+    val canManageRequests: Boolean = false,
+    val canReviewPayments: Boolean = false,
     val claimedByUid: String? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
@@ -200,6 +212,7 @@ data class StaffAccess(
     val teacherId: String = "",
     val teacherName: String = "",
     val assistantName: String = "",
+    val assistantEmail: String? = null,
     val assistantPhone: String? = null,
     val assistantCode: String = "",
     val active: Boolean = true,
@@ -207,6 +220,11 @@ data class StaffAccess(
     val canManageStudents: Boolean = false,
     val canManageSubscriptions: Boolean = false,
     val canSendGroupMessages: Boolean = false,
+    val canManageExams: Boolean = false,
+    /** Null on accounts made before this switch existed: read it through [StaffPermissions]. */
+    val canManageLessons: Boolean? = null,
+    val canManageRequests: Boolean? = null,
+    val canReviewPayments: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -244,6 +262,9 @@ data class Student(
     val normalizedFullName: String? = null,
     val gradeLevel: String = "",
     val groupName: String = "",
+    // Written by the server. Parallel lists; the first group is the main one and equals groupName.
+    val groupIds: List<String> = emptyList(),
+    val groupNames: List<String> = emptyList(),
     val phone: String? = null,
     val guardianPhone: String? = null,
     val monthlyFee: Double = 0.0,
@@ -255,6 +276,9 @@ data class Student(
     val encrypted: Boolean = false,
     val studentUid: String? = null,
     val guardianUid: String? = null,
+    // Written by the server: the current card, and every card that opens this record.
+    val cardId: String? = null,
+    val cardIds: List<String> = emptyList(),
     // Soft delete, shared with the web apps. The annotations keep the "is" prefix in the field name.
     @field:PropertyName("isDeleted") @get:PropertyName("isDeleted") val isDeleted: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null,
@@ -298,11 +322,18 @@ data class Subscription(
     val monthKey: String = "",
     val monthLabel: String = "",
     val amount: Double = 0.0,
+    val originalAmount: Double? = null,
+    val discount: Double = 0.0,
+    val discountReason: String? = null,
+    val priorPaid: Double = 0.0,
     val paidAmount: Double = 0.0,
     val currency: String = "ج.م",
     val status: String = SubscriptionStatus.UNPAID.name,
     val paymentMethod: String? = null,
     val paidDateLabel: String? = null,
+    /** The payment that closed the month, needed to cancel it. Null on unpaid months and on very old payments. */
+    val paymentId: String? = null,
+    val receiptNumber: String? = null,
     val notes: String? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
@@ -321,6 +352,8 @@ data class AttendanceRecord(
     val teacherId: String = "",
     val studentId: String = "",
     val studentName: String = "",
+    /** Null on days recorded before each group had its own entry. */
+    val groupId: String? = null,
     val groupName: String = "",
     val studentUid: String? = null,
     val guardianUid: String? = null,
@@ -330,6 +363,10 @@ data class AttendanceRecord(
     val checkOutTime: String? = null,
     val recordedBy: String = RecordedBy.TEACHER.name,
     val notes: String? = null,
+    @get:com.google.firebase.firestore.Exclude val hasPendingWrites: Boolean = false,
+    @get:com.google.firebase.firestore.Exclude val checkInEpochMs: Long? = null,
+    /** False when only the day sheet is known to hold this entry: older versions of the app saved no record of their own. */
+    @get:com.google.firebase.firestore.Exclude val hasOwnRecord: Boolean = true,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
@@ -410,7 +447,7 @@ data class WorkspaceSummary(
 
 /**
  * Grouped daily attendance document at /attendance_sessions/{teacherId}_{dateKey}
- * storing all students' statuses for that day in a single map (entries: studentId -> fields),
+ * storing all students' statuses for that day in a single map (entries: studentId_groupId -> fields),
  * reducing N daily reads to 1 single read for the teacher/assistant live attendance sheet.
  */
 @Keep
@@ -428,12 +465,14 @@ data class AttendanceSessionDoc(
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     fun toAttendanceRecords(): List<AttendanceRecord> {
-        return entries.map { (studentId, raw) ->
+        return entries.map { (key, raw) ->
+            val (studentId, groupId) = AttendanceSlots.splitEntryKey(key)
             AttendanceRecord(
-                id = "${studentId}_$dateKey",
+                id = AttendanceSlots.recordId(studentId, dateKey, groupId),
                 teacherId = teacherId,
                 studentId = studentId,
                 studentName = (raw["studentName"] as? String).orEmpty(),
+                groupId = groupId,
                 groupName = (raw["groupName"] as? String).orEmpty(),
                 studentUid = raw["studentUid"] as? String,
                 guardianUid = raw["guardianUid"] as? String,
@@ -443,6 +482,8 @@ data class AttendanceSessionDoc(
                 checkOutTime = raw["checkOutTime"] as? String,
                 recordedBy = (raw["recordedBy"] as? String) ?: RecordedBy.TEACHER.name,
                 notes = raw["notes"] as? String,
+                checkInEpochMs = (raw["checkInMillis"] as? Number)?.toLong(),
+                hasOwnRecord = raw["recordedByUid"] != null,
                 createdAt = createdAt,
                 updatedAt = updatedAt
             )

@@ -51,6 +51,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -68,9 +69,14 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nexora.edu.data.ArabicDateHelper
+import com.nexora.edu.data.AssistantAccountRules
 import com.nexora.edu.data.AssistantInvite
+import com.nexora.edu.data.CreatedAssistant
+import com.nexora.edu.data.NewAssistant
 import com.nexora.edu.data.GroupAnnouncement
 import com.nexora.edu.data.StaffAccess
+import com.nexora.edu.data.StaffPermission
+import com.nexora.edu.data.StaffPermissions
 import com.nexora.edu.data.Student
 import com.nexora.edu.ui.theme.StatusDangerBg
 import com.nexora.edu.ui.theme.StatusDangerFg
@@ -374,28 +380,15 @@ fun TeacherAssistantsSheet(
     staffList: List<StaffAccess>,
     invites: List<AssistantInvite>,
     isBusy: Boolean,
-    onCreateAssistant: (
-        name: String,
-        phone: String?,
-        canScanQr: Boolean,
-        canManageStudents: Boolean,
-        canManageSubscriptions: Boolean,
-        canSendGroupMessages: Boolean
-    ) -> Unit,
-    onUpdateStaff: (
-        staff: StaffAccess,
-        active: Boolean,
-        canScanQr: Boolean,
-        canManageStudents: Boolean,
-        canManageSubscriptions: Boolean,
-        canSendGroupMessages: Boolean
-    ) -> Unit,
+    createdAssistant: CreatedAssistant?,
+    onCreateAssistant: (NewAssistant, onError: (String) -> Unit) -> Unit,
+    onCreatedSeen: () -> Unit,
+    onSetActive: (StaffAccess, Boolean) -> Unit,
+    onSetPermission: (StaffAccess, StaffPermission, Boolean) -> Unit,
     onDeleteInvite: (AssistantInvite) -> Unit,
-    onCodeCopied: (String) -> Unit,
+    onDetailsCopied: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showAddDialog by remember { mutableStateOf(false) }
 
@@ -447,14 +440,14 @@ fun TeacherAssistantsSheet(
                     fontWeight = FontWeight.Bold
                 )
                 staffList.forEach { staff ->
-                    StaffPermissionCard(staff = staff, onUpdateStaff = onUpdateStaff)
+                    StaffPermissionCard(staff = staff, enabled = !isBusy, onSetActive = onSetActive, onSetPermission = onSetPermission)
                 }
             }
 
             val pendingInvites = invites.filter { !it.claimed }
             if (pendingInvites.isNotEmpty()) {
                 Text(
-                    text = "أكواد مساعدين بانتظار التفعيل (${pendingInvites.size})",
+                    text = "دعوات قديمة لم تكتمل (${pendingInvites.size})",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold
                 )
@@ -477,45 +470,13 @@ fun TeacherAssistantsSheet(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(inv.assistantName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                                     Text(
-                                        text = "الكود: ${inv.assistantCode}",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = MaterialTheme.colorScheme.primary
+                                        text = "احذفها وأنشئ حساباً جديداً للمساعد.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                                 IconButton(onClick = { onDeleteInvite(inv) }) {
                                     Icon(Icons.Filled.Delete, contentDescription = "حذف", tint = MaterialTheme.colorScheme.error)
-                                }
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(
-                                    onClick = {
-                                        WhatsAppShareHelper.sendViaWhatsApp(
-                                            context = context,
-                                            phone = inv.assistantPhone,
-                                            message = WhatsAppShareHelper.buildAssistantInviteMessage(inv)
-                                        )
-                                    },
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = WhatsAppBtnGreen,
-                                        contentColor = Color.White
-                                    ),
-                                    shape = MaterialTheme.shapes.small,
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("إرسال واتساب")
-                                }
-                                FilledTonalButton(
-                                    onClick = {
-                                        clipboard.setText(AnnotatedString(inv.assistantCode))
-                                        onCodeCopied(inv.assistantCode)
-                                    },
-                                    shape = MaterialTheme.shapes.small
-                                ) {
-                                    Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("نسخ")
                                 }
                             }
                         }
@@ -533,22 +494,72 @@ fun TeacherAssistantsSheet(
         }
     }
 
-    if (showAddDialog) {
-        CreateAssistantDialog(
-            isBusy = isBusy,
-            onCreate = { name, phone, qr, stu, sub, msg ->
-                onCreateAssistant(name, phone, qr, stu, sub, msg)
-                showAddDialog = false
-            },
-            onDismiss = { showAddDialog = false }
-        )
+    if (createdAssistant != null) {
+        LaunchedEffect(createdAssistant) { showAddDialog = false }
+        CreatedAssistantDialog(createdAssistant, onDetailsCopied, onCreatedSeen)
+    } else if (showAddDialog) {
+        CreateAssistantDialog(isBusy = isBusy, onCreate = onCreateAssistant, onDismiss = { showAddDialog = false })
     }
+}
+
+/** The password is shown this once: it is not stored anywhere. */
+@Composable
+private fun CreatedAssistantDialog(created: CreatedAssistant, onCopied: () -> Unit, onClose: () -> Unit) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val message = remember(created) { WhatsAppShareHelper.buildAssistantAccountMessage(created) }
+    AlertDialog(
+        onDismissRequest = {},
+        title = { Text("تم إنشاء حساب المساعد", style = MaterialTheme.typography.headlineSmall) },
+        text = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.verticalScroll(rememberScrollState())
+            ) {
+                Text(created.account.name, fontWeight = FontWeight.Bold)
+                Text("البريد: ${created.account.email}")
+                Text(
+                    "كلمة المرور المؤقتة: ${created.account.password}",
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.testTag("created_assistant_password")
+                )
+                Text(
+                    "ابعت البيانات للمساعد دلوقتي، كلمة المرور مش هتظهر تاني. أول ما يدخل هيُطلب منه كلمة مرور جديدة.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Button(
+                    onClick = { WhatsAppShareHelper.sendViaWhatsApp(context = context, phone = created.account.phone, message = message) },
+                    colors = ButtonDefaults.buttonColors(containerColor = WhatsAppBtnGreen, contentColor = Color.White),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("إرسال عبر واتساب")
+                }
+                FilledTonalButton(
+                    onClick = {
+                        clipboard.setText(AnnotatedString(message))
+                        onCopied()
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("نسخ البيانات")
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onClose) { Text("تم") } }
+    )
 }
 
 @Composable
 private fun StaffPermissionCard(
     staff: StaffAccess,
-    onUpdateStaff: (StaffAccess, Boolean, Boolean, Boolean, Boolean, Boolean) -> Unit
+    enabled: Boolean,
+    onSetActive: (StaffAccess, Boolean) -> Unit,
+    onSetPermission: (StaffAccess, StaffPermission, Boolean) -> Unit
 ) {
     Card(
         shape = MaterialTheme.shapes.medium,
@@ -568,63 +579,54 @@ private fun StaffPermissionCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(staff.assistantName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text(
-                        text = "UID: ${staff.assistantUid.take(12)}... • ${staff.assistantCode}",
+                        text = staff.assistantEmail ?: staff.assistantCode,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 Switch(
                     checked = staff.active,
-                    onCheckedChange = {
-                        onUpdateStaff(staff, it, staff.canScanQr, staff.canManageStudents, staff.canManageSubscriptions, staff.canSendGroupMessages)
-                    }
+                    enabled = enabled,
+                    onCheckedChange = { onSetActive(staff, it) }
                 )
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-            PermissionSwitchRow("مسح QR وتسجيل الحضور", staff.canScanQr) {
-                onUpdateStaff(staff, staff.active, it, staff.canManageStudents, staff.canManageSubscriptions, staff.canSendGroupMessages)
-            }
-            PermissionSwitchRow("إضافة وتعديل بيانات الطلاب", staff.canManageStudents) {
-                onUpdateStaff(staff, staff.active, staff.canScanQr, it, staff.canManageSubscriptions, staff.canSendGroupMessages)
-            }
-            PermissionSwitchRow("متابعة وتسجيل الاشتراكات", staff.canManageSubscriptions) {
-                onUpdateStaff(staff, staff.active, staff.canScanQr, staff.canManageStudents, it, staff.canSendGroupMessages)
-            }
-            PermissionSwitchRow("إرسال رسائل للمجموعات", staff.canSendGroupMessages) {
-                onUpdateStaff(staff, staff.active, staff.canScanQr, staff.canManageStudents, staff.canManageSubscriptions, it)
+            StaffPermission.entries.forEach { permission ->
+                PermissionSwitchRow(permission.label, StaffPermissions.isOn(staff, permission), enabled, "staff_${permission.field}") {
+                    onSetPermission(staff, permission, it)
+                }
             }
         }
     }
 }
 
 @Composable
-private fun PermissionSwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+private fun PermissionSwitchRow(label: String, checked: Boolean, enabled: Boolean, testTag: String, onChange: (Boolean) -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Text(label, style = MaterialTheme.typography.bodySmall)
-        Switch(checked = checked, onCheckedChange = onChange)
+        Text(label, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+        Switch(checked = checked, enabled = enabled, onCheckedChange = onChange, modifier = Modifier.testTag(testTag))
     }
 }
 
 @Composable
 private fun CreateAssistantDialog(
     isBusy: Boolean,
-    onCreate: (String, String?, Boolean, Boolean, Boolean, Boolean) -> Unit,
+    onCreate: (NewAssistant, onError: (String) -> Unit) -> Unit,
     onDismiss: () -> Unit
 ) {
     var name by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
-    var canScanQr by remember { mutableStateOf(true) }
-    var canManageStudents by remember { mutableStateOf(false) }
-    var canManageSubscriptions by remember { mutableStateOf(false) }
-    var canSendGroupMessages by remember { mutableStateOf(false) }
+    var permissions by remember { mutableStateOf(setOf(StaffPermission.SCAN_QR, StaffPermission.STUDENTS)) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!isBusy) onDismiss() },
         title = { Text("إنشاء حساب مساعد", style = MaterialTheme.typography.headlineSmall) },
         text = {
             Column(
@@ -641,6 +643,30 @@ private fun CreateAssistantDialog(
                         .testTag("assistant_name_input")
                 )
                 OutlinedTextField(
+                    value = email,
+                    onValueChange = { email = it; errorMsg = null },
+                    label = { Text("البريد الإلكتروني للمساعد") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("assistant_email_input")
+                )
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it; errorMsg = null },
+                    label = { Text("كلمة المرور المؤقتة") },
+                    supportingText = { Text("هيُطلب من المساعد يغيّرها أول ما يدخل") },
+                    trailingIcon = {
+                        TextButton(onClick = { password = AssistantAccountRules.temporaryPassword(); errorMsg = null }) { Text("توليد") }
+                    },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("assistant_password_input")
+                )
+                OutlinedTextField(
                     value = phone,
                     onValueChange = { phone = it },
                     label = { Text("رقم واتساب المساعد (اختياري)") },
@@ -649,10 +675,11 @@ private fun CreateAssistantDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
                 Text("حدد صلاحيات المساعد:", style = MaterialTheme.typography.labelLarge)
-                PermCheckboxRow("مسح QR وتسجيل الحضور والانصراف", canScanQr) { canScanQr = it }
-                PermCheckboxRow("إضافة وتعديل بيانات الطلاب", canManageStudents) { canManageStudents = it }
-                PermCheckboxRow("تسجيل ومتابعة الاشتراكات", canManageSubscriptions) { canManageSubscriptions = it }
-                PermCheckboxRow("إرسال رسائل للمجموعات", canSendGroupMessages) { canSendGroupMessages = it }
+                StaffPermission.entries.forEach { permission ->
+                    PermCheckboxRow(permission.label, permission in permissions) { on ->
+                        permissions = if (on) permissions + permission else permissions - permission
+                    }
+                }
                 if (errorMsg != null) {
                     Text(errorMsg!!, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 }
@@ -662,26 +689,17 @@ private fun CreateAssistantDialog(
             Button(
                 enabled = !isBusy,
                 onClick = {
-                    if (name.trim().isEmpty()) {
-                        errorMsg = "يرجى إدخال اسم المساعد"
-                    } else {
-                        onCreate(
-                            name.trim(),
-                            phone.trim().takeIf { it.isNotEmpty() },
-                            canScanQr,
-                            canManageStudents,
-                            canManageSubscriptions,
-                            canSendGroupMessages
-                        )
-                    }
+                    val input = NewAssistant(name, email, password, phone, permissions)
+                    errorMsg = AssistantAccountRules.problem(input)
+                    if (errorMsg == null) onCreate(input) { errorMsg = it }
                 },
                 modifier = Modifier.testTag("confirm_create_assistant_button")
             ) {
-                Text("إنشاء الكود")
+                Text(if (isBusy) "جارٍ إنشاء الحساب..." else "إنشاء الحساب")
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("إلغاء") }
+            TextButton(enabled = !isBusy, onClick = onDismiss) { Text("إلغاء") }
         }
     )
 }
