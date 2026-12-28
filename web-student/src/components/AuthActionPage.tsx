@@ -117,9 +117,9 @@ export function AuthActionPage({ fallbackMode }: { fallbackMode?: ActionMode }) 
   const back = invite && link.mode === 'verifyEmail' ? { href: inviteHref(invite), label: 'المتابعة لدعوة المدرس' } : { href: siteHref(link.portal), label: 'رجوع لحسابك' };
 
   return (
-    <div dir="rtl" className="min-h-screen flex flex-col items-center justify-center p-6 bg-[var(--bg-base)] text-[var(--text-main)] relative">
+    <div dir="rtl" className="min-h-screen flex flex-col items-center justify-center p-6 pt-20 md:pt-6 bg-[var(--bg-base)] text-[var(--text-main)] relative">
       <EducationBackground screen="login" />
-      <div className="fixed top-4 end-4 z-20">
+      <div className="absolute top-4 end-4 z-20">
         <ThemeSwitch isDark={isDark} onToggle={toggleDark} compact />
       </div>
       <main className="w-full max-w-md glass-card rounded-3xl shadow-xl p-8 text-center" aria-live="polite">

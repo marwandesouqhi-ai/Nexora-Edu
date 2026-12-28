@@ -90,9 +90,9 @@ export function AuthGateScreen({
       : null;
 
   return (
-    <div dir="rtl" className="min-h-dvh w-full flex flex-col items-center py-8 px-4 bg-[var(--bg-base)] text-[var(--text-main)] relative overflow-hidden">
+    <div dir="rtl" className="min-h-dvh w-full flex flex-col items-center pt-20 pb-8 md:pt-8 px-4 bg-[var(--bg-base)] text-[var(--text-main)] relative overflow-hidden">
       <AmbientBg />
-      <div className="fixed top-4 end-4 z-20">
+      <div className="absolute top-4 end-4 z-20">
         <ThemeSwitch isDark={isDark} onToggle={onToggleDark} compact />
       </div>
 

@@ -60,8 +60,8 @@ function NotFoundScreen({ path }: { path: string }) {
   }, [path]);
 
   return (
-    <div dir="rtl" className="min-h-screen flex items-center justify-center p-6 bg-[var(--bg-base)] text-[var(--text-main)] relative">
-      <div className="fixed top-4 end-4 z-20">
+    <div dir="rtl" className="min-h-screen flex items-center justify-center p-6 pt-20 md:pt-6 bg-[var(--bg-base)] text-[var(--text-main)] relative">
+      <div className="absolute top-4 end-4 z-20">
         <ThemeSwitch isDark={isDark} onToggle={toggleDark} compact />
       </div>
       <div className="max-w-md w-full p-8 rounded-3xl glass-card text-center space-y-4 shadow-xl">
