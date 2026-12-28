@@ -2311,23 +2311,10 @@ service cloud.firestore {
     }
 
     match /public_teachers/{teacherId} {
-      function isValidPublicTeacher(data) {
-        return data.keys().hasOnly([
-                 'teacherId', 'displayName', 'bio', 'phone', 'subjects', 'gradeLevels',
-                 'serviceModes', 'governorate', 'city', 'area', 'centerName',
-                 'addressHint', 'onlinePlatform', 'sampleVideoUrl',
-                 'locationLat', 'locationLng',
-                 'minMonthlyFee', 'onlineMonthlyFee', 'offlineMonthlyFee', 'currency', 'listingStatus', 'verified',
-                 'featured', 'totalActiveOfferings', 'reviewNote',
-                 'approvalStatus', 'isPubliclyVisible', 'rejectionReason',
-                 'submittedForReviewAt', 'reviewedAt', 'commissionSuspended',
-                 // written by the server after a review (functions/reviews.js)
-                 'averageRating', 'ratingsCount', 'ratingsSum',
-                 'createdAt', 'updatedAt'
-               ]) &&
-               data.teacherId is string && isValidId(data.teacherId) &&
-               data.listingStatus in ['DRAFT', 'PENDING_REVIEW', 'PUBLISHED', 'HIDDEN', 'REJECTED'] &&
-               (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 120)) &&
+      // An edit checks only the fields its writer may change: checking the whole page every time came close to the
+      // 1000 expressions the rules engine allows for one write.
+      function validTeacherFields(data) {
+        return (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 120)) &&
                (!('bio' in data) || (data.bio is string && data.bio.size() <= 1000)) &&
                (!('phone' in data) || data.phone == null || (data.phone is string && data.phone.size() <= 20)) &&
                (!('subjects' in data) || (data.subjects is list && data.subjects.size() <= 20)) &&
@@ -2346,18 +2333,43 @@ service cloud.firestore {
                (!('onlineMonthlyFee' in data) || data.onlineMonthlyFee == null || (data.onlineMonthlyFee is number && data.onlineMonthlyFee >= 0 && data.onlineMonthlyFee <= 100000)) &&
                (!('offlineMonthlyFee' in data) || data.offlineMonthlyFee == null || (data.offlineMonthlyFee is number && data.offlineMonthlyFee >= 0 && data.offlineMonthlyFee <= 100000)) &&
                (!('currency' in data) || (data.currency is string && data.currency.size() <= 12)) &&
-               (!('verified' in data) || data.verified is bool) &&
+               (!('submittedForReviewAt' in data) || data.submittedForReviewAt == null || data.submittedForReviewAt is timestamp);
+      }
+
+      function validReviewFields(data) {
+        return (!('verified' in data) || data.verified is bool) &&
                (!('featured' in data) || data.featured is bool) &&
-               (!('totalActiveOfferings' in data) || (data.totalActiveOfferings is int && data.totalActiveOfferings >= 0 && data.totalActiveOfferings <= 1000)) &&
                (!('reviewNote' in data) || data.reviewNote == null || (data.reviewNote is string && data.reviewNote.size() <= 500)) &&
-               (!('approvalStatus' in data) || data.approvalStatus in ['draft', 'pending', 'approved', 'rejected']) &&
                (!('isPubliclyVisible' in data) || data.isPubliclyVisible is bool) &&
                (!('rejectionReason' in data) || data.rejectionReason == null || (data.rejectionReason is string && data.rejectionReason.size() <= 500)) &&
-               (!('submittedForReviewAt' in data) || data.submittedForReviewAt == null || data.submittedForReviewAt is timestamp) &&
-               (!('reviewedAt' in data) || data.reviewedAt == null || data.reviewedAt is timestamp) &&
-               (!('commissionSuspended' in data) || data.commissionSuspended is bool) &&
-               (!('createdAt' in data) || isValidTimestamp(data.createdAt)) &&
+               (!('reviewedAt' in data) || data.reviewedAt == null || data.reviewedAt is timestamp);
+      }
+
+      function validSharedFields(data) {
+        return data.listingStatus in ['DRAFT', 'PENDING_REVIEW', 'PUBLISHED', 'HIDDEN', 'REJECTED'] &&
+               (!('approvalStatus' in data) || data.approvalStatus in ['draft', 'pending', 'approved', 'rejected']) &&
                (!('updatedAt' in data) || isValidTimestamp(data.updatedAt));
+      }
+
+      function isValidPublicTeacher(data) {
+        return data.keys().hasOnly([
+                 'teacherId', 'displayName', 'bio', 'phone', 'subjects', 'gradeLevels',
+                 'serviceModes', 'governorate', 'city', 'area', 'centerName',
+                 'addressHint', 'onlinePlatform', 'sampleVideoUrl',
+                 'locationLat', 'locationLng',
+                 'minMonthlyFee', 'onlineMonthlyFee', 'offlineMonthlyFee', 'currency', 'listingStatus', 'verified',
+                 'featured', 'totalActiveOfferings', 'reviewNote',
+                 'approvalStatus', 'isPubliclyVisible', 'rejectionReason',
+                 'submittedForReviewAt', 'reviewedAt', 'commissionSuspended',
+                 // written by the server after a review (functions/reviews.js)
+                 'averageRating', 'ratingsCount', 'ratingsSum',
+                 'createdAt', 'updatedAt'
+               ]) &&
+               data.teacherId is string && isValidId(data.teacherId) &&
+               validSharedFields(data) && validTeacherFields(data) && validReviewFields(data) &&
+               (!('totalActiveOfferings' in data) || (data.totalActiveOfferings is int && data.totalActiveOfferings >= 0 && data.totalActiveOfferings <= 1000)) &&
+               (!('commissionSuspended' in data) || data.commissionSuspended is bool) &&
+               (!('createdAt' in data) || isValidTimestamp(data.createdAt));
       }
 
       allow get, list: if (existing().get('approvalStatus', '') == 'approved' && existing().get('isPubliclyVisible', false) == true &&
@@ -2385,19 +2397,15 @@ service cloud.firestore {
 
       allow update: if isSignedIn() &&
                        isValidId(teacherId) &&
-                       isValidPublicTeacher(incoming()) &&
-                       ((isOwnerOrPerm('canManageTeachers') &&
-                         incoming().diff(existing()).affectedKeys().hasOnly([
+                       validSharedFields(incoming()) &&
+                       ((incoming().diff(existing()).affectedKeys().hasOnly([
                            'listingStatus', 'verified', 'reviewNote', 'featured',
                            'approvalStatus', 'isPubliclyVisible', 'rejectionReason', 'reviewedAt',
                            'updatedAt'
-                         ])) ||
-                        (request.auth.uid == teacherId &&
-                         incoming().teacherId == existing().teacherId &&
-                         !incoming().diff(existing()).affectedKeys().hasAny([
-                           'teacherId', 'verified', 'featured', 'reviewNote',
-                           'isPubliclyVisible', 'rejectionReason', 'reviewedAt'
                          ]) &&
+                         isOwnerOrPerm('canManageTeachers') &&
+                         validReviewFields(incoming())) ||
+                        (request.auth.uid == teacherId &&
                          incoming().diff(existing()).affectedKeys().hasOnly([
                            'displayName', 'bio', 'phone', 'subjects', 'gradeLevels',
                            'serviceModes', 'governorate', 'city', 'area',
@@ -2410,7 +2418,8 @@ service cloud.firestore {
                           incoming().listingStatus == existing().listingStatus) &&
                          (incoming().get('approvalStatus', existing().get('approvalStatus', 'draft')) == existing().get('approvalStatus', 'draft') ||
                           (existing().get('approvalStatus', 'draft') in ['draft', 'rejected'] &&
-                           incoming().get('approvalStatus', 'draft') == 'pending'))));
+                           incoming().get('approvalStatus', 'draft') == 'pending')) &&
+                         validTeacherFields(incoming())));
 
       allow delete: if isPlatformOwner();
     }

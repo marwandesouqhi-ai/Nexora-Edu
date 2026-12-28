@@ -105,10 +105,10 @@ test('with an open invitation from the teacher and a verified email the older co
 test('support staff can stop an assistant but not change what the assistant may do', async () => {
   await seed((db) => db.doc('admin_team/SUPPORT').set({ uid: 'SUPPORT', active: true, permissions: { canManageSupport: true } }));
   const ref = (uid) => as(uid).doc('staff_access/SCAN');
-  await assertFails(ref('SUPPORT').update({ canManageStudents: true, updatedAt: new Date() }));
-  await assertSucceeds(ref('SUPPORT').update({ active: false, updatedAt: new Date() }));
-  await assertSucceeds(ref('SUPPORT').update({ active: true, updatedAt: new Date() }));
-  await assertSucceeds(ref('T1').update({ canManageStudents: true, updatedAt: new Date() }));
+  await assertFails(ref('SUPPORT').update({ canManageStudents: true, updatedAt: new Date(Date.now() - 2000) }));
+  await assertSucceeds(ref('SUPPORT').update({ active: false, updatedAt: new Date(Date.now() - 2000) }));
+  await assertSucceeds(ref('SUPPORT').update({ active: true, updatedAt: new Date(Date.now() - 2000) }));
+  await assertSucceeds(ref('T1').update({ canManageStudents: true, updatedAt: new Date(Date.now() - 2000) }));
 });
 
 test('platform messages reach only the teachers and assistants they were sent to', async () => {

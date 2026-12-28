@@ -131,6 +131,8 @@ fun MarketplaceTeacherSheet(
                     var center by remember(profile) { mutableStateOf(profile?.centerName.orEmpty()) }
                     var fee by remember(profile) { mutableStateOf((profile?.minMonthlyFee ?: 0.0).toInt().toString()) }
                     var busy by remember { mutableStateOf(false) }
+                    // edits of a published page show at once, there is nothing to send for review
+                    val published = profile?.listingStatus == "PUBLISHED"
 
                     Column(
                         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -161,14 +163,15 @@ fun MarketplaceTeacherSheet(
                                                 centerName = center,
                                                 minMonthlyFee = fee.toDoubleOrNull() ?: 0.0
                                             ),
-                                            submitForReview = false
+                                            submitForReview = false,
+                                            formLoaded = profile != null
                                         )
-                                    }.onSuccess { onToast("تم حفظ المسودة"); reload() }
+                                    }.onSuccess { onToast(if (published) "تم حفظ التعديلات" else "تم حفظ المسودة"); reload() }
                                         .onFailure { onToast(it.localizedMessage ?: "تعذر الحفظ") }
                                     busy = false
                                 }
-                            }, modifier = Modifier.weight(1f)) { Text("حفظ مسودة") }
-                            Button(enabled = !busy, onClick = {
+                            }, modifier = Modifier.weight(1f)) { Text(if (published) "حفظ التعديلات" else "حفظ مسودة") }
+                            if (!published) Button(enabled = !busy, onClick = {
                                 busy = true
                                 scope.launch {
                                     runCatching {
@@ -184,7 +187,8 @@ fun MarketplaceTeacherSheet(
                                                 centerName = center,
                                                 minMonthlyFee = fee.toDoubleOrNull() ?: 0.0
                                             ),
-                                            submitForReview = true
+                                            submitForReview = true,
+                                            formLoaded = profile != null
                                         )
                                     }.onSuccess { onToast("تم إرسال الملف للمراجعة"); reload() }
                                         .onFailure { onToast(it.localizedMessage ?: "تعذر الإرسال") }

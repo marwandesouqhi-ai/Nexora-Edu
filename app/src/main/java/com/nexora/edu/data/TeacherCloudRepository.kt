@@ -926,20 +926,12 @@ class TeacherCloudRepository(context: Context) {
         }
     }
 
-    suspend fun savePublicTeacherProfile(profile: PublicTeacherProfile, submitForReview: Boolean) {
+    /** [formLoaded]: the form was filled from the saved page. Without it, saving would replace the page with an empty form. */
+    suspend fun savePublicTeacherProfile(profile: PublicTeacherProfile, submitForReview: Boolean, formLoaded: Boolean) {
         val ref = db.collection("public_teachers").document(profile.teacherId)
         val existing = ref.get().await()
-        val isPublished = existing.getString("listingStatus") == "PUBLISHED"
-        val listingStatus = when {
-            submitForReview -> "PENDING_REVIEW"
-            isPublished -> "PUBLISHED"
-            else -> "DRAFT"
-        }
-        val approvalStatus = when {
-            submitForReview -> "pending"
-            existing.getString("approvalStatus") == "approved" -> "approved"
-            else -> "draft"
-        }
+        check(formLoaded || !existing.exists()) { "بيانات صفحتك لم تُحمَّل. تأكد من الإنترنت ثم افتح الشاشة مرة أخرى" }
+        val status = PublicPageRules.next(existing.getString("listingStatus"), existing.getString("approvalStatus"), submitForReview)
         // Strictly omit admin-only fields (verified, featured, reviewNote, isPubliclyVisible on update, ratings).
         val data = hashMapOf<String, Any?>(
             "teacherId" to profile.teacherId,
@@ -958,16 +950,16 @@ class TeacherCloudRepository(context: Context) {
             "onlineMonthlyFee" to profile.onlineMonthlyFee.coerceAtLeast(0.0),
             "offlineMonthlyFee" to profile.offlineMonthlyFee.coerceAtLeast(0.0),
             "currency" to "EGP",
-            "listingStatus" to listingStatus,
-            "approvalStatus" to approvalStatus,
+            "listingStatus" to status.listing,
+            "approvalStatus" to status.approval,
             "updatedAt" to FieldValue.serverTimestamp()
         )
-        if (submitForReview) data["submittedForReviewAt"] = FieldValue.serverTimestamp()
+        if (status.listing == "PENDING_REVIEW") data["submittedForReviewAt"] = FieldValue.serverTimestamp()
         if (!existing.exists()) {
             data["isPubliclyVisible"] = false
             ref.set(data).await()
         } else {
-            ref.update(data).await()
+            ref.update(data.filterKeys { it in PublicPageRules.EDITED_HERE }).await()
         }
     }
 
