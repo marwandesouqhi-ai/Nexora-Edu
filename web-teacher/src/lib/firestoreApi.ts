@@ -79,6 +79,13 @@ import type {
 import { teacherOrigin } from './hosts';
 import { WEAK_PASSWORD, isWeakPasswordCode } from './passwordRule';
 
+/** Without a connection the device answers an unknown list with "empty". That is a failure to load, not an empty list. */
+const getDocsOnline: typeof getDocs = async (q) => {
+  const snap = await getDocs(q);
+  if (snap.empty && snap.metadata.fromCache) throw new Error('offline: the list is not on this device');
+  return snap;
+};
+
 export async function getOrCreateWorkspaceCryptoKey(teacherId: string): Promise<CryptoKey | null> {
   const keyRef = doc(db, 'workspace_keys', teacherId);
   const snap = await getDoc(keyRef);
@@ -1002,7 +1009,7 @@ export async function fetchAnnouncementsPage(
       ...(withOrder && lastDoc ? [startAfter(lastDoc)] : []),
       limit(pageSize)
     );
-  const snap = await getDocs(makeQ(true)).catch(() => getDocs(makeQ(false)));
+  const snap = await getDocsOnline(makeQ(true)).catch(() => getDocsOnline(makeQ(false)));
   trackWorkspaceReads(teacherId, Math.max(1, snap.size));
   return {
     items: snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<GroupAnnouncement, 'id'>) })),
@@ -1074,8 +1081,8 @@ export async function fetchAssistantsAndInvites(teacherId: string): Promise<{
   invites: AssistantInviteCode[];
 }> {
   const [staffSnap, invitesSnap] = await Promise.all([
-    getDocs(query(collection(db, 'staff_access'), where('teacherId', '==', teacherId), limit(50))),
-    getDocs(query(collection(db, 'assistant_codes'), where('teacherId', '==', teacherId), limit(50))),
+    getDocsOnline(query(collection(db, 'staff_access'), where('teacherId', '==', teacherId), limit(50))),
+    getDocsOnline(query(collection(db, 'assistant_codes'), where('teacherId', '==', teacherId), limit(50))),
   ]);
   return {
     staff: staffSnap.docs.map((d) => ({
@@ -1376,7 +1383,7 @@ export async function fetchExamsPage(
       ...(withOrder && lastDoc ? [startAfter(lastDoc)] : []),
       limit(pageSize)
     );
-  const snap = await getDocs(makeQ(true)).catch(() => getDocs(makeQ(false)));
+  const snap = await getDocsOnline(makeQ(true)).catch(() => getDocsOnline(makeQ(false)));
   trackWorkspaceReads(teacherId, Math.max(1, snap.size));
   return {
     items: snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ExamResult, 'id'>) })),
@@ -1460,7 +1467,7 @@ export async function createExamResult(params: {
 }
 
 export async function fetchSchedules(teacherId: string): Promise<ClassSchedule[]> {
-  const snap = await getDocs(
+  const snap = await getDocsOnline(
     query(collection(db, 'class_schedules'), where('teacherId', '==', teacherId), limit(50))
   );
   trackWorkspaceReads(teacherId, Math.max(1, snap.size));
@@ -1517,7 +1524,7 @@ export async function deleteClassSchedule(scheduleId: string): Promise<void> {
 }
 
 export async function fetchStudyMaterials(teacherId: string): Promise<StudyMaterial[]> {
-  const snap = await getDocs(
+  const snap = await getDocsOnline(
     query(collection(db, 'study_materials'), where('teacherId', '==', teacherId), orderBy('createdAt', 'desc'), limit(50))
   );
   trackWorkspaceReads(teacherId, Math.max(1, snap.size));
@@ -1628,7 +1635,7 @@ export async function fetchTeacherExpensesPage(
       ...(withOrder && lastDoc ? [startAfter(lastDoc)] : []),
       limit(pageSize)
     );
-  const snap = await getDocs(makeQ(true)).catch(() => getDocs(makeQ(false)));
+  const snap = await getDocsOnline(makeQ(true)).catch(() => getDocsOnline(makeQ(false)));
   trackWorkspaceReads(teacherId, Math.max(1, snap.size));
   return {
     items: snap.docs
@@ -1702,7 +1709,7 @@ export async function fetchSupportTickets(reporterUid?: string): Promise<Support
         limit(50)
       )
     : query(collection(db, 'support_tickets'), limit(50));
-  const snap = await getDocs(q);
+  const snap = await getDocsOnline(q);
   return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<SupportTicket, 'id'>) }));
 }
 

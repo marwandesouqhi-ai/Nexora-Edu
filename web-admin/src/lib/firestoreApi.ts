@@ -1423,27 +1423,6 @@ export async function deletePlatformAd(adId: string): Promise<void> {
   await deleteDoc(doc(db, 'platform_ads', adId));
 }
 
-export async function trackAdImpression(adId: string): Promise<void> {
-  if (!adId || adId.startsWith('house_')) return;
-  const seenKey = `nexora_ad_imp_${adId}`;
-  try {
-    if (sessionStorage.getItem(seenKey) === '1') return;
-    sessionStorage.setItem(seenKey, '1');
-  } catch {
-    /* ignore */
-  }
-  await updateDoc(doc(db, 'platform_ads', adId), {
-    impressionsCount: increment(1),
-  }).catch(() => undefined);
-}
-
-export async function trackAdClick(adId: string): Promise<void> {
-  if (!adId || adId.startsWith('house_')) return;
-  await updateDoc(doc(db, 'platform_ads', adId), {
-    clicksCount: increment(1),
-  }).catch(() => undefined);
-}
-
 // --- SECURITY & AUDIT LOGS (OWNER ONLY READ/MANAGE) ---
 
 export async function fetchSecurityLogsPage(

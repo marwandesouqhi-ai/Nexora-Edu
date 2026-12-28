@@ -375,6 +375,7 @@ async function processHostedPaymentWebhook(
     referenceId,
     enrollmentId,
     status,
+    currency,
     paidAmount,
     externalTransactionId,
     paidAt = new Date(),
@@ -387,6 +388,10 @@ async function processHostedPaymentWebhook(
 
   if (!gw || !refId) {
     return { ok: false, httpStatus: 400, error: 'MISSING_GATEWAY_OR_REFERENCE' };
+  }
+  // the amount is only comparable in the currency it was asked in
+  if (isPaid && currency && String(currency).trim().toUpperCase() !== 'EGP') {
+    return { ok: false, httpStatus: 400, error: 'CURRENCY_MISMATCH' };
   }
 
   const txDocId = makeTxDocId(gw, refId);

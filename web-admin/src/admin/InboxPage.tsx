@@ -167,7 +167,7 @@ function MessageCard({ m }: { m: InboxMessage }) {
               {a.name} · {sizeLabel(a.size)}
             </span>
           ))}
-          <span className="text-[11px] text-slate-400 self-center">المرفقات لا تُحفظ هنا، افتحها من Gmail.</span>
+          <span className="text-[11px] text-slate-500 dark:text-slate-400 self-center">المرفقات لا تُحفظ هنا، افتحها من Gmail.</span>
         </div>
       ) : null}
     </article>
@@ -353,7 +353,7 @@ export function InboxPage({ notify, canReplyInbox }: PageProps) {
                     <span className={`text-sm truncate ${t.unread ? 'font-black text-slate-900 dark:text-white' : 'font-bold text-slate-700 dark:text-slate-200'}`}>
                       {t.contactName || t.contactEmail}
                     </span>
-                    <span className="text-[11px] text-slate-400 shrink-0">{shortWhen(t.lastMessageAt)}</span>
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400 shrink-0">{shortWhen(t.lastMessageAt)}</span>
                   </div>
                   <div className={`text-xs truncate ${t.unread ? 'font-bold text-slate-800 dark:text-slate-100' : 'text-slate-600 dark:text-slate-300'}`}>
                     {t.unread ? <span aria-label="غير مقروء" className="inline-block w-2 h-2 rounded-full bg-[#10B981] me-1.5" /> : null}

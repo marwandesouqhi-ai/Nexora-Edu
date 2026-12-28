@@ -1,5 +1,5 @@
-import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
-import { auth, db, PORTAL } from './firebase';
+import { httpsCallable } from 'firebase/functions';
+import { auth, functions, PORTAL } from './firebase';
 import type { SecurityLogEventType, SecurityLogPortal, SecurityLogSeverity } from '../types/models';
 
 export interface LogSecurityEventInput {
@@ -41,7 +41,7 @@ function shouldThrottle(dedupeKey: string): boolean {
 }
 
 /**
- * Append-only client security telemetry logger matching firestore.rules validation.
+ * Reports a security event to the server, which stores it.
  * Never throws so security logging cannot break user-facing flows.
  */
 export async function logSecurityEvent(input: LogSecurityEventInput): Promise<void> {
@@ -53,32 +53,19 @@ export async function logSecurityEvent(input: LogSecurityEventInput): Promise<vo
 
     const currentUser = auth.currentUser;
     if (!currentUser) return;
-    const id = `log_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-    const resolvedPath =
-      input.path !== undefined
-        ? trimOrNull(input.path, 160)
-        : typeof window !== 'undefined'
-          ? trimOrNull(window.location.pathname, 160)
-          : null;
-    const ua = typeof navigator !== 'undefined' ? trimOrNull(navigator.userAgent, 200) : null;
-
-    await setDoc(doc(db, 'security_logs', id), {
+    // the server adds who this is, decides how serious it is and stores the entry (functions/securityEvents.js)
+    const sent = httpsCallable(functions, 'reportSecurityEvent')({
       eventType: input.eventType,
-      severity: input.severity,
       portal: input.portal ?? PORTAL,
-      actorUid: currentUser?.uid ?? null,
-      actorEmail: trimOrNull(input.actorEmail ?? currentUser?.email ?? null, 120),
-      actorName: trimOrNull(input.actorName ?? currentUser?.displayName ?? null, 80),
-      actorRole: trimOrNull(input.actorRole ?? null, 32),
-      targetResource: trimOrNull(input.targetResource ?? null, 120),
+      targetResource: trimOrNull(input.targetResource, 120),
       action,
       details,
-      errorCode: trimOrNull(input.errorCode ?? null, 80),
-      path: resolvedPath,
-      userAgent: ua,
-      resolved: false,
-      createdAt: serverTimestamp(),
+      errorCode: trimOrNull(input.errorCode, 80),
+      path: trimOrNull(input.path !== undefined ? input.path : window.location.pathname, 160),
+      userAgent: trimOrNull(navigator.userAgent, 200),
     });
+    // some callers sign out after this: give it time to leave, but never hold the screen
+    await Promise.race([sent, new Promise((done) => setTimeout(done, 3000))]);
   } catch {
     /* silent */
   }

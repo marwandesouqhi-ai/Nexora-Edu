@@ -392,6 +392,10 @@ async function processEasyKashWebhook(
   const paymentRef = db.collection('payments').doc(paymentId);
   const platformFeeOf = isPaid ? await readPlatformFeeRule(db) : null;
 
+  // the amount is only comparable in the currency it was asked in
+  const currency = String(body.currency ?? body.Currency ?? 'EGP').trim().toUpperCase();
+  if (isPaid && currency !== 'EGP') return { httpStatus: 400, ok: false, error: 'CURRENCY_MISMATCH' };
+
   return db.runTransaction(async (tx) => {
     const snap = await tx.get(paymentRef);
     if (!snap.exists) {
@@ -408,7 +412,7 @@ async function processEasyKashWebhook(
       if (!Number.isFinite(paidAmount) || paidAmount <= 0) {
         return { httpStatus: 400, ok: false, error: 'MISSING_PAID_AMOUNT' };
       }
-      if (Math.abs(round2(paidAmount) - round2(payment.totalAmount)) > 0.01) {
+      if (Math.round(paidAmount * 100) !== Math.round(Number(payment.totalAmount) * 100)) {
         // money arrived but not the right amount: keep a trace for the admin
         tx.update(paymentRef, { failureReason: 'AMOUNT_MISMATCH', receivedAmount: round2(paidAmount), updatedAt: now });
         return { httpStatus: 400, ok: false, error: 'AMOUNT_MISMATCH' };

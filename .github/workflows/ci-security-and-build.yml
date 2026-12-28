@@ -73,6 +73,9 @@ jobs:
         working-directory: web-admin
         run: npm run build
 
+      - name: Inline scripts match the page policy
+        run: node tools/csp-hashes.mjs --check
+
   firestore-rules-tests:
     name: Firestore Security Rules Audit
     runs-on: ubuntu-latest

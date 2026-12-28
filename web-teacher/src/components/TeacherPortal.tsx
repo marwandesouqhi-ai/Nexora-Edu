@@ -913,7 +913,7 @@ export function TeacherPortal({
   // the attendance sheet shows its own month, whatever month the money screen is on
   const chargeMonth = tab === 'attendance' ? dateKey.slice(0, 7) : monthKey;
   // The whole month, not a first page: a student missing from the list would show as unpaid.
-  const { data: monthSubs = [], isFetching: loadingSubs, isSuccess: subsLoaded } = useQuery({
+  const { data: monthSubs = [], isFetching: loadingSubs, isSuccess: subsLoaded, isLoadingError: subsFailed, refetch: refetchSubs } = useQuery({
     ...monthSubsQuery(workspaceTeacherId, chargeMonth),
     enabled: canManageSubscriptions && needsAllStudents,
   });
@@ -1004,7 +1004,7 @@ export function TeacherPortal({
       paymentReceiptMessage({ studentName: stu.fullName, monthKey: c.monthKey, code: stu.joinCode, amount: c.paidAmount, receiptNumber: c.receiptNumber })
     );
 
-  const { data: announcementsPage = [] } = useQuery({
+  const { data: announcementsPage = [], isLoadingError: announcementsFailed, refetch: refetchAnnouncements } = useQuery({
     queryKey: ['ws-announcements', workspaceTeacherId],
     queryFn: async () => {
       const page = await fetchAnnouncementsPage(workspaceTeacherId, null, 25);
@@ -1024,14 +1024,14 @@ export function TeacherPortal({
     return Array.from(map.values());
   }, [announcementsPage, extraAnnouncements]);
 
-  const { data: assistantsData } = useQuery({
+  const { data: assistantsData, isLoadingError: assistantsFailed, refetch: refetchAssistants } = useQuery({
     queryKey: ['ws-assistants', workspaceTeacherId],
     queryFn: () => fetchAssistantsAndInvites(workspaceTeacherId),
     enabled: tab === 'assistants' && canManageAssistants,
     staleTime: 2 * 60 * 1000,
   });
 
-  const { data: examsPage = [] } = useQuery({
+  const { data: examsPage = [], isLoadingError: examsFailed, refetch: refetchExams } = useQuery({
     queryKey: ['ws-exams', workspaceTeacherId],
     queryFn: async () => {
       const page = await fetchExamsPage(workspaceTeacherId, null, 25);
@@ -1051,7 +1051,7 @@ export function TeacherPortal({
     return Array.from(map.values());
   }, [examsPage, extraExams]);
 
-  const { data: schedules = [] } = useQuery({
+  const { data: schedules = [], isSuccess: schedulesLoaded, isLoadingError: schedulesFailed, refetch: refetchSchedules } = useQuery({
     ...schedulesQuery(workspaceTeacherId),
     enabled: (tab === 'academics' && canManageExams) || tab === 'attendance',
   });
@@ -1072,14 +1072,14 @@ export function TeacherPortal({
     return list;
   }, [tab, attendanceSession, dateKey, schedules, sessionChanges]);
 
-  const { data: materials = [] } = useQuery({
+  const { data: materials = [], isSuccess: materialsLoaded, isLoadingError: materialsFailed, refetch: refetchMaterials } = useQuery({
     queryKey: ['ws-materials', workspaceTeacherId],
     queryFn: () => fetchStudyMaterials(workspaceTeacherId),
     enabled: tab === 'academics' && canManageExams,
     staleTime: 2 * 60 * 1000,
   });
 
-  const { data: expensesPage = [] } = useQuery({
+  const { data: expensesPage = [], isLoadingError: expensesFailed, refetch: refetchExpenses } = useQuery({
     queryKey: ['ws-expenses', workspaceTeacherId, monthKey],
     queryFn: async () => {
       // the whole month: the net profit is wrong with a part of it
@@ -1100,12 +1100,26 @@ export function TeacherPortal({
     return Array.from(map.values());
   }, [expensesPage, extraExpenses]);
 
-  const { data: myTickets = [] } = useQuery({
+  const { data: myTickets = [], isLoadingError: ticketsFailed, refetch: refetchTickets } = useQuery({
     queryKey: ['ws-my-tickets', profile.userId],
     queryFn: () => fetchSupportTickets(profile.userId),
     enabled: tab === 'support',
     staleTime: 2 * 60 * 1000,
   });
+
+  /** Lists of the open page that did not load: said out loud, so an empty list is never taken for "nothing here". */
+  const failedLists = (
+    [
+      [subsFailed && (tab === 'subscriptions' || (tab === 'attendance' && canManageSubscriptions)), 'الاشتراكات', refetchSubs],
+      [announcementsFailed && tab === 'announcements', 'الرسائل', refetchAnnouncements],
+      [assistantsFailed && tab === 'assistants', 'المساعدين', refetchAssistants],
+      [examsFailed && tab === 'academics', 'الدرجات', refetchExams],
+      [schedulesFailed && (tab === 'academics' || tab === 'attendance'), 'جدول الحصص', refetchSchedules],
+      [materialsFailed && tab === 'academics', 'المذكرات والواجبات', refetchMaterials],
+      [expensesFailed && tab === 'finance', 'المصروفات', refetchExpenses],
+      [ticketsFailed && tab === 'support', 'تذاكر الدعم', refetchTickets],
+    ] as const
+  ).filter(([failed]) => failed);
 
   // KPI metrics
   /** Each row has one status, so the counters never overlap. */
@@ -1691,7 +1705,7 @@ export function TeacherPortal({
 
           {/* Mobile / Tablet: clean top navbar (no sidebar drawer) */}
           <div className="lg:hidden glass-strong rounded-full px-3 sm:px-4 min-h-14 py-1.5 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 shrink-0 min-w-0">
+            <div className="flex items-center gap-2 min-w-0">
               <button
                 type="button"
                 onClick={() => setTab('dashboard')}
@@ -1799,6 +1813,14 @@ export function TeacherPortal({
                 : undefined
             }
           />
+          {failedLists.length ? (
+            <div role="alert" className="p-4 rounded-2xl bg-red-50 dark:bg-[#3D161E] text-red-700 dark:text-red-200 text-xs font-bold flex flex-wrap items-center justify-between gap-3">
+              <span>تعذر تحميل: {failedLists.map(([, label]) => label).join('، ')}. تحقق من الاتصال.</span>
+              <button type="button" onClick={() => failedLists.forEach(([, , retry]) => void retry())} className="min-h-11 px-5 rounded-xl bg-red-600 text-white cursor-pointer">
+                إعادة المحاولة
+              </button>
+            </div>
+          ) : null}
           {showWelcome && tab === 'dashboard' ? (
             <TeacherWelcome
               teacherId={workspaceTeacherId}
@@ -2350,7 +2372,7 @@ export function TeacherPortal({
                             {paid ? 'مدفوع' : 'غير مدفوع'}
                           </span> : null}
                         </div>
-                        <div className="text-xs text-slate-400">
+                        <div className="text-xs text-slate-500 dark:text-slate-400">
                           {stu.groupName}
                           {entry?.checkInTime ? ` • دخول: ${entry.checkInTime}` : ''}
                           {entry?.checkOutTime ? ` • انصراف: ${entry.checkOutTime}` : ''}
@@ -2687,6 +2709,7 @@ export function TeacherPortal({
             <AssistantsSection
               teacherId={workspaceTeacherId}
               teacherName={workspaceTeacherName}
+              loaded={Boolean(assistantsData)}
               staff={assistantsData?.staff || []}
               invites={assistantsData?.invites || []}
               onChanged={() => {
@@ -2736,7 +2759,9 @@ export function TeacherPortal({
               students={activeStudents}
               exams={exams}
               schedules={schedules}
+              schedulesLoaded={schedulesLoaded}
               materials={materials}
+              materialsLoaded={materialsLoaded}
               canEdit={canManageExams}
               canEditMaterials={canManageStudents || canSendGroupMessages}
               canDelete={!isAssistant}
@@ -2781,7 +2806,7 @@ export function TeacherPortal({
           ) : null}
 
           {tab === 'paymentReview' && canReviewPayments ? (
-            <Suspense fallback={<div className="py-12 text-center text-xs text-slate-400">جارٍ التحميل...</div>}>
+            <Suspense fallback={<div className="py-12 text-center text-xs text-slate-500 dark:text-slate-400">جارٍ التحميل...</div>}>
               <PaymentReviewSection
                 teacherId={workspaceTeacherId}
                 groups={groups.filter((g) => g !== 'الكل')}
@@ -2796,7 +2821,7 @@ export function TeacherPortal({
           {(tab === 'paymentMethods' || tab === 'platformBill') && !isAssistant ? (
             <div className="space-y-5">
               {moneyTabsBar}
-              <Suspense fallback={<div className="py-12 text-center text-xs text-slate-400">جارٍ التحميل...</div>}>
+              <Suspense fallback={<div className="py-12 text-center text-xs text-slate-500 dark:text-slate-400">جارٍ التحميل...</div>}>
                 {tab === 'paymentMethods' ? (
                   <PaymentMethodsSection teacherId={workspaceTeacherId} readOnly={isOwnerInspecting} onToast={showToast} />
                 ) : (
@@ -2929,7 +2954,7 @@ export function TeacherPortal({
           {tab === 'academics' && canManageExams && qbOpen ? (
             <div className="space-y-5">
               {academicsTabsBar}
-              <Suspense fallback={<div className="py-12 text-center text-xs text-slate-400">جارٍ التحميل...</div>}>
+              <Suspense fallback={<div className="py-12 text-center text-xs text-slate-500 dark:text-slate-400">جارٍ التحميل...</div>}>
                 <QuestionBankSection
                   teacherId={workspaceTeacherId}
                   teacherName={workspaceTeacherName}
@@ -2946,7 +2971,7 @@ export function TeacherPortal({
 
           {/* TAB: SUPPORT */}
           {tab === 'lessons' && canManageLessons ? (
-            <Suspense fallback={<div className="py-12 text-center text-xs text-slate-400">جارٍ التحميل...</div>}>
+            <Suspense fallback={<div className="py-12 text-center text-xs text-slate-500 dark:text-slate-400">جارٍ التحميل...</div>}>
               <OnlineLessonsSection
                 teacherId={workspaceTeacherId}
                 groupNames={groups}
@@ -2956,7 +2981,7 @@ export function TeacherPortal({
           ) : null}
 
           {tab === 'marketplace' && canManageRequests ? (
-            <Suspense fallback={<div className="py-12 text-center text-xs text-slate-400">جارٍ التحميل...</div>}>
+            <Suspense fallback={<div className="py-12 text-center text-xs text-slate-500 dark:text-slate-400">جارٍ التحميل...</div>}>
               <MarketplaceTeacherSection
                 teacherId={workspaceTeacherId}
                 teacherName={workspaceTeacherName}
@@ -3023,6 +3048,7 @@ export function TeacherPortal({
                     className="absolute bottom-0 inset-x-0 bg-[var(--glass-bg)] backdrop-blur-xl rounded-t-3xl p-5 pb-8 space-y-4 border-t border-[var(--glass-border)]"
                     onClick={(e) => e.stopPropagation()}
                   >
+                    <DialogGuard onClose={() => setMoreOpen(false)} label="القائمة" />
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-3">
                         <img src={centerLogo} alt="" className="w-9 h-9 rounded-xl object-contain" />
@@ -3531,6 +3557,7 @@ function KpiCard({
 function AssistantsSection({
   teacherId,
   teacherName,
+  loaded,
   staff,
   invites,
   onChanged,
@@ -3538,6 +3565,8 @@ function AssistantsSection({
 }: {
   teacherId: string;
   teacherName: string;
+  /** False while the list loads and when it failed: then nothing is said about it being empty. */
+  loaded: boolean;
   staff: StaffAccess[];
   invites: { id: string; assistantName: string; assistantCode: string; claimedByUid?: string | null; assistantPhone?: string | null }[];
   onChanged: () => void;
@@ -3566,7 +3595,21 @@ function AssistantsSection({
     permissions: string[];
   } | null>(null);
   const [busyStaffUid, setBusyStaffUid] = useState<string | null>(null);
+  const [pausing, setPausing] = useState<StaffAccess | null>(null);
 
+  const setStaffActive = async (st: StaffAccess, active: boolean) => {
+    setBusyStaffUid(st.assistantUid);
+    try {
+      await updateStaffPermissions(st.assistantUid, { active });
+      onChanged();
+      onToast(active ? 'تم تفعيل حساب المساعد' : 'تم إيقاف حساب المساعد');
+    } catch (err) {
+      onToast(userMessage(err, 'تعذر تحديث حالة حساب المساعد'));
+    } finally {
+      setBusyStaffUid(null);
+      setPausing(null);
+    }
+  };
 
   const generateTempPassword = () => {
     setTempPassword(randomTempPassword());
@@ -3878,16 +3921,27 @@ function AssistantsSection({
         <div className="flex items-center justify-between px-1">
           <h3 className="font-bold text-sm">المساعدون وصلاحياتهم</h3>
           {staff.length > 0 ? (
-            <span className="text-[11px] text-slate-400">
+            <span className="text-[11px] text-slate-500 dark:text-slate-400">
               اضغط على أي صلاحية لتفعيلها أو إيقافها فوراً
             </span>
           ) : null}
         </div>
 
-        {staff.length === 0 ? (
-          <div className="p-8 rounded-2xl glass-card text-center text-xs text-slate-400">
+        {loaded && staff.length === 0 ? (
+          <div className="p-8 rounded-2xl glass-card text-center text-xs text-slate-500 dark:text-slate-400">
             لا يوجد مساعدون مسجّلون بعد. أضف أول مساعد من النموذج الجانبي.
           </div>
+        ) : null}
+
+        {pausing ? (
+          <ConfirmDialog
+            title="إيقاف حساب المساعد"
+            message={`${pausing.assistantUsername || pausing.assistantName || 'المساعد'} مش هيقدر يدخل على مساحتك لحد ما تفعّله تاني. صلاحياته هتفضل زي ما هي.`}
+            confirmLabel="إيقاف الحساب"
+            busy={busyStaffUid === pausing.assistantUid}
+            onConfirm={() => setStaffActive(pausing, false)}
+            onClose={() => setPausing(null)}
+          />
         ) : null}
 
         {staff.map((st) => (
@@ -3906,7 +3960,7 @@ function AssistantsSection({
                   </div>
                 ) : null}
                 {st.assistantPhone ? (
-                  <div className="text-[11px] text-slate-400 mt-0.5">{st.assistantPhone}</div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">{st.assistantPhone}</div>
                 ) : null}
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -3928,18 +3982,7 @@ function AssistantsSection({
                   type="button"
                   aria-pressed={st.active}
                   disabled={busyStaffUid === st.assistantUid}
-                  onClick={async () => {
-                    setBusyStaffUid(st.assistantUid);
-                    try {
-                      await updateStaffPermissions(st.assistantUid, { active: !st.active });
-                      onChanged();
-                      onToast(st.active ? 'تم إيقاف حساب المساعد' : 'تم تفعيل حساب المساعد');
-                    } catch (err) {
-                      onToast(userMessage(err, 'تعذر تحديث حالة حساب المساعد'));
-                    } finally {
-                      setBusyStaffUid(null);
-                    }
-                  }}
+                  onClick={() => (st.active ? setPausing(st) : void setStaffActive(st, true))}
                   className={`min-h-11 px-3.5 py-1.5 rounded-full text-xs font-bold cursor-pointer disabled:opacity-50 ${
                     st.active
                       ? 'bg-emerald-100 text-emerald-700 dark:bg-[var(--accent-soft)] dark:text-emerald-300'
@@ -4203,7 +4246,9 @@ function AcademicsSection({
   students,
   exams,
   schedules,
+  schedulesLoaded,
   materials,
+  materialsLoaded,
   canEdit,
   canEditMaterials,
   canDelete,
@@ -4217,6 +4262,9 @@ function AcademicsSection({
   exams: { id: string; studentId?: string; studentName: string; examTitle: string; score: number; maxScore: number; examDateLabel: string }[];
   schedules: { id: string; groupName: string; dayOfWeek: string; startTime: string; endTime?: string | null; location?: string | null }[];
   materials: { id: string; title: string; groupName: string; materialType: string; description?: string | null; resourceUrl?: string | null; dueDateLabel?: string | null }[];
+  /** False while the list loads and when it failed: then nothing is said about it being empty. */
+  schedulesLoaded: boolean;
+  materialsLoaded: boolean;
   /** Grades and weekly schedule. */
   canEdit: boolean;
   canEditMaterials: boolean;
@@ -4606,7 +4654,7 @@ function AcademicsSection({
             <div key={ex.id} className="p-2.5 rounded-xl bg-[var(--glass-bg-soft)] text-xs flex justify-between">
               <div>
                 <div className="font-bold">{ex.studentName}</div>
-                <div className="text-slate-400">{ex.examTitle}</div>
+                <div className="text-slate-500 dark:text-slate-400">{ex.examTitle}</div>
               </div>
               <div className="flex items-center gap-2">
                 <div className="font-black text-[var(--accent)]">
@@ -4729,8 +4777,8 @@ function AcademicsSection({
           </form>
         ) : null}
 
-        {schedules.length === 0 ? (
-          <p className="text-xs text-slate-400">لا توجد حصص مسجلة في الجدول بعد.</p>
+        {schedulesLoaded && schedules.length === 0 ? (
+          <p className="text-xs text-slate-500 dark:text-slate-400">لا توجد حصص مسجلة في الجدول بعد.</p>
         ) : null}
         {schedules.map((sc) => (
           <div key={sc.id} className="p-3 rounded-xl bg-[var(--glass-bg-soft)] text-xs flex items-start justify-between gap-2">
@@ -4871,8 +4919,8 @@ function AcademicsSection({
           </form>
         ) : null}
 
-        {materials.length === 0 ? (
-          <p className="text-xs text-slate-400">لا توجد مذكرات أو واجبات بعد.</p>
+        {materialsLoaded && materials.length === 0 ? (
+          <p className="text-xs text-slate-500 dark:text-slate-400">لا توجد مذكرات أو واجبات بعد.</p>
         ) : null}
         {materials.map((m) => {
           const safeUrl = safeHttpsUrl(m.resourceUrl);
@@ -5055,7 +5103,7 @@ function FinanceSection({
             >
               <div>
                 <div className="font-bold text-sm">{ex.title}</div>
-                <div className="text-slate-400">
+                <div className="text-slate-500 dark:text-slate-400">
                   {EXPENSE_LABELS[ex.category] ?? ex.category} • {ex.expenseDateLabel}
                 </div>
               </div>

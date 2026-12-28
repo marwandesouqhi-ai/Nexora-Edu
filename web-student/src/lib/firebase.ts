@@ -39,17 +39,17 @@ export const PORTAL: PortalKind = 'student_portal';
 
 export const app = initializeApp(firebaseConfig, '[DEFAULT]');
 
-const APP_CHECK_ENABLED = false;
+/** Off until the steps in docs/security-rollout.md are done; then VITE_APP_CHECK=true in .env.production of the three sites. */
+const APP_CHECK_ENABLED = import.meta.env.VITE_APP_CHECK === 'true';
 
 // App Check: proves requests come from our published sites. The reCAPTCHA key is public and
 // only works on these hosts, so local development and the emulators skip it.
 /** Every Firebase app that talks to the backend needs this, including short-lived secondary ones. */
 export function attachAppCheck(target: FirebaseApp): void {
-  // TEMPORARILY DISABLED until the final production build. Set to true to re-enable.
   if (!APP_CHECK_ENABLED) return;
   // Local emulator mode: no App Check at all.
   if (import.meta.env.VITE_USE_EMULATORS === 'true') return;
-  if (typeof window !== 'undefined' && /^nexora-edu-(app|admin)\.(web\.app|firebaseapp\.com)$/.test(window.location.hostname)) {
+  if (typeof window !== 'undefined' && /^((www|teachers|platform-admin)\.)?nexoraedu\.app$|^nexora-edu-(app|teachers|admin)\.(web\.app|firebaseapp\.com)$/.test(window.location.hostname)) {
     initializeAppCheck(target, {
       provider: new ReCaptchaEnterpriseProvider('6LdzmUkuAAAAAExLPwN_ENocA_NVXMdVtPoNRrtF'),
       isTokenAutoRefreshEnabled: true,

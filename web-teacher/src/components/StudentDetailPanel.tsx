@@ -140,7 +140,7 @@ export function StudentDetailPanel({
         </section>
 
         {q.isLoading ? (
-          <div className="py-6 text-center text-xs text-slate-400" aria-busy="true">جارٍ تحميل بيانات الطالب...</div>
+          <div className="py-6 text-center text-xs text-slate-500 dark:text-slate-400" aria-busy="true">جارٍ تحميل بيانات الطالب...</div>
         ) : (
           <>
             <section className={sectionCls}>

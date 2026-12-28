@@ -182,7 +182,7 @@ export function AuthGateScreen({
                 setMode('login');
                 clearFeedback();
               }}
-              className={`py-2 rounded-full text-xs font-bold transition cursor-pointer ${
+              className={`min-h-11 py-2 rounded-full text-xs font-bold transition cursor-pointer ${
                 mode === 'login'
                   ? 'accent-btn'
                   : 'text-[var(--text-muted)] hover:text-[var(--text-main)]'
@@ -196,7 +196,7 @@ export function AuthGateScreen({
                 setMode('signup');
                 clearFeedback();
               }}
-              className={`py-2 rounded-full text-xs font-bold transition cursor-pointer ${
+              className={`min-h-11 py-2 rounded-full text-xs font-bold transition cursor-pointer ${
                 mode === 'signup'
                   ? 'accent-btn'
                   : 'text-[var(--text-muted)] hover:text-[var(--text-main)]'
@@ -471,7 +471,7 @@ export function AuthGateScreen({
           </a>
           <a
             href={`${studentOrigin()}/portal`}
-            className="inline-block text-[11px] font-bold text-[var(--text-muted)] hover:text-[var(--accent)] hover:underline"
+            className="inline-flex items-center min-h-11 text-[11px] font-bold text-[var(--text-muted)] hover:text-[var(--accent)] hover:underline"
           >
             لدي كود انضمام بالفعل — دخول بوابة الطالب
           </a>
@@ -480,7 +480,7 @@ export function AuthGateScreen({
         <p className="mt-4 text-xs text-[var(--text-muted)]">{footer}</p>
         <a
           href="/privacy"
-          className="mt-2 inline-block text-[11px] text-[var(--text-subtle)] hover:text-[var(--accent)] hover:underline"
+          className="inline-flex items-center min-h-11 px-2 text-[11px] text-[var(--text-subtle)] hover:text-[var(--accent)] hover:underline"
         >
           سياسة الخصوصية
         </a>

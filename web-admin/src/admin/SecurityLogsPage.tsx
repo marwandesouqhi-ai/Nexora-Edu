@@ -314,14 +314,14 @@ export function SecurityLogsPage({ data, canDelete }: PageProps & { canDelete: b
                       </td>
                       <td className="py-3.5 px-4">
                         <div className="font-bold text-slate-900 dark:text-white">{eventLabel}</div>
-                        <div className="text-[11px] text-slate-400 mt-0.5">{portalLabel}</div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">{portalLabel}</div>
                       </td>
                       <td className="py-3.5 px-4 max-w-[200px]">
                         <div className="font-bold truncate">
                           {log.actorName || log.actorEmail || 'مستخدم غير مسجّل'}
                         </div>
                         {log.actorEmail && log.actorName ? (
-                          <div className="text-[11px] text-slate-400 truncate" dir="ltr">
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate" dir="ltr">
                             {log.actorEmail}
                           </div>
                         ) : null}
@@ -428,49 +428,49 @@ export function SecurityLogsPage({ data, canDelete }: PageProps & { canDelete: b
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 rounded-2xl bg-slate-50 dark:bg-[#1B2836] border border-slate-200 dark:border-[#243447]">
               <div>
-                <div className="text-[11px] text-slate-400">نوع الحدث</div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">نوع الحدث</div>
                 <div className="font-bold mt-0.5">
                   {EVENT_LABELS[selected.eventType] ?? selected.eventType}
                 </div>
               </div>
               <div>
-                <div className="text-[11px] text-slate-400">البوابة</div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">البوابة</div>
                 <div className="font-bold mt-0.5">
                   {PORTAL_LABELS[selected.portal] ?? selected.portal}
                 </div>
               </div>
               <div>
-                <div className="text-[11px] text-slate-400">الاسم / الدور</div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">الاسم / الدور</div>
                 <div className="font-bold mt-0.5">
                   {selected.actorName || '—'} {selected.actorRole ? `(${selected.actorRole})` : ''}
                 </div>
               </div>
               <div>
-                <div className="text-[11px] text-slate-400">البريد الإلكتروني</div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">البريد الإلكتروني</div>
                 <div className="font-bold mt-0.5 font-mono" dir="ltr">
                   {selected.actorEmail || '—'}
                 </div>
               </div>
               <div>
-                <div className="text-[11px] text-slate-400">UID</div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">UID</div>
                 <div className="font-mono text-[11px] mt-0.5 break-all" dir="ltr">
                   {selected.actorUid || '—'}
                 </div>
               </div>
               <div>
-                <div className="text-[11px] text-slate-400">المورد المستهدف / الكود</div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">المورد المستهدف / الكود</div>
                 <div className="font-mono text-[11px] mt-0.5" dir="ltr">
                   {selected.targetResource || '—'} {selected.errorCode ? `• ${selected.errorCode}` : ''}
                 </div>
               </div>
               <div>
-                <div className="text-[11px] text-slate-400">المسار (Path)</div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">المسار (Path)</div>
                 <div className="font-mono text-[11px] mt-0.5" dir="ltr">
                   {selected.path || '—'}
                 </div>
               </div>
               <div>
-                <div className="text-[11px] text-slate-400">المتصفح / الجهاز</div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">المتصفح / الجهاز</div>
                 <div className="font-mono text-[10px] mt-0.5 break-all text-slate-500" dir="ltr">
                   {selected.userAgent || '—'}
                 </div>
@@ -478,7 +478,7 @@ export function SecurityLogsPage({ data, canDelete }: PageProps & { canDelete: b
             </div>
 
             <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-[#1B2836] border border-slate-200 dark:border-[#243447] space-y-1">
-              <div className="text-[11px] text-slate-400">العملية والتفاصيل</div>
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">العملية والتفاصيل</div>
               <div className="font-bold text-sm">{selected.action}</div>
               <div className="text-slate-600 dark:text-slate-300 leading-relaxed">{selected.details}</div>
             </div>
