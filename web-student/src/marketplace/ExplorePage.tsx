@@ -16,7 +16,7 @@ import {
 import { auth } from '../lib/firebase';
 import { fetchMarketplaceSettings, fetchOpenOfferings, fetchPublishedTeachers } from '../lib/marketplaceApi';
 import { startingPrice, type OfferingSummary, type StudyMode } from '../lib/offerings';
-import { currencyLabel } from '../lib/utils';
+import { currencyLabel, foldArabic } from '../lib/utils';
 import {
   buildDirectionsUrl,
   formatDistanceAr,
@@ -214,7 +214,7 @@ export function ExplorePage() {
   const catalogClass = allClasses.find((c) => c.id === catalogFilter.classId);
   const catalogSubject = subjects.find((s) => s.id === catalogFilter.topic);
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = foldArabic(search);
     const rows = teachers
       .map((t) => {
         const hasCoords = isValidGeoPoint(t.locationLat, t.locationLng);
@@ -242,7 +242,7 @@ export function ExplorePage() {
           if (!isOnline && (distanceKm === null || distanceKm > radiusKm)) return false;
         }
         if (q) {
-          const hay = `${t.displayName} ${t.bio} ${(t.subjects || []).join(' ')} ${t.city} ${t.centerName}`.toLowerCase();
+          const hay = foldArabic(`${t.displayName} ${t.bio} ${(t.subjects || []).join(' ')} ${t.city} ${t.centerName}`);
           if (!hay.includes(q)) return false;
         }
         return true;

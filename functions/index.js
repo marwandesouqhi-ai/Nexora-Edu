@@ -20,6 +20,7 @@ const A = require('./adminTelegramBot');
 const { allowAlert } = require('./alertThrottle');
 const AUTO = require('./automations');
 const RL = require('./rateLimit');
+const { appCheckAllows } = require('./appCheckGate');
 const REC = require('./recordSync');
 const AE = require('./authEmails');
 const ACTIVE = require('./activeStudents');
@@ -47,6 +48,7 @@ function onCall(options, handler) {
     const uid = request.auth?.uid;
     const wait = uid ? RL.takeLocal(`uid:${uid}`, CALLS_PER_ACCOUNT) : RL.takeLocal(`ip:${RL.clientIp(request.rawRequest)}`, CALLS_PER_ADDRESS);
     if (wait) throw new HttpsError('resource-exhausted', 'محاولات كثيرة، انتظر قليلاً');
+    if (!appCheckAllows(request, process.env.K_SERVICE)) throw new HttpsError('unauthenticated', 'تعذر التحقق من الموقع. حدّث الصفحة وجرّب تاني.');
     return handler(request);
   });
 }
@@ -169,9 +171,7 @@ async function studentRateLimit(request, prefix = '') {
   await examRateLimit(prefix + (uid || String(request.data?.code ?? '').trim().toUpperCase().slice(0, 40) || 'anon'));
 }
 function examCall(handler) {
-  // App Check tokens are attached by the web app; enforcement stays off like the other callables until the
-  // reCAPTCHA key is confirmed on the portal domain (set enforceAppCheck: true then).
-  return onCall({ region: REGION, timeoutSeconds: 60, cors: PORTAL_ORIGINS, enforceAppCheck: false }, async (request) => {
+  return onCall({ region: REGION, timeoutSeconds: 60, cors: PORTAL_ORIGINS }, async (request) => {
     await studentRateLimit(request);
     try {
       return await handler(request);
@@ -190,7 +190,7 @@ async function codeRateLimit(request) {
 
 const DEV = require('./deviceSessions');
 exports.lookupStudentPortal = onCall(
-  { region: REGION, timeoutSeconds: 30, cors: PORTAL_ORIGINS, enforceAppCheck: false },
+  { region: REGION, timeoutSeconds: 30, cors: PORTAL_ORIGINS },
   async (request) => {
     const code = typeof request.data?.code === 'string' ? request.data.code.trim().toUpperCase() : '';
     const phone = typeof request.data?.phone === 'string' ? request.data.phone : '';
@@ -631,7 +631,7 @@ function requireVerifiedEmail(request) {
  * Asked by signed-out visitors too, so the answer is the same whether or not the address has an account.
  */
 exports.claimAuthEmail = onCall(
-  { region: REGION, timeoutSeconds: 15, cors: Array.from(new Set([...PORTAL_ORIGINS, ...ALLOWED_ADMIN_ORIGINS])), enforceAppCheck: false },
+  { region: REGION, timeoutSeconds: 15, cors: Array.from(new Set([...PORTAL_ORIGINS, ...ALLOWED_ADMIN_ORIGINS])) },
   async (request) => {
     await rateLimit(`auth-email-ip:${RL.clientIp(request.rawRequest)}`, 10);
     try {
@@ -654,7 +654,7 @@ exports.claimAuthEmail = onCall(
 
 /** The admin and teacher sites report a refused sign-in here: nobody is signed in, so they cannot write the log themselves. */
 exports.reportLoginFailure = onCall(
-  { region: REGION, timeoutSeconds: 15, cors: Array.from(new Set([...PORTAL_ORIGINS, ...ALLOWED_ADMIN_ORIGINS])), enforceAppCheck: false },
+  { region: REGION, timeoutSeconds: 15, cors: Array.from(new Set([...PORTAL_ORIGINS, ...ALLOWED_ADMIN_ORIGINS])) },
   async (request) => {
     await rateLimit(`login-fail-ip:${RL.clientIp(request.rawRequest)}`, 10);
     await rateLimit('login-fail-all', 200, 60 * 60_000); // nobody can fill the log
@@ -664,9 +664,34 @@ exports.reportLoginFailure = onCall(
   }
 );
 
+/** What a signed-in browser reports for the security log; browsers cannot write the log themselves (functions/securityEvents.js). */
+exports.reportSecurityEvent = onCall(
+  { region: REGION, timeoutSeconds: 15, cors: Array.from(new Set([...PORTAL_ORIGINS, ...ALLOWED_ADMIN_ORIGINS])) },
+  async (request) => {
+    if (!request.auth?.uid) throw new HttpsError('unauthenticated', 'سجّل الدخول أولاً.');
+    await rateLimit(`sec-event:${request.auth.uid}`, 15, 10 * 60_000);
+    await rateLimit('sec-event-all', 300, 60 * 60_000); // nobody can fill the log
+    return require('./securityEvents').recordSecurityEvent(db, request.auth, request.data);
+  }
+);
+
+/** After a temporary password was really changed: the account opens (functions/passwordChange.js). */
+exports.confirmPasswordChanged = onCall(
+  { region: REGION, timeoutSeconds: 15, cors: Array.from(new Set([...PORTAL_ORIGINS, ...ALLOWED_ADMIN_ORIGINS])) },
+  async (request) => {
+    try {
+      return await require('./passwordChange').confirmPasswordChanged(db, getAuth(), request.auth?.uid);
+    } catch (e) {
+      if (['unauthenticated', 'not-found', 'failed-precondition'].includes(e?.code)) throw new HttpsError(e.code, e.message);
+      console.error('confirmPasswordChanged error:', e?.code || 'unknown');
+      throw new HttpsError('internal', 'كلمة المرور اتغيرت، بس تعذر فتح الحساب. جرّب تاني.');
+    }
+  }
+);
+
 /** The contact page of the student site: open to visitors, so it is limited per address and overall. */
 exports.submitContactMessage = onCall(
-  { region: REGION, timeoutSeconds: 15, cors: PORTAL_ORIGINS, enforceAppCheck: false },
+  { region: REGION, timeoutSeconds: 15, cors: PORTAL_ORIGINS },
   async (request) => {
     await rateLimit(`contact-ip:${RL.clientIp(request.rawRequest)}`, 5, 60 * 60_000);
     await rateLimit('contact-all', 100, 60 * 60_000);
@@ -826,6 +851,13 @@ exports.processTeacherPayout = onCall(
   }
 );
 
+/** The JSON object of a webhook call; throws for anything else (null, a list, plain text). */
+function webhookObject(body, rawBody) {
+  const v = body && typeof body === 'object' ? body : JSON.parse(rawBody);
+  if (!v || typeof v !== 'object' || Array.isArray(v) || Buffer.isBuffer(v)) throw new Error('not an object');
+  return v;
+}
+
 const checkWebhookRateLimit = (req) => withinLimit(`webhook:${RL.clientIp(req)}`, 120);
 
 /**
@@ -856,7 +888,7 @@ exports.marketplacePaymentWebhook = onRequest({ region: REGION, timeoutSeconds: 
   }
   let payload;
   try {
-    payload = req.body && typeof req.body === 'object' ? req.body : JSON.parse(rawBody);
+    payload = webhookObject(req.body, rawBody);
   } catch {
     res.status(400).json({ ok: false, error: 'INVALID_JSON' });
     return;
@@ -1059,7 +1091,7 @@ exports.paymentWebhook = onRequest(
     }
     let payload;
     try {
-      payload = req.body && typeof req.body === 'object' ? req.body : JSON.parse(rawBody);
+      payload = webhookObject(req.body, rawBody);
     } catch {
       res.status(400).json({ ok: false, error: 'INVALID_JSON' });
       return;
@@ -1070,6 +1102,7 @@ exports.paymentWebhook = onRequest(
         referenceId: payload.referenceId || payload.merchantOrderId || payload.orderId,
         enrollmentId: payload.enrollmentId || payload.metadata?.enrollmentId,
         status: payload.status || (payload.success === true ? 'paid' : 'failed'),
+        currency: payload.currency,
         paidAmount: payload.totalPaid ?? payload.amount ?? payload.paidAmount,
         externalTransactionId: payload.transactionId || payload.id,
         paidAt: payload.paidAt ? new Date(payload.paidAt) : new Date(),
@@ -1100,9 +1133,8 @@ const { redactForLog } = require('./payments/cryptoUtils');
 
 /**
  * Callable: Zero-Trust EasyKash checkout (server price, AES-256-GCM phone encryption, rate limit).
- * TODO: Once EASYKASH_API_KEY, EASYKASH_SECRET_KEY & DATA_ENCRYPTION_KEY are set in Secret Manager,
- * re-attach `secrets: ['EASYKASH_API_KEY', 'DATA_ENCRYPTION_KEY']` to bind them from Secret Manager.
- * Fails closed safely whenever keys are missing.
+ * Not bound to Secret Manager yet: a deploy fails when a bound secret does not exist. docs/security-rollout.md has the
+ * commands; after them add `secrets: ['EASYKASH_API_KEY', 'DATA_ENCRYPTION_KEY']` here. Refuses every call until then.
  */
 exports.createEasyKashPayment = onCall(
   {
@@ -1130,7 +1162,7 @@ exports.createEasyKashPayment = onCall(
 
 /**
  * HTTP Webhook: verifies HMAC-SHA256 with timingSafeEqual, creates immutable receipt & activates enrollment.
- * TODO: Re-attach `secrets: ['EASYKASH_SECRET_KEY']` once set in Secret Manager. Fails closed (503) without it.
+ * Not bound yet, like createEasyKashPayment: add `secrets: ['EASYKASH_SECRET_KEY']` once it exists. Answers 503 until then.
  */
 exports.easyKashWebhook = onRequest(
   {
@@ -1149,7 +1181,7 @@ exports.easyKashWebhook = onRequest(
     const rawBody = req.rawBody ? req.rawBody.toString('utf8') : JSON.stringify(req.body || {});
     let body;
     try {
-      body = req.body && typeof req.body === 'object' ? req.body : JSON.parse(rawBody);
+      body = webhookObject(req.body, rawBody);
     } catch {
       res.status(400).json({ ok: false, error: 'INVALID_JSON' });
       return;

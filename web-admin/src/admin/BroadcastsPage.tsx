@@ -240,7 +240,7 @@ export function BroadcastsPage({ data, ownerUid, notify }: PageProps) {
               هكذا سيظهر التنبيه على هاتف المدرس أو الكمبيوتر حتى أثناء إغلاق المنصة:
             </p>
             <div className="p-4 rounded-2xl bg-[#0B1424] text-white border border-white/10 shadow-lg space-y-2">
-              <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
+              <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
                 <span className="flex items-center gap-1.5 font-bold text-[#10B981]">
                   <span className="w-2 h-2 rounded-full bg-[#10B981]" />
                   <span>Nexora Edu</span>

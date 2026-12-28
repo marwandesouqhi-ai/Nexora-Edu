@@ -36,7 +36,7 @@ export function ThemeSwitch({
         onClick={() => setMode(true)}
         aria-pressed={isDark}
         aria-label="الوضع الداكن"
-        className={`flex items-center gap-1 rounded-full font-semibold transition cursor-pointer ${
+        className={`min-w-11 min-h-11 flex items-center justify-center gap-1 rounded-full font-semibold transition cursor-pointer ${
           compact ? 'px-2 py-1.5 text-[11px]' : 'px-2.5 py-1.5 text-xs'
         } ${
           isDark
@@ -52,7 +52,7 @@ export function ThemeSwitch({
         onClick={() => setMode(false)}
         aria-pressed={!isDark}
         aria-label="الوضع الفاتح"
-        className={`flex items-center gap-1 rounded-full font-semibold transition cursor-pointer ${
+        className={`min-w-11 min-h-11 flex items-center justify-center gap-1 rounded-full font-semibold transition cursor-pointer ${
           compact ? 'px-2 py-1.5 text-[11px]' : 'px-2.5 py-1.5 text-xs'
         } ${
           !isDark

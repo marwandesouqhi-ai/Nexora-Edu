@@ -532,7 +532,7 @@ export function OnlineLessonsSection({
               <h3 className="text-base font-black text-slate-900 dark:text-white">
                 {editingId ? 'تعديل الحصة الأونلاين' : 'إضافة حصة أونلاين جديدة'}
               </h3>
-              <button type="button" onClick={() => setFormOpen(false)} className="p-1 text-slate-400">
+              <button type="button" onClick={() => setFormOpen(false)} className="p-1 text-slate-500 dark:text-slate-400">
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -752,7 +752,7 @@ export function OnlineLessonsSection({
             <DialogGuard onClose={() => setLogsTarget(null)} />
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-black">حضور: {logsTarget.title}</h3>
-              <button type="button" onClick={() => setLogsTarget(null)} className="text-slate-400">
+              <button type="button" onClick={() => setLogsTarget(null)} className="text-slate-500 dark:text-slate-400">
                 <X className="w-4 h-4" />
               </button>
             </div>

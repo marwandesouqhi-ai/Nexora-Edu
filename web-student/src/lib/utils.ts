@@ -28,6 +28,10 @@ export function formatCairoDateTime(input?: Date | number | null): string {
   return `${formatDateDMY(d)} · ${formatCairoTime(d)}`;
 }
 
+/** Text for comparing and searching: without vowel marks, and one shape for the letters people type in different ways. */
+export const foldArabic = (s: string): string =>
+  s.replace(/[\u064B-\u065F\u0670\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/\s+/g, ' ').trim().toLowerCase();
+
 /** "أ. <name>", unless the name already carries its own title. */
 export function withTitle(name?: string | null): string {
   const clean = (name || '').trim();

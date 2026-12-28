@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Check, Copy, Download, Eye, Link2 } from 'lucide-react';
 import { toggleWorkspaceStatus, tsToDate, type TeacherContactInfo } from '../lib/firestoreApi';
-import { exportXlsx } from '../lib/utils';
+import { exportXlsx, normalizeArabicName } from '../lib/utils';
 import type { TeacherWorkspace } from '../types/models';
 import { fmtDate, fmtNum, isDemoWorkspace, monthKeyOf } from './derive';
 
@@ -50,17 +50,18 @@ export function TeachersPage({ data, notify, search, inspect, canExport, canInsp
   const [busy, setBusy] = useState<string | null>(null);
   const [toggleTarget, setToggleTarget] = useState<TeacherWorkspace | null>(null);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
-  const q = search.trim().toLowerCase();
+  const fold = (v: string) => normalizeArabicName(v).toLowerCase();
+  const q = fold(search);
   const rows = data.workspaces.filter((w) => {
     if (!q) return true;
     const contact = w.ownerUid ? data.teacherContacts[w.ownerUid] : undefined;
-    const phone = (w.teacherPhone || contact?.phone || '').toLowerCase();
-    const email = (contact?.email || '').toLowerCase();
-    const stage = (w.educationalStage || contact?.educationalStage || '').toLowerCase();
+    const phone = fold(w.teacherPhone || contact?.phone || '');
+    const email = fold(contact?.email || '');
+    const stage = fold(w.educationalStage || contact?.educationalStage || '');
     return (
-      w.teacherName.toLowerCase().includes(q) ||
-      w.subject.toLowerCase().includes(q) ||
-      w.workspaceCode.toLowerCase().includes(q) ||
+      fold(w.teacherName).includes(q) ||
+      fold(w.subject).includes(q) ||
+      fold(w.workspaceCode).includes(q) ||
       email.includes(q) ||
       phone.includes(q) ||
       stage.includes(q)

@@ -323,7 +323,7 @@ export function StudentPortal() {
           </span>
         </a>
         <p className="text-center text-[11px] pb-4 flex items-center justify-center gap-3">
-          <button type="button" onClick={() => setGuideOpen(true)} className="text-[var(--accent)] font-bold hover:underline">
+          <button type="button" onClick={() => setGuideOpen(true)} className="min-h-11 text-[var(--accent)] font-bold hover:underline">
             طريقة تثبيت التطبيق والإشعارات
           </button>
         </p>

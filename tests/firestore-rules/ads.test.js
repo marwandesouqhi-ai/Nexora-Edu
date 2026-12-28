@@ -48,14 +48,13 @@ test('ads: only owner creates / edits content / deletes', async () => {
   await assertFails(owner().collection('platform_ads').doc('A5').set(ad({ placement: 'everywhere' })));
 });
 
-test('ads: counters move by exactly +1, only on active ads', async () => {
-  const { doc, updateDoc, increment: inc } = require('firebase/firestore');
+test('ads: nobody outside the adverts team moves the counters', async () => {
   const d = as('T1');
   const ref = d.collection('platform_ads').doc('A1');
-  await assertSucceeds(ref.update({ impressionsCount: 1 }));
+  await assertFails(ref.update({ impressionsCount: 1 }));
   await assertFails(ref.update({ impressionsCount: 50 }));
   await assertFails(ref.update({ impressionsCount: 0 }));
-  await assertSucceeds(ref.update({ clicksCount: 1 }));
+  await assertFails(ref.update({ clicksCount: 1 }));
   await assertFails(ref.update({ clicksCount: 99 }));
   await assertFails(ref.update({ impressionsCount: 2, clicksCount: 2 }));
   await assertFails(d.collection('platform_ads').doc('A2').update({ impressionsCount: 1 }));

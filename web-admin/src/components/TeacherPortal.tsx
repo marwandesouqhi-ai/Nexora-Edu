@@ -855,20 +855,20 @@ export function TeacherPortal({
                       <tr key={stu.id}>
                         <td className="py-3 px-4">
                           <div className="font-bold text-sm">{stu.fullName}</div>
-                          <div className="text-[11px] text-slate-400">
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400">
                             {stu.guardianPhone || stu.phone || 'بدون هاتف'}
                           </div>
                         </td>
                         <td className="py-3 px-4">
                           <div>{stu.groupName}</div>
-                          <div className="text-[11px] text-slate-400">{stu.gradeLevel}</div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400">{stu.gradeLevel}</div>
                         </td>
                         <td className="py-3 px-4 font-mono">
                           <div className="text-[var(--accent)] font-bold">
                             طالب: {stu.joinCode}
                           </div>
                           {stu.guardianCode ? (
-                            <div className="text-slate-400">ولي أمر: {stu.guardianCode}</div>
+                            <div className="text-slate-500 dark:text-slate-400">ولي أمر: {stu.guardianCode}</div>
                           ) : null}
                         </td>
                         <td className="py-3 px-4 font-bold">{formatCurrency(stu.monthlyFee)}</td>
@@ -1061,7 +1061,7 @@ export function TeacherPortal({
                             </span>
                           ) : null}
                         </div>
-                        <div className="text-xs text-slate-400">
+                        <div className="text-xs text-slate-500 dark:text-slate-400">
                           {stu.groupName}
                           {entry?.checkInTime ? ` • دخول: ${entry.checkInTime}` : ''}
                           {entry?.checkOutTime ? ` • انصراف: ${entry.checkOutTime}` : ''}
@@ -1130,7 +1130,7 @@ export function TeacherPortal({
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
                 <div className="lg:col-span-5 p-5 rounded-2xl glass-card flex flex-col justify-between">
                   <div className="flex items-center justify-between mb-3">
-                    <span className="text-xs font-bold text-slate-400">شهر المحاسبة</span>
+                    <span className="text-xs font-bold text-slate-500 dark:text-slate-400">شهر المحاسبة</span>
                     <input
                       type="month"
                       value={monthKey}
@@ -1140,13 +1140,13 @@ export function TeacherPortal({
                   </div>
                   <div className="grid grid-cols-2 gap-3">
                     <div className="p-3.5 rounded-xl bg-[var(--glass-bg-soft)]">
-                      <div className="text-xs text-slate-400">إجمالي المحصل</div>
+                      <div className="text-xs text-slate-500 dark:text-slate-400">إجمالي المحصل</div>
                       <div className="text-xl font-black text-[var(--accent)] mt-1">
                         {formatCurrency(totalCollected)}
                       </div>
                     </div>
                     <div className="p-3.5 rounded-xl bg-[var(--glass-bg-soft)]">
-                      <div className="text-xs text-slate-400">المتأخرات</div>
+                      <div className="text-xs text-slate-500 dark:text-slate-400">المتأخرات</div>
                       <div className="text-xl font-black text-red-500 mt-1">
                         {formatCurrency(remainingDue)}
                       </div>
@@ -1190,7 +1190,7 @@ export function TeacherPortal({
                     <div className="text-3xl font-black text-[var(--accent)]">
                       {collectionPct}%
                     </div>
-                    <div className="text-xs text-slate-400 mt-1">نسبة تحصيل شهر {monthKey}</div>
+                    <div className="text-xs text-slate-500 dark:text-slate-400 mt-1">نسبة تحصيل شهر {monthKey}</div>
                   </div>
                 </div>
               </div>
@@ -1222,7 +1222,7 @@ export function TeacherPortal({
                             {isPaid ? 'مدفوع' : due > 0 ? `متبقي ${formatCurrency(due)}` : 'غير مدفوع'}
                           </span>
                         </div>
-                        <div className="text-xs text-slate-400">
+                        <div className="text-xs text-slate-500 dark:text-slate-400">
                           {groupNamesOf(stu).join('، ')} • المطلوب: {formatCurrency(charge.due)} • المدفوع:{' '}
                           {formatCurrency(paid)}
                         </div>
@@ -1774,7 +1774,7 @@ function AssistantsSection({
                 type="button"
                 onClick={() => setShowPw((v) => !v)}
                 aria-label={showPw ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'}
-                className="absolute end-1.5 top-1/2 -translate-y-1/2 min-w-9 min-h-9 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-600 cursor-pointer"
+                className="absolute end-1.5 top-1/2 -translate-y-1/2 min-w-9 min-h-9 flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-700 cursor-pointer"
                 title={showPw ? 'إخفاء' : 'إظهار'}
               >
                 {showPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -1874,13 +1874,13 @@ function AssistantsSection({
       <div className={readOnly ? 'lg:col-span-12 space-y-3' : 'lg:col-span-7 space-y-3'}>
         <div className="flex items-center justify-between px-1">
           <h3 className="font-bold text-sm">المساعدون وصلاحياتهم</h3>
-          <span className="text-[11px] text-slate-400">
+          <span className="text-[11px] text-slate-500 dark:text-slate-400">
             اضغط على أي صلاحية لتفعيلها أو إيقافها فوراً
           </span>
         </div>
 
         {staff.length === 0 ? (
-          <div className="p-8 rounded-2xl glass-card text-center text-xs text-slate-400">
+          <div className="p-8 rounded-2xl glass-card text-center text-xs text-slate-500 dark:text-slate-400">
             لا يوجد مساعدون مسجّلون بعد. أضف أول مساعد من النموذج الجانبي.
           </div>
         ) : null}
@@ -1901,7 +1901,7 @@ function AssistantsSection({
                   </div>
                 ) : null}
                 {st.assistantPhone ? (
-                  <div className="text-[11px] text-slate-400 mt-0.5">{st.assistantPhone}</div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">{st.assistantPhone}</div>
                 ) : null}
               </div>
               <button
@@ -2218,7 +2218,7 @@ function AcademicsSection({
             <div key={ex.id} className="p-2.5 rounded-xl bg-[var(--glass-bg-soft)] text-xs flex justify-between">
               <div>
                 <div className="font-bold">{ex.studentName}</div>
-                <div className="text-slate-400">{ex.examTitle}</div>
+                <div className="text-slate-500 dark:text-slate-400">{ex.examTitle}</div>
               </div>
               <div className="flex items-center gap-2">
                 <div className="font-black text-[var(--accent)]">
@@ -2250,12 +2250,12 @@ function AcademicsSection({
       <div className="p-5 rounded-2xl glass-card space-y-2.5">
         <h3 className="font-bold text-sm">جدول الحصص ({schedules.length})</h3>
         {schedules.length === 0 ? (
-          <p className="text-xs text-slate-400">لا توجد حصص مسجلة في الجدول بعد.</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">لا توجد حصص مسجلة في الجدول بعد.</p>
         ) : null}
         {schedules.map((sc) => (
           <div key={sc.id} className="p-3 rounded-xl bg-[var(--glass-bg-soft)] text-xs">
             <div className="font-bold">{sc.groupName}</div>
-            <div className="text-slate-400">
+            <div className="text-slate-500 dark:text-slate-400">
               {sc.dayOfWeek} • {sc.startTime} {sc.location ? `• ${sc.location}` : ''}
             </div>
           </div>
@@ -2268,12 +2268,12 @@ function AcademicsSection({
           <span>المذكرات والواجبات ({materials.length})</span>
         </h3>
         {materials.length === 0 ? (
-          <p className="text-xs text-slate-400">لا توجد مذكرات أو واجبات بعد.</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">لا توجد مذكرات أو واجبات بعد.</p>
         ) : null}
         {materials.map((m) => (
           <div key={m.id} className="p-3 rounded-xl bg-[var(--glass-bg-soft)] text-xs">
             <div className="font-bold">{m.title}</div>
-            <div className="text-slate-400">
+            <div className="text-slate-500 dark:text-slate-400">
               {m.groupName} • {m.materialType}
             </div>
           </div>
@@ -2387,7 +2387,7 @@ function FinanceSection({
             >
               <div>
                 <div className="font-bold text-sm">{ex.title}</div>
-                <div className="text-slate-400">
+                <div className="text-slate-500 dark:text-slate-400">
                   {EXPENSE_LABELS[ex.category] ?? ex.category} • {ex.expenseDateLabel}
                 </div>
               </div>

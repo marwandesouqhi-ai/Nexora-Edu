@@ -224,7 +224,7 @@ export function AdminPayoutsPage({ notify, data }: PageProps) {
                                 تأكيد التحويل / تسوية
                               </button>
                             ) : (
-                              <span className="text-slate-400">—</span>
+                              <span className="text-slate-500 dark:text-slate-400">—</span>
                             )}
                           </td>
                         </tr>
@@ -280,7 +280,7 @@ export function AdminPayoutsPage({ notify, data }: PageProps) {
                               تسوية مباشرة
                             </button>
                           ) : (
-                            <span className="text-slate-400">مصفّر</span>
+                            <span className="text-slate-500 dark:text-slate-400">مصفّر</span>
                           )}
                         </td>
                       </tr>

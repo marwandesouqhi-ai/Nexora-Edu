@@ -473,7 +473,7 @@ export function TeamPage({ ownerUid, notify }: PageProps) {
                     <td className="py-3 px-2 max-w-md">
                       <div className="flex flex-wrap gap-1">
                         {activePerms.length === 0 ? (
-                          <span className="text-slate-400">بدون صلاحيات</span>
+                          <span className="text-slate-500 dark:text-slate-400">بدون صلاحيات</span>
                         ) : (
                           activePerms.map((lbl) => (
                             <span

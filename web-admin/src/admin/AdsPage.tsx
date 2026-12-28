@@ -420,7 +420,7 @@ export function AdsPage({ data, notify, search }: PageProps) {
             <Sparkles className="w-4 h-4 text-[#10B981]" />
           </div>
           <div className="text-2xl font-black mt-1">{fmtNum(activeAdsCount)}</div>
-          <div className="text-[11px] text-slate-400">من أصل {fmtNum(ads.length)} حملة</div>
+          <div className="text-[11px] text-slate-500 dark:text-slate-400">من أصل {fmtNum(ads.length)} حملة</div>
         </div>
         <div className={`${cardCls} p-4`}>
           <div className="flex items-center justify-between text-xs text-slate-500">
@@ -428,7 +428,7 @@ export function AdsPage({ data, notify, search }: PageProps) {
             <Eye className="w-4 h-4 text-[#06B6D4]" />
           </div>
           <div className="text-2xl font-black mt-1">{fmtNum(totalImpressions)}</div>
-          <div className="text-[11px] text-slate-400">ظهور فعلي في الشاشة</div>
+          <div className="text-[11px] text-slate-500 dark:text-slate-400">ظهور فعلي في الشاشة</div>
         </div>
         <div className={`${cardCls} p-4`}>
           <div className="flex items-center justify-between text-xs text-slate-500">
@@ -436,7 +436,7 @@ export function AdsPage({ data, notify, search }: PageProps) {
             <MousePointerClick className="w-4 h-4 text-amber-500" />
           </div>
           <div className="text-2xl font-black mt-1">{fmtNum(totalClicks)}</div>
-          <div className="text-[11px] text-slate-400">تحويل مباشر للمعلن</div>
+          <div className="text-[11px] text-slate-500 dark:text-slate-400">تحويل مباشر للمعلن</div>
         </div>
         <div className={`${cardCls} p-4`}>
           <div className="flex items-center justify-between text-xs text-slate-500">
@@ -444,7 +444,7 @@ export function AdsPage({ data, notify, search }: PageProps) {
             <TrendingUp className="w-4 h-4 text-[#10B981]" />
           </div>
           <div className="text-2xl font-black mt-1 text-[#10B981]">{avgCtr}%</div>
-          <div className="text-[11px] text-slate-400">معدل التفاعل الكلي</div>
+          <div className="text-[11px] text-slate-500 dark:text-slate-400">معدل التفاعل الكلي</div>
         </div>
       </div>
 
@@ -490,7 +490,7 @@ export function AdsPage({ data, notify, search }: PageProps) {
                       <div className="font-bold text-slate-900 dark:text-white">{ad.title}</div>
                       <div className="text-[11px] text-slate-500">{ad.sponsorName}</div>
                       {endDate ? (
-                        <div className="text-[10px] text-slate-400">ينتهي: {fmtDate(endDate)}</div>
+                        <div className="text-[10px] text-slate-500 dark:text-slate-400">ينتهي: {fmtDate(endDate)}</div>
                       ) : null}
                     </td>
                     <td>
@@ -520,6 +520,8 @@ export function AdsPage({ data, notify, search }: PageProps) {
                           try {
                             await togglePlatformAdActive(ad.id, !ad.isActive);
                             await data.refresh();
+                          } catch (e) {
+                            notify(userMessage(e, ad.isActive ? 'تعذر إيقاف الإعلان. حاول مرة أخرى.' : 'تعذر تشغيل الإعلان. حاول مرة أخرى.'), 'err');
                           } finally {
                             setBusyId(null);
                           }

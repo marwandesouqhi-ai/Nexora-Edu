@@ -593,15 +593,23 @@ test('Test 9 — Admin Team RBAC: sub-admin gets only granted collections; suspe
   const own = as('OWN');
   const teacher = as('T_OTHER');
 
-  // Support sub-admin can read & reply to support_tickets, read own admin_team doc, and clear mustChangePassword
+  // Support sub-admin can read & reply to support_tickets, read own admin_team doc; the temporary-password flag is the server's
   await assertSucceeds(sup.collection('support_tickets').doc('TK1').get());
   await assertSucceeds(sup.collection('support_tickets').doc('TK1').update({
     status: 'IN_PROGRESS', ownerReply: 'جارٍ المتابعة', updatedAt: past(500),
   }));
   await assertSucceeds(sup.collection('admin_team').doc('ADMIN_SUP').get());
-  await assertSucceeds(sup.collection('users').doc('ADMIN_SUP').update({
+  await assertFails(sup.collection('users').doc('ADMIN_SUP').update({
     mustChangePassword: false, updatedAt: past(500),
   }));
+  await assertSucceeds(sup.collection('users').doc('ADMIN_SUP').update({ displayName: 'أحمد الدعم', updatedAt: past(500) }));
+  // nobody signed in writes the security log, not even about themselves
+  for (const who of [sup, teacher, own]) {
+    await assertFails(who.collection('security_logs').doc('FAKE').set({
+      eventType: 'PRIVILEGE_ESCALATION_ATTEMPT', severity: 'CRITICAL', portal: 'admin', actorUid: who === sup ? 'ADMIN_SUP' : who === own ? 'OWN' : 'T_OTHER',
+      action: 'x', details: 'x', resolved: false, createdAt: past(500),
+    }));
+  }
 
   // Support sub-admin DENIED billing, security logs, broadcasts, listing/modifying admin_team, or elevating own role
   await assertFails(sup.collection('platform_payments').doc('PAY1').get());

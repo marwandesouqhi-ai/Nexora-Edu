@@ -5,9 +5,9 @@ import {
   updatePassword,
   type User,
 } from 'firebase/auth';
-import { doc, serverTimestamp, updateDoc } from 'firebase/firestore';
+import { httpsCallable } from 'firebase/functions';
 import { Eye, EyeOff, KeyRound, LogOut, Moon, ShieldCheck, Sun } from 'lucide-react';
-import { db } from '../lib/firebase';
+import { functions } from '../lib/firebase';
 import { PRODUCT_NAME } from '../lib/brand';
 import type { UserProfile } from '../types/models';
 import { userMessage } from '../lib/userMessage';
@@ -34,6 +34,8 @@ export function ForcePasswordChangeScreen({
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPasswords, setShowPasswords] = useState(false);
   const [busy, setBusy] = useState(false);
+  /** The new password, once it is saved: a second try then only opens the account. */
+  const [saved, setSaved] = useState<string | null>(null);
   const [fieldError, setFieldError] = useState<{ field: string; message: string } | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -67,13 +69,14 @@ export function ForcePasswordChangeScreen({
 
     setBusy(true);
     try {
-      const cred = EmailAuthProvider.credential(user.email, currentPassword);
-      await reauthenticateWithCredential(user, cred);
-      await updatePassword(user, newPassword);
-      await updateDoc(doc(db, 'users', user.uid), {
-        mustChangePassword: false,
-        updatedAt: serverTimestamp(),
-      });
+      if (saved !== newPassword) {
+        const cred = EmailAuthProvider.credential(user.email, saved ?? currentPassword);
+        await reauthenticateWithCredential(user, cred);
+        await updatePassword(user, newPassword);
+        setSaved(newPassword);
+      }
+      // the server sees that the password changed and opens the account (functions/passwordChange.js)
+      await httpsCallable(functions, 'confirmPasswordChanged')();
     } catch (err) {
       const code = (err as { code?: string })?.code;
       if (code === 'auth/wrong-password' || code === 'auth/invalid-credential') {

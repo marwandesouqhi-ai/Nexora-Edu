@@ -711,6 +711,7 @@ service cloud.firestore {
                        (incoming().accountMode != 'TEACHER' || request.auth.token.email_verified == true) &&
                        isValidUserProfile(incoming());
 
+      // mustChangePassword is cleared by functions/passwordChange.js only, after the password really changed
       allow update: if isSignedIn() &&
                        isValidId(userId) &&
                        isValidUserProfile(incoming()) &&
@@ -725,7 +726,7 @@ service cloud.firestore {
                          get(/databases/$(database)/documents/teacher_workspaces/$(incoming().workspaceCode)).data.get('ownerUid', null) == request.auth.uid &&
                          (existing().get('workspaceCode', null) == null ||
                           get(/databases/$(database)/documents/teacher_workspaces/$(incoming().workspaceCode)).data.get('createdByUid', null) != request.auth.uid))) &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'accountMode', 'webPortalAllowed', 'subject', 'educationalStage', 'phone', 'gradeLevel', 'guardianPhone', 'governorate', 'city', 'workspaceCode', 'assignedTeacherId', 'assignedTeacherName', 'assistantCode', 'mustChangePassword', 'username', 'welcomeSeenAt', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'accountMode', 'webPortalAllowed', 'subject', 'educationalStage', 'phone', 'gradeLevel', 'guardianPhone', 'governorate', 'city', 'workspaceCode', 'assignedTeacherId', 'assignedTeacherName', 'assistantCode', 'username', 'welcomeSeenAt', 'updatedAt']);
 
       allow delete: if isPlatformOwner();
     }
@@ -2128,6 +2129,7 @@ service cloud.firestore {
                          (incoming().imageUrl.matches('^https://.+') ||
                           incoming().imageUrl.matches('^data:image/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$'))));
 
+      // No site shows these adverts to visitors now. If one does again, count views in a function, once per account and day.
       allow update: if (isOwnerOrPerm('canManageAds') &&
                         isValidId(adId) &&
                         incoming().targetUrl is string && incoming().targetUrl.size() <= 500 && incoming().targetUrl.matches('^https://.+') &&
@@ -2135,13 +2137,7 @@ service cloud.firestore {
                          (incoming().imageUrl is string &&
                           incoming().imageUrl.size() <= 350000 &&
                           (incoming().imageUrl.matches('^https://.+') ||
-                           incoming().imageUrl.matches('^data:image/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$'))))) ||
-                       (isSignedIn() && isValidId(adId) &&
-                        existing().isActive == true &&
-                        ((incoming().diff(existing()).affectedKeys().hasOnly(['impressionsCount']) &&
-                          incoming().impressionsCount == existing().impressionsCount + 1) ||
-                         (incoming().diff(existing()).affectedKeys().hasOnly(['clicksCount']) &&
-                          incoming().clicksCount == existing().clicksCount + 1)));
+                           incoming().imageUrl.matches('^data:image/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$')))));
 
       allow delete: if isOwnerOrPerm('canManageAds') && isValidId(adId);
     }
@@ -2158,29 +2154,12 @@ service cloud.firestore {
       allow write: if false;
     }
 
-    // --- SECURITY & AUDIT LOGS (Append-only client telemetry, owner or security-admin read/manage) ---
+    // --- SECURITY & AUDIT LOGS (written by the server; owner or security-admin read/manage) ---
     match /security_logs/{logId} {
       allow get, list: if isOwnerOrPerm('canViewSecurity');
 
-      allow create: if isSignedIn() &&
-                       isValidId(logId) &&
-                       incoming().keys().hasAll(['eventType', 'severity', 'portal', 'actorUid', 'action', 'details', 'resolved', 'createdAt']) &&
-                       incoming().keys().hasOnly(['eventType', 'severity', 'portal', 'actorUid', 'actorEmail', 'actorName', 'actorRole', 'targetResource', 'action', 'details', 'errorCode', 'path', 'userAgent', 'resolved', 'createdAt']) &&
-                       incoming().eventType in ['LOGIN_FAILED', 'LOGIN_RATE_LIMITED', 'UNAUTHORIZED_ADMIN_ACCESS', 'ROLE_PORTAL_MISMATCH', 'PRIVILEGE_ESCALATION_ATTEMPT', 'PERMISSION_DENIED', 'PLAN_QUOTA_BLOCKED', 'ASSISTANT_ACTIVATION_FAILED', 'PORTAL_LOOKUP_FAILED', 'SUSPICIOUS_ROUTE', 'OPERATION_FAILED'] &&
-                       incoming().severity in ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'] &&
-                       incoming().portal in ['teacher', 'admin', 'student_portal'] &&
-                       incoming().resolved == false &&
-                       incoming().actorUid == request.auth.uid &&
-                       (!('actorEmail' in incoming()) || incoming().actorEmail == null || (incoming().actorEmail is string && incoming().actorEmail.size() <= 120)) &&
-                       (!('actorName' in incoming()) || incoming().actorName == null || (incoming().actorName is string && incoming().actorName.size() <= 80)) &&
-                       (!('actorRole' in incoming()) || incoming().actorRole == null || (incoming().actorRole is string && incoming().actorRole.size() <= 32)) &&
-                       (!('targetResource' in incoming()) || incoming().targetResource == null || (incoming().targetResource is string && incoming().targetResource.size() <= 120)) &&
-                       incoming().action is string && incoming().action.size() >= 1 && incoming().action.size() <= 120 &&
-                       incoming().details is string && incoming().details.size() >= 1 && incoming().details.size() <= 600 &&
-                       (!('errorCode' in incoming()) || incoming().errorCode == null || (incoming().errorCode is string && incoming().errorCode.size() <= 80)) &&
-                       (!('path' in incoming()) || incoming().path == null || (incoming().path is string && incoming().path.size() <= 160)) &&
-                       (!('userAgent' in incoming()) || incoming().userAgent == null || (incoming().userAgent is string && incoming().userAgent.size() <= 200)) &&
-                       isValidTimestamp(incoming().createdAt);
+      // written by functions/securityEvents.js, authFailures.js and the other server code only
+      allow create: if false;
 
       allow update: if isOwnerOrPerm('canViewSecurity') &&
                        isValidId(logId) &&

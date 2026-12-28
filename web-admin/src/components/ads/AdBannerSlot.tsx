@@ -1,8 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   fetchActivePlatformAds,
-  trackAdClick,
-  trackAdImpression,
 } from '../../lib/firestoreApi';
 import type { PlatformAd } from '../../types/models';
 import { safeHttpsUrl } from '../../lib/utils';
@@ -17,7 +15,6 @@ export function AdBannerSlot({
   const [index, setIndex] = useState(0);
   const [loaded, setLoaded] = useState(false);
   const [paused, setPaused] = useState(false);
-  const containerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -51,27 +48,6 @@ export function AdBannerSlot({
 
   const activeAd: PlatformAd | null = loaded ? (ads[index] ?? HOUSE_AD_FALLBACK) : null;
 
-  // Count impression only when visible in viewport (deduplicated per session)
-  useEffect(() => {
-    if (!activeAd || !containerRef.current) return;
-    if (typeof IntersectionObserver === 'undefined') {
-      void trackAdImpression(activeAd.id);
-      return;
-    }
-    const el = containerRef.current;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((e) => e.isIntersecting)) {
-          void trackAdImpression(activeAd.id);
-          observer.disconnect();
-        }
-      },
-      { threshold: 0.5 }
-    );
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [activeAd?.id]);
-
   if (!loaded) {
     return (
       <div dir="rtl" className="no-print w-full max-w-full space-y-1.5" aria-hidden="true">
@@ -87,7 +63,6 @@ export function AdBannerSlot({
 
   return (
     <div
-      ref={containerRef}
       dir="rtl"
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
@@ -96,7 +71,7 @@ export function AdBannerSlot({
       className="no-print w-full max-w-full min-w-0 space-y-1.5"
     >
       <div className="flex items-center justify-between gap-2 px-1">
-        <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500">
+        <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400">
           إعلان ممول
         </span>
         {ads.length > 1 ? (
@@ -126,7 +101,6 @@ export function AdBannerSlot({
           href={safeTarget}
           target="_blank"
           rel="noopener noreferrer"
-          onClick={() => void trackAdClick(activeAd.id)}
           className="block w-full max-w-full min-w-0 text-start rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 dark:focus-visible:ring-offset-[#0D1318]"
         >
           <AdBannerVisual ad={activeAd} />

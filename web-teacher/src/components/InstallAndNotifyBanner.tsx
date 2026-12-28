@@ -284,7 +284,7 @@ export function InstallAndNotifyBanner({
                 type="button"
                 onClick={dismissInstall}
                 aria-label="إغلاق"
-                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-200/60 dark:hover:bg-[var(--glass-bg-soft)]"
+                className="p-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:bg-slate-200/60 dark:hover:bg-[var(--glass-bg-soft)]"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -323,7 +323,7 @@ export function InstallAndNotifyBanner({
                 type="button"
                 onClick={dismissNotify}
                 aria-label="إغلاق"
-                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-200/60 dark:hover:bg-[var(--glass-bg-soft)]"
+                className="p-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:bg-slate-200/60 dark:hover:bg-[var(--glass-bg-soft)]"
               >
                 <X className="w-4 h-4" />
               </button>

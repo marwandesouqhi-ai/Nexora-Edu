@@ -355,7 +355,7 @@ export function TeacherWalletSection({ teacherId }: { teacherId: string }) {
               onChange={(e) => setCustomFrom(e.target.value)}
               className="rounded-xl border border-slate-200 dark:border-[#1F2937] bg-white dark:bg-[#0B1120] px-3 py-1.5"
             />
-            <span className="text-slate-400">إلى</span>
+            <span className="text-slate-500 dark:text-slate-400">إلى</span>
             <input
               type="date"
               value={customTo}

@@ -3,14 +3,12 @@ import { signOutAccount } from '../lib/accountPush';
 import { CheckCircle2, GraduationCap, Loader2 } from 'lucide-react';
 import { fetchChildren, pendingInvite, previewInvite, redeemInvite, type InvitePreview } from '../lib/accountApi';
 import { examErrorMessage } from '../lib/examApi';
-import { withTitle } from '../lib/utils';
+import { foldArabic, withTitle } from '../lib/utils';
 import { AccountAuthForm, useAccount } from '../components/AccountAuthForm';
 import { AccountShell, accountCard } from '../components/AccountShell';
 
 const NEW_CHILD = '';
-const foldName = (s: string) =>
-  s.replace(/[\u064B-\u065F\u0670\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/\s+/g, ' ').trim().toLowerCase();
-const sameName = (a: string, b: string) => foldName(a) !== '' && foldName(a) === foldName(b);
+const sameName = (a: string, b: string) => foldArabic(a) !== '' && foldArabic(a) === foldArabic(b);
 
 /** Opened from a personal invitation: who is inviting whom, sign in, then confirm the link to the existing record. */
 export function InviteOnboarding() {

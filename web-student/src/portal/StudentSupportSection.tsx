@@ -74,7 +74,7 @@ const STATUS_META: Record<TicketStatus, { label: string; cls: string }> = {
 };
 
 const inputCls =
-  'w-full px-3.5 py-2.5 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-base sm:text-sm text-[var(--text-main)] placeholder:text-slate-400 outline-none focus:border-[var(--accent-border)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40 transition';
+  'w-full px-3.5 py-2.5 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-base sm:text-sm text-[var(--text-main)] placeholder:text-slate-500 dark:placeholder:text-slate-400 outline-none focus:border-[var(--accent-border)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40 transition';
 
 const shortId = (id: string) => id.slice(0, 8).toUpperCase();
 

@@ -11,7 +11,7 @@ import {
 import { teacherOrigin } from '../lib/hosts';
 import { Brand } from './Brand';
 
-const linkCls = 'w-fit inline-flex items-center gap-1.5 min-h-11 lg:min-h-0 py-0.5 hover:text-[var(--accent)] transition';
+const linkCls = 'w-fit min-w-11 inline-flex items-center gap-1.5 min-h-11 lg:min-h-0 py-0.5 hover:text-[var(--accent)] transition';
 const icon = 'w-3.5 h-3.5 shrink-0';
 
 const Column = ({ title, children, className = '' }: { title: string; children: ReactNode; className?: string }) => (

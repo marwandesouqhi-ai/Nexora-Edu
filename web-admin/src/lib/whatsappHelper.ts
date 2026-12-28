@@ -1,4 +1,5 @@
 import type { SupportTicket } from '../types/models';
+import { withTitle } from './utils';
 
 /** Fixed popup window name so WhatsApp Web QR is scanned once and reused for every chat. */
 export const WHATSAPP_WINDOW_NAME = 'nexora_whatsapp_window';
@@ -110,5 +111,5 @@ export function buildTicketWhatsAppMessage(
     return `أهلاً ${senderName}، بخصوص طلب الدعم الفني رقم #${ticketRef} (${title})، `;
   }
 
-  return `أهلاً أ. ${senderName}، نتواصل معكم من فريق دعم Nexora Edu بخصوص التذكرة رقم #${ticketRef} (${title}).`;
+  return `أهلاً ${withTitle(senderName)}، نتواصل معكم من فريق دعم Nexora Edu بخصوص التذكرة رقم #${ticketRef} (${title}).`;
 }
