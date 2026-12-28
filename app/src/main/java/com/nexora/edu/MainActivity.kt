@@ -45,7 +45,10 @@ import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.HowToReg
 import androidx.compose.material.icons.outlined.Payments
 import androidx.compose.material.icons.outlined.PlayLesson
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FloatingActionButton
@@ -469,6 +472,8 @@ private fun FaslyMainScaffold(
     var guardianTab by rememberSaveable { mutableIntStateOf(0) }
 
     var showAccountDialog by remember { mutableStateOf(false) }
+    var showPendingSignOutDialog by remember { mutableStateOf(false) }
+    var pendingSignOutCount by remember { mutableStateOf(0) }
     var showCreateWorkspaceDialog by remember { mutableStateOf(false) }
     var newlyCreatedWorkspace by remember { mutableStateOf<TeacherWorkspace?>(null) }
 
@@ -635,6 +640,19 @@ private fun FaslyMainScaffold(
     val canReviewPayments = !isActiveAssistant || (myStaffAccess?.canReviewPayments == true)
     val effectiveRecordedBy = if (isActiveAssistant) RecordedBy.ASSISTANT else RecordedBy.TEACHER
     val parityScope = rememberCoroutineScope()
+
+    LaunchedEffect(isOnline, viewModel.currentUserId) {
+        if (isOnline && activeMode != AccountMode.STUDENT && activeMode != AccountMode.GUARDIAN) {
+            val rejected = com.nexora.edu.util.PendingAttendanceLog.reconcileWithServer(
+                context = context,
+                db = FirestoreProvider.getInstance(context)
+            )
+            if (rejected.isNotEmpty()) {
+                val names = rejected.joinToString("، ") { it.studentName }
+                viewModel.showMessage("تعذرت مزامنة حضور: $names — يرجى إعادة المحاولة")
+            }
+        }
+    }
 
     val availableGroupNames = remember(teacherStudents) {
         teacherStudents.map { it.groupName }.filter { it.isNotBlank() }.distinct()
@@ -1679,9 +1697,60 @@ private fun FaslyMainScaffold(
             onActivateWorkspaceCode = { code -> viewModel.activateTeacherWorkspace(code) },
             onProfileSaved = { viewModel.refreshActiveView() },
             onStatusMessage = { msg -> viewModel.showMessage(msg) },
-            onSignOut = onSignOut,
+            onSignOut = {
+                val pending = com.nexora.edu.util.PendingAttendanceLog.list(context)
+                if (pending.isNotEmpty()) {
+                    pendingSignOutCount = pending.size
+                    showPendingSignOutDialog = true
+                } else {
+                    com.nexora.edu.ui.ExamDraftStore.clearAll(context)
+                    onSignOut()
+                }
+            },
             onClose = { showAccountDialog = false }
         )
+        if (showPendingSignOutDialog) {
+            AlertDialog(
+                onDismissRequest = { showPendingSignOutDialog = false },
+                title = { Text("عمليات لم تتم مزامنتها") },
+                text = {
+                    Text("لديك $pendingSignOutCount عملية حضور أو انصراف لم تتم مزامنتها مع السيرفر بعد. هل تريد الانتظار حتى تكتمل المزامنة؟")
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            showPendingSignOutDialog = false
+                            parityScope.launch {
+                                val rejected = com.nexora.edu.util.PendingAttendanceLog.reconcileWithServer(
+                                    context = context,
+                                    db = FirestoreProvider.getInstance(context)
+                                )
+                                if (rejected.isNotEmpty()) {
+                                    val names = rejected.joinToString("، ") { it.studentName }
+                                    viewModel.showMessage("تعذرت مزامنة حضور: $names")
+                                } else {
+                                    viewModel.showMessage("تمت مزامنة العمليات المعلقة بنجاح")
+                                }
+                            }
+                        }
+                    ) {
+                        Text("انتظر المزامنة")
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = {
+                            showPendingSignOutDialog = false
+                            com.nexora.edu.util.PendingAttendanceLog.clearAll(context)
+                            com.nexora.edu.ui.ExamDraftStore.clearAll(context)
+                            onSignOut()
+                        }
+                    ) {
+                        Text("خروج على أي حال")
+                    }
+                }
+            )
+        }
         return
     }
 

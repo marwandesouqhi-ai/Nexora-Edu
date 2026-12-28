@@ -3,7 +3,7 @@
     "relation": ["delegate_permission/common.handle_all_urls"],
     "target": {
       "namespace": "android_app",
-      "package_name": "com.aistudio.fasly.qkmxrv",
+      "package_name": "com.nexora.edu",
       "sha256_cert_fingerprints": [
         "92:3B:83:EC:CC:37:34:2A:C7:CF:C4:92:44:FB:6B:15:0C:FF:17:BE:69:54:48:59:4C:82:1B:69:A6:06:87:27",
         "REPLACE_WITH_UPLOAD_KEY_SHA256",

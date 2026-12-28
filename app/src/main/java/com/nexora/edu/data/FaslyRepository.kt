@@ -1423,8 +1423,17 @@ class FaslyRepository(
         val sessionId = "${student.teacherId}_$dateKey"
         val path = "attendance_sessions/$sessionId"
         return try {
-            requireUserId()
+            val uid = requireUserId()
+            val nowMs = System.currentTimeMillis()
             val nowTime = ArabicDateHelper.currentTimeLabel()
+            val checkInEpochMs = when (status) {
+                AttendanceStatus.PRESENT, AttendanceStatus.LATE ->
+                    existingRecord?.checkInEpochMs
+                        ?: existingRecord?.updatedAt?.toDate()?.time
+                        ?: existingRecord?.createdAt?.toDate()?.time
+                        ?: nowMs
+                AttendanceStatus.ABSENT, AttendanceStatus.EXCUSED -> null
+            }
             val checkInTime = when (status) {
                 AttendanceStatus.PRESENT, AttendanceStatus.LATE ->
                     existingRecord?.checkInTime?.takeIf { it.isNotBlank() } ?: nowTime
@@ -1509,9 +1518,33 @@ class FaslyRepository(
                 }
             }
 
+            // Persist lightweight pending log BEFORE commit so process death never drops a rejected write.
+            val appCtx = runCatching { db.app.applicationContext }.getOrNull()
+            if (appCtx != null) {
+                com.nexora.edu.util.PendingAttendanceLog.add(
+                    appCtx,
+                    com.nexora.edu.util.PendingAttendanceItem(
+                        userId = uid,
+                        teacherId = student.teacherId,
+                        recordId = docId,
+                        studentId = student.id,
+                        studentName = student.fullName,
+                        dateKey = dateKey,
+                        status = status.name,
+                        type = "ATTENDANCE",
+                        createdAtMs = nowMs
+                    )
+                )
+            }
+
             // Queue write locally immediately so airplane mode confirms in < 100ms instead of hanging.
             // Firestore persists the batch and syncs automatically upon reconnect.
             batch.commit()
+                .addOnSuccessListener {
+                    if (appCtx != null) {
+                        com.nexora.edu.util.PendingAttendanceLog.remove(appCtx, docId, "ATTENDANCE")
+                    }
+                }
                 .addOnFailureListener { err ->
                     handleFirestoreError(err, OperationType.WRITE, path)
                     com.nexora.edu.util.CrashReporter.recordWriteError("attendance_sessions", "recordAttendance", err)
@@ -1533,7 +1566,8 @@ class FaslyRepository(
                     checkOutTime = checkOutTime,
                     recordedBy = recordedBy.name,
                     notes = cleanNotes,
-                    hasPendingWrites = true
+                    hasPendingWrites = true,
+                    checkInEpochMs = checkInEpochMs
                 )
             )
         } catch (e: CancellationException) {
@@ -1555,7 +1589,8 @@ class FaslyRepository(
         val sessionId = "${student.teacherId}_$dateKey"
         val path = "attendance_sessions/$sessionId"
         return try {
-            requireUserId()
+            val uid = requireUserId()
+            val nowMs = System.currentTimeMillis()
             val nowTime = ArabicDateHelper.currentTimeLabel()
             val resolvedCheckIn = existingRecord?.checkInTime?.takeIf { it.isNotBlank() } ?: nowTime
             val resolvedStatus = existingRecord?.status ?: AttendanceStatus.PRESENT.name
@@ -1605,7 +1640,29 @@ class FaslyRepository(
                 ).filterValues { it != null } as Map<String, Any>
                 batch.set(individualRef, individualPayload)
             }
+            val appCtx = runCatching { db.app.applicationContext }.getOrNull()
+            if (appCtx != null) {
+                com.nexora.edu.util.PendingAttendanceLog.add(
+                    appCtx,
+                    com.nexora.edu.util.PendingAttendanceItem(
+                        userId = uid,
+                        teacherId = student.teacherId,
+                        recordId = docId,
+                        studentId = student.id,
+                        studentName = student.fullName,
+                        dateKey = dateKey,
+                        status = resolvedStatus,
+                        type = "CHECKOUT",
+                        createdAtMs = nowMs
+                    )
+                )
+            }
             batch.commit()
+                .addOnSuccessListener {
+                    if (appCtx != null) {
+                        com.nexora.edu.util.PendingAttendanceLog.remove(appCtx, docId, "CHECKOUT")
+                    }
+                }
                 .addOnFailureListener { err ->
                     handleFirestoreError(err, OperationType.UPDATE, path)
                     com.nexora.edu.util.CrashReporter.recordWriteError("attendance_sessions", "recordCheckOut", err)
@@ -1627,7 +1684,10 @@ class FaslyRepository(
                     checkOutTime = nowTime,
                     recordedBy = existingRecord?.recordedBy ?: recordedBy.name,
                     notes = existingRecord?.notes,
-                    hasPendingWrites = true
+                    hasPendingWrites = true,
+                    checkInEpochMs = existingRecord?.checkInEpochMs
+                        ?: existingRecord?.updatedAt?.toDate()?.time
+                        ?: existingRecord?.createdAt?.toDate()?.time
                 )
             )
         } catch (e: CancellationException) {

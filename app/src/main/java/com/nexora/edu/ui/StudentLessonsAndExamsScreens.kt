@@ -115,24 +115,63 @@ private fun SecureScreenEffect() {
     }
 }
 
-private object ExamDraftStore {
+object ExamDraftStore {
     private const val PREFS = "nexora_exam_drafts"
+    private const val VIDEO_PREFS = "nexora_video_pos"
 
-    fun load(context: Context, key: String): Map<String, String> {
-        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(key, null) ?: return emptyMap()
-        return runCatching {
-            val json = JSONObject(raw)
-            buildMap {
-                json.keys().forEach { k -> put(k, json.optString(k)) }
-            }
-        }.getOrDefault(emptyMap())
+    /**
+     * Estimates server time using monotonic elapsedRealtime instead of device wall clock.
+     * If the device rebooted (currentElapsedMs < syncElapsedMs), returns serverBaseMs safely.
+     */
+    fun estimateServerNowMs(
+        serverBaseMs: Long,
+        syncElapsedMs: Long,
+        currentElapsedMs: Long
+    ): Long {
+        if (serverBaseMs <= 0L) return 0L
+        val delta = currentElapsedMs - syncElapsedMs
+        return if (delta >= 0L) serverBaseMs + delta else serverBaseMs
     }
 
-    fun save(context: Context, key: String, answers: Map<String, String>) {
-        val json = JSONObject()
-        answers.forEach { (k, v) -> json.put(k, v) }
+    /**
+     * Returns true when local draft should win over server answers.
+     * Handles reboot detection so a stale draft saved before reboot cannot override newer server state.
+     */
+    fun shouldPreferLocalDraft(
+        localUpdatedAtMs: Long,
+        serverNowMs: Long,
+        hasLocalAnswers: Boolean
+    ): Boolean {
+        return hasLocalAnswers && localUpdatedAtMs > 0L && localUpdatedAtMs >= serverNowMs
+    }
+
+    fun loadWithTimestamp(context: Context, key: String): Pair<Long, Map<String, String>> {
+        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(key, null)
+            ?: return 0L to emptyMap()
+        return runCatching {
+            val wrapper = JSONObject(raw)
+            val ts = wrapper.optLong("updatedAtMs", 0L)
+            val ansObj = wrapper.optJSONObject("answers") ?: wrapper
+            val map = buildMap {
+                ansObj.keys().forEach { k -> put(k, ansObj.optString(k)) }
+            }
+            ts to map
+        }.getOrDefault(0L to emptyMap())
+    }
+
+    fun save(
+        context: Context,
+        key: String,
+        answers: Map<String, String>,
+        updatedAtMs: Long = System.currentTimeMillis()
+    ) {
+        val ansObj = JSONObject()
+        answers.forEach { (k, v) -> ansObj.put(k, v) }
+        val wrapper = JSONObject()
+            .put("updatedAtMs", updatedAtMs)
+            .put("answers", ansObj)
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString(key, json.toString())
+            .putString(key, wrapper.toString())
             .apply()
     }
 
@@ -140,6 +179,11 @@ private object ExamDraftStore {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .remove(key)
             .apply()
+    }
+
+    fun clearAll(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply()
+        context.getSharedPreferences(VIDEO_PREFS, Context.MODE_PRIVATE).edit().clear().apply()
     }
 }
 
@@ -323,7 +367,9 @@ fun LessonRoomScreen(
     var showCodeDialog by remember { mutableStateOf(false) }
     var isFullscreen by remember { mutableStateOf(false) }
     var currentSpeed by remember { mutableStateOf(PlayerConstants.PlaybackRate.RATE_1) }
-    var lastSecond by remember { mutableFloatStateOf(posPrefs.getFloat("pos_${access.lessonId}", 0f)) }
+    val videoKey = remember(access.studentId, access.lessonId) { "pos_${access.studentId}_${access.lessonId}" }
+    val isJitsi = access.provider.equals("JITSI", ignoreCase = true)
+    var lastSecond by remember { mutableFloatStateOf(posPrefs.getFloat(videoKey, 0f)) }
     var playerRef by remember { mutableStateOf<YouTubePlayer?>(null) }
 
     // Restore portrait orientation on exit
@@ -338,8 +384,9 @@ fun LessonRoomScreen(
         }
     }
 
-    // Periodic attendance heartbeat
-    LaunchedEffect(access.lessonId, access.ticket) {
+    // Periodic attendance heartbeat (YOUTUBE/in-app only — NOT JITSI because student is outside the app!)
+    LaunchedEffect(access.lessonId, access.ticket, isJitsi) {
+        if (isJitsi) return@LaunchedEffect
         while (true) {
             delay(access.beatEveryMs)
             runCatching { repo.lessonHeartbeat(access.lessonId, access.studentId, access.ticket, access.type) }
@@ -404,7 +451,7 @@ fun LessonRoomScreen(
 
                                     override fun onCurrentSecond(youTubePlayer: YouTubePlayer, second: Float) {
                                         lastSecond = second
-                                        posPrefs.edit().putFloat("pos_${access.lessonId}", second).apply()
+                                        posPrefs.edit().putFloat(videoKey, second).apply()
                                     }
                                 })
                             }
@@ -447,18 +494,46 @@ fun LessonRoomScreen(
                     }
                 }
             } else {
-                // Jitsi / Zoom / Meet external launch (awaiting user decision on Jitsi SDK)
-                Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
-                    Button(onClick = {
-                        if (ParityUtils.isSafeHttpsUrl(access.url)) {
-                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(access.url))) }
-                        } else {
-                            onToast("رابط الحصة غير آمن")
+                // Jitsi / Zoom / Meet external launch (Option B: no Jitsi SDK, attendance via 4-digit code or teacher override)
+                Box(Modifier.weight(1f).fillMaxWidth().padding(24.dp), Alignment.Center) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        if (isJitsi) {
+                            Card(
+                                shape = MaterialTheme.shapes.medium,
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "افتح الحصة في المتصفح أو تطبيق Jitsi ثم عد هنا وأدخل كود الحضور (4 أرقام) من المعلم لتسجيل حضورك.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.padding(16.dp)
+                                )
+                            }
                         }
-                    }) {
-                        Icon(Icons.Filled.OpenInNew, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.lesson_open_external))
+                        Button(
+                            onClick = {
+                                com.nexora.edu.util.LiveLessonLauncher.openExternal(context, access.url)
+                                    .onFailure { onToast("رابط الحصة غير آمن أو تعذر فتحه") }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Filled.OpenInNew, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.lesson_open_external))
+                        }
+                        if (isJitsi) {
+                            Button(
+                                onClick = { showCodeDialog = true },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(Icons.Filled.Key, null, Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("إدخال كود الحضور (4 أرقام)")
+                            }
+                        }
                     }
                 }
             }
@@ -513,14 +588,22 @@ fun OnlineExamRunnerScreen(
     val context = LocalContext.current
     val repo = remember(context) { StudentCloudRepository(context) }
     val scope = rememberCoroutineScope()
-    val draftKey = remember(exam.studentId, exam.examId) { "${exam.studentId}_${exam.examId}" }
+    val draftKey = remember(exam.studentId, exam.examId, exam.startedAtMs) {
+        "${exam.studentId}_${exam.examId}_${exam.startedAtMs}"
+    }
     val (dangerBg, dangerFg) = adaptiveDangerColors()
 
-    // Merge server answers + locally persisted draft answers (survives rotation & process death)
+    // Merge server answers + locally persisted draft answers (newer monotonic server timestamp wins!)
     val answers = remember {
         mutableStateMapOf<String, String>().apply {
-            putAll(exam.answers)
-            putAll(ExamDraftStore.load(context, draftKey))
+            val (localTs, localAnswers) = ExamDraftStore.loadWithTimestamp(context, draftKey)
+            if (ExamDraftStore.shouldPreferLocalDraft(localTs, exam.serverNowMs, localAnswers.isNotEmpty())) {
+                putAll(exam.answers)
+                putAll(localAnswers)
+            } else {
+                putAll(localAnswers)
+                putAll(exam.answers)
+            }
         }
     }
 
@@ -528,14 +611,17 @@ fun OnlineExamRunnerScreen(
     var submitting by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<ExamResultView?>(null) }
 
-    val serverOffset = remember(exam) { exam.serverNowMs - System.currentTimeMillis() }
+    val syncElapsedMs = remember(exam) { android.os.SystemClock.elapsedRealtime() }
+    fun currentServerNowMs(): Long =
+        ExamDraftStore.estimateServerNowMs(exam.serverNowMs, syncElapsedMs, android.os.SystemClock.elapsedRealtime())
+
     var remainingSec by remember {
-        mutableLongStateOf(((exam.expiresAtMs - (System.currentTimeMillis() + serverOffset)) / 1000L).coerceAtLeast(0L))
+        mutableLongStateOf(((exam.expiresAtMs - currentServerNowMs()) / 1000L).coerceAtLeast(0L))
     }
 
     fun updateAnswer(qId: String, value: String) {
         answers[qId] = value
-        ExamDraftStore.save(context, draftKey, answers.toMap())
+        ExamDraftStore.save(context, draftKey, answers.toMap(), updatedAtMs = currentServerNowMs())
     }
 
     fun submit(reason: String? = null) {
@@ -554,7 +640,7 @@ fun OnlineExamRunnerScreen(
 
     LaunchedEffect(exam.expiresAtMs) {
         while (result == null) {
-            val left = ((exam.expiresAtMs - (System.currentTimeMillis() + serverOffset)) / 1000L).coerceAtLeast(0L)
+            val left = ((exam.expiresAtMs - currentServerNowMs()) / 1000L).coerceAtLeast(0L)
             remainingSec = left
             if (left <= 0L) {
                 submit("timeout")
@@ -573,7 +659,7 @@ fun OnlineExamRunnerScreen(
 
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
         if (exam.antiCheatEnabled && result == null && !submitting) {
-            ExamDraftStore.save(context, draftKey, answers.toMap())
+            ExamDraftStore.save(context, draftKey, answers.toMap(), updatedAtMs = currentServerNowMs())
             scope.launch {
                 runCatching {
                     repo.logExamViolation(exam.studentId, teacherId, exam.examId, "tab_hidden", answers.toMap())

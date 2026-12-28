@@ -912,22 +912,40 @@ class FaslyViewModel(
             return
         }
         val matched = students.firstOrNull { stu ->
-            (parsed.cardId != null && com.nexora.edu.data.ParityUtils.cardIdFor(stu.id).equals(parsed.cardId, ignoreCase = true)) ||
-                (parsed.studentId != null && stu.id == parsed.studentId) ||
-                (parsed.joinCode != null && stu.joinCode.equals(parsed.joinCode, ignoreCase = true)) ||
-                (parsed.studentUid != null && stu.studentUid == parsed.studentUid)
+            stu.teacherId == workspaceTeacherId && (
+                (parsed.cardId != null && com.nexora.edu.data.ParityUtils.cardIdFor(stu.id).equals(parsed.cardId, ignoreCase = true)) ||
+                    (parsed.studentId != null && stu.id == parsed.studentId) ||
+                    (parsed.joinCode != null && stu.joinCode.equals(parsed.joinCode, ignoreCase = true)) ||
+                    (parsed.studentUid != null && stu.studentUid == parsed.studentUid)
+                )
         }
         if (matched == null) {
-            onResult(false, "لم يتم العثور على هذا الطالب داخل مساحتك.")
+            onResult(false, "عذراً: لم يتم العثور على هذا الطالب داخل مساحتك (بطاقة غير تابعة لك).")
             return
         }
 
         val todayKey = ArabicDateHelper.todayDateKey()
         val existing = todayAttendance.firstOrNull { it.studentId == matched.id && it.dateKey == todayKey }
+        val action = com.nexora.edu.util.AttendanceRules.decideQrAction(existing, System.currentTimeMillis())
+
+        when (action) {
+            com.nexora.edu.util.AttendanceRules.QrScanAction.DuplicateRecentlyCheckedIn -> {
+                onResult(true, "تم تسجيل حضور ${matched.fullName} بالفعل")
+                return
+            }
+            com.nexora.edu.util.AttendanceRules.QrScanAction.AlreadyCheckedOut -> {
+                val msg = "تم تسجيل حضور وانصراف ${matched.fullName} اليوم مسبقاً (${existing?.checkInTime} - ${existing?.checkOutTime})"
+                _snackbarMessage.value = msg
+                onResult(true, msg)
+                return
+            }
+            com.nexora.edu.util.AttendanceRules.QrScanAction.CheckIn,
+            com.nexora.edu.util.AttendanceRules.QrScanAction.CheckOut -> Unit
+        }
 
         viewModelScope.launch {
             _isBusy.value = true
-            val res = if (existing == null || existing.statusEnum == AttendanceStatus.ABSENT || existing.statusEnum == AttendanceStatus.EXCUSED) {
+            val res = if (action == com.nexora.edu.util.AttendanceRules.QrScanAction.CheckIn) {
                 repository.recordTeacherAttendance(
                     student = matched,
                     dateKey = todayKey,
@@ -942,7 +960,7 @@ class FaslyViewModel(
                     patchLocalAttendanceCache(rec)
                     "تم تسجيل حضور ${matched.fullName} (${matched.groupName}) الساعة ${ArabicDateHelper.currentTimeLabel()}"
                 }
-            } else if (existing.checkOutTime.isNullOrBlank()) {
+            } else {
                 repository.recordTeacherCheckOut(
                     student = matched,
                     dateKey = todayKey,
@@ -955,8 +973,6 @@ class FaslyViewModel(
                     patchLocalAttendanceCache(rec)
                     "تم تسجيل انصراف ${matched.fullName} الساعة ${ArabicDateHelper.currentTimeLabel()}"
                 }
-            } else {
-                Result.success("تم تسجيل حضور وانصراف ${matched.fullName} اليوم مسبقاً (${existing.checkInTime} - ${existing.checkOutTime})")
             }
             _isBusy.value = false
             res.onSuccess { msg ->

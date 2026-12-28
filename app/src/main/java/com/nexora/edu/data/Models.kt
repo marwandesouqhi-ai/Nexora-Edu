@@ -347,6 +347,7 @@ data class AttendanceRecord(
     val recordedBy: String = RecordedBy.TEACHER.name,
     val notes: String? = null,
     @get:com.google.firebase.firestore.Exclude val hasPendingWrites: Boolean = false,
+    @get:com.google.firebase.firestore.Exclude val checkInEpochMs: Long? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {

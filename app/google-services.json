@@ -1,6 +1,7 @@
 {
   "project_info": {
     "project_number": "980653542081",
+    "firebase_url": "https://gen-lang-client-0125290990-default-rtdb.europe-west1.firebasedatabase.app",
     "project_id": "gen-lang-client-0125290990",
     "storage_bucket": "gen-lang-client-0125290990.firebasestorage.app"
   },
@@ -19,6 +20,43 @@
           "android_info": {
             "package_name": "com.aistudio.fasly.qkmxrv",
             "certificate_hash": "d0fe1463673de36a854a7d42e30e6dd2fbba7127"
+          }
+        },
+        {
+          "client_id": "980653542081-2jtufa1qqo3f7i3rp78flunnj2dor2l7.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAr59pYtBzZJ9g90LSaztmgtnzJfbOAz2I"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "980653542081-2jtufa1qqo3f7i3rp78flunnj2dor2l7.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:980653542081:android:b4df9c98d815424bace240",
+        "android_client_info": {
+          "package_name": "com.nexora.edu"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "980653542081-m85eobbo7m7h1rhuj8gtns86srbeu4ip.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.nexora.edu",
+            "certificate_hash": "159f6b50a12c04edd28a44f307277862de172502"
           }
         },
         {
