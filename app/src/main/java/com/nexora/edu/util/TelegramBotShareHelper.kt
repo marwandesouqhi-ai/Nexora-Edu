@@ -12,6 +12,11 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.net.Uri
+import android.text.TextPaint
+import android.text.TextUtils
+import com.nexora.edu.data.BrandingRepository
+import com.nexora.edu.data.CenterBranding
+import com.nexora.edu.data.CenterLogo
 import androidx.core.content.FileProvider
 import com.nexora.edu.data.Student
 import java.io.File
@@ -85,7 +90,7 @@ object TelegramBotShareHelper {
         val resolvedSubject = subject?.takeIf { it.isNotBlank() } ?: student.subject?.takeIf { it.isNotBlank() }
         val deepLink = buildBotDeepLink(botUsername, student.joinCode)
 
-        appendLine("🎓 *بطاقة الحضور وبوت تليجرام — NexoraEDU*")
+        appendLine("🎓 *بطاقة الحضور وبوت تليجرام — Nexora Edu*")
         appendLine("أهلاً يا ${student.fullName} 👋")
         appendLine("يمكنك الآن الحصول على رمز الـ QR الخاص بحصص أستاذ *$resolvedTeacher* ومتابعة اشتراكاتك، حضورك، درجاتك ومواعيدك من أي هاتف (أيفون / أندرويد / هاتف ولي الأمر) عبر بوت تليجرام:")
         appendLine()
@@ -98,7 +103,7 @@ object TelegramBotShareHelper {
         appendLine("📲 *اضغط الرابط لتفعيل حسابك فوراً:*")
         appendLine(deepLink)
         appendLine()
-        appendLine("💡 إذا كنت مشتركاً مع أكثر من مدرس على منصة NexoraEDU، يمكنك ربط أكوادهم داخل نفس البوت ليظهر لك رمز QR منفصل لكل مادة.")
+        appendLine("💡 إذا كنت مشتركاً مع أكثر من مدرس على منصة Nexora Edu، يمكنك ربط أكوادهم داخل نفس البوت ليظهر لك رمز QR منفصل لكل مادة.")
     }
 
     fun sendBotInviteViaTelegram(
@@ -131,7 +136,8 @@ object TelegramBotShareHelper {
     fun generateBrandedQrCardBitmap(
         student: Student,
         teacherName: String,
-        subject: String?
+        subject: String?,
+        branding: CenterBranding = BrandingRepository.cached(student.teacherId)?.shown ?: CenterBranding()
     ): Bitmap? {
         val qrPayload = QrCodeHelper.buildStudentQrPayload(student)
         val qrBitmap = QrCodeHelper.generateQrBitmap(qrPayload, sizePx = 560) ?: return null
@@ -163,14 +169,40 @@ object TelegramBotShareHelper {
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
-        canvas.drawText("NexoraEDU  •  فصلي", width / 2f, 92f, brandPaint)
+        // the centre's own name and logo when it has them; the platform's name otherwise
+        val logo = CenterLogo.toBitmap(branding.logoDataUrl)
+        val title = branding.centerName.ifEmpty { "Nexora Edu" }
+        val titleRoom = if (logo != null) width - 2 * 210f else width - 2 * 60f
+        while (brandPaint.textSize > 20f && brandPaint.measureText(title) > titleRoom) brandPaint.textSize -= 1f
+        val shownTitle = TextUtils.ellipsize(title, TextPaint(brandPaint), titleRoom, TextUtils.TruncateAt.END).toString()
+        canvas.drawText(shownTitle, width / 2f, 92f, brandPaint)
+        if (logo != null) {
+            val frame = RectF(width - 190f, 30f, width - 70f, 150f)
+            canvas.drawRoundRect(frame, 24f, 24f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
+            val room = frame.width() - 20f
+            val scale = minOf(room / logo.width, room / logo.height)
+            val halfW = logo.width * scale / 2f
+            val halfH = logo.height * scale / 2f
+            canvas.drawBitmap(
+                logo,
+                null,
+                RectF(frame.centerX() - halfW, frame.centerY() - halfH, frame.centerX() + halfW, frame.centerY() + halfH),
+                Paint(Paint.FILTER_BITMAP_FLAG)
+            )
+            logo.recycle()
+        }
 
         val subtitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#CCFBF1")
             textSize = 28f
             textAlign = Paint.Align.CENTER
         }
-        canvas.drawText("بطاقة الحضور الرقمية (QR Attendance Pass)", width / 2f, 144f, subtitlePaint)
+        canvas.drawText(
+            if (branding.centerName.isEmpty()) "بطاقة الحضور الرقمية (QR Attendance Pass)" else "بطاقة الحضور الرقمية • Nexora Edu",
+            width / 2f,
+            144f,
+            subtitlePaint
+        )
 
         // Teacher & Subject pill inside header
         val resolvedTeacher = teacherName.ifBlank { student.teacherName }.ifBlank { "المعلم" }

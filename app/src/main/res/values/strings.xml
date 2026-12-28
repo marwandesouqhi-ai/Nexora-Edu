@@ -198,4 +198,18 @@
     <string name="invite_received_title">لديك دعوة انضمام</string>
     <string name="invite_sign_in_prompt">سجّل الدخول أو أنشئ حساباً لإتمام قبول الدعوة تلقائياً</string>
     <string name="back_action_cd">رجوع</string>
+    <string name="push_channel_name">إشعارات Nexora Edu</string>
+    <string name="push_channel_description">رسائل المدرس، الحصص الأونلاين، وإيصالات الدفع</string>
+    <string name="push_ask_title">تفعيل الإشعارات على الموبايل؟</string>
+    <string name="push_ask_staff">هيوصلك إشعار لما ييجي إيصال دفع محتاج مراجعة أو رسالة من المنصة، حتى لو التطبيق مقفول.</string>
+    <string name="push_ask_account">هيوصلك إشعار برسائل المدرس ومواعيد الحصص الأونلاين، حتى لو التطبيق مقفول.</string>
+    <string name="push_ask_yes">تفعيل</string>
+    <string name="push_ask_later">مش دلوقتي</string>
+    <string name="push_enabled">الإشعارات شغالة على الموبايل ده</string>
+    <string name="push_waiting">تمام. الإشعارات هتبدأ أول ما تنضم لمدرس</string>
+    <string name="push_failed">تعذر تفعيل الإشعارات دلوقتي. هنجرّب تاني لما تفتح التطبيق</string>
+    <string name="push_blocked">الإشعارات مقفولة من إعدادات الموبايل. اسمح بيها وجرّب تاني</string>
+    <string name="push_switch_title">إشعارات الموبايل</string>
+    <string name="push_switch_on">شغالة على الموبايل ده</string>
+    <string name="push_switch_off">مقفولة</string>
 </resources>

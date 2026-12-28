@@ -1,18 +1,20 @@
 import { useEffect, useState } from 'react';
 import { Download, Printer } from 'lucide-react';
-import { cardNumber, downloadCardSide, drawCardBack, drawCardFront, printCards, type StudentCardData } from '../lib/studentCard';
+import { cardNumber, downloadCardSide, drawCardBack, drawCardFront, printCards, type CardBrand, type StudentCardData } from '../lib/studentCard';
 
 /** Both faces of the card with download and real-size printing. The same file is in web-teacher and web-student. */
-export function StudentCardView({ student }: { student: StudentCardData }) {
+export function StudentCardView({ student, brand }: { student: StudentCardData; brand?: CardBrand | null }) {
   const [faces, setFaces] = useState<{ front: string; back: string; number: string } | null>(null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const { id, teacherId, fullName, gradeLevel, cardId, studentUid } = student;
+  const centerName = brand?.centerName;
+  const logoDataUrl = brand?.logoDataUrl;
 
   useEffect(() => {
     let live = true;
     const s = { id, teacherId, fullName, gradeLevel, cardId, studentUid };
-    Promise.all([drawCardFront(s), drawCardBack(), cardNumber(s)])
+    Promise.all([drawCardFront(s, { centerName, logoDataUrl }), drawCardBack(), cardNumber(s)])
       .then(([f, b, number]) => {
         if (!live) return;
         setFaces({ front: f.toDataURL('image/png'), back: b.toDataURL('image/png'), number });
@@ -22,7 +24,7 @@ export function StudentCardView({ student }: { student: StudentCardData }) {
     return () => {
       live = false;
     };
-  }, [id, teacherId, fullName, gradeLevel, cardId, studentUid]);
+  }, [id, teacherId, fullName, gradeLevel, cardId, studentUid, centerName, logoDataUrl]);
 
   const run = async (work: () => Promise<void>) => {
     setBusy(true);
@@ -55,16 +57,16 @@ export function StudentCardView({ student }: { student: StudentCardData }) {
       </div>
       {failed ? <p role="alert" className="text-xs font-bold text-red-600 dark:text-red-400">تعذر تجهيز البطاقة. حدّث الصفحة وجرّب تاني.</p> : null}
       <div className="grid grid-cols-2 gap-2">
-        <button type="button" disabled={busy || !faces} onClick={() => void run(() => downloadCardSide(student, 'Front'))} className={plain}>
+        <button type="button" disabled={busy || !faces} onClick={() => void run(() => downloadCardSide(student, 'Front', brand))} className={plain}>
           <Download className="w-4 h-4" /> تنزيل الوجه
         </button>
         <button type="button" disabled={busy || !faces} onClick={() => void run(() => downloadCardSide(student, 'Back'))} className={plain}>
           <Download className="w-4 h-4" /> تنزيل الظهر
         </button>
-        <button type="button" disabled={busy || !faces} onClick={() => void run(() => printCards([student], 'A4'))} className={`${btn} accent-btn`}>
+        <button type="button" disabled={busy || !faces} onClick={() => void run(() => printCards([student], 'A4', brand))} className={`${btn} accent-btn`}>
           <Printer className="w-4 h-4" /> طباعة على ورق A4
         </button>
-        <button type="button" disabled={busy || !faces} onClick={() => void run(() => printCards([student], 'CR80'))} className={plain}>
+        <button type="button" disabled={busy || !faces} onClick={() => void run(() => printCards([student], 'CR80', brand))} className={plain}>
           <Printer className="w-4 h-4" /> طابعة كروت
         </button>
       </div>

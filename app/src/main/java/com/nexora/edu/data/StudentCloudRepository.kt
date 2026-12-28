@@ -6,6 +6,7 @@ import android.util.Log
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -40,17 +41,20 @@ class StudentCloudRepository(context: Context) {
         }
     }
 
-    suspend fun fetchGuardianDashboards(uid: String): List<StudentDashboardDoc> {
+    /** A failure is returned, not hidden: an empty list means "no child linked yet" to the parent's screen. */
+    suspend fun fetchGuardianDashboards(uid: String): Result<List<StudentDashboardDoc>> {
         return try {
             val snap = db.collection("student_dashboards")
                 .whereArrayContains("guardianUids", uid)
                 .limit(30)
                 .get()
                 .await()
-            snap.documents.map { d -> mapStudentDashboard(d) }
+            Result.success(snap.documents.map { d -> mapStudentDashboard(d) })
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "fetchGuardianDashboards: ${e.message}")
-            emptyList()
+            Result.failure(e)
         }
     }
 
@@ -400,8 +404,6 @@ class StudentCloudRepository(context: Context) {
                 imageUrl = m["imageUrl"]?.toString()
             )
         }
-        val rawFiles = res["sheetFiles"] as? List<*> ?: emptyList<Any>()
-        val sheetUrls = rawFiles.mapNotNull { (it as? Map<*, *>)?.get("url")?.toString() }
         val ansMap = (res["answers"] as? Map<*, *>)?.entries?.associate {
             it.key.toString() to (it.value?.toString().orEmpty())
         } ?: emptyMap()
@@ -411,7 +413,7 @@ class StudentCloudRepository(context: Context) {
             studentId = res["studentId"]?.toString() ?: studentId,
             title = res["title"]?.toString().orEmpty(),
             mode = res["mode"]?.toString() ?: "bank",
-            sheetUrls = sheetUrls,
+            sheetFiles = (res["sheetFiles"] as? List<*>).orEmpty().mapNotNull(SheetFile::of),
             expiresAtMs = (res["expiresAt"] as? Number)?.toLong() ?: 0L,
             startedAtMs = (res["startedAt"] as? Number)?.toLong() ?: 0L,
             antiCheatEnabled = res["antiCheatEnabled"] != false,
@@ -562,11 +564,11 @@ class StudentCloudRepository(context: Context) {
         return try {
             val snap = db.collection("receipts")
                 .whereEqualTo("studentId", uid)
-                .orderBy("paidAt", Query.Direction.DESCENDING)
-                .limit(50)
+                .limit(100)
                 .get()
                 .await()
-            snap.documents.map { d ->
+            // sorted here: asking the server for the order needs an index this collection does not have
+            snap.documents.sortedByDescending { it.getTimestamp("paidAt")?.toDate()?.time ?: Long.MAX_VALUE }.map { d ->
                 PaymentReceiptDoc(
                     receiptNumber = d.getString("receiptNumber").orEmpty().ifBlank { d.id },
                     paymentId = d.getString("paymentId").orEmpty(),
@@ -730,8 +732,9 @@ private fun mapPortalCard(m: Map<String, Any?>): PortalCardDoc {
         val row = v as? Map<*, *> ?: return@mapNotNull null
         StudentAttendanceItem(
             id = k.toString(),
-            dateKey = row["dateKey"]?.toString() ?: k.toString(),
-            groupName = row["groupName"]?.toString().orEmpty(),
+            // the key is the day, or the day and the group
+            dateKey = row["dateKey"]?.toString() ?: k.toString().take(10),
+            groupName = (row["group"] ?: row["groupName"])?.toString().orEmpty(),
             status = row["status"]?.toString() ?: "PRESENT"
         )
     }.sortedByDescending { it.dateKey }

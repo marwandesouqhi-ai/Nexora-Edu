@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -30,8 +31,11 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -59,17 +63,23 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
 import com.nexora.edu.data.AcademicRepository
+import com.nexora.edu.data.EssayGrading
 import com.nexora.edu.data.FirestoreProvider
 import com.nexora.edu.data.ExamAttempt
+import com.nexora.edu.data.ExamNumbers
+import com.nexora.edu.data.ImportedQuestion
 import com.nexora.edu.data.ExamResult
 import com.nexora.edu.data.GeneratedExam
 import com.nexora.edu.data.LessonAttendanceLog
 import com.nexora.edu.data.OnlineLesson
 import com.nexora.edu.data.ParityUtils
+import com.nexora.edu.data.PaymentRules
 import com.nexora.edu.data.QuestionBankItem
 import com.nexora.edu.data.Student
 import com.nexora.edu.data.TeacherCloudRepository
+import com.nexora.edu.util.ExamExcel
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -77,6 +87,7 @@ import kotlinx.coroutines.launch
 fun OnlineLessonsSheet(
     teacherId: String,
     availableGroups: List<String>,
+    canDelete: Boolean,
     onClose: () -> Unit,
     onToast: (String) -> Unit
 ) {
@@ -137,7 +148,7 @@ fun OnlineLessonsSheet(
                                         Text("محمي باشتراك فعال", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                                     }
                                 }
-                                IconButton(onClick = {
+                                if (canDelete) IconButton(onClick = {
                                     scope.launch {
                                         runCatching { repo.deleteOnlineLesson(l.id) }
                                             .onSuccess { onToast("تم حذف الحصة"); reload() }
@@ -308,12 +319,43 @@ fun OnlineExamsAndBankSheet(
     fun reload() {
         scope.launch {
             loading = true
-            questions = repo.fetchQuestionBank(teacherId)
-            exams = repo.fetchGeneratedExams(teacherId)
+            runCatching {
+                questions = repo.fetchQuestionBank(teacherId)
+                exams = repo.fetchGeneratedExams(teacherId)
+            }.onFailure { onToast("تعذر تحميل الأسئلة والامتحانات، راجع الإنترنت وافتح الشاشة تاني") }
             loading = false
         }
     }
     LaunchedEffect(teacherId) { reload() }
+
+    var addMenu by remember { mutableStateOf(false) }
+    var paperExam by remember { mutableStateOf(false) }
+    var importFrom by remember { mutableStateOf<ImportSource?>(null) }
+    var deleteExam by remember { mutableStateOf<GeneratedExam?>(null) }
+
+    if (paperExam) {
+        BubbleSheetExamScreen(
+            teacherId = teacherId,
+            subject = defaultSubject,
+            groups = availableGroups,
+            onClose = { paperExam = false },
+            onSaved = { paperExam = false; tab = 1; reload() },
+            onToast = onToast
+        )
+        return
+    }
+    importFrom?.let { source ->
+        QuestionImportScreen(
+            source = source,
+            teacherId = teacherId,
+            subject = defaultSubject,
+            groups = availableGroups,
+            onClose = { importFrom = null },
+            onSaved = { madeExam -> importFrom = null; tab = if (madeExam) 1 else 0; reload() },
+            onToast = onToast
+        )
+        return
+    }
 
     Scaffold(
         topBar = {
@@ -321,8 +363,18 @@ fun OnlineExamsAndBankSheet(
                 title = { Text("بنك الأسئلة والامتحانات الأونلاين") },
                 navigationIcon = { IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null) } },
                 actions = {
-                    IconButton(onClick = { if (tab == 0) showAddQuestion = true else showCreateExam = true }) {
-                        Icon(Icons.Filled.Add, "إضافة")
+                    IconButton(onClick = { addMenu = true }) { Icon(Icons.Filled.Add, "إضافة") }
+                    DropdownMenu(expanded = addMenu, onDismissRequest = { addMenu = false }) {
+                        val choices = listOf<Pair<String, () -> Unit>>(
+                            "سؤال جديد" to { showAddQuestion = true },
+                            "امتحان من بنك الأسئلة" to { showCreateExam = true },
+                            "امتحان PDF أو صور" to { paperExam = true },
+                            "أسئلة من ملف Excel" to { importFrom = ImportSource.EXCEL },
+                            "أسئلة من Google Forms" to { importFrom = ImportSource.GOOGLE_FORM }
+                        )
+                        choices.forEach { (label, open) ->
+                            DropdownMenuItem(text = { Text(label) }, onClick = { addMenu = false; open() })
+                        }
                     }
                 }
             )
@@ -346,12 +398,13 @@ fun OnlineExamsAndBankSheet(
                             Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     Text(q.prompt, fontWeight = FontWeight.Bold)
-                                    Text("${q.type} • ${q.difficulty} • ${q.points} درجة", style = MaterialTheme.typography.labelSmall)
+                                    Text("${ImportedQuestion.TYPE_LABELS[q.type] ?: q.type} • ${mapOf("easy" to "سهل", "hard" to "صعب")[q.difficulty] ?: "متوسط"} • ${PaymentRules.formatAmount(q.points)} درجة", style = MaterialTheme.typography.labelSmall)
                                 }
                                 IconButton(onClick = {
                                     scope.launch {
                                         runCatching { repo.deleteQuestion(q.id) }
                                             .onSuccess { onToast("تم حذف السؤال"); reload() }
+                                            .onFailure { onToast("تعذر حذف السؤال، حاول تاني") }
                                     }
                                 }) { Icon(Icons.Filled.Delete, null, tint = MaterialTheme.colorScheme.error) }
                             }
@@ -370,13 +423,14 @@ fun OnlineExamsAndBankSheet(
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Column(Modifier.weight(1f)) {
                                         Text(ex.title, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                                        Text("${ex.questionIds.size} سؤال • ${ex.durationMinutes ?: 30} د • ${if (ex.published) "منشور" else "مسودة"}", style = MaterialTheme.typography.bodySmall)
+                                        Text("${ex.questionCount} سؤال • ${ex.durationMinutes?.let { "$it د" } ?: "المدة الافتراضية"} • ${if (ex.published) "منشور" else "مسودة"}", style = MaterialTheme.typography.bodySmall)
                                     }
                                     Switch(checked = ex.published, onCheckedChange = { pub ->
                                         scope.launch {
                                             runCatching {
                                                 repo.updateGeneratedExamPublish(ex.id, pub, ex.showResultsMode, ex.showCorrectAnswers, ex.antiCheatEnabled, ex.maxViolations)
                                             }.onSuccess { onToast(if (pub) "تم نشر الامتحان" else "تم إخفاء الامتحان"); reload() }
+                                                .onFailure { onToast("تعذر تغيير حالة النشر، حاول تاني") }
                                         }
                                     })
                                 }
@@ -396,6 +450,9 @@ fun OnlineExamsAndBankSheet(
                                         Spacer(Modifier.width(4.dp))
                                         Text("نشر النتائج")
                                     }
+                                    IconButton(onClick = { deleteExam = ex }) {
+                                        Icon(Icons.Filled.Delete, "حذف الامتحان", tint = MaterialTheme.colorScheme.error)
+                                    }
                                 }
                             }
                         }
@@ -403,6 +460,25 @@ fun OnlineExamsAndBankSheet(
                 }
             }
         }
+    }
+
+    deleteExam?.let { exam ->
+        AlertDialog(
+            onDismissRequest = { deleteExam = null },
+            title = { Text("حذف الامتحان؟") },
+            text = { Text("هيتحذف «${exam.title}» ومش هيظهر للطلاب، ومش هينفع ترجعه.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    deleteExam = null
+                    scope.launch {
+                        runCatching { repo.deleteGeneratedExam(exam) }
+                            .onSuccess { onToast("تم حذف الامتحان"); reload() }
+                            .onFailure { onToast("تعذر حذف الامتحان، حاول تاني") }
+                    }
+                }) { Text("حذف", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { deleteExam = null }) { Text("إلغاء") } }
+        )
     }
 
     if (showAddQuestion) {
@@ -414,13 +490,14 @@ fun OnlineExamsAndBankSheet(
         var optD by remember { mutableStateOf("") }
         var correct by remember { mutableStateOf("") }
         var pointsText by remember { mutableStateOf("1") }
+        var problem by remember { mutableStateOf<String?>(null) }
         AlertDialog(
             onDismissRequest = { showAddQuestion = false },
             title = { Text("سؤال جديد لبنك الأسئلة") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        listOf("mcq" to "اختيار", "tf" to "صح/خطأ", "essay" to "مقالي").forEach { (k, label) ->
+                        listOf("mcq" to "اختيار", "tf" to "صح/خطأ", "short_answer" to "أكمل", "essay" to "مقالي").forEach { (k, label) ->
                             FilterChip(selected = type == k, onClick = { type = k }, label = { Text(label) })
                         }
                     }
@@ -431,13 +508,16 @@ fun OnlineExamsAndBankSheet(
                         OutlinedTextField(optC, { optC = it }, label = { Text("اختيار ج") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                         OutlinedTextField(optD, { optD = it }, label = { Text("اختيار د") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     }
-                    OutlinedTextField(correct, { correct = it }, label = { Text(if (type == "tf") "صح أو خطأ" else "الإجابة الصحيحة") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(pointsText, { pointsText = it }, label = { Text("الدرجة") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(correct, { correct = it }, label = { Text(when (type) { "tf" -> "صح أو خطأ"; "mcq" -> "الإجابة الصحيحة: أ أو ب أو ج أو د"; "essay" -> "إجابة نموذجية (اختياري)"; else -> "الإجابة الصحيحة" }) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(pointsText, { pointsText = it }, label = { Text("الدرجة") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.fillMaxWidth())
+                    problem?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 }
             },
             confirmButton = {
                 Button(enabled = prompt.isNotBlank(), onClick = {
-                    scope.launch {
+                    val checked = ExamExcel.question(0, type, prompt, listOf(optA, optB, optC, optD), correct, pointsText = pointsText)
+                    problem = checked.errors.firstOrNull()
+                    if (problem == null) scope.launch {
                         runCatching {
                             repo.saveQuestion(
                                 QuestionBankItem(
@@ -445,10 +525,10 @@ fun OnlineExamsAndBankSheet(
                                     subject = defaultSubject,
                                     topic = "عام",
                                     type = type,
-                                    prompt = prompt,
-                                    options = listOf(optA, optB, optC, optD).filter { it.isNotBlank() },
-                                    correctAnswer = correct,
-                                    points = pointsText.toDoubleOrNull() ?: 1.0
+                                    prompt = checked.prompt,
+                                    options = checked.options,
+                                    correctAnswer = checked.correctAnswer,
+                                    points = checked.points
                                 )
                             )
                         }.onSuccess { showAddQuestion = false; onToast("تم حفظ السؤال"); reload() }
@@ -474,17 +554,19 @@ fun OnlineExamsAndBankSheet(
                     OutlinedTextField(duration, { duration = it }, label = { Text("المدة بالدقائق") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(group, { group = it }, label = { Text("المجموعة (اختياري)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     Text("اختر الأسئلة من البنك (${selected.count { it.value }}):", style = MaterialTheme.typography.labelMedium)
-                    questions.take(12).forEach { q ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(checked = selected[q.id] == true, onCheckedChange = { selected[q.id] = it })
-                            Text(q.prompt.take(40), style = MaterialTheme.typography.bodySmall)
+                    LazyColumn(Modifier.heightIn(max = 260.dp)) {
+                        items(questions, key = { it.id }) { q ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(checked = selected[q.id] == true, onCheckedChange = { selected[q.id] = it })
+                                Text(q.prompt.take(60), style = MaterialTheme.typography.bodySmall)
+                            }
                         }
                     }
                 }
             },
             confirmButton = {
                 val chosen = questions.filter { selected[it.id] == true }
-                Button(enabled = title.isNotBlank() && chosen.isNotEmpty(), onClick = {
+                Button(enabled = title.isNotBlank() && chosen.size in 1..200 && ExamNumbers.durationProblem(duration) == null, onClick = {
                     scope.launch {
                         runCatching {
                             repo.createGeneratedExam(
@@ -495,7 +577,7 @@ fun OnlineExamsAndBankSheet(
                                     group = group.takeIf { it.isNotBlank() },
                                     questionIds = chosen.map { it.id },
                                     totalPoints = chosen.sumOf { it.points },
-                                    durationMinutes = duration.toIntOrNull() ?: 30
+                                    durationMinutes = ExamNumbers.minutes(duration)
                                 )
                             )
                         }.onSuccess { showCreateExam = false; onToast("تم إنشاء الامتحان"); reload() }
@@ -513,30 +595,82 @@ fun OnlineExamsAndBankSheet(
             title = { Text("محاولات: ${attemptsExam!!.title}") },
             text = {
                 if (attempts.isEmpty()) Text("لا توجد محاولات بعد")
-                else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    attempts.take(25).forEach { a ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(a.studentName, fontWeight = FontWeight.Bold)
-                                Text("${a.score}/${a.maxScore} • مخالفات: ${a.violationsCount}", style = MaterialTheme.typography.labelSmall)
-                            }
-                            if (a.pendingManualGrading) {
-                                TextButton(onClick = {
-                                    scope.launch {
-                                        runCatching { repo.approveExamAttempt(a.id, a.essayMax) }
-                                            .onSuccess {
-                                                onToast("تم اعتماد درجة المقالي")
-                                                attempts = repo.fetchExamAttempts(teacherId, attemptsExam!!.id)
-                                            }
-                                    }
-                                }) { Text("اعتماد") }
-                            }
+                else LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.heightIn(max = 480.dp)
+                ) {
+                    // the ones waiting for a mark come first
+                    items(attempts.sortedByDescending { it.pendingManualGrading }, key = { it.id }) { a ->
+                        ExamAttemptRow(a) { essayScore ->
+                            runCatching { repo.approveExamAttempt(a.id, essayScore) }
+                                .onSuccess {
+                                    onToast("تم اعتماد درجة المقالي")
+                                    attemptsExam?.let { exam -> attempts = repo.fetchExamAttempts(teacherId, exam.id) }
+                                }
+                                .onFailure { onToast(it.localizedMessage ?: "تعذر اعتماد الدرجة") }
                         }
                     }
                 }
             },
             confirmButton = { TextButton(onClick = { attemptsExam = null }) { Text("إغلاق") } }
         )
+    }
+}
+
+/** One student's attempt: the essay answers to read, and the mark the teacher gives for them. */
+@Composable
+private fun ExamAttemptRow(attempt: ExamAttempt, onApprove: suspend (Double) -> Unit) {
+    val scope = rememberCoroutineScope()
+    var scoreText by remember(attempt.id) { mutableStateOf("") }
+    var busy by remember(attempt.id) { mutableStateOf(false) }
+    val score = EssayGrading.parseScore(scoreText, attempt.essayMax)
+    val maxLabel = PaymentRules.formatAmount(attempt.essayMax)
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+        Text(attempt.studentName, fontWeight = FontWeight.Bold)
+        Text(
+            "${PaymentRules.formatAmount(attempt.score)}/${PaymentRules.formatAmount(attempt.maxScore)} • مخالفات: ${attempt.violationsCount}",
+            style = MaterialTheme.typography.labelSmall
+        )
+        if (attempt.status != "submitted") return@Column
+        attempt.essays.forEach { q ->
+            Text("${q.prompt} (${PaymentRules.formatAmount(q.points)} درجة)", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+            if (ParityUtils.isSafeHttpsUrl(q.imageUrl)) {
+                AsyncImage(model = q.imageUrl, contentDescription = "صورة السؤال", modifier = Modifier.fillMaxWidth().heightIn(max = 160.dp))
+            }
+            Text(q.answer.ifBlank { "الطالب لم يكتب إجابة." }, style = MaterialTheme.typography.bodyMedium)
+            if (q.modelAnswer.isNotBlank()) {
+                Text("الإجابة النموذجية: ${q.modelAnswer}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        if (attempt.pendingManualGrading) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = scoreText,
+                    onValueChange = { scoreText = it },
+                    label = { Text("المقالي من $maxLabel") },
+                    isError = scoreText.isNotBlank() && score == null,
+                    supportingText = if (scoreText.isNotBlank() && score == null) {
+                        { Text("اكتب درجة من 0 إلى $maxLabel") }
+                    } else null,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(
+                    enabled = !busy && score != null,
+                    onClick = {
+                        val mark = score ?: return@TextButton
+                        busy = true
+                        scope.launch {
+                            onApprove(mark)
+                            busy = false
+                        }
+                    }
+                ) { Text("اعتماد") }
+            }
+        }
+        HorizontalDivider()
     }
 }
 

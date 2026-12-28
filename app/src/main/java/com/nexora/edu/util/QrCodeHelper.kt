@@ -7,6 +7,7 @@ import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import com.nexora.edu.data.ParityUtils
 import com.nexora.edu.data.Student
+import com.nexora.edu.data.StudentStatus
 
 data class ParsedStudentQr(
     val studentId: String? = null,
@@ -23,10 +24,11 @@ object QrCodeHelper {
     private val CARD_ID_REGEX = Regex("^NX-[0-9A-HJKMNP-TV-Z]{5}-[0-9A-HJKMNP-TV-Z]{5}$")
 
     /**
-     * Generates the unified Nexora CR80 permanent card ID (NX-XXXXX-XXXXX) matching web-teacher & web-student.
+     * The student's permanent card number (NX-XXXXX-XXXXX): the stored one, which all their teachers share, and the one
+     * made from the record id while none is stored. As cardNumber() in web-teacher/src/lib/studentCard.ts.
      */
     fun buildStudentQrPayload(student: Student): String =
-        ParityUtils.cardIdFor(student.id)
+        student.cardId?.takeIf { it.isNotBlank() } ?: ParityUtils.cardIdFor(student.id)
 
     /**
      * Parses:
@@ -75,6 +77,23 @@ object QrCodeHelper {
         } else {
             ParsedStudentQr(studentId = trimmed, studentUid = trimmed, joinCode = upper)
         }
+    }
+
+    /** The students of this teacher a card opens. A stopped record gives way to a working one, as on the teacher site. */
+    fun studentsOf(card: ParsedStudentQr, teacherId: String, students: List<Student>): List<Student> {
+        val hits = students.filter { stu ->
+            stu.teacherId == teacherId && (
+                (card.cardId != null && (
+                    ParityUtils.cardIdFor(stu.id).equals(card.cardId, ignoreCase = true) ||
+                        stu.cardId.equals(card.cardId, ignoreCase = true) ||
+                        stu.cardIds.any { it.equals(card.cardId, ignoreCase = true) }
+                    )) ||
+                    (card.studentId != null && stu.id == card.studentId) ||
+                    (card.joinCode != null && stu.joinCode.equals(card.joinCode, ignoreCase = true)) ||
+                    (card.studentUid != null && stu.studentUid == card.studentUid)
+                )
+        }
+        return hits.filter { it.statusEnum != StudentStatus.INACTIVE }.ifEmpty { hits }
     }
 
     fun generateQrBitmap(content: String, sizePx: Int = 512): Bitmap? {

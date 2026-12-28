@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
 import java.security.SecureRandom
 import javax.crypto.SecretKey
 
@@ -1009,6 +1010,9 @@ class FaslyRepository(
 
             Result.success(
                 student.copy(
+                    // the server rebuilds the group lists after the main group is edited
+                    groupIds = if (cleanGroup == student.groupName) student.groupIds else emptyList(),
+                    groupNames = if (cleanGroup == student.groupName) student.groupNames else emptyList(),
                     fullName = cleanName,
                     normalizedFullName = normalizedName,
                     gradeLevel = cleanGrade,
@@ -1192,7 +1196,7 @@ class FaslyRepository(
                         (linkedGuardianUid != null && sub.guardianUid != linkedGuardianUid))
             }
             val attToSync = attendance.filter { att ->
-                att.studentId == student.id &&
+                att.studentId == student.id && att.hasOwnRecord &&
                     ((linkedStudentUid != null && att.studentUid != linkedStudentUid) ||
                         (linkedGuardianUid != null && att.guardianUid != linkedGuardianUid))
             }
@@ -1230,7 +1234,7 @@ class FaslyRepository(
     suspend fun saveSubscriptionPayment(
         student: Student,
         monthKey: String,
-        paidAmount: Double,
+        deal: PaymentRules.Deal,
         paymentMethod: PaymentMethod,
         paidDateLabel: String?,
         notes: String?,
@@ -1240,55 +1244,35 @@ class FaslyRepository(
         val path = "subscriptions/$docId"
         return try {
             requireUserId()
-            require(paidAmount in 0.0..1000000.0) { "المبلغ المدفوع غير صالح" }
-
-            val expected = student.monthlyFee.coerceAtLeast(0.0)
-            val status = when {
-                paidAmount <= 0.0 -> SubscriptionStatus.UNPAID
-                paidAmount >= expected && expected > 0.0 -> SubscriptionStatus.PAID
-                paidAmount > 0.0 && expected == 0.0 -> SubscriptionStatus.PAID
-                else -> SubscriptionStatus.PARTIAL
-            }
+            val paidDate = requireNotNull(
+                if (paidDateLabel.isNullOrBlank()) ParityUtils.cairoTodayDateKey() else PaymentRules.toPaidDateKey(paidDateLabel)
+            ) { "تاريخ الدفع غير صحيح" }
             val cleanNotes = notes?.trim()?.take(300)?.takeIf { it.isNotEmpty() }
-            val resolvedPaidDate = if (paidAmount > 0.0) {
-                paidDateLabel?.trim()?.take(30)?.takeIf { it.isNotEmpty() }
-                    ?: ArabicDateHelper.todayShortDate()
-            } else {
-                null
-            }
-            // firestore.rules:1231 forbids direct client writes to subscriptions/{id}.
-            // Always route payments through the payCharge Cloud Function (europe-west2).
-            val discount = (expected - paidAmount).coerceAtLeast(0.0).takeIf { paidAmount in 0.01..(expected - 0.01) } ?: 0.0
+            // firestore.rules forbids direct client writes to subscriptions/{id}: payments go through payCharge.
+            // The server takes the month in full only, after the discount sent with it.
             val cfResult = CloudFunctionsClient.call(
                 "payCharge",
                 mapOf(
                     "studentId" to student.id,
                     "monthKey" to monthKey,
-                    "amount" to paidAmount,
+                    "amount" to deal.amount,
                     "method" to paymentMethod.name,
-                    "paidDate" to (resolvedPaidDate ?: ParityUtils.cairoTodayDateKey()),
-                    "discount" to discount,
-                    "discountReason" to if (discount > 0.0) "دفع جزئي / خصم" else "",
+                    "paidDate" to paidDate,
+                    "discount" to deal.off,
+                    "discountReason" to deal.offReason,
                     "notes" to cleanNotes.orEmpty()
                 )
             )
-            val monthLabel = ArabicDateHelper.formatMonthArabic(monthKey)
-            return Result.success(
-                Subscription(
-                    id = cfResult["chargeId"]?.toString() ?: docId,
-                    teacherId = student.teacherId,
-                    studentId = student.id,
-                    studentName = student.fullName,
-                    groupName = student.groupName,
-                    monthKey = monthKey,
-                    monthLabel = monthLabel,
-                    amount = expected,
-                    paidAmount = paidAmount,
-                    status = if (paidAmount > 0.0) SubscriptionStatus.PAID.name else SubscriptionStatus.UNPAID.name,
+            val agreed = chargeWithDeal(student, monthKey, deal, existingSubscription, cfResult)
+            Result.success(
+                agreed.copy(
+                    paidAmount = PaymentRules.round2(deal.amount + deal.priorPaid),
+                    status = SubscriptionStatus.PAID.name,
                     paymentMethod = paymentMethod.name,
-                    paidDateLabel = cfResult["paidDate"]?.toString() ?: resolvedPaidDate,
-                    notes = cleanNotes,
-                    currency = student.currency
+                    paidDateLabel = paidDate,
+                    paymentId = cfResult["paymentId"]?.toString(),
+                    receiptNumber = cfResult["receiptNumber"]?.toString(),
+                    notes = cleanNotes
                 )
             )
         } catch (e: CancellationException) {
@@ -1297,6 +1281,68 @@ class FaslyRepository(
             handleFirestoreError(e, OperationType.WRITE, path)
             Result.failure(e)
         }
+    }
+
+    /** The month's charge as the server left it after a discount was agreed. */
+    private fun chargeWithDeal(
+        student: Student,
+        monthKey: String,
+        deal: PaymentRules.Deal,
+        existing: Subscription?,
+        reply: Map<String, Any?>
+    ): Subscription {
+        val base = existing ?: Subscription(
+            teacherId = student.teacherId,
+            studentId = student.id,
+            studentName = student.fullName,
+            groupName = student.groupName,
+            monthKey = monthKey,
+            monthLabel = ArabicDateHelper.formatMonthArabic(monthKey),
+            currency = student.currency
+        )
+        return base.copy(
+            id = reply["chargeId"]?.toString() ?: "${student.id}_$monthKey",
+            originalAmount = (reply["originalAmount"] as? Number)?.toDouble() ?: base.originalAmount,
+            discount = (reply["discount"] as? Number)?.toDouble() ?: deal.off,
+            discountReason = reply["discountReason"]?.toString(),
+            amount = (reply["amount"] as? Number)?.toDouble() ?: deal.amount,
+            priorPaid = deal.priorPaid,
+            paidAmount = deal.priorPaid,
+            status = SubscriptionStatus.UNPAID.name
+        )
+    }
+
+    /** Agrees a discount on an unpaid month without taking the money yet. */
+    suspend fun saveChargeDiscount(
+        student: Student,
+        monthKey: String,
+        deal: PaymentRules.Deal,
+        existingSubscription: Subscription?
+    ): Result<Subscription> = try {
+        requireUserId()
+        val reply = CloudFunctionsClient.call(
+            "setChargeDiscount",
+            mapOf("studentId" to student.id, "monthKey" to monthKey, "discount" to deal.off, "reason" to deal.offReason)
+        )
+        Result.success(chargeWithDeal(student, monthKey, deal, existingSubscription, reply))
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.WRITE, "subscriptions/${student.id}_$monthKey")
+        Result.failure(e)
+    }
+
+    /** Cancels a payment recorded by mistake: it and its receipt stay on file as cancelled, and the month is owed again. */
+    suspend fun cancelPayment(charge: Subscription, reason: String): Result<Subscription> = try {
+        requireUserId()
+        val paymentId = requireNotNull(charge.paymentId?.takeIf { it.isNotBlank() }) { "الدفعة دي قديمة ومينفعش تتلغي من هنا" }
+        CloudFunctionsClient.call("cancelPayment", mapOf("paymentId" to paymentId, "reason" to reason.trim().take(200)))
+        Result.success(PaymentRules.withoutPayment(charge))
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.WRITE, "subscriptions/${charge.id}")
+        Result.failure(e)
     }
 
     @Suppress("unused")
@@ -1410,113 +1456,166 @@ class FaslyRepository(
 
     // --- ATTENDANCE & DEPARTURE: GROUPED SESSION DOC (1 READ/CLASS) + STUDENT ISOLATION ---
 
+    /** `student.groupName` is the name of the group being recorded. An entry already there is corrected in its own place. */
     suspend fun recordTeacherAttendance(
         student: Student,
+        groupId: String?,
         dateKey: String,
         status: AttendanceStatus,
         existingRecord: AttendanceRecord?,
         notes: String? = existingRecord?.notes,
         recordedBy: RecordedBy = RecordedBy.TEACHER,
+        viaQr: Boolean = false,
         onSyncRejected: ((studentName: String, error: Exception) -> Unit)? = null
+    ): Result<AttendanceRecord> = queueAttendance(
+        student = student,
+        next = newAttendance(student, groupId, dateKey, status, existingRecord, recordedBy)
+            .copy(notes = notes?.trim()?.take(300)?.takeIf { it.isNotEmpty() }),
+        existing = existingRecord,
+        type = "ATTENDANCE",
+        recordedBy = recordedBy,
+        viaQr = viaQr,
+        onSyncRejected = onSyncRejected
+    )
+
+    suspend fun recordTeacherCheckOut(
+        student: Student,
+        dateKey: String,
+        existingRecord: AttendanceRecord?,
+        recordedBy: RecordedBy = RecordedBy.TEACHER,
+        groupId: String? = existingRecord?.groupId,
+        viaQr: Boolean = false,
+        onSyncRejected: ((studentName: String, error: Exception) -> Unit)? = null
+    ): Result<AttendanceRecord> = queueAttendance(
+        student = student,
+        next = newAttendance(student, groupId, dateKey, existingRecord?.statusEnum ?: AttendanceStatus.PRESENT, existingRecord, recordedBy)
+            .copy(checkOutTime = ArabicDateHelper.currentTimeLabel()),
+        existing = existingRecord,
+        type = "CHECKOUT",
+        recordedBy = recordedBy,
+        viaQr = viaQr,
+        onSyncRejected = onSyncRejected
+    )
+
+    private fun newAttendance(
+        student: Student,
+        groupId: String?,
+        dateKey: String,
+        status: AttendanceStatus,
+        existing: AttendanceRecord?,
+        recordedBy: RecordedBy
+    ): AttendanceRecord {
+        val slot = if (existing != null) existing.groupId else groupId
+        val came = status == AttendanceStatus.PRESENT || status == AttendanceStatus.LATE
+        val knownTime = existing?.checkInTime?.takeIf { it.isNotBlank() }
+        // a sheet filled in later has no real arrival time
+        val arrivingNow = came && knownTime == null && dateKey == ArabicDateHelper.todayDateKey()
+        return AttendanceRecord(
+            id = AttendanceSlots.recordId(student.id, dateKey, slot),
+            teacherId = student.teacherId,
+            studentId = student.id,
+            studentName = student.fullName,
+            groupId = slot,
+            groupName = student.groupName,
+            studentUid = student.studentUid?.takeIf { it.isNotBlank() },
+            guardianUid = student.guardianUid?.takeIf { it.isNotBlank() },
+            dateKey = dateKey,
+            status = status.name,
+            checkInTime = if (arrivingNow) ArabicDateHelper.currentTimeLabel() else knownTime.takeIf { came },
+            checkOutTime = existing?.checkOutTime.takeIf { came },
+            recordedBy = existing?.recordedBy ?: recordedBy.name,
+            notes = existing?.notes,
+            hasPendingWrites = true,
+            checkInEpochMs = if (arrivingNow) System.currentTimeMillis() else existing?.checkInEpochMs.takeIf { came }
+        )
+    }
+
+    /** The entry in the day sheet, with the fields the teacher site writes. */
+    private fun sheetEntry(next: AttendanceRecord, existing: AttendanceRecord?, uid: String, recordedBy: RecordedBy, viaQr: Boolean): Map<String, Any?> =
+        buildMap {
+            put("studentId", next.studentId)
+            put("studentName", next.studentName)
+            next.groupId?.let { put("groupId", it) }
+            put("groupName", next.groupName)
+            put("studentUid", next.studentUid)
+            put("guardianUid", next.guardianUid)
+            put("status", next.status)
+            put("checkInTime", next.checkInTime)
+            put("checkInMillis", next.checkInEpochMs)
+            put("checkOutTime", next.checkOutTime)
+            if (next.checkOutTime == null) put("checkOutMillis", null)
+            else if (next.checkOutTime != existing?.checkOutTime) put("checkOutMillis", System.currentTimeMillis())
+            if (viaQr) put("recordedViaQr", true)
+            put("recordedBy", next.recordedBy)
+            put("recordedByUid", uid)
+            put("recordedByRole", recordedBy.name)
+            put("notes", next.notes)
+            if (existing != null && existing.status != next.status) {
+                put("prevStatus", existing.status)
+                put("correctedAtMillis", System.currentTimeMillis())
+            }
+        }
+
+    /** The student's own record, which the server copies to the student and parent. [createdBy] is given for a new record only: it never changes. */
+    private fun ownRecord(next: AttendanceRecord, createdBy: RecordedBy?): Map<String, Any?> = buildMap {
+        put("teacherId", next.teacherId)
+        put("studentId", next.studentId)
+        put("studentName", next.studentName)
+        next.groupId?.let { put("groupId", it) }
+        put("groupName", next.groupName)
+        put("studentUid", next.studentUid)
+        put("guardianUid", next.guardianUid)
+        put("dateKey", next.dateKey)
+        put("status", next.status)
+        put("checkInTime", next.checkInTime)
+        put("checkOutTime", next.checkOutTime)
+        put("notes", next.notes)
+        put("updatedAt", FieldValue.serverTimestamp())
+        if (createdBy != null) {
+            put("recordedBy", createdBy.name)
+            put("createdAt", FieldValue.serverTimestamp())
+        }
+    }
+
+    private fun sheetPatch(teacherId: String, dateKey: String, entries: Map<String, Any?>) = mapOf(
+        "teacherId" to teacherId,
+        "dateKey" to dateKey,
+        "entries" to entries,
+        "updatedAt" to FieldValue.serverTimestamp()
+    )
+
+    private suspend fun queueAttendance(
+        student: Student,
+        next: AttendanceRecord,
+        existing: AttendanceRecord?,
+        type: String,
+        recordedBy: RecordedBy,
+        viaQr: Boolean,
+        onSyncRejected: ((studentName: String, error: Exception) -> Unit)?
     ): Result<AttendanceRecord> {
-        val docId = "${student.id}_$dateKey"
-        val sessionId = "${student.teacherId}_$dateKey"
-        val path = "attendance_sessions/$sessionId"
+        val path = "attendance_sessions/${next.teacherId}_${next.dateKey}"
         return try {
             val uid = requireUserId()
-            val nowMs = System.currentTimeMillis()
-            val nowTime = ArabicDateHelper.currentTimeLabel()
-            val checkInEpochMs = when (status) {
-                AttendanceStatus.PRESENT, AttendanceStatus.LATE ->
-                    existingRecord?.checkInEpochMs
-                        ?: existingRecord?.updatedAt?.toDate()?.time
-                        ?: existingRecord?.createdAt?.toDate()?.time
-                        ?: nowMs
-                AttendanceStatus.ABSENT, AttendanceStatus.EXCUSED -> null
+            val ownRef = db.collection("attendance").document(next.id)
+            val isNew = when {
+                existing == null -> true
+                existing.hasOwnRecord -> false
+                // an entry of an older version of the app: ask, but never keep the teacher waiting without internet
+                else -> withTimeoutOrNull(OWN_RECORD_CHECK_MS) { runCatching { !ownRef.get().await().exists() }.getOrNull() }
+                    ?: !(student.linked || student.guardianLinked)
             }
-            val checkInTime = when (status) {
-                AttendanceStatus.PRESENT, AttendanceStatus.LATE ->
-                    existingRecord?.checkInTime?.takeIf { it.isNotBlank() } ?: nowTime
-                AttendanceStatus.ABSENT, AttendanceStatus.EXCUSED -> null
-            }
-            val checkOutTime = if (status == AttendanceStatus.ABSENT || status == AttendanceStatus.EXCUSED) {
-                null
-            } else {
-                existingRecord?.checkOutTime
-            }
-            val cleanNotes = notes?.trim()?.take(300)?.takeIf { it.isNotEmpty() }
-            val sessionRef = db.collection("attendance_sessions").document(sessionId)
-            val individualRef = db.collection("attendance").document(docId)
-            val summaryRef = db.collection("workspace_summaries").document(student.teacherId)
-
-            val sessionEntry = mutableMapOf<String, Any?>(
-                "studentName" to student.fullName,
-                "groupName" to student.groupName,
-                "studentUid" to student.studentUid?.takeIf { it.isNotBlank() },
-                "guardianUid" to student.guardianUid?.takeIf { it.isNotBlank() },
-                "status" to status.name,
-                "checkInTime" to checkInTime,
-                "checkOutTime" to checkOutTime,
-                "recordedBy" to recordedBy.name,
-                "notes" to cleanNotes
-            )
 
             val batch = db.batch()
-            // 1) Update grouped session document (1 read for the entire teacher/assistant class!)
             batch.set(
-                sessionRef,
-                mapOf(
-                    "teacherId" to student.teacherId,
-                    "dateKey" to dateKey,
-                    "entries" to mapOf(student.id to sessionEntry),
-                    "updatedAt" to FieldValue.serverTimestamp()
+                db.document(path),
+                sheetPatch(
+                    next.teacherId,
+                    next.dateKey,
+                    mapOf(AttendanceSlots.entryKey(next.studentId, next.groupId) to sheetEntry(next, existing, uid, recordedBy, viaQr))
                 ),
                 SetOptions.merge()
             )
-
-            // 2) Keep individual record synced for Student/Guardian portals when linked (or if record already existed)
-            if (student.linked || student.guardianLinked || existingRecord != null) {
-                val individualPayload = mapOf(
-                    "teacherId" to student.teacherId,
-                    "studentId" to student.id,
-                    "studentName" to student.fullName,
-                    "groupName" to student.groupName,
-                    "studentUid" to student.studentUid?.takeIf { it.isNotBlank() },
-                    "guardianUid" to student.guardianUid?.takeIf { it.isNotBlank() },
-                    "dateKey" to dateKey,
-                    "status" to status.name,
-                    "checkInTime" to checkInTime,
-                    "checkOutTime" to checkOutTime,
-                    "recordedBy" to recordedBy.name,
-                    "notes" to cleanNotes,
-                    "createdAt" to (existingRecord?.createdAt ?: FieldValue.serverTimestamp()),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                ).filterValues { it != null } as Map<String, Any>
-                batch.set(individualRef, individualPayload)
-            }
-
-            // 3) Atomic daily counter delta on workspace_summaries/{teacherId}
-            if (dateKey == ArabicDateHelper.todayDateKey()) {
-                val prevPresent = existingRecord?.statusEnum == AttendanceStatus.PRESENT ||
-                    existingRecord?.statusEnum == AttendanceStatus.LATE
-                val nowPresent = status == AttendanceStatus.PRESENT || status == AttendanceStatus.LATE
-                val prevAbsent = existingRecord?.statusEnum == AttendanceStatus.ABSENT
-                val nowAbsent = status == AttendanceStatus.ABSENT
-
-                val presentDelta = (if (nowPresent) 1L else 0L) - (if (prevPresent) 1L else 0L)
-                val absentDelta = (if (nowAbsent) 1L else 0L) - (if (prevAbsent) 1L else 0L)
-
-                if (presentDelta != 0L || absentDelta != 0L) {
-                    val summaryUpdate = mutableMapOf<String, Any>(
-                        "teacherId" to student.teacherId,
-                        "lastAttendanceDateKey" to dateKey,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                    if (presentDelta != 0L) summaryUpdate["todayPresentCount"] = FieldValue.increment(presentDelta)
-                    if (absentDelta != 0L) summaryUpdate["todayAbsentCount"] = FieldValue.increment(absentDelta)
-                    batch.set(summaryRef, summaryUpdate, SetOptions.merge())
-                }
-            }
+            batch.set(ownRef, ownRecord(next, recordedBy.takeIf { isNew }), SetOptions.merge())
 
             // Persist lightweight pending log BEFORE commit so process death never drops a rejected write.
             val appCtx = runCatching { db.app.applicationContext }.getOrNull()
@@ -1525,14 +1624,14 @@ class FaslyRepository(
                     appCtx,
                     com.nexora.edu.util.PendingAttendanceItem(
                         userId = uid,
-                        teacherId = student.teacherId,
-                        recordId = docId,
-                        studentId = student.id,
-                        studentName = student.fullName,
-                        dateKey = dateKey,
-                        status = status.name,
-                        type = "ATTENDANCE",
-                        createdAtMs = nowMs
+                        teacherId = next.teacherId,
+                        recordId = next.id,
+                        studentId = next.studentId,
+                        studentName = next.studentName,
+                        dateKey = next.dateKey,
+                        status = next.status,
+                        type = type,
+                        createdAtMs = System.currentTimeMillis()
                     )
                 )
             }
@@ -1541,35 +1640,14 @@ class FaslyRepository(
             // Firestore persists the batch and syncs automatically upon reconnect.
             batch.commit()
                 .addOnSuccessListener {
-                    if (appCtx != null) {
-                        com.nexora.edu.util.PendingAttendanceLog.remove(appCtx, docId, "ATTENDANCE")
-                    }
+                    if (appCtx != null) com.nexora.edu.util.PendingAttendanceLog.remove(appCtx, next.id, type)
                 }
                 .addOnFailureListener { err ->
                     handleFirestoreError(err, OperationType.WRITE, path)
-                    com.nexora.edu.util.CrashReporter.recordWriteError("attendance_sessions", "recordAttendance", err)
-                    onSyncRejected?.invoke(student.fullName, err)
+                    com.nexora.edu.util.CrashReporter.recordWriteError("attendance_sessions", type, err)
+                    onSyncRejected?.invoke(next.studentName, err)
                 }
-
-            Result.success(
-                AttendanceRecord(
-                    id = docId,
-                    teacherId = student.teacherId,
-                    studentId = student.id,
-                    studentName = student.fullName,
-                    groupName = student.groupName,
-                    studentUid = student.studentUid,
-                    guardianUid = student.guardianUid,
-                    dateKey = dateKey,
-                    status = status.name,
-                    checkInTime = checkInTime,
-                    checkOutTime = checkOutTime,
-                    recordedBy = recordedBy.name,
-                    notes = cleanNotes,
-                    hasPendingWrites = true,
-                    checkInEpochMs = checkInEpochMs
-                )
-            )
+            Result.success(next)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -1578,214 +1656,44 @@ class FaslyRepository(
         }
     }
 
-    suspend fun recordTeacherCheckOut(
-        student: Student,
+    /** Marks the given rows present. They must have nothing recorded that day. */
+    suspend fun markPresent(
+        rows: List<AttendanceRow>,
         dateKey: String,
-        existingRecord: AttendanceRecord?,
-        recordedBy: RecordedBy = RecordedBy.TEACHER,
-        onSyncRejected: ((studentName: String, error: Exception) -> Unit)? = null
-    ): Result<AttendanceRecord> {
-        val docId = "${student.id}_$dateKey"
-        val sessionId = "${student.teacherId}_$dateKey"
-        val path = "attendance_sessions/$sessionId"
-        return try {
-            val uid = requireUserId()
-            val nowMs = System.currentTimeMillis()
-            val nowTime = ArabicDateHelper.currentTimeLabel()
-            val resolvedCheckIn = existingRecord?.checkInTime?.takeIf { it.isNotBlank() } ?: nowTime
-            val resolvedStatus = existingRecord?.status ?: AttendanceStatus.PRESENT.name
-
-            val sessionRef = db.collection("attendance_sessions").document(sessionId)
-            val individualRef = db.collection("attendance").document(docId)
-
-            val sessionEntry = mapOf(
-                "studentName" to student.fullName,
-                "groupName" to student.groupName,
-                "studentUid" to student.studentUid?.takeIf { it.isNotBlank() },
-                "guardianUid" to student.guardianUid?.takeIf { it.isNotBlank() },
-                "status" to resolvedStatus,
-                "checkInTime" to resolvedCheckIn,
-                "checkOutTime" to nowTime,
-                "recordedBy" to (existingRecord?.recordedBy ?: recordedBy.name),
-                "notes" to existingRecord?.notes
-            )
-
-            val batch = db.batch()
-            batch.set(
-                sessionRef,
-                mapOf(
-                    "teacherId" to student.teacherId,
-                    "dateKey" to dateKey,
-                    "entries" to mapOf(student.id to sessionEntry),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                ),
-                SetOptions.merge()
-            )
-            if (student.linked || student.guardianLinked || existingRecord != null) {
-                val individualPayload = mapOf(
-                    "teacherId" to student.teacherId,
-                    "studentId" to student.id,
-                    "studentName" to student.fullName,
-                    "groupName" to student.groupName,
-                    "studentUid" to student.studentUid?.takeIf { it.isNotBlank() },
-                    "guardianUid" to student.guardianUid?.takeIf { it.isNotBlank() },
-                    "dateKey" to dateKey,
-                    "status" to resolvedStatus,
-                    "checkInTime" to resolvedCheckIn,
-                    "checkOutTime" to nowTime,
-                    "recordedBy" to (existingRecord?.recordedBy ?: recordedBy.name),
-                    "notes" to existingRecord?.notes,
-                    "createdAt" to (existingRecord?.createdAt ?: FieldValue.serverTimestamp()),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                ).filterValues { it != null } as Map<String, Any>
-                batch.set(individualRef, individualPayload)
-            }
-            val appCtx = runCatching { db.app.applicationContext }.getOrNull()
-            if (appCtx != null) {
-                com.nexora.edu.util.PendingAttendanceLog.add(
-                    appCtx,
-                    com.nexora.edu.util.PendingAttendanceItem(
-                        userId = uid,
-                        teacherId = student.teacherId,
-                        recordId = docId,
-                        studentId = student.id,
-                        studentName = student.fullName,
-                        dateKey = dateKey,
-                        status = resolvedStatus,
-                        type = "CHECKOUT",
-                        createdAtMs = nowMs
-                    )
-                )
-            }
-            batch.commit()
-                .addOnSuccessListener {
-                    if (appCtx != null) {
-                        com.nexora.edu.util.PendingAttendanceLog.remove(appCtx, docId, "CHECKOUT")
-                    }
-                }
-                .addOnFailureListener { err ->
-                    handleFirestoreError(err, OperationType.UPDATE, path)
-                    com.nexora.edu.util.CrashReporter.recordWriteError("attendance_sessions", "recordCheckOut", err)
-                    onSyncRejected?.invoke(student.fullName, err)
-                }
-
-            Result.success(
-                AttendanceRecord(
-                    id = docId,
-                    teacherId = student.teacherId,
-                    studentId = student.id,
-                    studentName = student.fullName,
-                    groupName = student.groupName,
-                    studentUid = student.studentUid,
-                    guardianUid = student.guardianUid,
-                    dateKey = dateKey,
-                    status = resolvedStatus,
-                    checkInTime = resolvedCheckIn,
-                    checkOutTime = nowTime,
-                    recordedBy = existingRecord?.recordedBy ?: recordedBy.name,
-                    notes = existingRecord?.notes,
-                    hasPendingWrites = true,
-                    checkInEpochMs = existingRecord?.checkInEpochMs
-                        ?: existingRecord?.updatedAt?.toDate()?.time
-                        ?: existingRecord?.createdAt?.toDate()?.time
-                )
-            )
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, path)
-            Result.failure(e)
-        }
-    }
-
-    /**
-     * Marks all unmarked students present in ONE grouped session document write
-     * (plus individual writes ONLY for linked students/guardians so unlinked students cost 0 extra writes!).
-     */
-    suspend fun markAllPresentForDate(
-        students: List<Student>,
-        dateKey: String,
-        existingMap: Map<String, AttendanceRecord>,
         recordedBy: RecordedBy = RecordedBy.TEACHER
-    ): Result<Int> {
-        return try {
-            requireUserId()
-            val nowTime = ArabicDateHelper.currentTimeLabel()
-            val unmarked = students.filter { it.id !in existingMap }.take(400)
-            if (unmarked.isEmpty()) return Result.success(0)
-
-            val teacherId = unmarked.first().teacherId
-            val sessionId = "${teacherId}_$dateKey"
-            val sessionRef = db.collection("attendance_sessions").document(sessionId)
-            val summaryRef = db.collection("workspace_summaries").document(teacherId)
-
-            val entriesMap = unmarked.associate { student ->
-                student.id to mapOf(
-                    "studentName" to student.fullName,
-                    "groupName" to student.groupName,
-                    "studentUid" to student.studentUid?.takeIf { it.isNotBlank() },
-                    "guardianUid" to student.guardianUid?.takeIf { it.isNotBlank() },
-                    "status" to AttendanceStatus.PRESENT.name,
-                    "checkInTime" to nowTime,
-                    "recordedBy" to recordedBy.name
-                )
-            }
-
-            val batch = db.batch()
-            // 1 single grouped write for the entire class!
-            batch.set(
-                sessionRef,
-                mapOf(
-                    "teacherId" to teacherId,
-                    "dateKey" to dateKey,
-                    "entries" to entriesMap,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                ),
-                SetOptions.merge()
-            )
-
-            // Sync individual docs ONLY for students who actually linked their app / guardian app
-            unmarked.filter { it.linked || it.guardianLinked }.forEach { student ->
-                val docId = "${student.id}_$dateKey"
-                val ref = db.collection("attendance").document(docId)
-                val payload = mapOf(
-                    "teacherId" to student.teacherId,
-                    "studentId" to student.id,
-                    "studentName" to student.fullName,
-                    "groupName" to student.groupName,
-                    "studentUid" to student.studentUid?.takeIf { it.isNotBlank() },
-                    "guardianUid" to student.guardianUid?.takeIf { it.isNotBlank() },
-                    "dateKey" to dateKey,
-                    "status" to AttendanceStatus.PRESENT.name,
-                    "checkInTime" to nowTime,
-                    "recordedBy" to recordedBy.name,
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                ).filterValues { it != null } as Map<String, Any>
-                batch.set(ref, payload)
-            }
-
-            if (dateKey == ArabicDateHelper.todayDateKey()) {
+    ): BulkAttendance {
+        val saved = mutableListOf<AttendanceRecord>()
+        var error: Exception? = null
+        var online = true
+        // the rules look up each student, and one batch allows only 20 such reads
+        for (part in rows.chunked(BULK_ATTENDANCE_CHUNK)) {
+            try {
+                val uid = requireUserId()
+                val records = part.map { newAttendance(it.student, it.groupId, dateKey, AttendanceStatus.PRESENT, null, recordedBy) }
+                val teacherId = records.first().teacherId
+                val batch = db.batch()
                 batch.set(
-                    summaryRef,
-                    mapOf(
-                        "teacherId" to teacherId,
-                        "lastAttendanceDateKey" to dateKey,
-                        "todayPresentCount" to FieldValue.increment(unmarked.size.toLong()),
-                        "updatedAt" to FieldValue.serverTimestamp()
+                    db.collection("attendance_sessions").document("${teacherId}_$dateKey"),
+                    sheetPatch(
+                        teacherId,
+                        dateKey,
+                        records.associate { AttendanceSlots.entryKey(it.studentId, it.groupId) to sheetEntry(it, null, uid, recordedBy, false) }
                     ),
                     SetOptions.merge()
                 )
+                records.forEach { batch.set(db.collection("attendance").document(it.id), ownRecord(it, recordedBy), SetOptions.merge()) }
+                val commit = batch.commit()
+                // without internet the phone keeps the write and sends it later, so stop waiting for the answer
+                if (online) online = withTimeoutOrNull(BULK_ATTENDANCE_WAIT_MS) { commit.await(); true } ?: false
+                saved += records
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                handleFirestoreError(e, OperationType.WRITE, "attendance_sessions/batch/$dateKey")
+                error = e
             }
-
-            batch.commit().await()
-            Result.success(unmarked.size)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, "attendance_sessions/batch/$dateKey")
-            Result.failure(e)
         }
+        return BulkAttendance(saved, rows.size - saved.size, error)
     }
 
     // --- STUDENT SELF CHECK-IN & CHECK-OUT ---
@@ -1849,5 +1757,9 @@ class FaslyRepository(
         const val PORTAL_LINKED_LIMIT = 15L
         const val PORTAL_RECORDS_LIMIT = 50L
         const val LEGACY_ATTENDANCE_FALLBACK_LIMIT = 200L
+        const val ALL_STUDENTS_PAGE_SIZE = 200L
+        private const val BULK_ATTENDANCE_CHUNK = 10
+        private const val BULK_ATTENDANCE_WAIT_MS = 10_000L
+        private const val OWN_RECORD_CHECK_MS = 1_500L
     }
 }

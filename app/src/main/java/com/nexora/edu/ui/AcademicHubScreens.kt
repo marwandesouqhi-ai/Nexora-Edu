@@ -5,6 +5,8 @@ import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -86,6 +88,7 @@ import com.nexora.edu.data.DayOfWeekKey
 import com.nexora.edu.data.ExamResult
 import com.nexora.edu.data.HomeworkStatus
 import com.nexora.edu.data.HomeworkSubmission
+import com.nexora.edu.data.MaterialFiles
 import com.nexora.edu.data.MaterialType
 import com.nexora.edu.data.Student
 import com.nexora.edu.data.StudyMaterial
@@ -877,7 +880,9 @@ fun StudyMaterialsSheet(
         title: String,
         description: String?,
         resourceUrl: String?,
-        dueDateLabel: String?
+        file: Uri?,
+        dueDateLabel: String?,
+        onDone: (error: String?) -> Unit
     ) -> Unit,
     onDeleteMaterial: (String) -> Unit,
     onGradeSubmission: (submissionId: String, status: HomeworkStatus, score: Double?, feedback: String?) -> Unit = { _, _, _, _ -> },
@@ -1032,9 +1037,10 @@ fun StudyMaterialsSheet(
             groups = groups,
             isBusy = isBusy,
             onDismiss = { showAddDialog = false },
-            onSave = { grp, type, title, desc, url, due ->
-                onAddMaterial(grp, type, title, desc, url, due)
-                showAddDialog = false
+            onSave = { grp, type, title, desc, url, file, due, onError ->
+                onAddMaterial(grp, type, title, desc, url, file, due) { error ->
+                    if (error == null) showAddDialog = false else onError(error)
+                }
             }
         )
     }
@@ -1261,7 +1267,7 @@ private fun AddStudyMaterialDialog(
     groups: List<String>,
     isBusy: Boolean,
     onDismiss: () -> Unit,
-    onSave: (String, MaterialType, String, String?, String?, String?) -> Unit
+    onSave: (String, MaterialType, String, String?, String?, Uri?, String?, onError: (String) -> Unit) -> Unit
 ) {
     val groupChoices = remember(groups) { (groups + "الكل").distinct() }
     var selectedGroup by remember { mutableStateOf(groupChoices.firstOrNull() ?: "الكل") }
@@ -1271,13 +1277,23 @@ private fun AddStudyMaterialDialog(
     var resourceUrl by remember { mutableStateOf("") }
     var dueDateLabel by remember { mutableStateOf("") }
 
-    val cleanUrl = resourceUrl.trim()
+    var file by remember { mutableStateOf<Uri?>(null) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { picked ->
+        if (picked != null) {
+            file = picked
+            errorMsg = null
+        }
+    }
+
+    val cleanUrl = if (file == null) resourceUrl.trim() else ""
     val urlValid = cleanUrl.isEmpty() ||
         cleanUrl.startsWith("https://", ignoreCase = true) ||
         cleanUrl.startsWith("http://", ignoreCase = true)
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!isBusy) onDismiss() },
         title = { Text("نشر مذكرة أو واجب للمجموعة") },
         text = {
             Column(
@@ -1326,10 +1342,40 @@ private fun AddStudyMaterialDialog(
                     maxLines = 3,
                     modifier = Modifier.fillMaxWidth()
                 )
-                OutlinedTextField(
+                OutlinedButton(
+                    enabled = !isBusy,
+                    onClick = { filePicker.launch(arrayOf("application/pdf", "image/jpeg", "image/png", "image/webp")) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("pick_material_file_button")
+                ) {
+                    Icon(Icons.Filled.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (file == null) "اختيار ملف PDF أو صورة من الموبايل" else "تغيير الملف")
+                }
+                file?.let { picked ->
+                    val name = remember(picked) { MaterialFiles.displayName(context, picked) }
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = name,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(enabled = !isBusy, onClick = { file = null; errorMsg = null }) { Text("إزالة") }
+                    }
+                }
+                Text(
+                    "PDF لحد 10 ميجابايت، أو صورة (بتتصغّر تلقائي).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (file == null) OutlinedTextField(
                     value = resourceUrl,
                     onValueChange = { resourceUrl = it },
-                    label = { Text("رابط الملف أو الفيديو https:// (اختياري)") },
+                    label = { Text("أو رابط الملف أو الفيديو https:// (اختياري)") },
                     singleLine = true,
                     isError = !urlValid,
                     supportingText = if (!urlValid) {
@@ -1346,20 +1392,27 @@ private fun AddStudyMaterialDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+                if (isBusy && file != null) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    Text("جارٍ رفع الملف...", style = MaterialTheme.typography.bodySmall)
+                }
+                errorMsg?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = {
             Button(
                 enabled = !isBusy && selectedGroup.isNotBlank() && title.trim().isNotEmpty() && urlValid,
                 onClick = {
+                    errorMsg = null
                     onSave(
                         selectedGroup,
                         selectedType,
                         title.trim(),
                         description.trim().takeIf { it.isNotEmpty() },
                         cleanUrl.takeIf { it.isNotEmpty() },
+                        file,
                         dueDateLabel.trim().takeIf { it.isNotEmpty() }
-                    )
+                    ) { errorMsg = it }
                 },
                 modifier = Modifier.testTag("save_material_button")
             ) {
@@ -1474,7 +1527,7 @@ fun StudyMaterialCard(
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(Modifier.width(6.dp))
-                        Text("فتح الرابط")
+                        Text(if ("firebasestorage." in safeUrl) "فتح الملف" else "فتح الرابط")
                     }
                 }
             }

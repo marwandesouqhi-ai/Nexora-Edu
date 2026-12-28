@@ -4,10 +4,12 @@
         <exclude domain="sharedpref" path="nexora_exam_drafts.xml" />
         <exclude domain="sharedpref" path="nexora_video_pos.xml" />
         <exclude domain="sharedpref" path="nexora_pending_att.xml" />
+        <exclude domain="sharedpref" path="nexora_push.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="nexora_exam_drafts.xml" />
         <exclude domain="sharedpref" path="nexora_video_pos.xml" />
         <exclude domain="sharedpref" path="nexora_pending_att.xml" />
+        <exclude domain="sharedpref" path="nexora_push.xml" />
     </device-transfer>
 </data-extraction-rules>

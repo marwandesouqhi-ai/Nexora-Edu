@@ -86,13 +86,14 @@ fun StudentParityHomeTab(
     loading: Boolean,
     onOpenInviteDialog: () -> Unit,
     onOpenPortalLookup: () -> Unit,
-    onRefresh: () -> Unit
+    onRefresh: () -> Unit,
+    reloadKey: Int = 0
 ) {
     val context = LocalContext.current
     val repo = remember(context) { StudentCloudRepository(context) }
     var agenda by remember { mutableStateOf<StudentAgenda?>(null) }
 
-    LaunchedEffect(selectedDashboard?.studentId) {
+    LaunchedEffect(selectedDashboard?.studentId, reloadKey) {
         val sid = selectedDashboard?.studentId ?: return@LaunchedEffect
         agenda = repo.getStudentAgenda(sid)
     }

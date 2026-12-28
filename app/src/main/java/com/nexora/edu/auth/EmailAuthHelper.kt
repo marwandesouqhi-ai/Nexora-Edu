@@ -9,6 +9,8 @@ import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.functions.FirebaseFunctionsException
+import com.nexora.edu.data.CloudFunctionCallException
 import com.nexora.edu.data.CloudFunctionsClient
 import com.nexora.edu.data.FirestoreProvider
 import com.nexora.edu.data.ParityUtils
@@ -302,11 +304,9 @@ object EmailAuthHelper {
         Firebase.auth.sendPasswordResetEmail(cleanEmail).await()
     }
 
-    suspend fun changePasswordAndClearFlag(
-        context: Context,
+    suspend fun changePassword(
         currentPassword: String,
-        newPassword: String,
-        clearMustChange: Boolean
+        newPassword: String
     ) {
         ParityUtils.validateNewPassword(newPassword)?.let { throw IllegalArgumentException(it) }
         val user = Firebase.auth.currentUser ?: throw IllegalStateException("يرجى تسجيل الدخول أولاً")
@@ -314,14 +314,22 @@ object EmailAuthHelper {
         val cred = EmailAuthProvider.getCredential(email, currentPassword)
         user.reauthenticate(cred).await()
         user.updatePassword(newPassword).await()
-        if (clearMustChange) {
+    }
+
+    /**
+     * Opens the account after the temporary password was changed. The server checks that it really changed
+     * (functions/passwordChange.js), because firestore.rules do not let the account clear this itself.
+     */
+    suspend fun confirmPasswordChanged(context: Context) {
+        val user = Firebase.auth.currentUser ?: throw IllegalStateException("يرجى تسجيل الدخول أولاً")
+        try {
+            CloudFunctionsClient.call("confirmPasswordChanged")
+        } catch (e: CloudFunctionCallException) {
+            // Only while the function is not deployed yet: until then the live rules still accept the direct write.
+            if (e.code != FirebaseFunctionsException.Code.NOT_FOUND) throw e
             db(context).collection("users").document(user.uid)
-                .update(
-                    mapOf(
-                        "mustChangePassword" to false,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
+                .update(mapOf("mustChangePassword" to false, "updatedAt" to FieldValue.serverTimestamp()))
+                .await()
         }
     }
 }

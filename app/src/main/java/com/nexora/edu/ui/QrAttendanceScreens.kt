@@ -276,6 +276,8 @@ fun StudentQrFullscreenDialog(
 fun QrAttendanceScannerDialog(
     isBusy: Boolean,
     lastScanResult: Pair<Boolean, String>?,
+    /** The earlier day whose sheet is being filled in, or null for today. */
+    scanDate: String? = null,
     onQrDetected: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -340,6 +342,23 @@ fun QrAttendanceScannerDialog(
                     IconButton(onClick = onDismiss, modifier = Modifier.testTag("close_qr_scanner_button")) {
                         Icon(Icons.Filled.Close, contentDescription = "إغلاق")
                     }
+                }
+
+                val (dayBg, dayFg) = if (scanDate == null) {
+                    MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
+                } else {
+                    com.nexora.edu.ui.theme.adaptiveWarningColors()
+                }
+                Surface(color = dayBg, contentColor = dayFg, shape = MaterialTheme.shapes.small, modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = if (scanDate == null) "الحضور بيتسجل على النهارده"
+                        else "انتبه: الحضور بيتسجل على كشف ${com.nexora.edu.data.ArabicDateHelper.formatDateArabic(scanDate)}",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                            .testTag("qr_scanner_day")
+                    )
                 }
 
                 // Live CameraX Preview + ZXing QR Analyzer

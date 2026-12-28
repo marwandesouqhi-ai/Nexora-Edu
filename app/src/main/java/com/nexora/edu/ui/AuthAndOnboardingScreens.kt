@@ -962,6 +962,7 @@ fun ForcePasswordChangeScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var savedPw by remember { mutableStateOf<String?>(null) }
     var currentPw by remember { mutableStateOf("") }
     var newPw by remember { mutableStateOf("") }
     var confirmPw by remember { mutableStateOf("") }
@@ -1050,12 +1051,12 @@ fun ForcePasswordChangeScreen(
                         errorMsg = null
                         scope.launch {
                             try {
-                                EmailAuthHelper.changePasswordAndClearFlag(
-                                    context = context,
-                                    currentPassword = currentPw,
-                                    newPassword = newPw,
-                                    clearMustChange = true
-                                )
+                                // when only the second step failed, trying again must not ask for the old password
+                                if (savedPw != newPw) {
+                                    EmailAuthHelper.changePassword(savedPw ?: currentPw, newPw)
+                                    savedPw = newPw
+                                }
+                                EmailAuthHelper.confirmPasswordChanged(context)
                                 onChanged()
                             } catch (e: Throwable) {
                                 errorMsg = EmailAuthHelper.mapAuthError(e)
@@ -1082,7 +1083,6 @@ fun ChangePasswordDialog(
     onDismiss: () -> Unit,
     onSuccess: (String) -> Unit
 ) {
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var currentPw by remember { mutableStateOf("") }
     var newPw by remember { mutableStateOf("") }
@@ -1151,12 +1151,7 @@ fun ChangePasswordDialog(
                     errorMsg = null
                     scope.launch {
                         try {
-                            EmailAuthHelper.changePasswordAndClearFlag(
-                                context = context,
-                                currentPassword = currentPw,
-                                newPassword = newPw,
-                                clearMustChange = false
-                            )
+                            EmailAuthHelper.changePassword(currentPassword = currentPw, newPassword = newPw)
                             onSuccess("تم تغيير كلمة المرور بنجاح")
                             onDismiss()
                         } catch (e: Throwable) {

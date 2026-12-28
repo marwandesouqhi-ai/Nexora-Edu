@@ -73,6 +73,8 @@ import com.nexora.edu.auth.EmailAuthHelper
 import com.nexora.edu.data.AccountMode
 import com.nexora.edu.data.FirestoreProvider
 import com.nexora.edu.data.ParityUtils
+import com.nexora.edu.push.PushAlertsSwitchRow
+import com.nexora.edu.push.PushTarget
 import com.nexora.edu.data.UserProfile
 import com.nexora.edu.util.TelegramBotShareHelper
 import kotlinx.coroutines.Dispatchers
@@ -127,7 +129,10 @@ fun UserProfileSettingsSheet(
     onProfileSaved: () -> Unit,
     onStatusMessage: (String) -> Unit,
     onSignOut: () -> Unit,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    pushTarget: PushTarget? = null,
+    /** Null for everyone but a teacher with a workspace. */
+    onOpenBranding: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -367,6 +372,10 @@ fun UserProfileSettingsSheet(
                         Switch(checked = isDarkTheme, onCheckedChange = { onToggleDarkMode() })
                     }
 
+                    if (pushTarget != null) {
+                        PushAlertsSwitchRow(uid = uid, target = pushTarget, onMessage = onStatusMessage)
+                    }
+
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
                     if (isPasswordAccount) {
@@ -377,6 +386,12 @@ fun UserProfileSettingsSheet(
                             Icon(Icons.Filled.Lock, null, Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
                             Text("تغيير كلمة المرور")
+                        }
+                    }
+
+                    if (onOpenBranding != null) {
+                        OutlinedButton(onClick = onOpenBranding, modifier = Modifier.fillMaxWidth()) {
+                            Text("اسم السنتر واللوجو")
                         }
                     }
 

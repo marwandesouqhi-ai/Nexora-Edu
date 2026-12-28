@@ -104,9 +104,11 @@ import androidx.compose.ui.unit.dp
 import com.nexora.edu.R
 import com.nexora.edu.data.ArabicDateHelper
 import com.nexora.edu.data.AttendanceRecord
+import com.nexora.edu.data.AttendanceSlots
 import com.nexora.edu.data.AttendanceStatus
 import com.nexora.edu.data.ExamResult
 import com.nexora.edu.data.Student
+import com.nexora.edu.data.StudentStatus
 import com.nexora.edu.data.Subscription
 import com.nexora.edu.data.SubscriptionStatus
 import androidx.compose.material3.CircularProgressIndicator
@@ -175,6 +177,12 @@ fun TeacherDashboardTab(
     onOpenActivityLog: () -> Unit = {},
     onOpenStudentImport: () -> Unit = {},
     canReviewPayments: Boolean = false,
+    canOpenAttendance: Boolean = true,
+    /** An assistant who only takes attendance: no fees, payments or follow-up alerts. */
+    namesOnly: Boolean = false,
+    canManageExams: Boolean = true,
+    canManageLessons: Boolean = true,
+    canManageRequests: Boolean = true,
     onCheckOutNow: (Student, AttendanceRecord) -> Unit,
     onSelectStudent: (Student) -> Unit
 ) {
@@ -189,13 +197,12 @@ fun TeacherDashboardTab(
     val todayRecords = remember(attendance, todayKey) {
         attendance.filter { it.dateKey == todayKey }
     }
-    val todayByStudent = remember(todayRecords) {
-        todayRecords.associateBy { it.studentId }
-    }
+    val todayById = remember(todayRecords) { todayRecords.associateBy { it.id } }
+    // students, not entries: one who came to two groups counts once
     val presentTodayCount = remember(todayRecords) {
-        todayRecords.count {
+        todayRecords.filter {
             it.statusEnum == AttendanceStatus.PRESENT || it.statusEnum == AttendanceStatus.LATE
-        }
+        }.distinctBy { it.studentId }.size
     }
     val resolvedTotalStudents = remember(students.size, workspaceSummary, workspaceAggregates) {
         maxOf(
@@ -214,7 +221,7 @@ fun TeacherDashboardTab(
                 (it.statusEnum == AttendanceStatus.PRESENT || it.statusEnum == AttendanceStatus.LATE) &&
                     it.checkOutTime.isNullOrBlank()
             }
-            .mapNotNull { rec -> studentMap[rec.studentId]?.let { it to rec } }
+            .mapNotNull { rec -> studentMap[rec.studentId]?.let { it.copy(groupName = rec.groupName.ifBlank { it.groupName }) to rec } }
     }
     val monthSubsMap = remember(subscriptions, currentMonthKey) {
         subscriptions.filter { it.monthKey == currentMonthKey }.associateBy { it.studentId }
@@ -238,8 +245,8 @@ fun TeacherDashboardTab(
     val collectionRate = remember(monthCollected, monthExpected) {
         if (monthExpected > 0.0) ((monthCollected / monthExpected) * 100.0).toInt().coerceIn(0, 100) else 0
     }
-    val unpaidStudents = remember(students, monthSubsMap) {
-        students.filter { stu ->
+    val unpaidStudents = remember(students, monthSubsMap, namesOnly) {
+        if (namesOnly) emptyList() else students.filter { stu ->
             val sub = monthSubsMap[stu.id]
             sub == null || sub.statusEnum != SubscriptionStatus.PAID
         }
@@ -250,10 +257,11 @@ fun TeacherDashboardTab(
             .groupBy { it.studentId }
         students.count { (absencesByStu[it.id]?.size ?: 0) >= 2 }
     }
-    val totalAlertsCount = repeatedAbsenceCount + unpaidStudents.size
+    val totalAlertsCount = if (namesOnly) 0 else repeatedAbsenceCount + unpaidStudents.size
 
     val todayGroups = remember(students) {
-        students.groupBy { it.groupName.ifBlank { "المجموعة العامة" } }
+        AttendanceSlots.rows(students.filter { it.statusEnum != StudentStatus.INACTIVE })
+            .groupBy { it.student.groupName.ifBlank { "المجموعة العامة" } }
             .entries
             .sortedBy { it.key }
     }
@@ -339,7 +347,7 @@ fun TeacherDashboardTab(
                             }
 
                             // Notification Bell for Smart Alerts
-                            Surface(
+                            if (!namesOnly) Surface(
                                 onClick = onOpenSmartAlerts,
                                 shape = CircleShape,
                                 color = if (isDark) MaterialTheme.colorScheme.surfaceContainerLow else Color.White.copy(alpha = 0.16f),
@@ -389,7 +397,7 @@ fun TeacherDashboardTab(
                         isDark = isDark,
                         modifier = Modifier.weight(1f).fillMaxHeight()
                     )
-                    NexoraKpiCard(
+                    if (!namesOnly) NexoraKpiCard(
                         icon = Icons.Filled.Payments,
                         iconTint = warnFg,
                         label = "الاشتراكات المحصلة",
@@ -428,12 +436,12 @@ fun TeacherDashboardTab(
                     }
 
                     todayGroups.take(4).forEach { (groupName, groupStudents) ->
-                        val groupPresent = groupStudents.count { stu ->
-                            val st = todayByStudent[stu.id]?.statusEnum
+                        val groupPresent = groupStudents.count { row ->
+                            val st = AttendanceSlots.find(todayById, row, todayKey)?.statusEnum
                             st == AttendanceStatus.PRESENT || st == AttendanceStatus.LATE
                         }
                         val groupRate = if (groupStudents.isNotEmpty()) (groupPresent * 100) / groupStudents.size else 0
-                        val gradeLabel = groupStudents.firstOrNull()?.gradeLevel.orEmpty()
+                        val gradeLabel = groupStudents.firstOrNull()?.student?.gradeLevel.orEmpty()
 
                         Card(
                             shape = MaterialTheme.shapes.large,
@@ -628,15 +636,17 @@ fun TeacherDashboardTab(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    QuickActionCard(
-                        icon = Icons.Filled.HowToReg,
-                        label = stringResource(R.string.action_take_attendance),
-                        tint = successFg,
-                        onClick = onGoToAttendance,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("quick_attendance_card")
-                    )
+                    if (canOpenAttendance) {
+                        QuickActionCard(
+                            icon = Icons.Filled.HowToReg,
+                            label = stringResource(R.string.action_take_attendance),
+                            tint = successFg,
+                            onClick = onGoToAttendance,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("quick_attendance_card")
+                        )
+                    }
                     if (canSendGroupMessages) {
                         QuickActionCard(
                             icon = Icons.Filled.Campaign,
@@ -665,15 +675,17 @@ fun TeacherDashboardTab(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    QuickActionCard(
-                        icon = Icons.Filled.Grading,
-                        label = "الامتحانات",
-                        tint = warnFg,
-                        onClick = onOpenExams,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("quick_exams_card")
-                    )
+                    if (canManageExams) {
+                        QuickActionCard(
+                            icon = Icons.Filled.Grading,
+                            label = "الامتحانات",
+                            tint = warnFg,
+                            onClick = onOpenExams,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("quick_exams_card")
+                        )
+                    }
                     QuickActionCard(
                         icon = Icons.Filled.CalendarMonth,
                         label = "جدول الحصص",
@@ -683,15 +695,17 @@ fun TeacherDashboardTab(
                             .weight(1f)
                             .testTag("quick_schedule_card")
                     )
-                    QuickActionCard(
-                        icon = Icons.AutoMirrored.Filled.MenuBook,
-                        label = "المذكرات",
-                        tint = infoFg,
-                        onClick = onOpenMaterials,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("quick_materials_card")
-                    )
+                    if (canManageStudents || canSendGroupMessages || canManageExams) {
+                        QuickActionCard(
+                            icon = Icons.AutoMirrored.Filled.MenuBook,
+                            label = "المذكرات",
+                            tint = infoFg,
+                            onClick = onOpenMaterials,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("quick_materials_card")
+                        )
+                    }
                 }
                 Spacer(modifier = Modifier.height(10.dp))
                 androidx.compose.animation.AnimatedVisibility(visible = showAllTools) {
@@ -700,7 +714,7 @@ fun TeacherDashboardTab(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            QuickActionCard(
+                            if (!namesOnly) QuickActionCard(
                                 icon = Icons.Filled.NotificationsActive,
                         label = if (totalAlertsCount > 0) "التنبيهات ($totalAlertsCount)" else "التنبيهات",
                         tint = if (totalAlertsCount > 0) dangerFg else warnFg,
@@ -709,15 +723,17 @@ fun TeacherDashboardTab(
                             .weight(1f)
                             .testTag("quick_smart_alerts_card")
                     )
-                    QuickActionCard(
-                        icon = Icons.Filled.EmojiEvents,
-                        label = "لوحة الشرف",
-                        tint = warnFg,
-                        onClick = onOpenLeaderboard,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("quick_leaderboard_card")
-                    )
+                    if (canManageStudents || canManageExams) {
+                        QuickActionCard(
+                            icon = Icons.Filled.EmojiEvents,
+                            label = "لوحة الشرف",
+                            tint = warnFg,
+                            onClick = onOpenLeaderboard,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("quick_leaderboard_card")
+                        )
+                    }
                     if (canManageAssistants) {
                         QuickActionCard(
                             icon = Icons.Filled.AccountBalanceWallet,
@@ -735,40 +751,48 @@ fun TeacherDashboardTab(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    QuickActionCard(
-                        icon = Icons.Filled.CalendarMonth,
-                        label = "الحصص والجدول",
-                        tint = infoFg,
-                        onClick = onOpenSessionsBoard,
-                        modifier = Modifier.weight(1f)
-                    )
-                    QuickActionCard(
-                        icon = Icons.Filled.VideoCall,
-                        label = "حصص أونلاين",
-                        tint = MaterialTheme.colorScheme.primary,
-                        onClick = onOpenOnlineLessons,
-                        modifier = Modifier.weight(1f)
-                    )
-                    QuickActionCard(
-                        icon = Icons.Filled.Quiz,
-                        label = "امتحانات أونلاين",
-                        tint = warnFg,
-                        onClick = onOpenOnlineExams,
-                        modifier = Modifier.weight(1f)
-                    )
+                    if (canManageExams) {
+                        QuickActionCard(
+                            icon = Icons.Filled.CalendarMonth,
+                            label = "الحصص والجدول",
+                            tint = infoFg,
+                            onClick = onOpenSessionsBoard,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    if (canManageLessons) {
+                        QuickActionCard(
+                            icon = Icons.Filled.VideoCall,
+                            label = "حصص أونلاين",
+                            tint = MaterialTheme.colorScheme.primary,
+                            onClick = onOpenOnlineLessons,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    if (canManageExams) {
+                        QuickActionCard(
+                            icon = Icons.Filled.Quiz,
+                            label = "امتحانات أونلاين",
+                            tint = warnFg,
+                            onClick = onOpenOnlineExams,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
                 Spacer(modifier = Modifier.height(10.dp))
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    QuickActionCard(
-                        icon = Icons.Filled.EditNote,
-                        label = "رصد جماعي",
-                        tint = MaterialTheme.colorScheme.secondary,
-                        onClick = onOpenBulkGrading,
-                        modifier = Modifier.weight(1f)
-                    )
+                    if (canManageExams) {
+                        QuickActionCard(
+                            icon = Icons.Filled.EditNote,
+                            label = "رصد جماعي",
+                            tint = MaterialTheme.colorScheme.secondary,
+                            onClick = onOpenBulkGrading,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                     if (canReviewPayments) {
                         QuickActionCard(
                             icon = Icons.Filled.FactCheck,
@@ -778,13 +802,25 @@ fun TeacherDashboardTab(
                             modifier = Modifier.weight(1f)
                         )
                     }
-                    QuickActionCard(
-                        icon = Icons.Filled.History,
-                        label = "سجل النشاط",
-                        tint = infoFg,
-                        onClick = onOpenActivityLog,
-                        modifier = Modifier.weight(1f)
-                    )
+                    // the teacher has the requests inside "صفحة المتجر" below
+                    if (canManageRequests && !canManageAssistants) {
+                        QuickActionCard(
+                            icon = Icons.Filled.Storefront,
+                            label = "طلبات الاشتراك",
+                            tint = MaterialTheme.colorScheme.primary,
+                            onClick = onOpenMarketplace,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    if (canManageAssistants) {
+                        QuickActionCard(
+                            icon = Icons.Filled.History,
+                            label = "سجل النشاط",
+                            tint = infoFg,
+                            onClick = onOpenActivityLog,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
                 if (canManageAssistants) {
                     Spacer(modifier = Modifier.height(10.dp))
@@ -1011,7 +1047,7 @@ fun TeacherDashboardTab(
                 val context = LocalContext.current
                 val sub = monthSubsMap[student.id]
                 val status = sub?.statusEnum ?: SubscriptionStatus.UNPAID
-                val remainingAmt = ((sub?.amount ?: student.monthlyFee) - (sub?.paidAmount ?: 0.0)).coerceAtLeast(0.0)
+                val remainingAmt = com.nexora.edu.data.PaymentRules.owed(student.monthlyFee, sub)
                 Card(
                     shape = MaterialTheme.shapes.medium,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
@@ -1606,6 +1642,8 @@ fun StudentDetailSheet(
     canDelete: Boolean = true,
     onCopyCode: (String) -> Unit,
     onStatusMessage: (String) -> Unit = {},
+    onManageGroups: (() -> Unit)? = null,
+    onEditFee: (() -> Unit)? = null,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     onDismiss: () -> Unit
@@ -1652,7 +1690,7 @@ fun StudentDetailSheet(
                         style = MaterialTheme.typography.headlineSmall
                     )
                     Text(
-                        text = "${student.gradeLevel} • ${student.groupName}",
+                        text = "${student.gradeLevel} • ${student.groupNames.joinToString("، ").ifBlank { student.groupName }}",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -2052,6 +2090,25 @@ fun StudentDetailSheet(
                 }
             }
 
+            if (onManageGroups != null || onEditFee != null) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    if (onManageGroups != null) {
+                        OutlinedButton(onClick = onManageGroups, modifier = Modifier.weight(1f).testTag("sheet_manage_groups_button")) {
+                            Icon(Icons.Filled.Groups, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("المجموعات")
+                        }
+                    }
+                    if (onEditFee != null) {
+                        OutlinedButton(onClick = onEditFee, modifier = Modifier.weight(1f).testTag("sheet_edit_fee_button")) {
+                            Icon(Icons.Filled.Payments, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("تعديل المصروفات")
+                        }
+                    }
+                }
+            }
+
             // One-tap Comprehensive Monthly Parent Report via WhatsApp
             Button(
                 onClick = {
@@ -2118,7 +2175,7 @@ fun StudentDetailSheet(
                         ) {
                             Column {
                                 Text(
-                                    text = ArabicDateHelper.formatDateArabic(rec.dateKey),
+                                    text = ArabicDateHelper.formatDateArabic(rec.dateKey) + if (rec.groupName.isBlank()) "" else " • ${rec.groupName}",
                                     style = MaterialTheme.typography.labelLarge
                                 )
                                 val times = buildString {

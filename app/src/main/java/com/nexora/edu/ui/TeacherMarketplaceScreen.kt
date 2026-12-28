@@ -70,13 +70,15 @@ fun MarketplaceTeacherSheet(
     teacherId: String,
     teacherName: String,
     defaultSubject: String,
+    requestsOnly: Boolean,
     onClose: () -> Unit,
     onToast: (String) -> Unit
 ) {
     val context = LocalContext.current
     val repo = remember(context) { TeacherCloudRepository(context) }
     val scope = rememberCoroutineScope()
-    var tab by remember { mutableIntStateOf(0) }
+    // an assistant answers requests; the public page and its offers stay with the teacher
+    var tab by remember { mutableIntStateOf(if (requestsOnly) 2 else 0) }
     var profile by remember { mutableStateOf<PublicTeacherProfile?>(null) }
     var offerings by remember { mutableStateOf<List<PublicOffering>>(emptyList()) }
     var requests by remember { mutableStateOf<List<EnrollmentRequest>>(emptyList()) }
@@ -88,8 +90,10 @@ fun MarketplaceTeacherSheet(
     fun reload() {
         scope.launch {
             loading = true
-            profile = repo.fetchPublicTeacherProfile(teacherId)
-            offerings = repo.fetchPublicOfferings(teacherId)
+            if (!requestsOnly) {
+                profile = repo.fetchPublicTeacherProfile(teacherId)
+                offerings = repo.fetchPublicOfferings(teacherId)
+            }
             requests = repo.fetchEnrollmentRequests(teacherId)
             loading = false
         }
@@ -99,7 +103,7 @@ fun MarketplaceTeacherSheet(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("صفحة المتجر وطلبات الطلاب") },
+                title = { Text(if (requestsOnly) "طلبات الاشتراك" else "صفحة المتجر وطلبات الطلاب") },
                 navigationIcon = { IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null) } },
                 actions = {
                     if (tab == 1) {
@@ -110,7 +114,7 @@ fun MarketplaceTeacherSheet(
         }
     ) { pad ->
         Column(Modifier.fillMaxSize().padding(pad)) {
-            TabRow(selectedTabIndex = tab) {
+            if (!requestsOnly) TabRow(selectedTabIndex = tab) {
                 Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("الملف العام") })
                 Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("العروض (${offerings.size})") })
                 Tab(selected = tab == 2, onClick = { tab = 2 }, text = { Text("الطلبات (${requests.count { it.status == "PENDING" }})") })

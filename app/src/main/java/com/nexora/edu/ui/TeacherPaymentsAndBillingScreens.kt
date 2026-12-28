@@ -60,10 +60,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import com.nexora.edu.data.CloudFunctionsClient
+import kotlinx.coroutines.tasks.await
 import com.nexora.edu.data.ActiveStudentBillingItem
 import com.nexora.edu.data.ManualPayment
 import com.nexora.edu.data.ParityUtils
 import com.nexora.edu.data.PaymentReceiptDoc
+import com.nexora.edu.data.PaymentRules
 import com.nexora.edu.data.PlatformBillingInvoice
 import com.nexora.edu.data.ReferralSummary
 import com.nexora.edu.data.StorageHelper
@@ -84,12 +89,14 @@ fun FeeSetupDialog(
     student: Student,
     onDismiss: () -> Unit,
     onToast: (String) -> Unit,
-    onUpdated: () -> Unit
+    onUpdated: (Student) -> Unit
 ) {
     val context = LocalContext.current
     val repo = remember(context) { TeacherCloudRepository(context) }
     val scope = rememberCoroutineScope()
-    var feeText by remember { mutableStateOf(student.monthlyFee.toInt().toString()) }
+    var feeText by remember { mutableStateOf(PaymentRules.formatAmount(student.monthlyFee)) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val fee = feeText.trim().toDoubleOrNull()?.takeIf { it in 0.0..1000000.0 }?.let(PaymentRules::round2)
     var busy by remember { mutableStateOf(false) }
 
     AlertDialog(
@@ -98,21 +105,30 @@ fun FeeSetupDialog(
         text = {
             OutlinedTextField(
                 value = feeText,
-                onValueChange = { feeText = it },
+                onValueChange = { feeText = it; error = null },
                 label = { Text("المصروفات الشهرية (ج.م)") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                isError = fee == null || error != null,
+                supportingText = (if (fee == null) "اكتب مبلغ صحيح" else error)?.let { msg -> { Text(msg) } },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
         },
         confirmButton = {
-            Button(enabled = !busy, onClick = {
-                val fee = feeText.toDoubleOrNull() ?: return@Button
+            Button(enabled = !busy && fee != null, onClick = {
+                val newFee = fee ?: return@Button
                 busy = true
                 scope.launch {
-                    runCatching { repo.setMonthlyFee(student.id, fee) }
-                        .onSuccess { onToast("تم تحديث المصروفات"); onUpdated(); onDismiss() }
-                        .onFailure { onToast(it.localizedMessage ?: "تعذر التحديث") }
+                    runCatching { repo.setMonthlyFee(student.id, newFee) }
+                        .onSuccess { res ->
+                            onUpdated(student.copy(monthlyFee = newFee))
+                            onToast(
+                                if (res["monthPaid"] == true) "تم تحديث المصروفات. الشهر ده مدفوع، فالمبلغ الجديد من الشهر الجاي"
+                                else "تم تحديث المصروفات"
+                            )
+                            onDismiss()
+                        }
+                        .onFailure { error = it.localizedMessage ?: "تعذر التحديث" }
                     busy = false
                 }
             }) { Text("حفظ") }
@@ -270,6 +286,11 @@ fun PaymentReviewSheet(
                                         OutlinedButton(onClick = {
                                             scope.launch {
                                                 previewUrl = StorageHelper.getDownloadUrl(p.receiptPath)
+                                                if (previewUrl == null && Firebase.auth.currentUser?.uid != teacherId) {
+                                                    // the permission to open receipts travels in the sign-in token: one given a moment ago is not in it yet
+                                                    runCatching { StorageHelper.refreshStaffFileAccess() }
+                                                    previewUrl = StorageHelper.getDownloadUrl(p.receiptPath)
+                                                }
                                                 if (previewUrl == null) onToast("تعذر تحميل صورة الإيصال")
                                             }
                                         }) { Text("الإيصال") }

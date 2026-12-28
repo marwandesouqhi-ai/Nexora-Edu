@@ -289,7 +289,8 @@ data class QuestionBankItem(
     val correctAnswer: String = "",
     val explanation: String = "",
     val points: Double = 1.0,
-    val imageUrl: String? = null
+    val imageUrl: String? = null,
+    val acceptedAnswers: List<String> = emptyList()
 )
 
 data class GeneratedExam(
@@ -308,8 +309,12 @@ data class GeneratedExam(
     val maxViolations: Int = 3,
     val antiCheatEnabled: Boolean = true,
     val showResultsMode: String = "immediate", // immediate | after_close | hidden
-    val showCorrectAnswers: Boolean = false
-)
+    val showCorrectAnswers: Boolean = false,
+    val sheetFiles: List<SheetFile> = emptyList(),
+    val sheetItemCount: Int = 0
+) {
+    val questionCount: Int get() = if (mode == "sheet") sheetItemCount else questionIds.size
+}
 
 data class ExamAttempt(
     val id: String = "",
@@ -325,7 +330,8 @@ data class ExamAttempt(
     val maxScore: Double = 0.0,
     val essayMax: Double = 0.0,
     val pendingManualGrading: Boolean = false,
-    val essayScore: Double = 0.0
+    val essayScore: Double = 0.0,
+    val essays: List<ExamEssayAnswer> = emptyList()
 )
 
 data class WalletAccount(
@@ -668,7 +674,7 @@ data class StartedExam(
     val studentId: String = "",
     val title: String = "",
     val mode: String = "bank",
-    val sheetUrls: List<String> = emptyList(),
+    val sheetFiles: List<SheetFile> = emptyList(),
     val expiresAtMs: Long = 0L,
     val startedAtMs: Long = 0L,
     val antiCheatEnabled: Boolean = true,

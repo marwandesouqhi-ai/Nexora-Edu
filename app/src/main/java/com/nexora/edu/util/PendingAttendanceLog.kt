@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Source
+import com.nexora.edu.data.AttendanceSlots
 import kotlinx.coroutines.tasks.await
 import org.json.JSONArray
 import org.json.JSONObject
@@ -111,7 +112,7 @@ object PendingAttendanceLog {
                     .await()
                 val entries = sessionSnap.get("entries") as? Map<*, *> ?: emptyMap<Any, Any>()
                 for (item in sessionItems) {
-                    val serverEntry = entries[item.studentId] as? Map<*, *>
+                    val serverEntry = entries[AttendanceSlots.entryKeyOf(item.recordId, item.studentId, item.dateKey)] as? Map<*, *>
                     val confirmed = when (item.type) {
                         "CHECKOUT" -> !serverEntry?.get("checkOutTime")?.toString().isNullOrBlank()
                         else -> serverEntry?.get("status")?.toString() == item.status

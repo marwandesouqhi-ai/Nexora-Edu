@@ -22,8 +22,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
@@ -37,6 +40,8 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -66,9 +71,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.nexora.edu.data.BrandingRepository
+import com.nexora.edu.data.CenterBranding
 import com.nexora.edu.data.ParityUtils
 import com.nexora.edu.data.Student
+import com.nexora.edu.data.StudentGroups
 import com.nexora.edu.data.TeacherCloudRepository
 import com.nexora.edu.ui.theme.RoyalBlue
 import com.nexora.edu.ui.theme.RoyalBlueDeep
@@ -135,7 +144,7 @@ fun StudentGroupsModal(
     availableGroups: List<String>,
     onDismiss: () -> Unit,
     onToast: (String) -> Unit,
-    onChanged: () -> Unit
+    onChanged: (Student) -> Unit
 ) {
     val context = LocalContext.current
     val repo = remember(context) { TeacherCloudRepository(context) }
@@ -143,18 +152,42 @@ fun StudentGroupsModal(
     var newGroup by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
 
-    val currentGroups = remember(student) {
-        student.groupName.split(",").map { it.trim() }.filter { it.isNotBlank() }.ifEmpty { listOf("عام") }
+    val currentGroups = remember(student) { StudentGroups.of(student) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var fromId by remember(currentGroups) { mutableStateOf(currentGroups.firstOrNull()?.id) }
+    val suggestions = remember(availableGroups, currentGroups) {
+        availableGroups.filter { g -> g != StudentGroups.NO_GROUP && currentGroups.none { it.name == g } }
+    }
+
+    fun run(done: String, failed: String, call: suspend () -> Map<String, Any?>) {
+        busy = true
+        error = null
+        scope.launch {
+            runCatching { call() }
+                .onSuccess {
+                    onChanged(StudentGroups.applied(student, it))
+                    onToast(done)
+                    newGroup = ""
+                }
+                .onFailure { error = it.localizedMessage ?: failed }
+            busy = false
+        }
     }
 
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         title = { Text("مجموعات الطالب: ${student.fullName}") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.verticalScroll(rememberScrollState())
+            ) {
                 Text("المجموعات الحالية:", style = MaterialTheme.typography.labelMedium)
+                if (currentGroups.isEmpty()) Text(StudentGroups.NO_GROUP, style = MaterialTheme.typography.bodyMedium)
+                if (currentGroups.size > 1) {
+                    Text("اختار المجموعة اللي هتنقل الطالب منها.", style = MaterialTheme.typography.bodySmall)
+                }
                 currentGroups.forEach { g ->
-                    val gid = ParityUtils.groupIdFor(student.teacherId, g)
                     Surface(
                         shape = RoundedCornerShape(10.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -162,52 +195,46 @@ fun StudentGroupsModal(
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                         ) {
-                            Text(g, fontWeight = FontWeight.Bold)
-                            Row {
-                                if (currentGroups.size > 1) {
-                                    IconButton(
-                                        enabled = !busy,
-                                        onClick = {
-                                            busy = true
-                                            scope.launch {
-                                                runCatching { repo.removeStudentFromGroup(student.id, gid) }
-                                                    .onSuccess { onToast("تمت إزالة الطالب من $g"); onChanged() }
-                                                    .onFailure { onToast(it.localizedMessage ?: "تعذرت الإزالة") }
-                                                busy = false
-                                            }
-                                        }
-                                    ) {
-                                        Icon(Icons.Filled.Delete, "إزالة", tint = MaterialTheme.colorScheme.error)
+                            if (currentGroups.size > 1) {
+                                RadioButton(selected = fromId == g.id, enabled = !busy, onClick = { fromId = g.id })
+                            }
+                            Text(g.name, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                            if (currentGroups.size > 1) {
+                                IconButton(
+                                    enabled = !busy,
+                                    onClick = {
+                                        run("تمت إزالة الطالب من ${g.name}", "تعذرت الإزالة") { repo.removeStudentFromGroup(student.id, g.id) }
                                     }
+                                ) {
+                                    Icon(Icons.Filled.Delete, "إزالة من ${g.name}", tint = MaterialTheme.colorScheme.error)
                                 }
                             }
                         }
                     }
                 }
+                error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
                 HorizontalDivider()
                 OutlinedTextField(
                     value = newGroup,
                     onValueChange = { newGroup = it },
-                    label = { Text("إضافة أو نقل لمجموعة جديدة") },
-                    placeholder = { Text(availableGroups.firstOrNull() ?: "مجموعة السبت 4 م") },
+                    label = { Text("إضافة أو نقل لمجموعة") },
+                    placeholder = { Text("مجموعة السبت 4 م") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+                if (suggestions.isNotEmpty()) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(suggestions) { g ->
+                            FilterChip(selected = newGroup == g, onClick = { newGroup = g }, label = { Text(g) })
+                        }
+                    }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     Button(
                         enabled = !busy && newGroup.isNotBlank(),
-                        onClick = {
-                            busy = true
-                            scope.launch {
-                                runCatching { repo.addStudentToGroup(student.id, newGroup) }
-                                    .onSuccess { onToast("تمت الإضافة للمجموعة"); onChanged(); newGroup = "" }
-                                    .onFailure { onToast(it.localizedMessage ?: "تعذرت الإضافة") }
-                                busy = false
-                            }
-                        },
+                        onClick = { run("تمت الإضافة للمجموعة", "تعذرت الإضافة") { repo.addStudentToGroup(student.id, newGroup) } },
                         modifier = Modifier.weight(1f)
                     ) {
                         Icon(Icons.Filled.Add, null, Modifier.size(16.dp))
@@ -215,16 +242,10 @@ fun StudentGroupsModal(
                         Text("إضافة")
                     }
                     OutlinedButton(
-                        enabled = !busy && newGroup.isNotBlank() && currentGroups.isNotEmpty(),
+                        enabled = !busy && newGroup.isNotBlank() && fromId != null,
                         onClick = {
-                            val fromId = ParityUtils.groupIdFor(student.teacherId, currentGroups.first())
-                            busy = true
-                            scope.launch {
-                                runCatching { repo.transferStudentGroup(student.id, fromId, newGroup) }
-                                    .onSuccess { onToast("تم نقل الطالب بنجاح"); onChanged(); newGroup = "" }
-                                    .onFailure { onToast(it.localizedMessage ?: "تعذر النقل") }
-                                busy = false
-                            }
+                            val from = fromId ?: return@OutlinedButton
+                            run("تم نقل الطالب بنجاح", "تعذر النقل") { repo.transferStudentGroup(student.id, from, newGroup) }
                         },
                         modifier = Modifier.weight(1f)
                     ) {
@@ -236,7 +257,7 @@ fun StudentGroupsModal(
             }
         },
         confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text("إغلاق") } }
+        dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text("إغلاق") } }
     )
 }
 
@@ -252,7 +273,8 @@ fun StudentCardModal(
     onToast: (String) -> Unit
 ) {
     val context = LocalContext.current
-    val cardId = remember(student.id) { ParityUtils.cardIdFor(student.id) }
+    val cardId = remember(student) { QrCodeHelper.buildStudentQrPayload(student) }
+    val branding = remember(student.teacherId) { BrandingRepository.cached(student.teacherId)?.shown ?: CenterBranding() }
     val qrBitmap = remember(cardId) { QrCodeHelper.generateQrBitmap(cardId, 480) }
 
     AlertDialog(
@@ -286,7 +308,22 @@ fun StudentCardModal(
                                 verticalArrangement = Arrangement.SpaceBetween,
                                 modifier = Modifier.weight(1f).padding(end = 10.dp)
                             ) {
-                                Text("Nexora Edu", style = MaterialTheme.typography.labelSmall, color = Color(0xFF93C5FD), fontWeight = FontWeight.Bold)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (branding.logoDataUrl != null) {
+                                        Surface(color = Color.White, shape = RoundedCornerShape(6.dp), modifier = Modifier.size(28.dp)) {
+                                            CenterLogoImage(branding.logoDataUrl, Modifier.padding(2.dp))
+                                        }
+                                        Spacer(Modifier.width(6.dp))
+                                    }
+                                    Text(
+                                        branding.centerName.ifEmpty { "Nexora Edu" },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFF93C5FD),
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                                 Column {
                                     Text(student.fullName, style = MaterialTheme.typography.titleMedium, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 2)
                                     Text("${student.gradeLevel} • ${student.groupName}", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.85f), maxLines = 1)
@@ -376,7 +413,7 @@ fun StudentReadySheet(
                         if (!student.guardianCode.isNullOrBlank()) {
                             Text("كود ولي الأمر: ${student.guardianCode}", fontWeight = FontWeight.Bold)
                         }
-                        Text("رقم البطاقة: ${ParityUtils.cardIdFor(student.id)}", style = MaterialTheme.typography.bodySmall)
+                        Text("رقم البطاقة: ${QrCodeHelper.buildStudentQrPayload(student)}", style = MaterialTheme.typography.bodySmall)
                     }
                 }
                 Button(

@@ -16,14 +16,7 @@ class QrCardIsolationTest {
     private fun matchInWorkspace(rawQr: String, workspaceTeacherId: String, students: List<Student>): Student? {
         val parsed = QrCodeHelper.parseStudentQrPayload(rawQr) ?: return null
         if (parsed.teacherId != null && parsed.teacherId != workspaceTeacherId) return null
-        return students.firstOrNull { stu ->
-            stu.teacherId == workspaceTeacherId && (
-                (parsed.cardId != null && ParityUtils.cardIdFor(stu.id).equals(parsed.cardId, ignoreCase = true)) ||
-                    (parsed.studentId != null && stu.id == parsed.studentId) ||
-                    (parsed.joinCode != null && stu.joinCode.equals(parsed.joinCode, ignoreCase = true)) ||
-                    (parsed.studentUid != null && stu.studentUid == parsed.studentUid)
-                )
-        }
+        return QrCodeHelper.studentsOf(parsed, workspaceTeacherId, students).firstOrNull()
     }
 
     @Test

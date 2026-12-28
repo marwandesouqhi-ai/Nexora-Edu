@@ -7,7 +7,9 @@ import com.google.firebase.firestore.AggregateSource
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
 import java.util.Date
 
 /**
@@ -259,11 +261,11 @@ class TeacherCloudRepository(context: Context) {
         return try {
             val snap = db.collection("online_lessons")
                 .whereEqualTo("teacherId", teacherId)
-                .orderBy("createdAt", Query.Direction.DESCENDING)
-                .limit(50)
+                .limit(200)
                 .get()
                 .await()
-            snap.documents.map { d ->
+            // sorted here: asking the server for the order needs an index this collection does not have
+            snap.documents.sortedByDescending { it.getTimestamp("createdAt")?.toDate()?.time ?: Long.MAX_VALUE }.map { d ->
                 OnlineLesson(
                     id = d.id,
                     teacherId = d.getString("teacherId").orEmpty(),
@@ -361,15 +363,12 @@ class TeacherCloudRepository(context: Context) {
     // =========================================================
 
     suspend fun fetchQuestionBank(teacherId: String): List<QuestionBankItem> {
-        return try {
             val snap = db.collection("question_bank")
                 .whereEqualTo("teacherId", teacherId)
-                .orderBy("createdAt", Query.Direction.DESCENDING)
-                .limit(100)
+                .limit(1000)
                 .get()
                 .await()
-            snap.documents.map { d ->
-                @Suppress("UNCHECKED_CAST")
+            return snap.documents.sortedByDescending { it.getTimestamp("createdAt")?.toDate()?.time ?: Long.MAX_VALUE }.map { d ->
                 QuestionBankItem(
                     id = d.id,
                     teacherId = d.getString("teacherId").orEmpty(),
@@ -386,10 +385,6 @@ class TeacherCloudRepository(context: Context) {
                     imageUrl = d.getString("imageUrl")
                 )
             }
-        } catch (e: Exception) {
-            Log.w(TAG, "fetchQuestionBank: ${e.message}")
-            emptyList()
-        }
     }
 
     suspend fun saveQuestion(item: QuestionBankItem) {
@@ -403,6 +398,7 @@ class TeacherCloudRepository(context: Context) {
             "prompt" to item.prompt.trim(),
             "options" to if (item.type == "mcq") item.options else if (item.type == "tf") listOf("صح", "خطأ") else null,
             "correctAnswer" to item.correctAnswer.trim(),
+            "acceptedAnswers" to item.acceptedAnswers.takeIf { item.type == "short_answer" && it.isNotEmpty() },
             "explanation" to item.explanation.trim().takeIf { it.isNotBlank() },
             "points" to item.points.coerceAtLeast(0.5),
             "updatedAt" to FieldValue.serverTimestamp()
@@ -420,14 +416,12 @@ class TeacherCloudRepository(context: Context) {
     }
 
     suspend fun fetchGeneratedExams(teacherId: String): List<GeneratedExam> {
-        return try {
             val snap = db.collection("generated_exams")
                 .whereEqualTo("teacherId", teacherId)
-                .orderBy("createdAt", Query.Direction.DESCENDING)
-                .limit(50)
+                .limit(200)
                 .get()
                 .await()
-            snap.documents.map { d ->
+            return snap.documents.sortedByDescending { it.getTimestamp("createdAt")?.toDate()?.time ?: Long.MAX_VALUE }.map { d ->
                 GeneratedExam(
                     id = d.id,
                     teacherId = d.getString("teacherId").orEmpty(),
@@ -444,13 +438,11 @@ class TeacherCloudRepository(context: Context) {
                     maxViolations = (d.getLong("maxViolations") ?: 3L).toInt(),
                     antiCheatEnabled = d.getBoolean("antiCheatEnabled") ?: true,
                     showResultsMode = d.getString("showResultsMode") ?: "immediate",
-                    showCorrectAnswers = d.getBoolean("showCorrectAnswers") ?: false
+                    showCorrectAnswers = d.getBoolean("showCorrectAnswers") ?: false,
+                    sheetFiles = (d.get("sheetFiles") as? List<*>).orEmpty().mapNotNull(SheetFile::of),
+                    sheetItemCount = (d.get("sheetItems") as? List<*>)?.size ?: 0
                 )
             }
-        } catch (e: Exception) {
-            Log.w(TAG, "fetchGeneratedExams: ${e.message}")
-            emptyList()
-        }
     }
 
     suspend fun createGeneratedExam(exam: GeneratedExam) {
@@ -494,8 +486,72 @@ class TeacherCloudRepository(context: Context) {
         ).await()
     }
 
-    suspend fun deleteGeneratedExam(examId: String) {
-        db.collection("generated_exams").document(examId).delete().await()
+    /** A paper exam owns its files: they go with it. */
+    suspend fun deleteGeneratedExam(exam: GeneratedExam) {
+        db.collection("generated_exams").document(exam.id).delete().await()
+        exam.sheetFiles.forEach { MaterialFiles.discard(it.url) }
+    }
+
+    /** Uploads the paper, then writes the exam. The files are removed again when the exam could not be saved. */
+    suspend fun createSheetExam(
+        teacherId: String,
+        info: ExamInfo,
+        subject: String,
+        pages: List<SheetPage>,
+        rows: List<SheetExam.Row>,
+        optionCount: Int
+    ) {
+        val doc = db.collection("generated_exams").document()
+        val uploaded = mutableListOf<SheetFile>()
+        try {
+            pages.forEachIndexed { i, page ->
+                val fileName = MaterialFileRules.safeBaseName(page.name).take(64) + "." + page.extension
+                val path = SheetExam.filePath(teacherId, doc.id, i, StorageHelper.randomHex24().take(6), page.extension)
+                uploaded += SheetFile(MaterialFiles.store(path, page.bytes, page.mime, fileName, teacherId), path, fileName, page.mime)
+            }
+            doc.set(
+                SheetExam.toDoc(teacherId, info, subject, uploaded, rows, optionCount) +
+                    ("createdAt" to FieldValue.serverTimestamp())
+            ).await()
+        } catch (e: Exception) {
+            withContext(NonCancellable) { uploaded.forEach { MaterialFiles.discard(it.url) } }
+            throw e
+        }
+    }
+
+    /**
+     * Saves imported questions and, when [exam] is given, the exam made of them.
+     * The exam goes last, so a failure never leaves an exam pointing at missing questions.
+     */
+    suspend fun importQuestions(teacherId: String, questions: List<ImportedQuestion>, common: ImportInfo, exam: ExamInfo?): Int {
+        val refs = questions.map { db.collection("question_bank").document() }
+        questions.zip(refs).chunked(400).forEach { chunk ->
+            val batch = db.batch()
+            chunk.forEach { (q, ref) ->
+                batch.set(
+                    ref,
+                    q.toDoc(teacherId, common) + mapOf(
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }
+            batch.commit().await()
+        }
+        if (exam != null) {
+            createGeneratedExam(
+                GeneratedExam(
+                    teacherId = teacherId,
+                    title = exam.title,
+                    subject = common.subject,
+                    group = common.group,
+                    questionIds = refs.map { it.id },
+                    totalPoints = questions.sumOf { it.points },
+                    durationMinutes = exam.durationMinutes
+                )
+            )
+        }
+        return refs.size
     }
 
     suspend fun fetchExamAttempts(teacherId: String, examId: String): List<ExamAttempt> {
@@ -521,7 +577,8 @@ class TeacherCloudRepository(context: Context) {
                     maxScore = d.getDouble("maxScore") ?: 0.0,
                     essayMax = d.getDouble("essayMax") ?: 0.0,
                     pendingManualGrading = d.getBoolean("pendingManualGrading") ?: false,
-                    essayScore = d.getDouble("essayScore") ?: 0.0
+                    essayScore = d.getDouble("essayScore") ?: 0.0,
+                    essays = EssayGrading.essaysOf(d.get("questions"), d.get("answers"))
                 )
             }
         } catch (e: Exception) {
@@ -731,11 +788,10 @@ class TeacherCloudRepository(context: Context) {
             val snap = db.collection("transactions")
                 .whereEqualTo("teacherId", teacherId)
                 .whereEqualTo("status", "paid")
-                .orderBy("paidAt", Query.Direction.DESCENDING)
-                .limit(25)
+                .limit(200)
                 .get()
                 .await()
-            snap.documents.map { d ->
+            snap.documents.sortedByDescending { it.getTimestamp("paidAt")?.toDate()?.time ?: Long.MAX_VALUE }.take(25).map { d ->
                 WalletTransaction(
                     id = d.id,
                     studentName = d.getString("studentName").orEmpty(),

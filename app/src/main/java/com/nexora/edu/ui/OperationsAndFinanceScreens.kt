@@ -164,9 +164,7 @@ fun SmartAlertsSheet(
             val sub = monthSubsByStudent[stu.id]
             val isPaid = sub != null && sub.statusEnum == SubscriptionStatus.PAID
             if (!isPaid) {
-                val due = sub?.amount ?: stu.monthlyFee
-                val paid = sub?.paidAmount ?: 0.0
-                val remaining = (due - paid).coerceAtLeast(0.0)
+                val remaining = com.nexora.edu.data.PaymentRules.owed(stu.monthlyFee, sub)
                 if (remaining > 0.0) {
                     SmartAlertItem(
                         id = "sub_${stu.id}",

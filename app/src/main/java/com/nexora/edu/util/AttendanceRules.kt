@@ -19,7 +19,9 @@ object AttendanceRules {
 
     fun decideQrAction(
         existing: AttendanceRecord?,
-        nowMs: Long
+        nowMs: Long,
+        /** False when an earlier day's sheet is being filled in: nobody arrives or leaves then. */
+        isToday: Boolean = true
     ): QrScanAction {
         if (existing == null ||
             existing.statusEnum == AttendanceStatus.ABSENT ||
@@ -27,12 +29,14 @@ object AttendanceRules {
         ) {
             return QrScanAction.CheckIn
         }
+        if (!isToday) return QrScanAction.DuplicateRecentlyCheckedIn
         if (!existing.checkOutTime.isNullOrBlank()) {
             return QrScanAction.AlreadyCheckedOut
         }
-        val checkInMs = existing.updatedAt?.toDate()?.time
+        // the other two belong to the whole day sheet and move with every student recorded after this one
+        val checkInMs = existing.checkInEpochMs
+            ?: existing.updatedAt?.toDate()?.time
             ?: existing.createdAt?.toDate()?.time
-            ?: existing.checkInEpochMs
         if (checkInMs != null && (nowMs - checkInMs) < MIN_CHECKOUT_AFTER_CHECKIN_MS) {
             return QrScanAction.DuplicateRecentlyCheckedIn
         }

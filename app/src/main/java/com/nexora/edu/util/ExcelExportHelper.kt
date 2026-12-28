@@ -62,9 +62,9 @@ object ExcelExportHelper {
 
             sortedStudents.forEachIndexed { idx, stu ->
                 val sub = subByStudent[stu.id]
-                val due = sub?.amount ?: stu.monthlyFee
                 val paid = sub?.paidAmount ?: 0.0
-                val rem = (due - paid).coerceAtLeast(0.0)
+                val rem = com.nexora.edu.data.PaymentRules.owed(stu.monthlyFee, sub)
+                val due = paid + rem
                 totalExpected += due
                 totalCollected += paid
                 totalRemaining += rem
@@ -195,6 +195,14 @@ object ExcelExportHelper {
         return file
     }
 
+    /** The question template, the same columns as the website's. */
+    fun shareExamTemplate(context: Context) {
+        val dir = File(context.cacheDir, "exports").apply { mkdirs() }
+        val file = File(dir, "Nexora_Exam_Template.xlsx")
+        SimpleXlsx.write(file, ExamExcel.templateSheets())
+        shareSpreadsheetFile(context, file, "قالب أسئلة الامتحان")
+    }
+
     private fun shareSpreadsheetFile(context: Context, file: File, chooserTitle: String) {
         val uri = FileProvider.getUriForFile(
             context,
@@ -215,11 +223,22 @@ object ExcelExportHelper {
     }
 }
 
-/** Minimal dependency-free .xlsx writer: one RTL sheet, inline strings, numeric-looking cells stored as numbers. */
+/** Minimal dependency-free .xlsx writer: RTL sheets, inline strings, numeric-looking cells stored as numbers. */
 internal object SimpleXlsx {
     private val numberRe = Regex("""^-?(0|[1-9]\d{0,14})(\.\d+)?$""")
 
-    fun write(file: java.io.File, rows: List<List<String>>) {
+    /** [choices] offers a list in one column: its zero-based number and the values. */
+    class Sheet(
+        val name: String,
+        val rows: List<List<String>>,
+        val widths: List<Int> = emptyList(),
+        val choices: Pair<Int, List<String>>? = null
+    )
+
+    fun write(file: java.io.File, rows: List<List<String>>) = write(file, listOf(Sheet("Sheet1", rows)))
+
+    @JvmName("writeSheets")
+    fun write(file: java.io.File, sheets: List<Sheet>) {
         java.util.zip.ZipOutputStream(java.io.FileOutputStream(file)).use { zip ->
             fun entry(name: String, body: String) {
                 zip.putNextEntry(java.util.zip.ZipEntry(name))
@@ -233,7 +252,9 @@ internal object SimpleXlsx {
                     "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>" +
                     "<Default Extension=\"xml\" ContentType=\"application/xml\"/>" +
                     "<Override PartName=\"/xl/workbook.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml\"/>" +
-                    "<Override PartName=\"/xl/worksheets/sheet1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/>" +
+                    sheets.indices.joinToString("") {
+                        "<Override PartName=\"/xl/worksheets/sheet${it + 1}.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/>"
+                    } +
                     "</Types>"
             )
             entry(
@@ -245,19 +266,30 @@ internal object SimpleXlsx {
             entry(
                 "xl/workbook.xml",
                 head + "<workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">" +
-                    "<sheets><sheet name=\"Sheet1\" sheetId=\"1\" r:id=\"rId1\"/></sheets></workbook>"
+                    "<sheets>" + sheets.withIndex().joinToString("") { (i, s) ->
+                        "<sheet name=\"${escape(s.name)}\" sheetId=\"${i + 1}\" r:id=\"rId${i + 1}\"/>"
+                    } + "</sheets></workbook>"
             )
             entry(
                 "xl/_rels/workbook.xml.rels",
                 head + "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" +
-                    "<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet1.xml\"/>" +
+                    sheets.indices.joinToString("") {
+                        "<Relationship Id=\"rId${it + 1}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet${it + 1}.xml\"/>"
+                    } +
                     "</Relationships>"
             )
+            sheets.forEachIndexed { index, content ->
             val sheet = StringBuilder()
             sheet.append(head)
             sheet.append("<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">")
-            sheet.append("<sheetViews><sheetView rightToLeft=\"1\" workbookViewId=\"0\"/></sheetViews><sheetData>")
-            rows.forEachIndexed { r, row ->
+            sheet.append("<sheetViews><sheetView rightToLeft=\"1\" workbookViewId=\"0\"/></sheetViews>")
+            if (content.widths.isNotEmpty()) {
+                sheet.append("<cols>")
+                content.widths.forEachIndexed { c, w -> sheet.append("<col min=\"${c + 1}\" max=\"${c + 1}\" width=\"$w\" customWidth=\"1\"/>") }
+                sheet.append("</cols>")
+            }
+            sheet.append("<sheetData>")
+            content.rows.forEachIndexed { r, row ->
                 sheet.append("<row r=\"${r + 1}\">")
                 row.forEachIndexed { c, v ->
                     val ref = columnName(c) + (r + 1)
@@ -269,8 +301,15 @@ internal object SimpleXlsx {
                 }
                 sheet.append("</row>")
             }
-            sheet.append("</sheetData></worksheet>")
-            entry("xl/worksheets/sheet1.xml", sheet.toString())
+            sheet.append("</sheetData>")
+            content.choices?.let { (c, values) ->
+                val column = columnName(c)
+                sheet.append("<dataValidations count=\"1\"><dataValidation type=\"list\" allowBlank=\"1\" sqref=\"${column}2:${column}500\">")
+                sheet.append("<formula1>\"${escape(values.joinToString(","))}\"</formula1></dataValidation></dataValidations>")
+            }
+            sheet.append("</worksheet>")
+            entry("xl/worksheets/sheet${index + 1}.xml", sheet.toString())
+            }
         }
     }
 

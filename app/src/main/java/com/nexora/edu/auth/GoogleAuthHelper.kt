@@ -10,6 +10,7 @@ import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import com.nexora.edu.R
+import com.nexora.edu.push.PushAlerts
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -137,12 +138,19 @@ fun onGoogleSignInClicked(
 }
 
 fun signOutFromGoogle(
+    context: Context,
     credentialManager: CredentialManager,
     scope: CoroutineScope,
     onSignOutComplete: () -> Unit = {}
 ) {
     scope.launch {
         withContext(NonCancellable) {
+            // while still signed in: the server lets only the account itself stop its alerts
+            try {
+                PushAlerts.stopForSignOut(context.applicationContext)
+            } catch (e: Exception) {
+                Log.w("Auth", "Failed to stop alerts: ${e.javaClass.simpleName}")
+            }
             try {
                 credentialManager.clearCredentialState(ClearCredentialStateRequest())
             } catch (e: Exception) {

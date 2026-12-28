@@ -137,7 +137,8 @@ fun MonthlyAttendanceChartsCard(
     val groupBuckets = remember(students, monthRecords) {
         val studentGroupMap = students.associate { it.id to it.groupName }
         monthRecords
-            .groupBy { studentGroupMap[it.studentId] ?: it.groupName.ifBlank { "عام" } }
+            // the group the entry was recorded in: a student can be in several
+            .groupBy { r -> r.groupName.ifBlank { studentGroupMap[r.studentId] ?: "عام" } }
             .entries
             .map { (groupName, recs) ->
                 val presentOrLate = recs.count {

@@ -12,6 +12,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -66,6 +67,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -74,10 +76,13 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import coil.compose.AsyncImage
 import com.nexora.edu.R
 import com.nexora.edu.data.ExamResultView
 import com.nexora.edu.data.LessonAccess
 import com.nexora.edu.data.ParityUtils
+import com.nexora.edu.data.PaymentRules
+import com.nexora.edu.data.SheetExam
 import com.nexora.edu.data.StartedExam
 import com.nexora.edu.data.StudentCloudRepository
 import com.nexora.edu.data.StudentDashboardDoc
@@ -714,10 +719,23 @@ fun OnlineExamRunnerScreen(
             )
         }
     ) { pad ->
+        val sheet = exam.mode == "sheet"
+        Column(Modifier.fillMaxSize().padding(pad)) {
+        // the paper keeps its own scroll and zoom above the answers, so the two never move together
+        if (sheet) ExamPaperView(exam.sheetFiles, Modifier.fillMaxWidth().weight(1.2f))
         LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(pad).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 16.dp),
+            contentPadding = PaddingValues(vertical = if (sheet) 8.dp else 16.dp),
+            verticalArrangement = Arrangement.spacedBy(if (sheet) 6.dp else 12.dp)
         ) {
+            if (sheet) {
+                item {
+                    Text(
+                        "ورقة الإجابة: ${exam.questions.count { !answers[it.id].isNullOrBlank() }} من ${exam.questions.size}",
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
             item {
                 Text(
                     text = stringResource(R.string.exam_secure_hint),
@@ -739,8 +757,27 @@ fun OnlineExamRunnerScreen(
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
                     Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("${q.prompt} (${q.points} درجة)", fontWeight = FontWeight.Bold)
-                        when (q.type) {
+                        val name = if (sheet) "السؤال ${q.number ?: (exam.questions.indexOf(q) + 1)}" else q.prompt
+                        Text("$name (${PaymentRules.formatAmount(q.points)} درجة)", fontWeight = FontWeight.Bold)
+                        if (ParityUtils.isSafeHttpsUrl(q.imageUrl)) {
+                            AsyncImage(
+                                model = q.imageUrl,
+                                contentDescription = "صورة السؤال",
+                                contentScale = ContentScale.FillWidth,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        if (sheet) {
+                            WrapRow(spacing = 8.dp) {
+                                (if (q.type == "tf") SheetExam.TRUE_FALSE else q.options).forEach { opt ->
+                                    FilterChip(
+                                        selected = answers[q.id] == opt,
+                                        onClick = { updateAnswer(q.id, opt) },
+                                        label = { Text(opt, style = MaterialTheme.typography.titleMedium) }
+                                    )
+                                }
+                            }
+                        } else when (q.type) {
                             "mcq", "tf" -> {
                                 val opts = if (q.type == "tf") listOf("صح", "خطأ") else q.options
                                 opts.forEach { opt ->
@@ -773,6 +810,7 @@ fun OnlineExamRunnerScreen(
                 }
                 Spacer(Modifier.height(24.dp))
             }
+        }
         }
     }
 }
