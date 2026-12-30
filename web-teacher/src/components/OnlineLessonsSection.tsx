@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { safeHttpsUrl } from '../lib/safeUrl';
 import { DialogGuard } from './DialogGuard';
 import { JitsiRoomModal } from './JitsiRoomModal';
 import {
@@ -296,9 +297,9 @@ export function OnlineLessonsSection({
       }
       return;
     }
-    const cleanUrl = url.trim();
-    if (!cleanUrl.startsWith('https://')) {
-      setToast({ ok: false, text: 'الرابط يجب أن يبدأ بـ https://' });
+    const cleanUrl = safeHttpsUrl(url);
+    if (!cleanUrl) {
+      setToast({ ok: false, text: 'الرابط يجب أن يكون https:// صحيحاً وبدون بيانات دخول داخل الرابط.' });
       return;
     }
     setBusy(true);
@@ -561,9 +562,9 @@ export function OnlineLessonsSection({
                       <Radio className="w-3.5 h-3.5" />
                       <span>ابدأ البث</span>
                     </button>
-                  ) : (
+                  ) : safeHttpsUrl(l.url) ? (
                     <a
-                      href={l.url}
+                      href={safeHttpsUrl(l.url) as string}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-1 rounded-lg bg-[#1D4ED8] hover:bg-[#1E40AF] text-white px-2.5 py-1.5 text-[11px] font-bold transition"
@@ -572,6 +573,8 @@ export function OnlineLessonsSection({
                       <ExternalLink className="w-3.5 h-3.5" />
                       <span>{l.type === 'LIVE' ? 'ابدأ البث' : 'فتح'}</span>
                     </a>
+                  ) : (
+                    <span className="text-[11px] font-bold text-red-600 dark:text-red-400">رابط غير آمن، عدّل الحصة</span>
                   )}
                   <button
                     type="button"

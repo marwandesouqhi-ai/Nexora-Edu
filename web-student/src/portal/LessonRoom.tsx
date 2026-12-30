@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { httpsCallable } from 'firebase/functions';
 import { ExternalLink, X } from 'lucide-react';
+import { safeHttpsUrl } from '../lib/safeUrl';
 import { DialogGuard } from '../components/DialogGuard';
 import { functions } from '../lib/firebase';
 import { JitsiRoom, type JitsiRoomInfo } from './JitsiRoom';
@@ -124,7 +125,11 @@ export function LessonRoom({ access, onClose }: { access: LessonAccess; onClose:
           </div>
         ) : (
           <div className="p-8 text-center space-y-3">
-            <a href={access.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 min-h-12 px-6 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] font-bold text-sm"><ExternalLink className="w-4 h-4" /> {live ? 'افتح البث' : 'افتح الحصة'}</a>
+            {safeHttpsUrl(access.url) ? (
+              <a href={safeHttpsUrl(access.url) as string} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 min-h-12 px-6 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] font-bold text-sm"><ExternalLink className="w-4 h-4" /> {live ? 'افتح البث' : 'افتح الحصة'}</a>
+            ) : (
+              <p className="text-sm font-bold text-red-300">رابط الحصة غير آمن أو غير صالح. تواصل مع المدرس.</p>
+            )}
             {live ? <p className="text-xs text-slate-300 leading-relaxed">سيب الصفحة دي مفتوحة طول الحصة علشان وقتك يتحسب. لو بتتفرج من الموبايل، اكتب كود الحضور لما المدرس يعرضه.</p> : null}
           </div>
         )}

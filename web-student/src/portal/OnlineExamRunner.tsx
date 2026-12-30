@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { safeHttpsUrl } from '../lib/safeUrl';
 import { DialogGuard } from '../components/DialogGuard';
 import { AlertTriangle, CheckCircle2, Clock, ExternalLink, Loader2, ShieldAlert, ZoomIn, ZoomOut } from 'lucide-react';
 import { enterExamFullscreen, installExamGuard, type ExamGuard, type ViolationEvent } from '../lib/antiCheat';
@@ -431,13 +432,14 @@ function SheetViewer({ files, warnOnLeave }: { files: ExamSheetFile[]; warnOnLea
     return <div className="rounded-2xl glass-card p-6 text-sm text-center">لا يوجد ملف للامتحان. تواصل مع المدرس.</div>;
   }
 
+  const safePdfUrl = pdf ? safeHttpsUrl(pdf.url) : null;
   return (
     <div className="rounded-2xl glass-card overflow-hidden">
-      {pdf ? (
+      {pdf && safePdfUrl ? (
         <>
           <iframe
             title="ورقة الامتحان"
-            src={`${pdf.url}#toolbar=0&navpanes=0`}
+            src={`${safePdfUrl}#toolbar=0&navpanes=0`}
             className="w-full h-[55vh] lg:h-[calc(100vh-9rem)] bg-white"
           />
           <div className="p-3 text-[11px] text-slate-500 dark:text-slate-400 space-y-1.5">
@@ -445,11 +447,13 @@ function SheetViewer({ files, warnOnLeave }: { files: ExamSheetFile[]; warnOnLea
               لو الملف مش بيظهر كامل أو بيظهر الصفحة الأولى بس (شائع على الموبايل)، افتحه في نافذة مستقلة.
               {warnOnLeave ? ' تنبيه: فتحه خارج هذه الشاشة يُحتسب مخالفة.' : ''}
             </p>
-            <a href={pdf.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 min-h-11 px-3 rounded-xl bg-[var(--glass-bg-soft)] text-slate-700 dark:text-slate-200 font-bold">
+            <a href={safePdfUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 min-h-11 px-3 rounded-xl bg-[var(--glass-bg-soft)] text-slate-700 dark:text-slate-200 font-bold">
               <ExternalLink className="w-4 h-4" /> فتح ملف الامتحان
             </a>
           </div>
         </>
+      ) : pdf ? (
+        <div className="p-6 text-sm text-center text-red-600 dark:text-red-400">رابط ملف الامتحان غير آمن أو غير صالح. تواصل مع المدرس.</div>
       ) : (
         <>
           <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-[var(--glass-border)]">
