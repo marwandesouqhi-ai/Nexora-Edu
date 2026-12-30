@@ -13,7 +13,7 @@
   "dependencies": {
     "@ip-location-db/geo-whois-asn-country-mmdb": "^2.3.2026061719",
     "firebase-admin": "^13.0.2",
-    "firebase-functions": "^6.1.1",
+    "firebase-functions": "^7.4.1",
     "google-auth-library": "^10.0.0",
     "imapflow": "^2.15.0",
     "mailparser": "^3.15.9",
