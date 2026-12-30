@@ -1,17 +1,13 @@
 import { useState } from 'react';
 import {
-  ArrowLeft,
   BookOpenCheck,
-  CheckCircle2,
   ChevronDown,
   ClipboardCheck,
   CreditCard,
-  GraduationCap,
   KeyRound,
   MapPin,
   MessageCircle,
   Radio,
-  ShieldCheck,
   Star,
   Users,
 } from 'lucide-react';
@@ -19,6 +15,7 @@ import { EducationBackground } from '../backgrounds/EducationBackground';
 import { SiteFooter } from '../components/SiteFooter';
 import { SiteHeader } from '../components/SiteHeader';
 import { teacherOrigin } from '../lib/hosts';
+import { LandingHero } from './LandingHero';
 
 const FEATURES = [
   {
@@ -97,35 +94,6 @@ const FAQS = [
 ];
 
 /** What the student sees in the portal. Sample data, desktop only. */
-function PortalPreview() {
-  const rows = [
-    { icon: ClipboardCheck, label: 'الحضور', value: '7 من 8 حصص' },
-    { icon: BookOpenCheck, label: 'آخر امتحان', value: '18 من 20' },
-    { icon: CreditCard, label: 'اشتراك الشهر', value: 'مدفوع' },
-  ];
-  return (
-    <div role="img" aria-label="معاينة توضيحية لبوابة الطالب" className="hidden lg:block rounded-3xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-[#1F2937] p-6 space-y-3 shadow-xl shadow-blue-900/10">
-      <div className="flex items-center gap-3 pb-2">
-        <span className="w-12 h-12 rounded-2xl bg-[#1D4ED8] text-white flex items-center justify-center">
-          <GraduationCap className="w-6 h-6" />
-        </span>
-        <div>
-          <div className="font-black">أحمد محمد</div>
-          <div className="text-xs text-slate-600 dark:text-slate-300">مجموعة السبت 4:00 م</div>
-        </div>
-      </div>
-      {rows.map(({ icon: Icon, label, value }) => (
-        <div key={label} className="flex items-center gap-3 rounded-2xl bg-[#F8FAFC] dark:bg-[#0B1120] px-4 py-3 text-sm">
-          <Icon className="w-5 h-5 text-[#1D4ED8] dark:text-[#60A5FA]" />
-          <span className="flex-1 font-bold">{label}</span>
-          <span className="font-black text-emerald-700 dark:text-emerald-300">{value}</span>
-        </div>
-      ))}
-      <p className="text-center text-[11px] text-slate-500 dark:text-slate-400">معاينة توضيحية</p>
-    </div>
-  );
-}
-
 export function StudentLandingPage() {
   const [openFaq, setOpenFaq] = useState<number | null>(0);
 
@@ -135,55 +103,7 @@ export function StudentLandingPage() {
       <SiteHeader />
 
       <main className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-14 lg:py-20 space-y-14 lg:space-y-20">
-        <section className="grid lg:grid-cols-[1.2fr_1fr] items-center gap-12">
-          <div className="text-center lg:text-start space-y-5">
-          <div className="inline-flex items-center gap-2 rounded-full bg-blue-100 dark:bg-blue-500/15 text-blue-800 dark:text-blue-300 px-4 py-1.5 text-xs font-black">
-            <GraduationCap className="w-3.5 h-3.5" />
-            <span>Nexora Edu — للطلاب</span>
-          </div>
-          <h1 className="text-3xl sm:text-4xl lg:text-5xl font-black leading-[1.25]">
-            ابدأ صح مع المدرس اللي يناسبك:{' '}
-            <span className="text-[#1D4ED8] dark:text-[#3B82F6]">احجز مجموعتك وتابع مستواك أول بأول</span>
-          </h1>
-          <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed">
-            دليل مدرسين بالمادة والمرحلة والمنطقة، وبوابة تتابع منها حضورك ودرجاتك.
-          </p>
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center lg:justify-start gap-3 pt-1">
-            <a
-              href="/explore"
-              className="inline-flex items-center justify-center gap-2 min-h-12 rounded-2xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white px-7 py-3.5 text-sm font-black shadow-lg shadow-blue-500/25 transition"
-            >
-              <span>تصفّح المدرسين</span>
-              <ArrowLeft className="w-4 h-4" />
-            </a>
-            <a
-              href="/portal?tab=code"
-              className="inline-flex items-center justify-center gap-2 min-h-12 rounded-2xl border border-slate-300 dark:border-[#334155] bg-white dark:bg-[#0F172A] px-6 py-3.5 text-sm font-bold hover:border-[#1D4ED8] transition"
-            >
-              دخول بوابة الطالب
-            </a>
-          </div>
-          <div className="flex flex-wrap items-center justify-center lg:justify-start gap-x-5 text-sm font-bold">
-            <a href={`${teacherOrigin()}/for-teachers`} className="inline-flex items-center min-h-11 text-[#1D4ED8] dark:text-[#60A5FA] hover:underline">
-              أنت مدرس؟ ابدأ شهرك المجاني
-            </a>
-            <a href="/subjects/" className="inline-flex items-center min-h-11 text-[#1D4ED8] dark:text-[#60A5FA] hover:underline">
-              شوف مواد كل صف وشعبة
-            </a>
-          </div>
-          <div className="flex flex-wrap items-center justify-center lg:justify-start gap-x-5 gap-y-2 text-xs font-bold text-slate-500 dark:text-slate-400 pt-1">
-            <span className="inline-flex items-center gap-1.5">
-              <ShieldCheck className="w-4 h-4 text-emerald-500" />
-              اشتراكاتك ومدفوعاتك متسجّلة
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <CheckCircle2 className="w-4 h-4 text-[#1D4ED8] dark:text-[#60A5FA]" />
-              مجاني للطالب
-            </span>
-          </div>
-          </div>
-          <PortalPreview />
-        </section>
+        <LandingHero />
 
         <section id="features" className="space-y-6">
           <h2 className="text-2xl sm:text-3xl font-black text-center">كل اللي محتاجه كطالب</h2>
@@ -270,6 +190,21 @@ export function StudentLandingPage() {
               );
             })}
           </div>
+        </section>
+
+        <section aria-labelledby="closing-title" className="glass-card rounded-3xl p-6 sm:p-8 flex flex-col sm:flex-row items-center justify-between gap-5">
+          <div className="text-center sm:text-start space-y-1">
+            <h2 id="closing-title" className="text-lg sm:text-xl font-black">ابدأ ١٥ يوم مجانًا</h2>
+            <p className="text-sm text-slate-600 dark:text-slate-300">
+              من غير بطاقة بنكية. سجّل، اعمل مجموعتك، وابدأ الحضور والامتحانات.
+            </p>
+          </div>
+          <a
+            href={`${teacherOrigin()}/for-teachers`}
+            className="accent-btn inline-flex min-h-12 w-full sm:w-auto shrink-0 items-center justify-center rounded-2xl px-6 text-sm font-black"
+          >
+            سجّل كمدرس
+          </a>
         </section>
       </main>
 

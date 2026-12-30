@@ -13,6 +13,19 @@ const { escapeHtml } = require('./telegramApi');
 const EXAM = require('./onlineExam');
 const { allDocs } = require('./paging');
 
+// A run must always settle: the admin panel's "run now" waits on it, and a run that never records leaves the panel
+// spinning. The budget stays under the callable's 120s timeout so the result is written before the client gives up.
+const RUN_BUDGET_MS = 90 * 1000;
+const NOTIFY_BUDGET_MS = 15 * 1000;
+function withTimeout(promise, ms, message) {
+  let timer;
+  const guard = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(message)), ms);
+    if (timer && typeof timer.unref === 'function') timer.unref();
+  });
+  return Promise.race([promise, guard]).finally(() => clearTimeout(timer));
+}
+
 const DAY = 24 * 60 * 60 * 1000;
 const HOUR = 60 * 60 * 1000;
 
@@ -69,7 +82,7 @@ async function runSecurity({ db, settings, now = Date.now() }) {
     status: findings.length ? 'alert' : 'ok',
     message,
     alert: findings.length
-      ? ['🛡️ <b>فحص الأمان الدوري — Nexora Edu</b>', '', ...findings.map((f) => `• ${escapeHtml(f)}`)].join('\n')
+      ? ['🛡️ <b>فحص الأمان الدوري — NexoraEdu</b>', '', ...findings.map((f) => `• ${escapeHtml(f)}`)].join('\n')
       : cfg.notifyWhenQuiet === true
         ? '🛡️ <b>فحص الأمان الدوري</b>\nلا توجد مؤشرات خطر في آخر 24 ساعة.'
         : null,
@@ -129,7 +142,7 @@ async function runMonitoring({ settings, usage, now = Date.now() }) {
     message,
     alert:
       over.length && !recentlyAlerted
-        ? ['📈 <b>تنبيه استهلاك Firestore — Nexora Edu</b>', '', ...over.map((o) => `• ${escapeHtml(o)}`)].join('\n')
+        ? ['📈 <b>تنبيه استهلاك Firestore — NexoraEdu</b>', '', ...over.map((o) => `• ${escapeHtml(o)}`)].join('\n')
         : null,
     alerted: over.length > 0 && !recentlyAlerted,
     // checked often so a breach is caught fast, but the plain status line goes out once a day
@@ -217,7 +230,7 @@ async function runPlanExpiry({ db, settings, now = Date.now() }) {
       : `تنتهي قريبًا: ${expiringSoon.length} • في السماح: ${inGrace.length} • متجاوزة: ${pastGrace.length}${autoDowngrade ? ` (تم تحويل ${downgraded} لـ FREE)` : ''}`;
 
   const sample = (arr) => arr.slice(0, 8).map((x) => `${x.label} (${escapeHtml(x.tier)})`).join('، ');
-  const alertLines = ['⏳ <b>متابعة انتهاء الباقات — Nexora Edu</b>', ''];
+  const alertLines = ['⏳ <b>متابعة انتهاء الباقات — NexoraEdu</b>', ''];
   if (expiringSoon.length) alertLines.push(`• تنتهي خلال ${remindDays} يوم (${expiringSoon.length}): ${sample(expiringSoon)}`);
   if (inGrace.length) alertLines.push(`• في فترة السماح (${inGrace.length}): ${sample(inGrace)}`);
   if (pastGrace.length) {
@@ -240,7 +253,7 @@ function formatPayoutRequestAlert(d = {}) {
   const net = Number(d.netAmount ?? d.amount ?? 0).toFixed(2);
   const method = escapeHtml(String(d.method || d.payoutMethod || 'غير محدد'));
   const lines = [
-    '💸 <b>طلب سحب أرباح جديد — Nexora Edu</b>',
+    '💸 <b>طلب سحب أرباح جديد — NexoraEdu</b>',
     '',
     `👨‍🏫 المدرس: ${teacher}`,
     `💰 المبلغ المطلوب: ${net} ج.م`,
@@ -256,8 +269,8 @@ function formatCommissionCapAlert(d = {}, reason = 'near_cap') {
   const cap = Number(d.offlineCommissionLimit ?? 300).toFixed(2);
   const header =
     reason === 'suspended'
-      ? '⛔ <b>إيقاف مؤقت بسبب عمولة الكاش — Nexora Edu</b>'
-      : '⚠️ <b>مدرس اقترب من حد عمولة الكاش — Nexora Edu</b>';
+      ? '⛔ <b>إيقاف مؤقت بسبب عمولة الكاش — NexoraEdu</b>'
+      : '⚠️ <b>مدرس اقترب من حد عمولة الكاش — NexoraEdu</b>';
   return [
     header,
     '',
@@ -340,7 +353,7 @@ async function runExamAutoFinalize({ db, settings, now = Date.now() }) {
 
   const alert = changed
     ? [
-        '🎓 <b>إغلاق ونشر الامتحانات — Nexora Edu</b>',
+        '🎓 <b>إغلاق ونشر الامتحانات — NexoraEdu</b>',
         '',
         `• محاولات تم إغلاقها تلقائيًا: ${closedAttempts}${pendingEssay ? ` (${pendingEssay} تنتظر تصحيح مقالي)` : ''}`,
         `• نتائج تم نشرها تلقائيًا: ${publishedScores} (${publishedExams} امتحان)`,
@@ -382,7 +395,13 @@ async function runOne(id, deps, { force = false, now = Date.now() } = {}) {
 
   let outcome;
   try {
-    outcome = await RUNNERS[id]({ ...deps, settings, now });
+    // A stalled scan or a hung notification used to leave "run now" spinning forever and record nothing. Every run
+    // now settles inside this budget, and a run that cannot finish is recorded as an error the panel can show.
+    outcome = await withTimeout(
+      RUNNERS[id]({ ...deps, settings, now }),
+      RUN_BUDGET_MS,
+      'التشغيل أخد وقت أطول من الحد المسموح ولم يكتمل'
+    );
   } catch (e) {
     outcome = { status: 'error', message: String((e && e.message) || e).slice(0, 300), alert: null };
   }
@@ -395,7 +414,7 @@ async function runOne(id, deps, { force = false, now = Date.now() } = {}) {
     !outcome.alert && outcome.status !== 'error' && outcome.statusEveryMs && stored.lastReportAt && now - millis(stored.lastReportAt) < outcome.statusEveryMs;
   if (!quiet) {
     try {
-      const r = await deps.notify(report);
+      const r = await withTimeout(deps.notify(report), NOTIFY_BUDGET_MS, 'انتهى وقت إرسال التقرير');
       delivered = r && r.skipped ? 'no-telegram' : r && r.sent > 0 ? 'sent' : 'failed';
     } catch {
       delivered = 'failed';

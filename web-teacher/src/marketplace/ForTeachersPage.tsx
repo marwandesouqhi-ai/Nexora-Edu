@@ -57,8 +57,8 @@ const DEFAULT_TUTORIAL_VIDEOS: TutorialVideo[] = [];
 const FEE_EGP = 10;
 
 const whatsapp = (text: string) => `${BUSINESS_WHATSAPP_URL}?text=${encodeURIComponent(text)}`;
-const EXCEL_WHATSAPP = whatsapp('أهلاً، أنا مدرس وعندي شيت Excel بطلابي، وعايز أجهّز حسابي على Nexora Edu.');
-const ASK_WHATSAPP = whatsapp('أهلاً، أنا مدرس وعايز أعرف تفاصيل أكتر عن Nexora Edu.');
+const EXCEL_WHATSAPP = whatsapp('أهلاً، أنا مدرس وعندي شيت Excel بطلابي، وعايز أجهّز حسابي على NexoraEdu.');
+const ASK_WHATSAPP = whatsapp('أهلاً، أنا مدرس وعايز أعرف تفاصيل أكتر عن NexoraEdu.');
 
 /** Three cards in every tab, so the row is always full. */
 const FEATURE_TABS: { label: string; cards: { icon: LucideIcon; title: string; desc: string }[] }[] = [
@@ -100,13 +100,13 @@ const PRICING_RULES = [
   'الرسوم على المدرس بس: الطالب وولي الأمر يدفعوا سعرك زي ما هو.',
   'الطالب النشط هو اللي حضر أو دخل حصة أو شاف حصة مسجّلة أو امتحن أو بعت إيصال أو دخل حسابه في الشهر. بيتحسب مرة واحدة، حتى لو في أكتر من مجموعة.',
   'الرسوم بتدفعها بكشف شهري فيه عدد طلابك النشطين وأساميهم.',
-  'أول 30 يوم مجاناً من يوم فتح حسابك، بكل المميزات ومن غير بطاقة بنكية.',
+  'أول 15 يوم مجاناً من يوم فتح حسابك، بكل المميزات ومن غير بطاقة بنكية.',
 ];
 
 const FAQS = [
   {
     q: 'الاشتراك بكام؟',
-    a: '10 ج.م لكل طالب نشط شهرياً، سواء معاك أوفلاين من الأول أو اشترك من الدليل. من غير باقات ثابتة، وأول 30 يوم مجاناً بكل المميزات. الرسوم عليك أنت بس، والطالب بيدفع سعرك زي ما هو.',
+    a: '10 ج.م لكل طالب نشط شهرياً، سواء معاك أوفلاين من الأول أو اشترك من الدليل. من غير باقات ثابتة، وأول 15 يوم مجاناً بكل المميزات. الرسوم عليك أنت بس، والطالب بيدفع سعرك زي ما هو.',
   },
   {
     q: 'المنصة تنفع للأونلاين والسنتر مع بعض؟',
@@ -133,7 +133,7 @@ const FAQS = [
     a: 'تصميم الكارت جاهز بمجرد ما تضيف الطالب. اطبع كارت لوحده، أو كل الكروت مرة واحدة على ورق A4، أو ابعته للطالب على موبايله.',
   },
   {
-    q: 'بعد الشهر المجاني بدفع إزاي؟ وبياناتي بيحصل فيها إيه؟',
+    q: 'بعد الفترة التجريبية بدفع إزاي؟ وبياناتي بيحصل فيها إيه؟',
     a: 'أول كل شهر بيظهر في حسابك كشف شهري بعدد طلابك النشطين وأساميهم في الشهر اللي فات، وبتدفع رسوم المنصة على أساسه. ولو قررت متكمّلش، بياناتك بتفضل محفوظة وتقدر تنزّل كشوف الاشتراكات والحضور Excel.',
   },
 ];
@@ -291,7 +291,7 @@ function Pricing() {
               {(students * FEE_EGP).toLocaleString('en-US')} ج.م <span className="text-base">شهرياً</span>
             </span>
           </output>
-          <a href="/signup" className={`${primaryBtn} w-full`}>جرّب شهر مجاناً</a>
+          <a href="/signup" className={`${primaryBtn} w-full`}>جرّب 15 يوم مجاناً</a>
         </div>
       </div>
     </section>
@@ -334,7 +334,7 @@ function StickyCta({ visible }: { visible: boolean }) {
   return (
     <div data-sticky-cta className="md:hidden fixed inset-x-0 bottom-0 z-20 flex gap-2 px-4 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] bg-white/95 dark:bg-[#0F172A]/95 backdrop-blur border-t border-slate-200 dark:border-[#1F2937]">
       <a href="/signup" className="flex-1 inline-flex items-center justify-center min-h-11 rounded-xl bg-[#1D4ED8] text-white text-sm font-black">
-        جرّب شهر مجاناً
+        جرّب 15 يوم مجاناً
       </a>
       <a href={ASK_WHATSAPP} target="_blank" rel="noopener noreferrer" aria-label="كلّمنا على واتساب" className="w-11 h-11 inline-flex items-center justify-center rounded-xl bg-emerald-700 text-white">
         <MessageCircle className="w-5 h-5" />
@@ -345,7 +345,7 @@ function StickyCta({ visible }: { visible: boolean }) {
 
 export function ForTeachersPage() {
   useEffect(() => {
-    document.title = 'للمدرسين: إدارة الحضور والاشتراكات والامتحانات | Nexora Edu';
+    document.title = 'للمدرسين: إدارة الحضور والاشتراكات والامتحانات | NexoraEdu';
     document.querySelector('link[rel="canonical"]')?.setAttribute('href', 'https://teachers.nexoraedu.app/for-teachers');
   }, []);
 
@@ -412,7 +412,7 @@ export function ForTeachersPage() {
             <p className={`text-base sm:text-lg leading-relaxed ${mutedCls}`}>حضور بالـ QR، اشتراكات واضحة، وتقرير لولي الأمر على واتساب.</p>
             <div ref={heroCta} className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center lg:justify-start gap-2 sm:gap-3">
               <a href="/signup" className={primaryBtn}>
-                <span>جرّب شهر مجاناً</span>
+                <span>جرّب 15 يوم مجاناً</span>
                 <ArrowLeft className="w-4 h-4" />
               </a>
               <a href="/?login=1" className="inline-flex items-center justify-center min-h-12 px-5 rounded-2xl text-sm font-bold text-[#1D4ED8] dark:text-[#60A5FA] hover:underline">

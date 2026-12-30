@@ -56,7 +56,7 @@ export function SiteHeader() {
           دخول
         </a>
         <a href="/signup" className={`${primaryCls} max-lg:hidden`}>
-          جرّب شهر مجاناً
+          جرّب 15 يوم مجاناً
         </a>
         <button type="button" onClick={() => setOpen(true)} aria-expanded={open} aria-controls="site-menu" aria-label="فتح القائمة" className={`${iconCls} lg:hidden`}>
           <Menu className="w-5 h-5" />
@@ -84,7 +84,7 @@ export function SiteHeader() {
               دخول
             </a>
             <a href="/signup" className={`${primaryCls} mt-1`}>
-              جرّب شهر مجاناً
+              جرّب 15 يوم مجاناً
             </a>
             </nav>
           </div>

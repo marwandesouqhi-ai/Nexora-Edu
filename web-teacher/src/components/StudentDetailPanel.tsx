@@ -126,6 +126,11 @@ export function StudentDetailPanel({
             <span className="px-3 py-1.5 rounded-xl bg-[var(--accent-soft)] text-[var(--accent)] font-bold">
               كود الطالب: <span dir="ltr" className="font-mono">{student.joinCode}</span>
             </span>
+            {(student.cardId || student.cardIds?.[0]) ? (
+              <span className="px-3 py-1.5 rounded-xl bg-[var(--glass-bg-soft)] font-bold">
+                رقم البطاقة: <span dir="ltr" className="font-mono">{student.cardId || student.cardIds?.[0]}</span>
+              </span>
+            ) : null}
             {student.guardianCode ? (
               <span className="px-3 py-1.5 rounded-xl bg-[var(--glass-bg-soft)] font-bold">
                 كود ولي الأمر: <span dir="ltr" className="font-mono">{student.guardianCode}</span>

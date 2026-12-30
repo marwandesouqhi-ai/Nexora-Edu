@@ -35,7 +35,10 @@ export function QrScannerModal({
 
     const parsed = parseFaslyQrPayload(rawText);
     if (!parsed) {
-      setStatusMsg({ type: 'err', text: 'صيغة QR غير صالحة لتطبيق Nexora Edu' });
+      setStatusMsg({
+        type: 'err',
+        text: 'صيغة غير صالحة. اكتب كود الطالب اللي بيبدأ بـ STU- أو رقم البطاقة.',
+      });
       return;
     }
     // Every card is looked up among this workspace's own students, also the old ones printed by another teacher.
@@ -155,8 +158,8 @@ export function QrScannerModal({
               type="text"
               value={manualInput}
               onChange={(e) => setManualInput(e.target.value)}
-              placeholder="أو الصق كود البطاقة هنا"
-              aria-label="رقم أو كود البطاقة"
+              placeholder="اكتب كود الطالب STU-… أو رقم البطاقة"
+              aria-label="كود الطالب أو رقم البطاقة"
               className="flex-1 px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-xs text-slate-900 dark:text-white"
             />
             <button

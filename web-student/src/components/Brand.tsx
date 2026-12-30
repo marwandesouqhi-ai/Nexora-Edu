@@ -1,6 +1,6 @@
 import { PRODUCT_NAME } from '../lib/brand';
 
-/** The one logo of the site: mark + "Nexora Edu" wordmark. */
+/** The one logo of the site: mark + "NexoraEdu" wordmark. */
 export function Brand({ href = '/', subtitle }: { href?: string; subtitle?: string }) {
   return (
     <a href={href} aria-label={`${PRODUCT_NAME} - الصفحة الرئيسية`} className="flex items-center gap-2.5 min-w-0 min-h-11">

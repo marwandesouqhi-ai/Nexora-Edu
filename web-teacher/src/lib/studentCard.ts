@@ -1,6 +1,6 @@
 /**
- * The student attendance card: one permanent number, one QR, one design for every teacher. The teacher site puts the
- * centre's own name and logo at the top; the number and the QR never depend on them.
+ * The student attendance card: one permanent number, one QR, one design for every student. The card carries the
+ * platform's own mark only: no centre name, no centre logo, no teacher name, whichever teacher printed it.
  *
  * This file and components/StudentCardView.tsx are the same in web-teacher and web-student: change both together.
  * The number is explained in functions/cards.js, which is the only place that stores it.
@@ -17,7 +17,7 @@ export interface StudentCardData {
   studentUid?: string | null;
 }
 
-/** The centre's name and logo, shown in place of the platform's logo on the front. */
+/** Kept so callers keep compiling; the card itself is platform-branded only and ignores this. */
 export interface CardBrand {
   centerName?: string | null;
   logoDataUrl?: string | null;
@@ -167,45 +167,13 @@ function drawQr(ctx: CanvasRenderingContext2D, payload: string, frame: { x: numb
   }
 }
 
-/** The centre's logo, or null when it has none or the picture cannot be opened. */
-async function centerLogo(dataUrl?: string | null): Promise<HTMLImageElement | null> {
-  if (!dataUrl || !/^data:image\/(webp|jpeg|png);base64,/.test(dataUrl)) return null;
-  const img = new Image();
-  img.src = dataUrl;
-  return img.decode().then(
-    () => (img.naturalWidth && img.naturalHeight ? img : null),
-    () => null
-  );
-}
-
-/** The logo at the right edge with the name beside it, inside the area the platform's logo takes. */
-function drawCenter(ctx: CanvasRenderingContext2D, name: string, picture: HTMLImageElement | null, right: number, width: number) {
-  const top = 36;
-  const height = 104;
-  let taken = 0;
-  if (picture) {
-    const scale = Math.min((name ? 150 : 385) / picture.naturalWidth, height / picture.naturalHeight);
-    const w = picture.naturalWidth * scale;
-    const h = picture.naturalHeight * scale;
-    ctx.drawImage(picture, right - w, top + (height - h) / 2, w, h);
-    taken = w + 18;
-  }
-  if (!name) return;
-  const { lines, size } = nameLines(ctx, name, width - taken, { one: 44, least: 30, two: 34 });
-  lines.forEach((l, i) =>
-    text(ctx, l, right - taken, top + height / 2 + (i - (lines.length - 1) / 2) * size * 1.3, { size, color: C.navy, max: width - taken })
-  );
-}
-
 export async function drawCardFront(s: StudentCardData, brand?: CardBrand | null): Promise<HTMLCanvasElement> {
-  const [number, payload, mark, own] = await Promise.all([
+  const [number, payload, mark] = await Promise.all([
     cardNumber(s),
     cardQrPayload(s),
     logo('nexora-logo.svg', '0 0 1000 260', 1000, 260),
-    centerLogo(brand?.logoDataUrl),
     fontsReady(),
   ]);
-  const centerName = brand?.centerName?.trim() ?? '';
   const [canvas, ctx] = newCanvas();
 
   const bg = ctx.createLinearGradient(0, 0, CARD_W, CARD_H);
@@ -245,7 +213,7 @@ export async function drawCardFront(s: StudentCardData, brand?: CardBrand | null
   band.addColorStop(0.45, C.royal);
   band.addColorStop(1, C.navy);
   wave(0, band);
-  text(ctx, 'اعرض الرمز للمدرس أو المساعد في الحصة', CARD_W / 2, 597, { size: 33, color: C.white, weight: 600, align: 'center', max: 900 });
+  text(ctx, 'اعرض الرمز لتسجيل الحضور في الحصة', CARD_W / 2, 597, { size: 33, color: C.white, weight: 600, align: 'center', max: 900 });
 
   const frame = { x: 56, y: 82, size: 366 };
   box(ctx, frame.x, frame.y, frame.size, frame.size, 26, C.white, C.emerald, 6);
@@ -253,8 +221,8 @@ export async function drawCardFront(s: StudentCardData, brand?: CardBrand | null
 
   const right = 957;
   const width = right - 468;
-  if (centerName || own) drawCenter(ctx, centerName, own, right, width);
-  else ctx.drawImage(mark, right - 372, 40, 385, 100);
+  // platform mark only: the card never carries a centre name, a centre logo or a teacher name
+  ctx.drawImage(mark, right - 372, 40, 385, 100);
   const pill = 'بطاقة حضور الطالب';
   ctx.font = `600 27px ${FONT}`;
   const pillW = ctx.measureText(pill).width + 52;
@@ -318,7 +286,7 @@ export async function drawCardBack(): Promise<HTMLCanvasElement> {
   [
     ['بطاقة شخصية مخصصة لتسجيل الحضور فقط'],
     ['يُرجى الحفاظ على رمز QR واضحًا وغير تالف'],
-    ['في حالة الفقد يُرجى التواصل مع المدرس أو المساعد'],
+    ['في حالة الفقد يُرجى التواصل مع الدعم الفني'],
   ].forEach(([line], i) => {
     const y = 312 + i * 74;
     ctx.fillStyle = C.emerald;
@@ -396,7 +364,7 @@ export async function cardPrintHtml(students: StudentCardData[], paper: 'A4' | '
       pages.push(`<section>${fronts.slice(i, i + 5).map((f) => `<div class="pair">${face(f)}${face(back)}</div>`).join('')}</section>`);
     }
   }
-  return `<!doctype html><html lang="ar"><head><meta charset="utf-8"><title>Nexora Edu Student Card</title><style>
+  return `<!doctype html><html lang="ar"><head><meta charset="utf-8"><title>NexoraEdu Student Card</title><style>
   @page { size: ${paper === 'A4' ? 'A4 portrait' : `${CARD_MM.w}mm ${CARD_MM.h}mm`}; margin: 0; }
   * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   body { margin: 0; }

@@ -11,7 +11,7 @@ const fmtAmount = (n: number) =>
   Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 /**
- * Official printable A4 RTL payment receipt for Nexora Edu.
+ * Official printable A4 RTL payment receipt for NexoraEdu.
  * Uses `@media print` CSS so `window.print()` outputs only this clean receipt card centered on A4.
  */
 export function PaymentReceipt({ receipt, showPrintButton = true }: PaymentReceiptProps) {
@@ -44,9 +44,9 @@ export function PaymentReceipt({ receipt, showPrintButton = true }: PaymentRecei
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-slate-200 dark:border-[#1F2937]">
           <div className="flex items-center gap-3">
-            <img src="/icon-192.png" alt="Nexora Edu" className="w-12 h-12 rounded-2xl object-cover ring-1 ring-slate-200 dark:ring-slate-700" />
+            <img src="/icon-192.png" alt="NexoraEdu" className="w-12 h-12 rounded-2xl object-cover ring-1 ring-slate-200 dark:ring-slate-700" />
             <div>
-              <h2 className="text-xl font-black tracking-tight">Nexora Edu</h2>
+              <h2 className="text-xl font-black tracking-tight">NexoraEdu</h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">إيصال دفع إلكتروني رسمي</p>
             </div>
           </div>
@@ -123,7 +123,7 @@ export function PaymentReceipt({ receipt, showPrintButton = true }: PaymentRecei
         </div>
 
         <p className="text-[11px] text-center text-slate-500 dark:text-slate-400">
-          هذا الإيصال مستند رقمي معتمد من منصة Nexora Edu ومحفوظ بشكل غير قابل للتعديل في سجل الطالب.
+          هذا الإيصال مستند رقمي معتمد من منصة NexoraEdu ومحفوظ بشكل غير قابل للتعديل في سجل الطالب.
         </p>
 
         {showPrintButton ? (

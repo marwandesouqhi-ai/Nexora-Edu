@@ -42,5 +42,5 @@ export function firstName(name?: string | null, email?: string | null): string {
 }
 export const greeting = (name?: string | null, email?: string | null): string => {
   const who = firstName(name, email);
-  return who ? `أهلًا يا ${who}، نورت Nexora Edu` : 'أهلًا بيك، نورت Nexora Edu';
+  return who ? `أهلًا يا ${who}، نورت NexoraEdu` : 'أهلًا بيك، نورت NexoraEdu';
 };

@@ -80,7 +80,13 @@ export function parseFaslyQrPayload(raw: string): ParsedFaslyQr | null {
   const version = trimmed.startsWith('FASLY_QR|v2|') ? 2 : trimmed.startsWith('FASLY_QR|v1|') ? 1 : 0;
   if (!version) {
     const cardId = parseCardId(trimmed);
-    return cardId ? { studentId: null, teacherId: null, studentUid: null, joinCode: '', cardId } : null;
+    if (cardId) return { studentId: null, teacherId: null, studentUid: null, joinCode: '', cardId };
+    // the code printed under the student's name (STU-…) typed by hand when the camera is not available
+    const code = trimmed.toUpperCase().replace(/\s+/g, '');
+    if (/^STU-[A-Z0-9]{6,16}$/.test(code)) {
+      return { studentId: null, teacherId: null, studentUid: null, joinCode: code, cardId: null };
+    }
+    return null;
   }
   const parts = trimmed.split('|').slice(2);
   const map: Record<string, string> = {};

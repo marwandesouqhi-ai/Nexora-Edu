@@ -128,7 +128,7 @@ export function StudentImportModal({
         {reading ? <p className="text-xs text-slate-500" aria-busy="true">جارٍ قراءة الملف ومقارنته بطلابك...</p> : null}
         {errors.length ? (
           <div className="space-y-1.5">
-            <p className="text-xs font-bold">صفوف ناقصة أو غلط ({errors.length})</p>
+            <p className="text-xs font-bold">صفوف مرفوضة ({errors.length}) — هتتخطى، وباقي الملف هيتضاف</p>
             <ul className="p-3 rounded-xl bg-red-50 dark:bg-[#3D161E] text-red-700 dark:text-red-200 text-xs space-y-1 max-h-40 overflow-y-auto">
               {errors.map((e) => <li key={e}>{e}</li>)}
             </ul>
@@ -165,9 +165,13 @@ export function StudentImportModal({
                 </li>
               ))}
             </ol>
-            <button type="button" onClick={() => void run()} disabled={busy || errors.length > 0 || !chosen.size} className="w-full py-3 rounded-xl accent-btn font-black flex items-center justify-center gap-2 disabled:opacity-50">
+            <button type="button" onClick={() => void run()} disabled={busy || !chosen.size} className="w-full py-3 rounded-xl accent-btn font-black flex items-center justify-center gap-2 disabled:opacity-50">
               {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
-              {busy ? `جاري الإضافة ${done} من ${chosen.size}` : errors.length ? 'صحّح الأخطاء وارفع الملف من جديد' : chosen.size ? `إضافة ${chosen.size} طالب` : 'مفيش حاجة جديدة تتضاف'}
+              {busy
+                ? `جاري الإضافة ${done} من ${chosen.size}`
+                : chosen.size
+                  ? `إضافة ${chosen.size} طالب${errors.length ? ` وتخطي ${errors.length} صف` : ''}`
+                  : 'مفيش حاجة جديدة تتضاف'}
             </button>
           </div>
         ) : null}

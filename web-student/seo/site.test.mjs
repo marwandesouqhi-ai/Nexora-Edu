@@ -118,7 +118,7 @@ test('each class has its own page with its title and real links to the teachers 
 });
 test('static pages carry the brand font, the light default theme and the shared header', () => {
   for (const [url, html] of createSeoSite(root).pages) {
-    for (const part of ['family=IBM+Plex+Sans+Arabic', 'lang="ar" dir="rtl"', 'nexora_theme', '<header class="top">', '<footer class="foot">', '| Nexora Edu</title>']) assert.ok(html.includes(part), url + ' ' + part);
+    for (const part of ['family=IBM+Plex+Sans+Arabic', 'lang="ar" dir="rtl"', 'nexora_theme', '<header class="top">', '<footer class="foot">', '| NexoraEdu</title>']) assert.ok(html.includes(part), url + ' ' + part);
     assert.equal(/NexoraE/.test(html), false, url);
   }
 });

@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Teacher Wallet & Admin Payout Settlement Engine (Nexora Edu).
+ * Teacher Wallet & Admin Payout Settlement Engine (NexoraEdu).
  *
  * Two withdrawals exist on purpose, because the money comes from two places:
  * - here, money the online gateways collected (`transactions` + `teacher_wallets`): 'requested' -> 'settled';

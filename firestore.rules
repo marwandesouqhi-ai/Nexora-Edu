@@ -2016,7 +2016,10 @@ service cloud.firestore {
     // --- MARKETPLACE SETTINGS (owner writes, public get for /explore pre-login) ---
     // --- LANDING CONTENT SETTINGS (platform owner writes, public get for /for-teachers pre-login) ---
     match /platform_settings/{docId} {
-      allow get: if (isSignedIn() && docId == 'payment') || docId == 'marketplace' || docId == 'landing_content';
+      // google_meet: which platform account is connected (metadata only, no token). The owner reads it; the
+      // server alone writes it through the Admin SDK, so `create, update` below never covers it.
+      allow get: if (isSignedIn() && docId == 'payment') || docId == 'marketplace' || docId == 'landing_content' ||
+                    (docId == 'google_meet' && isPlatformOwner());
       allow list: if false;
       allow create, update: if (isOwnerOrPerm('canManageBilling') && docId == 'payment' &&
                                 incoming().keys().hasOnly(['instapay', 'vodafoneCash', 'gatewayUrl', 'instructions', 'updatedAt']) &&

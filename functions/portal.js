@@ -142,12 +142,15 @@ const withoutKeys = (map, known) => Object.fromEntries(Object.entries(map).filte
 
 async function buildCard(db, studentId, student) {
   const tid = student.teacherId;
-  const [subsSnap, examsSnap, attSnap, schedule, submitted] = await Promise.all([
+  const groupNames = groupNamesOf(student);
+  const [subsSnap, examsSnap, attSnap, schedule, submitted, messages] = await Promise.all([
     db.collection('subscriptions').where('teacherId', '==', tid).where('studentId', '==', studentId).orderBy('monthKey', 'desc').limit(24).get(),
     db.collection('exam_results').where('teacherId', '==', tid).where('studentId', '==', studentId).orderBy('createdAt', 'desc').limit(50).get(),
     db.collection('attendance').where('teacherId', '==', tid).where('studentId', '==', studentId).orderBy('dateKey', 'desc').limit(120).get(),
     scheduleLines(db, student),
     submittedExams(db, tid, studentId),
+    // the teacher's group messages used to reach the card only when the teacher's browser republished it
+    require('./groupMessages').recentMessages(db, tid, [...groupNames, 'الكل']).catch(() => []),
   ]);
 
   const subs = {};
@@ -156,8 +159,6 @@ async function buildCard(db, studentId, student) {
   attSnap.forEach((d) => { const a = d.data(); attendance[attKey(a)] = attEntry(a); });
   const exams = {};
   examsSnap.forEach((d) => { exams[d.id] = examEntry(d.data()); });
-  const groupNames = groupNamesOf(student);
-
   return {
     teacherId: tid,
     studentId,
@@ -178,6 +179,7 @@ async function buildCard(db, studentId, student) {
     attendance,
     exams,
     submitted: withoutKeys(submitted, exams),
+    messages,
     updatedAt: FieldValue.serverTimestamp(),
   };
 }
@@ -245,6 +247,32 @@ async function patchStudentCards(db, studentId, patch) {
   return { written: ids.length, student };
 }
 
+/** A message was sent to a group: rebuild the cards of that group's students so it shows without the teacher's browser. */
+async function refreshGroupCards(db, teacherId, groupName, limit = 200) {
+  if (!teacherId || !groupName) return { students: 0 };
+  const snap = await db
+    .collection('students')
+    .where('teacherId', '==', teacherId)
+    .where('groupName', '==', groupName)
+    .limit(limit)
+    .get();
+  const live = snap.docs.filter((d) => d.data().isDeleted !== true && d.data().status !== 'INACTIVE');
+  let done = 0;
+  for (let i = 0; i < live.length; i += 10) {
+    await Promise.all(
+      live.slice(i, i + 10).map(async (d) => {
+        try {
+          await syncStudent(db, d.id, null, d.data());
+          done += 1;
+        } catch (e) {
+          console.error('portal card refresh failed', d.id, e?.message);
+        }
+      })
+    );
+  }
+  return { students: done };
+}
+
 module.exports = {
-  normalizePhone, proofId, safeEqual, verifyCode, parentCard, submittedExams, withoutKeys, submittedDay, lookupStudentPortal, decrypt, proofIdsFor, buildCard, syncStudent, patchStudentCards, subKey, attKey, subEntry, attEntry, examEntry, sameStudent,
+  normalizePhone, proofId, safeEqual, verifyCode, parentCard, submittedExams, withoutKeys, submittedDay, lookupStudentPortal, decrypt, proofIdsFor, buildCard, syncStudent, patchStudentCards, refreshGroupCards, subKey, attKey, subEntry, attEntry, examEntry, sameStudent,
 };

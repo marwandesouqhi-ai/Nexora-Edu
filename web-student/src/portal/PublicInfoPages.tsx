@@ -20,7 +20,7 @@ export type PublicInfoPath = '/pricing' | '/terms' | '/refund' | '/contact';
 
 /** Date of the last change to the terms and the refund policy. */
 const UPDATED = '2026-12-26';
-const FREE_DAYS = 30;
+const FREE_DAYS = 15;
 
 interface Section {
   h: string;
@@ -46,9 +46,9 @@ const PricingLink = () => <a href="/pricing" className={linkCls}>صفحة الأ
 
 /** The same wording on the pricing and terms pages. */
 const TRIAL = [
-  `الشهر الأول مجاني لكل مدرس جديد: ${FREE_DAYS} يوماً تبدأ من تاريخ إنشاء مساحة العمل على المنصة، وتشمل جميع المميزات دون حد لعدد الطلاب.`,
-  'لا يُطلب إدخال بيانات بطاقة أو سداد أي مبلغ لبدء الشهر المجاني، ويُمنح مرة واحدة لكل مدرس أو سنتر.',
-  `بعد انتهاء الشهر المجاني تُطبق الرسوم المعتادة: ${TEACHER_FEE_EGP} ج.م لكل طالب نشط شهرياً. ويمكن للمدرس التوقف قبل ذلك دون أي التزام مالي.`,
+  `أول ${FREE_DAYS} يوماً مجانية لكل مدرس جديد، تبدأ من تاريخ إنشاء مساحة العمل على المنصة، وتشمل جميع المميزات دون حد لعدد الطلاب.`,
+  'لا يُطلب إدخال بيانات بطاقة أو سداد أي مبلغ لبدء الفترة التجريبية، ويُمنح مرة واحدة لكل مدرس أو سنتر.',
+  `بعد انتهاء الفترة التجريبية تُطبق الرسوم المعتادة: ${TEACHER_FEE_EGP} ج.م لكل طالب نشط شهرياً. ويمكن للمدرس التوقف قبل ذلك دون أي التزام مالي.`,
 ];
 const ACTIVE_STUDENT = 'الطالب النشط هو من حضر أو دخل حصة أونلاين أو شاهد حصة مسجّلة أو أدى امتحاناً أو أرسل إيصال دفع أو دخل حسابه خلال الشهر. ويُحتسب مرة واحدة شهرياً لدى المدرس مهما تعددت مجموعاته، ويظل محتسباً إذا حُذف أو أُوقف خلال الشهر نفسه. ولا تُحتسب رسوم على طالب لم يكن له أي نشاط في الشهر.';
 const TEACHER_PAYS = 'تُستحق رسوم المنصة على المدرس وحده، ويدفعها بكشف شهري بعدد طلابه النشطين.';
@@ -58,11 +58,11 @@ const PAGES: Record<'/terms' | '/refund', { title: string; intro: string; sectio
   '/terms': {
     title: 'الشروط والأحكام',
     intro:
-      'مرحباً بكم في منصة Nexora Edu (nexoraedu.app). يُعد استخدامك للمنصة أو إنشاء حساب عليها (كمدرس، طالب، أو ولي أمر) موافقة كاملة على الشروط والأحكام التالية:',
+      'مرحباً بكم في منصة NexoraEdu (nexoraedu.app). يُعد استخدامك للمنصة أو إنشاء حساب عليها (كمدرس، طالب، أو ولي أمر) موافقة كاملة على الشروط والأحكام التالية:',
     sections: [
       {
         h: '1. طبيعة الخدمة ودور المنصة',
-        p: 'تعمل منصة Nexora Edu كمنصة تعليمية تقنية (EdTech SaaS & Marketplace) تربط بين المدرسين والطلاب، وتوفر أدوات إدارة العملية التعليمية والاختبارات الإلكترونية والحضور والغياب.',
+        p: 'تعمل منصة NexoraEdu كمنصة تعليمية تقنية (EdTech SaaS & Marketplace) تربط بين المدرسين والطلاب، وتوفر أدوات إدارة العملية التعليمية والاختبارات الإلكترونية والحضور والغياب.',
       },
       {
         h: '2. الدفع والتسوية المالية',
@@ -84,7 +84,7 @@ const PAGES: Record<'/terms' | '/refund', { title: string; intro: string; sectio
           STUDENT_PAYS,
         ],
       },
-      { h: '4. الشهر المجاني للمدرس', ul: TRIAL },
+      { h: '4. الفترة التجريبية للمدرس', ul: TRIAL },
       {
         h: '5. إنشاء الحساب والمسؤولية',
         ul: [
@@ -111,14 +111,14 @@ const PAGES: Record<'/terms' | '/refund', { title: string; intro: string; sectio
       },
       {
         h: '9. التعديلات',
-        p: 'تحتفظ إدارة Nexora Edu بحق تحديث هذه الشروط عند الحاجة، مع إشعار المستخدمين بأي تغييرات جوهرية.',
+        p: 'تحتفظ إدارة NexoraEdu بحق تحديث هذه الشروط عند الحاجة، مع إشعار المستخدمين بأي تغييرات جوهرية.',
       },
       { h: '10. التواصل والدعم', p: <SupportContact /> },
     ],
   },
   '/refund': {
     title: 'سياسة الاسترجاع والإلغاء',
-    intro: 'نسعى في Nexora Edu لضمان شفافية كاملة في جميع التعاملات المالية الخاصة بالطلاب والمدرسين على المنصة.',
+    intro: 'نسعى في NexoraEdu لضمان شفافية كاملة في جميع التعاملات المالية الخاصة بالطلاب والمدرسين على المنصة.',
     sections: [
       {
         h: '1. استرجاع اشتراكات الطلاب وأولياء الأمور',
@@ -140,10 +140,10 @@ const PAGES: Record<'/terms' | '/refund', { title: string; intro: string; sectio
         ],
       },
       {
-        h: '3. الشهر المجاني',
+        h: '3. الفترة التجريبية',
         ul: [
-          `لا تُستحق أي رسوم على المدرس خلال الشهر المجاني (${FREE_DAYS} يوماً من إنشاء مساحة العمل)، ولذلك لا يترتب على إلغائه أي مبلغ أو استرداد.`,
-          'يخص الشهر المجاني رسوم استخدام المدرس للمنصة فقط، ولا يشمل اشتراك الطالب لدى المدرس.',
+          `لا تُستحق أي رسوم على المدرس خلال الفترة التجريبية (${FREE_DAYS} يوماً من إنشاء مساحة العمل)، ولذلك لا يترتب على إلغائه أي مبلغ أو استرداد.`,
+          'تخص الفترة التجريبية رسوم استخدام المدرس للمنصة فقط، ولا يشمل اشتراك الطالب لدى المدرس.',
         ],
       },
       {
@@ -208,14 +208,14 @@ function PricingPage() {
             </>
           }
           points={[
-            `الشهر الأول مجاني: ${FREE_DAYS} يوماً من إنشاء مساحة العمل، بجميع المميزات ودون بطاقة بنكية.`,
+            `أول ${FREE_DAYS} يوماً مجانية: من إنشاء مساحة العمل، بجميع المميزات ودون بطاقة بنكية.`,
             'يُحتسب كل طالب نشط لديك مرة واحدة في الشهر، أوفلاين كان أو من الدليل. ومن لا نشاط له لا يُحتسب.',
             TEACHER_PAYS,
             'تشمل الحضور بالـ QR والاشتراكات والامتحانات والحصص الأونلاين وبوابة الطالب.',
           ]}
           action={
             <a href={`${teacherOrigin()}/for-teachers`} className="min-h-12 px-5 rounded-xl accent-btn text-sm font-black inline-flex items-center justify-center text-center">
-              ابدأ شهرك المجاني كمدرس
+              ابدأ {FREE_DAYS} يوماً مجانية كمدرس
             </a>
           }
         />
@@ -286,7 +286,7 @@ function ContactPage() {
             <ContactRow icon={Mail} label="البريد الإلكتروني"><EmailLink /></ContactRow>
             <ContactRow icon={MapPin} label="العنوان">{BUSINESS_NAME}، {BUSINESS_ADDRESS}</ContactRow>
             <ContactRow icon={Facebook} label="فيسبوك">
-              <a href={BUSINESS_FACEBOOK_URL} target="_blank" rel="noopener noreferrer" className={linkCls}>صفحة Nexora Edu</a>
+              <a href={BUSINESS_FACEBOOK_URL} target="_blank" rel="noopener noreferrer" className={linkCls}>صفحة NexoraEdu</a>
             </ContactRow>
           </ul>
           <p className="mt-5 pt-4 border-t border-[var(--glass-border)] text-xs leading-6 text-[var(--text-muted)]">

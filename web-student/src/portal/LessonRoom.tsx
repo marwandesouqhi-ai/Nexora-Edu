@@ -3,6 +3,7 @@ import { httpsCallable } from 'firebase/functions';
 import { ExternalLink, X } from 'lucide-react';
 import { DialogGuard } from '../components/DialogGuard';
 import { functions } from '../lib/firebase';
+import { JitsiRoom, type JitsiRoomInfo } from './JitsiRoom';
 
 export type Presence = 'PARTIAL' | 'PRESENT' | 'ABSENT';
 export interface LessonAccess {
@@ -13,6 +14,8 @@ export interface LessonAccess {
   url: string;
   youtubeVideoId: string | null;
   jitsiEmbedUrl: string | null;
+  /** The branded room; present for a Jitsi lesson. */
+  jitsiRoom?: JitsiRoomInfo | null;
   watermarkText: string;
   studentId: string;
   ticket: string;
@@ -107,10 +110,12 @@ export function LessonRoom({ access, onClose }: { access: LessonAccess; onClose:
           <div onContextMenu={(e) => e.preventDefault()} className="relative w-full aspect-video bg-black overflow-hidden select-none">
             {access.youtubeVideoId ? (
               <iframe {...frame} src={`https://www.youtube-nocookie.com/embed/${access.youtubeVideoId}?rel=0&modestbranding=1&iv_load_policy=3`} title={access.title} allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen" />
+            ) : access.jitsiRoom ? (
+              <JitsiRoom room={access.jitsiRoom} title={access.title} watermark={access.watermarkText} />
             ) : (
               <iframe {...frame} src={access.jitsiEmbedUrl as string} title={access.title} allow="camera; microphone; fullscreen; display-capture; autoplay" />
             )}
-            <div aria-hidden="true" className="pointer-events-none absolute inset-0 select-none overflow-hidden z-10">
+            <div aria-hidden="true" className={`pointer-events-none absolute inset-0 select-none overflow-hidden z-10 ${access.jitsiRoom ? 'hidden' : ''}`}>
               <div className="absolute -inset-12 grid grid-cols-3 gap-12 place-items-center -rotate-12 opacity-25">
                 {Array.from({ length: 9 }, (_, i) => <span key={i} className="font-black text-[11px] sm:text-xs tracking-wider whitespace-nowrap drop-shadow">{access.watermarkText}</span>)}
               </div>

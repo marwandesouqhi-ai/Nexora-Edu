@@ -47,7 +47,7 @@ export function PaymentsHistoryPage() {
   const [selected, setSelected] = useState<ReceiptRecord | null>(null);
 
   useEffect(() => {
-    document.title = 'سجل المدفوعات والإيصالات | Nexora Edu';
+    document.title = 'سجل المدفوعات والإيصالات | NexoraEdu';
   }, []);
 
   const [failed, setFailed] = useState(false);

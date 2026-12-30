@@ -255,7 +255,7 @@ export function StudentSupportSection({ user, person, studentCode }: { user: Use
       profile.displayName ||
       user.displayName ||
       user.email?.split('@')[0] ||
-      'طالب Nexora Edu'
+      'طالب NexoraEdu'
     ).slice(0, 80);
     const autoPhone = profile.phone || user.phoneNumber || null;
     const autoParentPhone = profile.parentPhone || null;

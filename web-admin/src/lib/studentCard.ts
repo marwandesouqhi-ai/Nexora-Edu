@@ -346,7 +346,7 @@ export async function cardPrintHtml(students: StudentCardData[], paper: 'A4' | '
       pages.push(`<section>${fronts.slice(i, i + 5).map((f) => `<div class="pair">${face(f)}${face(back)}</div>`).join('')}</section>`);
     }
   }
-  return `<!doctype html><html lang="ar"><head><meta charset="utf-8"><title>Nexora Edu Student Card</title><style>
+  return `<!doctype html><html lang="ar"><head><meta charset="utf-8"><title>NexoraEdu Student Card</title><style>
   @page { size: ${paper === 'A4' ? 'A4 portrait' : `${CARD_MM.w}mm ${CARD_MM.h}mm`}; margin: 0; }
   * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   body { margin: 0; }

@@ -29,7 +29,7 @@ export function SiteFooter() {
         <div className="col-span-2 lg:col-span-1 space-y-1.5">
           <Brand />
           <p className="max-w-xs leading-relaxed">دليل المدرسين والدروس الخصوصية في مصر، ومتابعة الحضور والدرجات في مكان واحد.</p>
-          <p>© 2026 <span dir="ltr">Nexora Edu</span></p>
+          <p>© 2026 <span dir="ltr">NexoraEdu</span></p>
         </div>
         <Column title="تصفّح">
           <a href="/explore" className={linkCls}>دليل المدرسين</a>

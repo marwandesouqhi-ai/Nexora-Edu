@@ -14,6 +14,7 @@
 const { verifyStudent } = require('./onlineExam');
 const ENR = require('./enrollment');
 const PRES = require('./lessonPresence');
+const JITSI = require('./jitsiRoom');
 
 const LIVE_EARLY_MS = 15 * 60_000; // open 15 min before startsAt
 const LIVE_GRACE_MS = 30 * 60_000; // keep open 30 min after durationMinutes
@@ -291,6 +292,10 @@ async function getLessonAccess(db, { FieldValue }, data, nowMs = Date.now(), cal
   const provider = lesson.provider || 'EXTERNAL';
   const youtubeVideoId = provider === 'YOUTUBE' ? extractYoutubeVideoId(lesson.url) : null;
   const jitsiEmbedUrl = provider === 'JITSI' ? extractJitsiEmbedUrl(lesson.url) : null;
+  // The branded room: same room name for the lesson, a plain participant token when the server signs them.
+  const jitsiRoom = provider === 'JITSI'
+    ? JITSI.describeRoom({ id: lessonId, title: lesson.title }, { role: 'STUDENT', displayName: student.fullName || 'طالب' })
+    : null;
 
   return {
     lessonId,
@@ -300,6 +305,7 @@ async function getLessonAccess(db, { FieldValue }, data, nowMs = Date.now(), cal
     url: lesson.url,
     youtubeVideoId,
     jitsiEmbedUrl,
+    jitsiRoom,
     watermarkText: `${student.fullName || 'طالب'} • ${student.joinCode || ''}`.trim(),
     attendanceRecorded: attendanceResult.presence === 'PRESENT',
     newlyLogged: attendanceResult.newlyLogged,

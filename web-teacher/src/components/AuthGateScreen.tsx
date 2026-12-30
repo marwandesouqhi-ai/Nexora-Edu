@@ -231,7 +231,7 @@ export function AuthGateScreen({
                     }}
                     className="px-3.5 py-2 rounded-xl accent-btn text-xs font-bold cursor-pointer"
                   >
-                    استكمال كمدرس (شهر مجاناً)
+                    استكمال كمدرس (15 يوم مجاناً)
                   </button>
                 ) : null}
               </div>
@@ -435,7 +435,7 @@ export function AuthGateScreen({
             ) : mode === 'signup' ? (
               <>
                 <UserPlus className="w-5 h-5" />
-                <span>إنشاء حساب مدرس (شهر مجاناً)</span>
+                <span>إنشاء حساب مدرس (15 يوم مجاناً)</span>
               </>
             ) : (
               <>

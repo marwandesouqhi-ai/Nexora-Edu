@@ -62,7 +62,7 @@ export function AccountSettingsCard({
       {showPlatformFee ? (
         <div className="rounded-2xl bg-[var(--glass-bg-soft)] p-3.5 text-xs leading-6">
           <div className="font-black mb-1">رسوم المنصة</div>
-          <span className="text-[var(--text-muted)]">{PRICE} ج.م عن كل طالب نشط في الشهر، وأول 30 يوم مجانًا.</span>
+          <span className="text-[var(--text-muted)]">{PRICE} ج.م عن كل طالب نشط في الشهر، وأول 15 يوم مجانًا.</span>
         </div>
       ) : null}
     </div>

@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Teacher Ratings & Reviews Engine for Nexora Edu.
+ * Teacher Ratings & Reviews Engine for NexoraEdu.
  *
  * Security & data integrity:
  * - Only students with a real `paid` or `expired` enrollment in `enrollments`

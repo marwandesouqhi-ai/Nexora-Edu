@@ -114,14 +114,21 @@ export async function findByCard(teacherId: string, card: ParsedFaslyQr, loaded:
     const best = live.length ? live : list;
     return best.length > 1 ? { problem: 'AMBIGUOUS' } : { student: best[0] };
   };
-  const opens = async (s: Student) =>
-    card.studentUid
-      ? s.studentUid === card.studentUid
-      : s.id === card.studentId || s.cardId === cardId || Boolean(s.cardIds?.includes(cardId ?? '')) || (!s.cardId && (await cardIdFor(s.id)) === cardId);
+  const typedCode = (card.joinCode || '').trim().toUpperCase();
+  const opens = async (s: Student) => {
+    if (typedCode) return (s.joinCode || '').trim().toUpperCase() === typedCode;
+    if (card.studentUid) return s.studentUid === card.studentUid;
+    return (
+      s.id === card.studentId ||
+      s.cardId === cardId ||
+      Boolean(s.cardIds?.includes(cardId ?? '')) ||
+      (!s.cardId && (await cardIdFor(s.id)) === cardId)
+    );
+  };
   const flags = await Promise.all(loaded.map(opens));
   const local = pick(loaded.filter((_, i) => flags[i]));
   if (local) return local;
-  if (namesOnly) return pick(await fetchAttendanceRoster({ cardId, studentUid: card.studentUid, studentId: card.studentId })) ?? { problem: 'NOT_FOUND' };
+  if (namesOnly && !typedCode) return pick(await fetchAttendanceRoster({ cardId, studentUid: card.studentUid, studentId: card.studentId })) ?? { problem: 'NOT_FOUND' };
 
   const mine = collection(db, 'students');
   const read = async (q: Parameters<typeof getDocs>[0]) => {
@@ -131,6 +138,10 @@ export async function findByCard(teacherId: string, card: ParsedFaslyQr, loaded:
       snap.docs.filter((d) => (d.data() as Student).isDeleted !== true).map(async (d) => ({ ...(await withGroups(d.data() as Student)), id: d.id }) as Student)
     );
   };
+  if (typedCode) {
+    const byCode = await read(query(mine, where('teacherId', '==', teacherId), where('joinCode', '==', typedCode)));
+    return pick(byCode) ?? { problem: 'NOT_FOUND' };
+  }
   if (card.studentUid) return pick(await read(query(mine, where('teacherId', '==', teacherId), where('studentUid', '==', card.studentUid)))) ?? { problem: 'NOT_FOUND' };
   const stored = pick(await read(query(mine, where('teacherId', '==', teacherId), where('cardIds', 'array-contains', cardId))));
   if (stored) return stored;

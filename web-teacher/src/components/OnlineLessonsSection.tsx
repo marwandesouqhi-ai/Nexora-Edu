@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { DialogGuard } from './DialogGuard';
+import { JitsiRoomModal } from './JitsiRoomModal';
 import {
   addDoc,
   collection,
@@ -33,6 +34,7 @@ import {
 import { httpsCallable } from 'firebase/functions';
 import { db, functions } from '../lib/firebase';
 import { generateLessonCode, overrideLessonAttendance } from '../lib/directPaymentsApi';
+import { attachMeetLink, createMeetLesson, getMeetStatus } from '../lib/meetApi';
 import { userMessage } from '../lib/userMessage';
 
 export type LessonType = 'LIVE' | 'RECORDED';
@@ -52,6 +54,8 @@ interface LessonDoc {
   requiresActiveSubscription: boolean;
   isPublished: boolean;
   attendanceCount?: number;
+  /** 'MEET_API' or 'CALENDAR' when the platform made the room; absent for a link the teacher pasted. */
+  meetLinkSource?: string;
 }
 
 interface AttendanceLog {
@@ -121,6 +125,14 @@ export function OnlineLessonsSection({
   const [notes, setNotes] = useState('');
   const [requiresActiveSubscription, setRequiresActiveSubscription] = useState(true);
   const [isPublished, setIsPublished] = useState(true);
+  // Where the link comes from: the platform's Google account makes the room, or the teacher pastes one.
+  const [linkMode, setLinkMode] = useState<'MEET' | 'MANUAL'>('MANUAL');
+  const [meetAvailable, setMeetAvailable] = useState<boolean | null>(null);
+  const [meetBusyId, setMeetBusyId] = useState<string | null>(null);
+  // The in-platform Jitsi room, with the teacher as its moderator.
+  const [roomLesson, setRoomLesson] = useState<LessonDoc | null>(null);
+  // Server answer to "may I run this teacher's room?", which decides whether «ابدأ البث» appears at all.
+  const [canModerateRoom, setCanModerateRoom] = useState(false);
 
   // Delete modal
   const [deleteTarget, setDeleteTarget] = useState<LessonDoc | null>(null);
@@ -188,6 +200,26 @@ export function OnlineLessonsSection({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [teacherId]);
 
+  useEffect(() => {
+    let alive = true;
+    void httpsCallable<{ teacherId: string }, { canModerate: boolean }>(functions, 'lessonRoomPermission')({ teacherId })
+      .then((r) => alive && setCanModerateRoom(r.data.canModerate === true))
+      .catch(() => alive && setCanModerateRoom(false));
+    return () => {
+      alive = false;
+    };
+  }, [teacherId]);
+
+  useEffect(() => {
+    let alive = true;
+    void getMeetStatus()
+      .then((status) => alive && setMeetAvailable(status.available))
+      .catch(() => alive && setMeetAvailable(false));
+    return () => {
+      alive = false;
+    };
+  }, []);
+
   function openNew() {
     setEditingId(null);
     setTitle('');
@@ -200,6 +232,7 @@ export function OnlineLessonsSection({
     setNotes('');
     setRequiresActiveSubscription(true);
     setIsPublished(true);
+    setLinkMode(meetAvailable ? 'MEET' : 'MANUAL');
     setFormOpen(true);
   }
 
@@ -215,6 +248,7 @@ export function OnlineLessonsSection({
     setNotes(l.notes || '');
     setRequiresActiveSubscription(l.requiresActiveSubscription !== false);
     setIsPublished(l.isPublished !== false);
+    setLinkMode(l.provider === 'GOOGLE_MEET' ? 'MEET' : 'MANUAL');
     setFormOpen(true);
   }
 
@@ -227,13 +261,44 @@ export function OnlineLessonsSection({
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
+    if (type === 'LIVE' && !startsAtInput) {
+      setToast({ ok: false, text: 'حدد موعد بدء الحصة المباشرة' });
+      return;
+    }
+    // Google Meet: the server makes the room first and writes the lesson with its link, so a lesson is
+    // never left without one. Nothing is written when Google refuses.
+    if (linkMode === 'MEET' && !editingId) {
+      if (!meetAvailable) {
+        setToast({ ok: false, text: 'جوجل ميت مش متفعّل على المنصة حالياً. اختار «ألصق رابط بنفسي» واستخدم Jitsi.' });
+        return;
+      }
+      setBusy(true);
+      setToast(null);
+      try {
+        await createMeetLesson({
+          teacherId,
+          title: title.trim().slice(0, 140),
+          groupId: groupId.trim() || 'ALL',
+          type,
+          startsAtMs: type === 'LIVE' ? new Date(startsAtInput).getTime() : null,
+          durationMinutes: Math.min(360, Math.max(5, Number(durationMinutes) || 60)),
+          notes: notes.trim().slice(0, 1000),
+          requiresActiveSubscription,
+          isPublished,
+        });
+        setToast({ ok: true, text: 'اتعملت الحصة واتعمل لها اجتماع جوجل ميت بحساب المنصة' });
+        setFormOpen(false);
+        await loadLessons();
+      } catch (err) {
+        setToast({ ok: false, text: userMessage(err, 'تعذر إنشاء اجتماع جوجل ميت. جرّب Jitsi أو حاول تاني.') });
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
     const cleanUrl = url.trim();
     if (!cleanUrl.startsWith('https://')) {
       setToast({ ok: false, text: 'الرابط يجب أن يبدأ بـ https://' });
-      return;
-    }
-    if (type === 'LIVE' && !startsAtInput) {
-      setToast({ ok: false, text: 'حدد موعد بدء الحصة المباشرة' });
       return;
     }
     setBusy(true);
@@ -271,6 +336,20 @@ export function OnlineLessonsSection({
       setToast({ ok: false, text: 'تعذر حفظ الحصة — تأكد من البيانات وحاول مرة أخرى' });
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function handleRegenerateMeetLink(l: LessonDoc) {
+    setMeetBusyId(l.id);
+    setToast(null);
+    try {
+      const r = await attachMeetLink(l.id, true);
+      setLessons((list) => list.map((row) => (row.id === l.id ? { ...row, url: r.url, provider: 'GOOGLE_MEET', meetLinkSource: r.source } : row)));
+      setToast({ ok: true, text: 'اتعمل لينك ميت جديد على الحصة' });
+    } catch (err) {
+      setToast({ ok: false, text: userMessage(err, 'تعذر إنشاء لينك ميت') });
+    } finally {
+      setMeetBusyId(null);
     }
   }
 
@@ -431,6 +510,23 @@ export function OnlineLessonsSection({
                   تذكير أمان: فعّل Lobby أو كلمة مرور من داخل Jitsi لمنع دخول أي شخص من خارج المنصة.
                 </div>
               ) : null}
+              {l.type === 'LIVE' && l.provider === 'GOOGLE_MEET' ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/30 px-2.5 py-1.5 text-[11px] font-bold text-emerald-900 dark:text-emerald-200">
+                  <span>
+                    {l.meetLinkSource
+                      ? 'اجتماع جوجل ميت اتعمل تلقائي بحساب المنصة، واللينك للطلاب المشتركين في المجموعة دي بس.'
+                      : 'رابط جوجل ميت. الطلاب المشتركون في المجموعة دي بس هما اللي بيشوفوه.'}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={meetBusyId === l.id || meetAvailable !== true}
+                    onClick={() => void handleRegenerateMeetLink(l)}
+                    className="rounded-lg border border-emerald-300 dark:border-emerald-500/40 px-2 py-1 hover:bg-emerald-100/60 dark:hover:bg-emerald-500/20 disabled:opacity-50"
+                  >
+                    {meetBusyId === l.id ? 'جارٍ...' : 'لينك جديد'}
+                  </button>
+                </div>
+              ) : null}
 
               <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 mt-auto border-t border-slate-100 dark:border-[#1F2937]">
                 <button
@@ -442,16 +538,28 @@ export function OnlineLessonsSection({
                   <span>الحضور التلقائي: {l.attendanceCount || 0}</span>
                 </button>
                 <div className="flex items-center gap-1.5 flex-wrap">
-                  <a
-                    href={l.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 rounded-lg bg-[#1D4ED8] hover:bg-[#1E40AF] text-white px-2.5 py-1.5 text-[11px] font-bold transition"
-                    title={l.type === 'LIVE' ? 'ابدأ / افتح البث المباشر' : 'فتح رابط الحصة'}
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                    <span>{l.type === 'LIVE' ? 'ابدأ البث' : 'فتح'}</span>
-                  </a>
+                  {l.type === 'LIVE' && l.provider === 'JITSI' && canModerateRoom ? (
+                    <button
+                      type="button"
+                      onClick={() => setRoomLesson(l)}
+                      className="inline-flex items-center gap-1 rounded-lg bg-[#1D4ED8] hover:bg-[#1E40AF] text-white px-2.5 py-1.5 text-[11px] font-bold transition"
+                      title="افتح الغرفة جوه المنصة وانت مديرها"
+                    >
+                      <Radio className="w-3.5 h-3.5" />
+                      <span>ابدأ البث</span>
+                    </button>
+                  ) : (
+                    <a
+                      href={l.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 rounded-lg bg-[#1D4ED8] hover:bg-[#1E40AF] text-white px-2.5 py-1.5 text-[11px] font-bold transition"
+                      title={l.type === 'LIVE' ? 'ابدأ / افتح البث المباشر' : 'فتح رابط الحصة'}
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      <span>{l.type === 'LIVE' ? 'ابدأ البث' : 'فتح'}</span>
+                    </a>
+                  )}
                   <button
                     type="button"
                     onClick={() => void handleCopyUrl(l)}
@@ -540,8 +648,12 @@ export function OnlineLessonsSection({
             <details className="rounded-xl border border-slate-200 dark:border-[#1F2937] px-3 py-2">
               <summary className="cursor-pointer font-bold text-[#1D4ED8] dark:text-[#60A5FA]">إزاي تأمّن حصتك في 3 خطوات؟</summary>
               <ol className="list-decimal ps-4 mt-2 space-y-1.5 leading-relaxed text-slate-600 dark:text-slate-300">
-                <li>للمجموعات الصغيرة (حتى 30 طالب) اعمل غرفة Jitsi من الزرار تحت. للأعداد الكبيرة أو المسجّل الصق رابط YouTube غير مدرج.</li>
-                <li>في Jitsi فعّل Lobby أو كلمة مرور، علشان يدخل طلاب مجموعتك بس.</li>
+                <li>
+                  {meetAvailable
+                    ? 'اختار «جوجل ميت تلقائي» والمنصة بتعمل الاجتماع واللينك لوحدها. لو مش متاح، اعمل غرفة Jitsi من الزرار تحت.'
+                    : 'اعمل غرفة Jitsi من الزرار تحت، أو الصق رابط YouTube غير مدرج للمسجّل.'}
+                </li>
+                <li>في Jitsi فعّل Lobby أو كلمة مرور، علشان يدخل طلاب مجموعتك بس. اللينك في الحالتين مش بيظهر غير لطلابك المشتركين.</li>
                 <li>المنصة بتبعت الإشعار للمشتركين، وتسجّل الحضور، وتحط علامة مائية باسم وكود كل طالب.</li>
               </ol>
             </details>
@@ -587,31 +699,71 @@ export function OnlineLessonsSection({
             </div>
 
             <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className="font-bold">رابط الحصة (HTTPS) *</label>
+              <label className="font-bold block mb-1.5">مصدر لينك الحصة</label>
+              <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
-                  onClick={createQuickJitsiRoom}
-                  className="text-[11px] font-bold text-[#1D4ED8] dark:text-[#60A5FA] rounded-lg px-2 py-1 hover:bg-[#1D4ED8]/10 transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8]/50"
+                  disabled={!meetAvailable}
+                  onClick={() => {
+                    setLinkMode('MEET');
+                    setProvider('GOOGLE_MEET');
+                  }}
+                  className={`rounded-xl border px-2 py-2 text-[11px] font-bold text-start transition disabled:opacity-40 ${
+                    linkMode === 'MEET'
+                      ? 'border-[#1D4ED8] bg-[#1D4ED8]/10 text-[#1D4ED8] dark:text-[#60A5FA]'
+                      : 'border-slate-300 dark:border-[#1F2937]'
+                  }`}
                 >
-                  + إنشاء غرفة بث مجانية فورية (Jitsi)
+                  جوجل ميت تلقائي
+                  <span className="block font-normal text-[10px] text-slate-500 dark:text-slate-400">المنصة بتعمل الاجتماع بنفسها</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLinkMode('MANUAL')}
+                  className={`rounded-xl border px-2 py-2 text-[11px] font-bold text-start transition ${
+                    linkMode === 'MANUAL'
+                      ? 'border-[#1D4ED8] bg-[#1D4ED8]/10 text-[#1D4ED8] dark:text-[#60A5FA]'
+                      : 'border-slate-300 dark:border-[#1F2937]'
+                  }`}
+                >
+                  ألصق رابط بنفسي
+                  <span className="block font-normal text-[10px] text-slate-500 dark:text-slate-400">Jitsi أو YouTube أو Zoom</span>
                 </button>
               </div>
-              <input
-                required
-                dir="ltr"
-                value={url}
-                onChange={(e) => {
-                  const v = e.target.value;
-                  setUrl(v);
-                  if (v.length > 10) setProvider(detectProvider(v));
-                }}
-                placeholder="https://youtu.be/... أو https://meet.jit.si/... أو Zoom/Meet"
-                className="w-full rounded-xl border border-slate-300 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] text-slate-900 dark:text-slate-100 px-3 py-2 outline-none focus:border-[#1D4ED8]"
-              />
-              <div className="text-[10px] text-slate-500 mt-1">
-                المنصة المكتشفة تلقائياً: <strong>{PROVIDER_LABEL[provider]}</strong>
-              </div>
+              {linkMode === 'MEET' ? (
+                <div className="mt-2 rounded-xl border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10 px-3 py-2 text-[11px] leading-relaxed font-bold text-emerald-900 dark:text-emerald-200">
+                  الاجتماع بيتعمل بحساب المنصة مش بحسابك، واللينك بيتحط على الحصة لوحده من غير أي خطوة منك. اللينك بيوصل للطلاب المشتركين معاك في المجموعة دي بس.
+                  {editingId ? ' (لو الحصة ليها لينك، «لينك جديد» في الكارت بيعمل واحد تاني.)' : ''}
+                </div>
+              ) : (
+                <div className="mt-2">
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="font-bold">رابط الحصة (HTTPS) *</label>
+                    <button
+                      type="button"
+                      onClick={createQuickJitsiRoom}
+                      className="text-[11px] font-bold text-[#1D4ED8] dark:text-[#60A5FA] rounded-lg px-2 py-1 hover:bg-[#1D4ED8]/10 transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8]/50"
+                    >
+                      + إنشاء غرفة بث مجانية فورية (Jitsi)
+                    </button>
+                  </div>
+                  <input
+                    required
+                    dir="ltr"
+                    value={url}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      setUrl(v);
+                      if (v.length > 10) setProvider(detectProvider(v));
+                    }}
+                    placeholder="https://youtu.be/... أو https://meet.jit.si/... أو Zoom/Meet"
+                    className="w-full rounded-xl border border-slate-300 dark:border-[#1F2937] bg-slate-50 dark:bg-[#1B253A] text-slate-900 dark:text-slate-100 px-3 py-2 outline-none focus:border-[#1D4ED8]"
+                  />
+                  <div className="text-[10px] text-slate-500 mt-1">
+                    المنصة المكتشفة تلقائياً: <strong>{PROVIDER_LABEL[provider]}</strong>
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="grid grid-cols-2 gap-2.5">
@@ -687,6 +839,10 @@ export function OnlineLessonsSection({
             </div>
           </form>
         </div>
+      ) : null}
+
+      {roomLesson ? (
+        <JitsiRoomModal lessonId={roomLesson.id} title={roomLesson.title} onClose={() => setRoomLesson(null)} />
       ) : null}
 
       {deleteTarget ? (

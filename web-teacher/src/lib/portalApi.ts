@@ -30,6 +30,23 @@ import { inGroup, namesOf } from './groups';
  * who knows BOTH the student code and a registered phone number.
  */
 
+/**
+ * The portal card is written by the server (functions/portal.js). This client publish is only an immediate
+ * refresh, so a failure must not break the main write; it is reported to the page instead of disappearing.
+ */
+type PortalSyncReporter = (error: unknown) => void;
+let reportSyncError: PortalSyncReporter | null = null;
+export function onPortalSyncError(fn: PortalSyncReporter | null): void {
+  reportSyncError = fn;
+}
+const reportSync = (error: unknown): void => {
+  try {
+    reportSyncError?.(error);
+  } catch {
+    /* the reporter must never throw */
+  }
+};
+
 export interface PortalSub {
   amount: number;
   original?: number;
@@ -274,7 +291,11 @@ export async function publishPortalCard(student: Student): Promise<number> {
   await Promise.all(
     ids.map((id) => {
       const ref = doc(db, 'portal_cards', id);
-      return setDoc(ref, data, { merge: true }).catch(() => setDoc(ref, basic, { merge: true }));
+      return setDoc(ref, data, { merge: true }).catch((e) =>
+        setDoc(ref, basic, { merge: true }).catch((e2) => {
+          reportSync(e || e2);
+        })
+      );
     })
   );
   return ids.length;
@@ -289,11 +310,12 @@ export async function patchPortalCard(
     const ids = await proofIdsFor(student);
     await Promise.all(
       ids.map((id) =>
-        updateDoc(doc(db, 'portal_cards', id), { ...patch, updatedAt: serverTimestamp() }).catch(() => undefined)
+        updateDoc(doc(db, 'portal_cards', id), { ...patch, updatedAt: serverTimestamp() }).catch((e) => reportSync(e))
       )
     );
-  } catch {
+  } catch (e) {
     /* portal sync must never break the main write */
+    reportSync(e);
   }
 }
 

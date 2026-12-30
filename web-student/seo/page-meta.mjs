@@ -1,13 +1,13 @@
 // Title and description of every public page, in one place: the build writes them into the HTML, the app sets them on navigation.
 import { classSections, subjectLabel } from './arabic-catalog.mjs';
 
-export const SITE_NAME = 'Nexora Edu';
+export const SITE_NAME = 'NexoraEdu';
 const withSite = (title) => title + ' | ' + SITE_NAME;
 
 export const pageMeta = {
   '/': {
-    title: 'Nexora Edu | دليل المدرسين والدروس الخصوصية في مصر',
-    description: 'نيكسورا إديوكيشن Nexora Edu دليل المدرسين والدروس الخصوصية في مصر. تصفح المواد والمراحل والمجموعات الحضورية والأونلاين، وقدم طلب الاشتراك وتابع دراستك.',
+    title: 'NexoraEdu | دليل المدرسين والدروس الخصوصية في مصر',
+    description: 'نيكسورا إديوكيشن NexoraEdu دليل المدرسين والدروس الخصوصية في مصر. تصفح المواد والمراحل والمجموعات الحضورية والأونلاين، وقدم طلب الاشتراك وتابع دراستك.',
   },
   '/explore': {
     title: withSite('دليل المدرسين في مصر'),
@@ -23,19 +23,19 @@ export const pageMeta = {
   },
   '/terms': {
     title: withSite('الشروط والأحكام'),
-    description: 'شروط استخدام منصة Nexora Edu للطلاب وأولياء الأمور والمدرسين: الحسابات، الرسوم، الفترة المجانية، والقانون الواجب التطبيق.',
+    description: 'شروط استخدام منصة NexoraEdu للطلاب وأولياء الأمور والمدرسين: الحسابات، الرسوم، الفترة المجانية، والقانون الواجب التطبيق.',
   },
   '/refund': {
     title: withSite('سياسة الاسترجاع والإلغاء'),
-    description: 'حالات استرداد اشتراكات الطلاب ومدته، وإلغاء استخدام المدرس للمنصة، وطريقة تقديم طلب الاسترجاع على Nexora Edu.',
+    description: 'حالات استرداد اشتراكات الطلاب ومدته، وإلغاء استخدام المدرس للمنصة، وطريقة تقديم طلب الاسترجاع على NexoraEdu.',
   },
   '/contact': {
     title: withSite('تواصل معنا'),
-    description: 'أرسل رسالتك إلى فريق دعم Nexora Edu، أو تواصل عبر واتساب والهاتف 01006836041 والبريد support@nexoraedu.app.',
+    description: 'أرسل رسالتك إلى فريق دعم NexoraEdu، أو تواصل عبر واتساب والهاتف 01006836041 والبريد support@nexoraedu.app.',
   },
   '/privacy': {
     title: withSite('سياسة الخصوصية'),
-    description: 'كيف تجمع منصة Nexora Edu بيانات الطلاب وأولياء الأمور والمدرسين، وكيف تستخدمها وتحميها، وحقوقك في تعديلها أو حذفها.',
+    description: 'كيف تجمع منصة NexoraEdu بيانات الطلاب وأولياء الأمور والمدرسين، وكيف تستخدمها وتحميها، وحقوقك في تعديلها أو حذفها.',
   },
 };
 

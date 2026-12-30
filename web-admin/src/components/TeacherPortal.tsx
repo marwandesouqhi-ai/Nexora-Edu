@@ -566,10 +566,10 @@ export function TeacherPortal({
       <aside className="no-print relative z-20 w-64 shrink-0 m-3 me-0 rounded-[28px] glass-strong flex flex-col justify-between p-4 hidden lg:flex overflow-y-auto">
         <div>
           <div className="flex items-center gap-3 px-2 py-3 mb-5">
-            <img src="/icon-192.png" alt="Nexora Edu" className="w-10 h-10 rounded-xl shadow-sm" />
+            <img src="/icon-192.png" alt="NexoraEdu" className="w-10 h-10 rounded-xl shadow-sm" />
             <div>
               <div className="font-black text-lg text-[var(--accent)] dark:text-[var(--accent)] leading-tight">
-                Nexora Edu
+                NexoraEdu
               </div>
               <div className="text-[11px] text-slate-500 dark:text-slate-400">
                 {isAssistant ? 'بوابة مساعد المدرس' : 'منصة المدرس والمساعدين'}
@@ -696,7 +696,7 @@ export function TeacherPortal({
             </button>
             <div className="hidden lg:flex flex-col text-end ps-2 border-s border-[var(--glass-border)]">
               <span className="text-xs font-black">{withTitle(workspaceTeacherName)}</span>
-              <span className="text-[10px] text-slate-500 dark:text-slate-400">{workspaceSubject || 'منصة Nexora Edu'}</span>
+              <span className="text-[10px] text-slate-500 dark:text-slate-400">{workspaceSubject || 'منصة NexoraEdu'}</span>
             </div>
           </div>
         </header>
@@ -718,7 +718,7 @@ export function TeacherPortal({
             <div className="p-4 rounded-2xl bg-gradient-to-l from-[var(--accent-from)]/15 to-[var(--accent-to)]/10 border border-[var(--accent-border)]/30 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <div className="font-black text-sm text-slate-900 dark:text-white">
-                  مرحباً بك في Nexora Edu، {withTitle(workspaceTeacherName)}!
+                  مرحباً بك في NexoraEdu، {withTitle(workspaceTeacherName)}!
                 </div>
                 <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
                   تم تفعيل مساحتك بنجاح — مجانية بالكامل وبدون حد للطلاب ولا مدة انتهاء. يمكنك الآن إضافة طلابك وإدارة الحضور والاشتراكات.
@@ -1381,7 +1381,7 @@ export function TeacherPortal({
                         <img src="/icon-192.png" alt="" className="w-9 h-9 rounded-xl" />
                         <div>
                           <div className="font-black text-sm">{withTitle(workspaceTeacherName)}</div>
-                          <div className="text-[11px] text-slate-500">{workspaceSubject || 'منصة Nexora Edu'}</div>
+                          <div className="text-[11px] text-slate-500">{workspaceSubject || 'منصة NexoraEdu'}</div>
                         </div>
                       </div>
                       <button onClick={() => setMoreOpen(false)} className="p-2 rounded-xl bg-[var(--glass-bg-soft)]">
@@ -1676,7 +1676,7 @@ function AssistantsSection({
   };
 
   const shareText = (info: NonNullable<typeof createdInfo>) =>
-    `مرحباً ${info.username}، تم إنشاء حسابك كمساعد للمدرس ${teacherName} على منصة Nexora Edu:\n` +
+    `مرحباً ${info.username}، تم إنشاء حسابك كمساعد للمدرس ${teacherName} على منصة NexoraEdu:\n` +
     `• رابط الدخول: https://nexora-edu-app.web.app\n` +
     `• البريد الإلكتروني: ${info.email}\n` +
     `• كلمة المرور المؤقتة: ${info.tempPassword}\n` +
@@ -1973,7 +1973,7 @@ function AssistantsSection({
                 onClick={() =>
                   openWhatsApp(
                     inv.assistantPhone,
-                    `كود دعوتك كمساعد للمدرس ${teacherName} على Nexora Edu هو: ${inv.assistantCode}`
+                    `كود دعوتك كمساعد للمدرس ${teacherName} على NexoraEdu هو: ${inv.assistantCode}`
                   )
                 }
                 className="px-3 py-1 rounded-lg bg-[#15803D] text-white font-bold cursor-pointer"

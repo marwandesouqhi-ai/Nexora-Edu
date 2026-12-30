@@ -4,7 +4,7 @@ const crypto = require('node:crypto');
 const { computeHmacHex, safeHexEqual } = require('./provider');
 
 /**
- * Hosted Checkout (EasyKash / Kashier) + Monthly Subscriptions Engine for Nexora Edu.
+ * Hosted Checkout (EasyKash / Kashier) + Monthly Subscriptions Engine for NexoraEdu.
  *
  * Security guarantees:
  * - Server-side fee calculation only (client amounts are NEVER trusted).

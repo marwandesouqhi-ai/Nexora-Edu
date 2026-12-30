@@ -64,7 +64,7 @@ export function CheckoutPage() {
   const [copiedCode, setCopiedCode] = useState(false);
 
   useEffect(() => {
-    document.title = 'إتمام الدفع الآمن | Nexora Edu';
+    document.title = 'إتمام الدفع الآمن | NexoraEdu';
   }, []);
 
   useEffect(() => {
@@ -282,7 +282,7 @@ export function CheckoutPage() {
                   <div>
                     <h1 className="text-base font-black">أكمل الدفع عبر بوابة EasyKash الآمنة</h1>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
-                      لا تقوم منصة Nexora Edu بحفظ أي بيانات للبطاقة البنكية.
+                      لا تقوم منصة NexoraEdu بحفظ أي بيانات للبطاقة البنكية.
                     </p>
                   </div>
                   <a

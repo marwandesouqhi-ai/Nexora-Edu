@@ -157,7 +157,7 @@ export function PlatformBillSection({ teacherId, readOnly, onToast }: { teacherI
       <div>
         <h2 className="text-lg font-black">رسوم المنصة</h2>
         <p className="text-xs text-[var(--text-muted)] leading-relaxed">
-          {PRICE} ج.م عن كل طالب نشط في الشهر، وأول 30 يوم مجانًا. النشط هو اللي حضر أو دخل حصة أو شاف حصة مسجلة أو امتحن أو بعت إيصال أو دخل حسابه. الطالب بيتحسب مرة واحدة، ولو اتحذف في نص الشهر بيفضل محسوب.
+          {PRICE} ج.م عن كل طالب نشط في الشهر، وأول 15 يوم مجانًا. النشط هو اللي حضر أو دخل حصة أو شاف حصة مسجلة أو امتحن أو بعت إيصال أو دخل حسابه. الطالب بيتحسب مرة واحدة، ولو اتحذف في نص الشهر بيفضل محسوب.
         </p>
       </div>
       <OldCommissionAlert teacherId={teacherId} />

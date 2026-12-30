@@ -444,7 +444,7 @@ export function MarketplaceTeacherSection({
   function handleShareWhatsApp() {
     const msg =
       `أهلاً بطلابنا الأعزاء! 🎓\n` +
-      `يمكنكم الآن تصفح مجموعاتي (أونلاين وحضوري) وإرسال طلب الاشتراك مباشرة عبر منصة Nexora Edu:\n${publicUrl}`;
+      `يمكنكم الآن تصفح مجموعاتي (أونلاين وحضوري) وإرسال طلب الاشتراك مباشرة عبر منصة NexoraEdu:\n${publicUrl}`;
     openWhatsApp('', msg);
   }
 
@@ -783,7 +783,7 @@ export function MarketplaceTeacherSection({
         <div className="space-y-4">
           <div className="flex justify-between items-center">
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              سعرك بيوصلك كامل. رسوم المنصة {PRICE} ج.م عن كل طالب نشط في الشهر، وأول 30 يوم مجانًا.
+              سعرك بيوصلك كامل. رسوم المنصة {PRICE} ج.م عن كل طالب نشط في الشهر، وأول 15 يوم مجانًا.
             </p>
             <button
               type="button"

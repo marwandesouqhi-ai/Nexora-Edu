@@ -23,7 +23,7 @@ export function PaymentStatusPage() {
   const [error, setError] = useState<string | null>(validRef ? null : 'رقم المرجع غير صالح.');
 
   useEffect(() => {
-    document.title = 'حالة الدفع والإيصال | Nexora Edu';
+    document.title = 'حالة الدفع والإيصال | NexoraEdu';
   }, []);
 
   useEffect(() => {

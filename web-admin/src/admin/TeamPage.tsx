@@ -117,7 +117,7 @@ function toWaNumber(raw: string): string {
 type CreatedCard = { displayName: string; email: string; tempPassword: string; phone: string };
 
 function credentialsText(card: CreatedCard): string {
-  return `مرحباً ${card.displayName}، تم إنشاء حسابك في لوحة إدارة Nexora Edu:\nالرابط: https://nexora-edu-admin.web.app\nالبريد: ${card.email}\nكلمة المرور المؤقتة: ${card.tempPassword}\n(سيُطلب منك تغيير كلمة المرور عند أول دخول)`;
+  return `مرحباً ${card.displayName}، تم إنشاء حسابك في لوحة إدارة NexoraEdu:\nالرابط: https://nexora-edu-admin.web.app\nالبريد: ${card.email}\nكلمة المرور المؤقتة: ${card.tempPassword}\n(سيُطلب منك تغيير كلمة المرور عند أول دخول)`;
 }
 
 export function TeamPage({ ownerUid, notify }: PageProps) {

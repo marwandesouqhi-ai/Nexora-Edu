@@ -983,6 +983,14 @@ exports.groupMessageOnCreated = onDocumentCreated(opts('group_announcements/{mes
   const { getMessaging } = require('firebase-admin/messaging');
   const r = await GROUP_MSG.notifyGroupMessage(db, { messaging: getMessaging() }, event.params.messageId, event.data.data());
   console.log('group message', event.params.messageId, JSON.stringify(r));
+  // the portal card is written by the server, so a message shows on it without waiting for the teacher to open the app
+  const message = event.data.data() || {};
+  try {
+    const cards = await P.refreshGroupCards(db, message.teacherId, message.groupName);
+    console.log('portal cards after message', event.params.messageId, JSON.stringify(cards));
+  } catch (e) {
+    console.error('portal card refresh failed', event.params.messageId, e?.message);
+  }
 });
 
 /** Teacher / authorized assistant / owner manually sends a live-lesson Web Push reminder to subscribed group students. */
@@ -1037,6 +1045,228 @@ exports.lessonOnWritten = onDocumentWritten(opts('online_lessons/{lessonId}'), a
     after,
     { force: false }
   );
+});
+
+// ---- Jitsi rooms: the teacher runs their own room, students join as participants (docs/jitsi-rooms.md) ----
+/**
+ * May this signed-in person run the room for this teacher? The teacher screen shows «ابدأ البث» only when
+ * the answer is yes. It is a convenience for the UI; `getTeacherLessonRoom` decides again on every call.
+ */
+exports.lessonRoomPermission = onCall({ region: REGION, timeoutSeconds: 20, cors: PORTAL_ORIGINS }, async (request) => {
+  const uid = request.auth?.uid;
+  if (!uid) throw new HttpsError('unauthenticated', 'سجّل الدخول أولاً');
+  const lessonId = String(request.data?.lessonId || '').trim();
+  const teacherId = String(request.data?.teacherId || '').trim();
+  let lesson = { teacherId };
+  if (lessonId) {
+    const snap = await db.collection('online_lessons').doc(lessonId).get();
+    if (!snap.exists) throw new HttpsError('not-found', 'الحصة غير موجودة');
+    lesson = snap.data() || {};
+  }
+  if (!lesson.teacherId) throw new HttpsError('invalid-argument', 'المدرس مطلوب');
+  const [staffSnap, ownerSnap] = await Promise.all([
+    db.collection('staff_access').doc(uid).get(),
+    db.collection('platform_owners').doc(uid).get(),
+  ]);
+  const role = JITSI.resolveRoomRole({
+    uid,
+    lesson,
+    staff: staffSnap.exists ? staffSnap.data() : null,
+    isOwner: ownerSnap.exists,
+  });
+  return { role, canModerate: JITSI.canModerateRoom(role) };
+});
+
+const JITSI = require('./jitsiRoom');
+
+/**
+ * The teacher's own room, with a moderator token when the platform signs them. The role is decided here,
+ * from the lesson document, never by the browser: a student calling this gets permission-denied.
+ */
+exports.getTeacherLessonRoom = onCall({ region: REGION, timeoutSeconds: 20, cors: PORTAL_ORIGINS }, async (request) => {
+  const uid = request.auth?.uid;
+  if (!uid) throw new HttpsError('unauthenticated', 'سجّل الدخول أولاً');
+  const lessonId = String(request.data?.lessonId || '').trim();
+  if (!lessonId) throw new HttpsError('invalid-argument', 'معرّف الحصة مطلوب');
+  await rateLimit(`lesson-room:${uid}`, 60);
+  const snap = await db.collection('online_lessons').doc(lessonId).get();
+  if (!snap.exists) throw new HttpsError('not-found', 'الحصة غير موجودة');
+  const lesson = snap.data() || {};
+  const [staffSnap, ownerSnap] = await Promise.all([
+    db.collection('staff_access').doc(uid).get(),
+    db.collection('platform_owners').doc(uid).get(),
+  ]);
+  const staff = staffSnap.exists ? staffSnap.data() : null;
+  const role = JITSI.resolveRoomRole({ uid, lesson, staff, isOwner: ownerSnap.exists });
+  if (!JITSI.canModerateRoom(role)) {
+    throw new HttpsError('permission-denied', 'غير مصرح لك بإدارة غرفة هذه الحصة');
+  }
+  const profile = await db.collection('users').doc(lesson.teacherId).get().catch(() => null);
+  const teacherName = profile?.exists ? String(profile.data()?.displayName || profile.data()?.name || '') : '';
+  const room = JITSI.describeRoom(
+    { id: lessonId, title: lesson.title },
+    { role: 'TEACHER', displayName: teacherName || 'المدرس' }
+  );
+  return { ...room, lessonId, role, interface: JITSI.interfaceConfig('TEACHER') };
+});
+
+// ---- Google Meet for online lessons: one platform account, no teacher Google login (docs/google-meet-setup.md) ----
+const MEET = require('./googleMeet');
+
+const MEET_PROJECT = process.env.GCLOUD_PROJECT || process.env.GCP_PROJECT || 'gen-lang-client-0125290990';
+/** Google redirects the owner's browser here; the address must match the OAuth client exactly. */
+const MEET_CALLBACK_URL = `https://${REGION}-${MEET_PROJECT}.cloudfunctions.net/meetOAuthCallback`;
+const MEET_STAFF_ORIGINS = Array.from(new Set([...PORTAL_ORIGINS, ...ALLOWED_ADMIN_ORIGINS]));
+const MEET_FAIL = {
+  MEET_NOT_CONFIGURED: 'إعدادات جوجل ميت مش متسجلة على السيرفر بعد.',
+  STATE_INVALID: 'الرابط انتهت صلاحيته أو مش من عندنا. ابدأ الربط من لوحة الإدارة من جديد.',
+  NOT_OWNER: 'مالك المنصة فقط يقدر يربط الحساب.',
+  NO_CODE: 'جوجل مرجّعش كود الموافقة. جرّب تاني.',
+};
+
+/** Service-account HTTP for Secret Manager: the same `request(url, {method, data})` shape usage.js uses. */
+function meetServiceAccountRequest() {
+  const { GoogleAuth } = require('google-auth-library');
+  const auth = new GoogleAuth({ scopes: ['https://www.googleapis.com/auth/cloud-platform'] });
+  return async (url, opts = {}) => {
+    const client = await auth.getClient();
+    const res = await client.request({ url, method: opts.method || 'GET', data: opts.data });
+    return res.data;
+  };
+}
+
+const meetService = MEET.createMeetService({
+  secrets: MEET.createSecretStore({ projectId: MEET_PROJECT, request: meetServiceAccountRequest() }),
+});
+
+/** Is the platform's Meet account ready? Any signed-in staff member may ask; the account email is owner-only. */
+exports.meetStatus = onCall({ region: REGION, timeoutSeconds: 20, cors: MEET_STAFF_ORIGINS }, async (request) => {
+  const uid = request.auth?.uid;
+  if (!uid) throw new HttpsError('unauthenticated', 'سجّل الدخول أولاً');
+  try {
+    const status = await MEET.meetStatus(db, meetService);
+    const owner = await MEET.isPlatformOwner(db, uid);
+    return {
+      available: status.available,
+      configured: status.configured,
+      connected: status.connected,
+      accountEmail: owner ? status.accountEmail : '',
+      connectedAtMs: status.connectedAtMs,
+      lastCheckedMs: status.lastCheckedMs,
+      lastError: status.lastError,
+      linkSource: status.linkSource,
+    };
+  } catch (e) {
+    throw mapMktError(e);
+  }
+});
+
+/** Creates the room and then the lesson: a lesson never exists without its link. Nothing is written if Google refuses. */
+exports.createMeetLesson = onCall({ region: REGION, timeoutSeconds: 60, cors: PORTAL_ORIGINS }, async (request) => {
+  const uid = request.auth?.uid;
+  if (!uid) throw new HttpsError('unauthenticated', 'سجّل الدخول أولاً');
+  await rateLimit(`meet-lesson:${uid}`, 20);
+  try {
+    return await MEET.createMeetLesson(db, { FieldValue, Timestamp }, meetService, request.data || {}, uid);
+  } catch (e) {
+    throw mapMktError(e);
+  }
+});
+
+/** Adds a room to a lesson that has none (created before the account was connected, or a create that failed). */
+exports.attachMeetLink = onCall({ region: REGION, timeoutSeconds: 60, cors: PORTAL_ORIGINS }, async (request) => {
+  const uid = request.auth?.uid;
+  if (!uid) throw new HttpsError('unauthenticated', 'سجّل الدخول أولاً');
+  await rateLimit(`meet-attach:${uid}`, 20);
+  try {
+    return await MEET.attachMeetLink(db, { FieldValue }, meetService, request.data?.lessonId, uid, {
+      force: request.data?.force === true,
+    });
+  } catch (e) {
+    throw mapMktError(e);
+  }
+});
+
+/** Owner: the consent link for the platform account. The state is signed, so only this start can finish. */
+exports.meetOAuthStart = onCall({ region: REGION, timeoutSeconds: 20, cors: ALLOWED_ADMIN_ORIGINS }, async (request) => {
+  const uid = request.auth?.uid;
+  if (!uid) throw new HttpsError('unauthenticated', 'سجّل الدخول أولاً');
+  await rateLimit(`meet-oauth-start:${uid}`, 10);
+  try {
+    return await MEET.startConnect({ db, meet: meetService, uid, redirectUri: MEET_CALLBACK_URL });
+  } catch (e) {
+    throw mapMktError(e);
+  }
+});
+
+/** Google redirects the browser here once. The refresh token goes to Secret Manager, never to Firestore. */
+exports.meetOAuthCallback = onRequest({ region: REGION, timeoutSeconds: 60 }, async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  if (req.method !== 'GET') {
+    res.status(405).type('html').send(MEET.renderResultPage({ ok: false, message: 'الطريقة غير مدعومة.' }));
+    return;
+  }
+  const wait = await RL.take(db, `meet-oauth-cb:${RL.clientIp(req)}`, 30, 60_000).catch(() => 0);
+  if (wait) {
+    res.status(429).type('html').send(MEET.renderResultPage({ ok: false, message: 'محاولات كثيرة، جرّب بعد دقيقة.' }));
+    return;
+  }
+  if (req.query.error) {
+    res.status(400).type('html').send(
+      MEET.renderResultPage({ ok: false, message: 'جوجل رفض الموافقة.', detail: String(req.query.error) })
+    );
+    return;
+  }
+  try {
+    const result = await MEET.finishConnect({
+      db,
+      FieldValue,
+      meet: meetService,
+      code: String(req.query.code || ''),
+      state: String(req.query.state || ''),
+      redirectUri: MEET_CALLBACK_URL,
+    });
+    if (!result.ok) {
+      res.status(400).type('html').send(MEET.renderResultPage({ ok: false, message: MEET_FAIL[result.error] || 'تعذر إتمام الربط.' }));
+      return;
+    }
+    res.status(200).type('html').send(
+      MEET.renderResultPage({
+        ok: true,
+        message: `الحساب ${result.email || ''} اتسجل. ارجع للوحة الإدارة واضغط «اختبر الاتصال» علشان نتأكد إن إنشاء الاجتماعات شغال.`,
+      })
+    );
+  } catch (e) {
+    console.error('meet oauth callback failed', redactForLog(e?.code || ''), redactForLog(e?.message || ''));
+    res.status(500).type('html').send(MEET.renderResultPage({ ok: false, message: 'حصل خطأ أثناء الربط. جرّب تاني من لوحة الإدارة.' }));
+  }
+});
+
+/** Owner: one real room, now. This is what makes "connected" mean "it works". */
+exports.meetTestConnection = onCall({ region: REGION, timeoutSeconds: 60, cors: ALLOWED_ADMIN_ORIGINS }, async (request) => {
+  const uid = request.auth?.uid;
+  if (!uid) throw new HttpsError('unauthenticated', 'سجّل الدخول أولاً');
+  if (!(await MEET.isPlatformOwner(db, uid))) throw new HttpsError('permission-denied', 'مالك المنصة فقط');
+  await rateLimit(`meet-test:${uid}`, 10);
+  try {
+    return await MEET.testConnection({ db, FieldValue, meet: meetService });
+  } catch (e) {
+    await MEET.writeMeetAccount(db, { FieldValue }, { lastCheckedAt: new Date(), lastError: String(e?.message || '').slice(0, 300) }).catch(() => {});
+    throw mapMktError(e);
+  }
+});
+
+/** Owner: forget the stored refresh token (the Google grant itself stays until it is removed in the account). */
+exports.meetDisconnect = onCall({ region: REGION, timeoutSeconds: 20, cors: ALLOWED_ADMIN_ORIGINS }, async (request) => {
+  const uid = request.auth?.uid;
+  if (!uid) throw new HttpsError('unauthenticated', 'سجّل الدخول أولاً');
+  if (!(await MEET.isPlatformOwner(db, uid))) throw new HttpsError('permission-denied', 'مالك المنصة فقط');
+  await rateLimit(`meet-off:${uid}`, 10);
+  try {
+    return await MEET.disconnect({ db, FieldValue, meet: meetService });
+  } catch (e) {
+    throw mapMktError(e);
+  }
 });
 
 // ---- Hosted Checkout Payments & Monthly Subscriptions (EasyKash / Kashier) ----

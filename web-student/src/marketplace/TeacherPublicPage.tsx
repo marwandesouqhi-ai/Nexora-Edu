@@ -122,7 +122,7 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
     const url = window.location.href;
     const subj = (teacher.subjects || []).slice(0, 2).join(' و ');
     const text = encodeURIComponent(
-      `احجز مكانك الآن مع ${teacher.displayName}${subj ? ` (${subj})` : ''} عبر منصة Nexora Edu:\n${url}`
+      `احجز مكانك الآن مع ${teacher.displayName}${subj ? ` (${subj})` : ''} عبر منصة NexoraEdu:\n${url}`
     );
     window.open(`https://wa.me/?text=${text}`, '_blank', 'noopener,noreferrer');
   }
@@ -161,7 +161,7 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
 
   useEffect(() => {
     if (teacher?.displayName) {
-      document.title = `${teacher.displayName} | Nexora Edu`;
+      document.title = `${teacher.displayName} | NexoraEdu`;
     }
   }, [teacher?.displayName]);
 
@@ -368,7 +368,7 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
         </section>
 
         <div className="rounded-2xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/50 p-4 text-xs leading-relaxed text-emerald-900 dark:text-emerald-200 space-y-1">
-          <div className="font-black text-sm">مزايا الاشتراك الرسمي عبر منصة Nexora Edu</div>
+          <div className="font-black text-sm">مزايا الاشتراك الرسمي عبر منصة NexoraEdu</div>
           <p>
             عند التسجيل من خلال المنصة تحصل تلقائياً على: <strong>بطاقة حضور QR</strong>، <strong>الامتحانات الأونلاين</strong>، <strong>بوابة الطالب</strong>، و<strong>لوحة متابعة ولي الأمر</strong>. تظهر بيانات التواصل المباشرة مع المدرس بعد تأكيد طلب الاشتراك لضمان حقوقك.
           </p>
@@ -382,8 +382,23 @@ export function TeacherPublicPage({ teacherId }: TeacherPublicPageProps) {
             </p>
           ) : null}
           {offerings.length === 0 ? (
-            <div className="rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-[#1F2937] p-8 text-center text-sm text-slate-500 dark:text-slate-400">
-              لا توجد مجموعات مفتوحة للاشتراك حالياً لدى هذا المدرس.
+            <div className="rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-[#1F2937] p-8 text-center text-sm text-slate-500 dark:text-slate-400 space-y-1">
+              {teacher.approvalStatus && teacher.approvalStatus !== 'approved' ? (
+                <>
+                  <p className="font-bold text-slate-700 dark:text-slate-200">الصفحة دي لسه بتتراجع من إدارة المنصة.</p>
+                  <p>المدرس مسجّل على NexoraEdu، ومجموعاته هتظهر للحجز هنا أول ما حسابه يتوثّق. جرّب تاني بعدين أو بص على مدرسين تانيين في الدليل.</p>
+                </>
+              ) : teacher.isPubliclyVisible === false ? (
+                <>
+                  <p className="font-bold text-slate-700 dark:text-slate-200">المدرس مخفي صفحته من الدليل حالياً.</p>
+                  <p>بياناته محفوظة، بس مش بيستقبل طلبات جديدة دلوقتي.</p>
+                </>
+              ) : (
+                <>
+                  <p className="font-bold text-slate-700 dark:text-slate-200">المدرس لسه ما نشرش مجموعاته للحجز.</p>
+                  <p>حسابه موثّق، بس مفيش مجموعة مفتوحة للاشتراك دلوقتي. تقدر تتواصل معاه أو ترجع بعدين.</p>
+                </>
+              )}
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

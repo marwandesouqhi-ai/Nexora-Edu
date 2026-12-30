@@ -108,7 +108,7 @@ export const AD_TEMPLATES: AdTemplatePreset[] = [
     title: 'عروض العودة للمدارس والمكتبات',
     sponsorName: 'مكتبة الأوائل',
     headline: 'خصومات العودة للمدارس على الأدوات المكتبية والشنط',
-    subheadline: 'خصم إضافي 15% لطلاب Nexora Edu على كافة المستلزمات',
+    subheadline: 'خصم إضافي 15% لطلاب NexoraEdu على كافة المستلزمات',
     ctaText: 'تسوق العرض',
     accentTheme: 'emerald',
     defaultPlacement: 'student_portal',
@@ -165,8 +165,8 @@ export const AD_TEMPLATES: AdTemplatePreset[] = [
   {
     id: 'advertise_here',
     categoryLabel: 'إعلان داخلي للمنصة',
-    title: 'أعلن معنا على Nexora Edu',
-    sponsorName: 'Nexora Edu Ads',
+    title: 'أعلن معنا على NexoraEdu',
+    sponsorName: 'NexoraEdu Ads',
     headline: 'أعلن هنا ووّصل منتجك لآلاف المدرسين والطلبة يومياً',
     subheadline: 'استهداف مباشر لمجتمع التعليم في مصر • باقات إعلانية مرنة',
     ctaText: 'احجز مساحتك الإعلانية',
@@ -178,8 +178,8 @@ export const AD_TEMPLATES: AdTemplatePreset[] = [
 
 export const HOUSE_AD_FALLBACK: PlatformAd = {
   id: 'house_advertise_here',
-  title: 'أعلن هنا على Nexora Edu',
-  sponsorName: 'Nexora Edu Ads',
+  title: 'أعلن هنا على NexoraEdu',
+  sponsorName: 'NexoraEdu Ads',
   bannerMode: 'template',
   templateId: 'advertise_here',
   headline: 'أعلن هنا ووّصل منتجك لآلاف المدرسين والطلبة يومياً',
@@ -189,7 +189,7 @@ export const HOUSE_AD_FALLBACK: PlatformAd = {
   imageUrl: null,
   targetUrl:
     'https://wa.me/201006836041?text=' +
-    encodeURIComponent('مرحباً، أرغب في حجز مساحة إعلانية على منصة Nexora Edu.'),
+    encodeURIComponent('مرحباً، أرغب في حجز مساحة إعلانية على منصة NexoraEdu.'),
   placement: 'both',
   isActive: true,
   impressionsCount: 0,

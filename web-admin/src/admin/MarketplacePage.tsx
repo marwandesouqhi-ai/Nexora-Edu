@@ -427,7 +427,7 @@ export function MarketplacePage({ notify, canReview, canBill }: PageProps & { ca
                   {t.phone ? (
                     <a
                       href={`https://wa.me/2${normalizeEgPhoneForWa(t.phone)}?text=${encodeURIComponent(
-                        `أهلاً بحضرتك يا أستاذ ${t.displayName}، معاك فريق إدارة منصة Nexora Edu. وصلنا طلب حضرتك لنشر حسابك ومجموعاتك للطلاب، حابين نؤكد بيانات حضرتك ونفعل الحساب فوراً.`
+                        `أهلاً بحضرتك يا أستاذ ${t.displayName}، معاك فريق إدارة منصة NexoraEdu. وصلنا طلب حضرتك لنشر حسابك ومجموعاتك للطلاب، حابين نؤكد بيانات حضرتك ونفعل الحساب فوراً.`
                       )}`}
                       target="_blank"
                       rel="noopener noreferrer"

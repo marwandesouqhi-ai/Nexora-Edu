@@ -54,6 +54,7 @@ import { TeamPage } from './TeamPage';
 import { InboxPage } from './InboxPage';
 import { AdminSecuritySettingsPage } from '../components/ChangePasswordCard';
 const AutomationsPage = lazy(() => import('./AutomationsPage').then((m) => ({ default: m.AutomationsPage })));
+const MeetPage = lazy(() => import('./MeetPage').then((m) => ({ default: m.MeetPage })));
 const WhatsAppPage = lazy(() => import('./whatsapp/WhatsAppPage').then((m) => ({ default: m.WhatsAppPage })));
 const LandingContentPage = lazy(() => import('./LandingContentPage').then((m) => ({ default: m.LandingContentPage })));
 import type { AdminPage, PageProps, WhatsAppTarget } from './pageTypes';
@@ -97,6 +98,7 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
       { id: 'account_security', label: 'الأمان وتغيير كلمة المرور', icon: KeyRound },
       { id: 'status', label: 'حالة النظام', icon: Activity },
       { id: 'automations', label: 'الأوتوميشن', icon: Workflow },
+      { id: 'meet', label: 'جوجل ميت للحصص', icon: Video },
       { id: 'storage', label: 'تنظيف التخزين', icon: HardDrive },
     ],
   },
@@ -160,6 +162,7 @@ function canAccessPage(
       return Boolean(permissions.canManageAutomations);
     case 'landing':
     case 'storage':
+    case 'meet':
       return isSuperAdmin;
     case 'security':
     case 'devices':
@@ -658,6 +661,10 @@ export function AdminShell({
               }
             >
               <AutomationsPage {...props} />
+            </Suspense>
+          ) : page === 'meet' && isSuperAdmin ? (
+            <Suspense fallback={<div className="glass-card rounded-[26px] h-72 animate-pulse" aria-busy="true" />}>
+              <MeetPage {...props} />
             </Suspense>
           ) : page === 'team' && isSuperAdmin ? (
             <TeamPage {...props} />

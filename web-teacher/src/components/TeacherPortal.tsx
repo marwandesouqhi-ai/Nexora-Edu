@@ -167,6 +167,7 @@ import {
   portalLink,
   revokeParentMagicLink,
   publishPortalCard,
+  onPortalSyncError,
 } from '../lib/portalApi';
 import { absenceMessage, examMessage, welcomeMessage, paymentReceiptMessage, paymentReminderMessage } from '../lib/whatsappTemplates';
 import { guardianUidsOf, safeHttpsUrl } from '../lib/utils';
@@ -486,9 +487,9 @@ export function TeacherPortal({
     return installTelemetryFlushListeners(workspaceTeacherId);
   }, [workspaceTeacherId, isAssistant, isOwnerInspecting]);
   // Every feature is free for every teacher; the platform's revenue is the per-student commission only.
-  // Centre identity (customBranding add-on); falls back to the Nexora Edu look.
+  // Centre identity (customBranding add-on); falls back to the NexoraEdu look.
   const branding = planUsage.usage?.branding ?? null;
-  const centerTitle = branding?.centerName?.trim() || 'Nexora Edu';
+  const centerTitle = branding?.centerName?.trim() || 'NexoraEdu';
   const centerLogo = branding?.logoDataUrl || '/icon-192.png';
   const [addonModal, setAddonModal] = useState<'branding' | 'digest' | null>(null);
   const openAddon = (key: FeatureKey) => {
@@ -598,6 +599,19 @@ export function TeacherPortal({
     }
   };
 
+  /** The same personal link, without WhatsApp: copied and shown so the teacher can send it anywhere. */
+  const copyInviteLink = async (stu: Student, forGuardian: boolean) => {
+    try {
+      const { token } = forGuardian ? await createGuardianInviteLink(stu.id) : await createStudentInviteLink(stu.id);
+      const url = forGuardian ? buildGuardianInviteUrl(token) : buildStudentInviteUrl(token);
+      await copyTextQuietly(url);
+      setInviteLink({ url, guardian: forGuardian });
+      showToast('تم نسخ رابط الدعوة. الرابط ظاهر تحت الأزرار لو النسخ مش شغال.');
+    } catch (err) {
+      showToast(userMessage(err, 'تعذر إنشاء رابط الدعوة — حاول مرة أخرى'));
+    }
+  };
+
   const sendParentMagicLinkViaWhatsApp = async (stu: Student) => {
     try {
       const { token } = await createParentMagicLink(stu.id);
@@ -702,6 +716,18 @@ export function TeacherPortal({
     setToast(msg);
     setTimeout(() => setToast(null), 3500);
   };
+
+  // a failed portal-card publish used to vanish: the teacher now hears about it once
+  useEffect(() => {
+    let warned = false;
+    onPortalSyncError(() => {
+      if (warned) return;
+      warned = true;
+      showToast('تعذر تحديث بطاقة الطالب على بوابة الكود. الطالب ممكن يشوف بيانات قديمة لحد التحديث الجاي.');
+    });
+    return () => onPortalSyncError(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Debounce 450ms for prefix search
   useEffect(() => {
@@ -1256,6 +1282,8 @@ export function TeacherPortal({
 
 
   const [detailStudent, setDetailStudent] = useState<Student | null>(null);
+  /** The invite link just created, shown as text so the teacher can copy it without WhatsApp. */
+  const [inviteLink, setInviteLink] = useState<{ url: string; guardian: boolean } | null>(null);
   const [groupOfferings, setGroupOfferings] = useState<PublicOffering[]>([]);
   const [offerBusy, setOfferBusy] = useState(false);
   const [offerGroupDraft, setOfferGroupDraft] = useState<string | null>(null);
@@ -1364,14 +1392,24 @@ export function TeacherPortal({
                 <span>حساب الطالب مربوط ✓ (فصل)</span>
               </button>
             ) : (
-              <button type="button" onClick={() => void sendInvite(stu, false)} className={`${btn} bg-blue-600/15 text-blue-700 dark:text-blue-300`} title="رابط شخصي يعمل منه الطالب حسابه ويربطه ببياناته عندك">
-                <Link2 className="w-3.5 h-3.5" />
-                <span>إرسال دعوة للطالب</span>
-              </button>
+              <>
+                <button type="button" onClick={() => void sendInvite(stu, false)} className={`${btn} bg-blue-600/15 text-blue-700 dark:text-blue-300`} title="رابط شخصي يعمل منه الطالب حسابه ويربطه ببياناته عندك">
+                  <Link2 className="w-3.5 h-3.5" />
+                  <span>إرسال دعوة للطالب</span>
+                </button>
+                <button type="button" onClick={() => void copyInviteLink(stu, false)} className={`${btn} bg-[var(--glass-bg-soft)]`} title="نفس الرابط بدون واتساب: يتنسخ ويظهر هنا">
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>انسخ رابط الدعوة</span>
+                </button>
+              </>
             )}
             <button type="button" onClick={() => void sendInvite(stu, true)} className={`${btn} bg-amber-500/15 text-amber-700 dark:text-amber-300`} title="رابط يعمل منه ولي الأمر حساب ويتابع كل أولاده">
               <Link2 className="w-3.5 h-3.5" />
               <span>دعوة ولي الأمر</span>
+            </button>
+            <button type="button" onClick={() => void copyInviteLink(stu, true)} className={`${btn} bg-[var(--glass-bg-soft)]`} title="نفس رابط ولي الأمر بدون واتساب">
+              <Copy className="w-3.5 h-3.5" />
+              <span>انسخ دعوة ولي الأمر</span>
             </button>
             {guardianUidsOf(stu).length ? (
               <button type="button" onClick={() => setUnlinkTarget({ student: stu, kind: 'GUARDIAN' })} className={`${btn} border border-[var(--glass-border)]`}>
@@ -1397,6 +1435,12 @@ export function TeacherPortal({
               <Link2 className="w-3.5 h-3.5" />
               <span>رابط البوابة</span>
             </button>
+            {inviteLink ? (
+              <div className="w-full mt-1 p-2.5 rounded-xl bg-[var(--glass-bg-soft)] text-[11px] space-y-1">
+                <div className="font-bold">{inviteLink.guardian ? 'رابط دعوة ولي الأمر' : 'رابط دعوة الطالب'} — صالح 7 أيام</div>
+                <div dir="ltr" className="break-all select-all font-mono">{inviteLink.url}</div>
+              </div>
+            ) : null}
           </>
         ) : null}
         {canManageSubscriptions ? (
@@ -2093,6 +2137,7 @@ export function TeacherPortal({
                         {groupsLabel(stu)} · {stu.gradeLevel}
                       </span>
                       {stu.status === 'INACTIVE' ? <span className="px-2.5 py-1 rounded-lg bg-amber-500/15 text-amber-800 dark:text-amber-200 font-bold">موقوف</span> : null}
+                      {!stu.studentUid ? <span className="px-2.5 py-1 rounded-lg bg-slate-500/15 text-slate-700 dark:text-slate-300 font-bold" title="الطالب عنده سجل عندك بس لسه ما فتحش حساب على المنصة">مش مربوط بحساب</span> : null}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-[var(--glass-border)] text-xs">
@@ -2120,6 +2165,7 @@ export function TeacherPortal({
                           <div dir="auto" className="font-bold text-sm">
                             {stu.fullName}
                             {stu.status === 'INACTIVE' ? <span className="ms-2 px-2 py-0.5 rounded-lg bg-amber-500/15 text-amber-800 dark:text-amber-200 text-[11px]">موقوف</span> : null}
+                            {!stu.studentUid ? <span className="ms-2 px-2 py-0.5 rounded-lg bg-slate-500/15 text-slate-700 dark:text-slate-300 text-[11px]" title="عنده سجل عندك بس لسه ما فتحش حساب على المنصة">مش مربوط بحساب</span> : null}
                           </div>
                           <div className="text-[11px] text-slate-500 dark:text-slate-400">
                             {stu.namesOnly ? '' : stu.guardianPhone || stu.phone || 'بدون هاتف'}
@@ -2190,19 +2236,24 @@ export function TeacherPortal({
                     onChange={(e) => setDateKey(e.target.value)}
                     className="px-3 py-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-soft)] text-base sm:text-xs font-bold outline-none focus:border-[var(--accent-border)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50"
                   />
-                  <span className="px-3 py-1.5 rounded-full bg-emerald-100 dark:bg-[var(--accent-soft)] text-emerald-700 dark:text-emerald-300 text-xs font-bold">
+                  {!sheetReady ? (
+                    <span className="px-3 py-1.5 rounded-full bg-[var(--glass-bg-soft)] text-[var(--text-muted)] text-xs font-bold" aria-busy="true">
+                      جارٍ تحميل كشف اليوم…
+                    </span>
+                  ) : null}
+                  <span className={`px-3 py-1.5 rounded-full bg-emerald-100 dark:bg-[var(--accent-soft)] text-emerald-700 dark:text-emerald-300 text-xs font-bold ${sheetReady ? '' : 'hidden'}`}>
                     حاضر: {attendanceCount('PRESENT')}
                   </span>
-                  <span className="px-3 py-1.5 rounded-full bg-amber-100 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 text-xs font-bold">
+                  <span className={`px-3 py-1.5 rounded-full bg-amber-100 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 text-xs font-bold ${sheetReady ? '' : 'hidden'}`}>
                     متأخر: {attendanceCount('LATE')}
                   </span>
-                  <span className="px-3 py-1.5 rounded-full bg-sky-100 dark:bg-sky-500/15 text-sky-800 dark:text-sky-300 text-xs font-bold">
+                  <span className={`px-3 py-1.5 rounded-full bg-sky-100 dark:bg-sky-500/15 text-sky-800 dark:text-sky-300 text-xs font-bold ${sheetReady ? '' : 'hidden'}`}>
                     بعذر: {attendanceCount('EXCUSED')}
                   </span>
-                  <span className="px-3 py-1.5 rounded-full bg-red-100 dark:bg-[#3D161E] text-red-700 dark:text-red-300 text-xs font-bold">
+                  <span className={`px-3 py-1.5 rounded-full bg-red-100 dark:bg-[#3D161E] text-red-700 dark:text-red-300 text-xs font-bold ${sheetReady ? '' : 'hidden'}`}>
                     غائب: {attendanceCount('ABSENT')}
                   </span>
-                  <span className="px-3 py-1.5 rounded-full bg-[var(--accent-soft)] dark:bg-[var(--accent)]/15 text-[var(--accent)] text-xs font-bold">
+                  <span className={`px-3 py-1.5 rounded-full bg-[var(--accent-soft)] dark:bg-[var(--accent)]/15 text-[var(--accent)] text-xs font-bold ${sheetReady ? '' : 'hidden'}`}>
                     إجمالي الطلاب: {attendanceStudents}
                     {attendanceRows.length > attendanceStudents ? ` (${attendanceRows.length} تسجيل في المجموعات)` : ''}
                   </span>
@@ -3054,7 +3105,7 @@ export function TeacherPortal({
                         <img src={centerLogo} alt="" className="w-9 h-9 rounded-xl object-contain" />
                         <div>
                           <div className="font-black text-sm">{withTitle(workspaceTeacherName)}</div>
-                          <div className="text-[11px] text-slate-500">{workspaceSubject || branding?.centerName || 'منصة Nexora Edu'}</div>
+                          <div className="text-[11px] text-slate-500">{workspaceSubject || branding?.centerName || 'منصة NexoraEdu'}</div>
                         </div>
                       </div>
                       <button
@@ -3688,7 +3739,7 @@ function AssistantsSection({
   };
 
   const shareText = (info: NonNullable<typeof createdInfo>) =>
-    `مرحباً ${info.username}، تم إنشاء حسابك كمساعد للمدرس ${teacherName} على منصة Nexora Edu:\n` +
+    `مرحباً ${info.username}، تم إنشاء حسابك كمساعد للمدرس ${teacherName} على منصة NexoraEdu:\n` +
     `• رابط الدخول: ${teacherOrigin()}\n` +
     `• البريد الإلكتروني: ${info.email}\n` +
     `• كلمة المرور المؤقتة: ${info.tempPassword}\n` +
@@ -3707,7 +3758,7 @@ function AssistantsSection({
       st.canReviewPayments ? 'مراجعة المدفوعات' : null,
     ].filter((x): x is string => Boolean(x));
     return (
-      `مرحباً ${st.assistantUsername || st.assistantName}، تذكير ببيانات دخولك كمساعد للمدرس ${teacherName} على منصة Nexora Edu:\n` +
+      `مرحباً ${st.assistantUsername || st.assistantName}، تذكير ببيانات دخولك كمساعد للمدرس ${teacherName} على منصة NexoraEdu:\n` +
       `• رابط الدخول: ${teacherOrigin()}\n` +
       (st.assistantEmail ? `• البريد الإلكتروني: ${st.assistantEmail}\n` : '') +
       (perms.length ? `• صلاحياتك الحالية: ${perms.join('، ')}\n` : '') +
@@ -4067,7 +4118,7 @@ function AssistantsSection({
                 onClick={() =>
                   openWhatsApp(
                     inv.assistantPhone,
-                    `كود دعوتك كمساعد للمدرس ${teacherName} على Nexora Edu هو: ${inv.assistantCode}`
+                    `كود دعوتك كمساعد للمدرس ${teacherName} على NexoraEdu هو: ${inv.assistantCode}`
                   )
                 }
                 className="px-3 py-1 rounded-lg bg-[#15803D] text-white font-bold cursor-pointer"

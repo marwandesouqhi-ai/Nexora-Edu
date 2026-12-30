@@ -42,7 +42,7 @@ function CardPrice({ groups, settings, mode }: { groups?: OfferingSummary[] | nu
   const muted = 'text-slate-500 dark:text-slate-400';
   if (groups === undefined) return <span className={muted}>جارٍ تحميل السعر...</span>;
   if (groups === null) return <span className={muted}>شوف الأسعار في صفحة المدرس</span>;
-  if (!groups.length) return <span className={muted}>لا توجد مجموعات متاحة حالياً</span>;
+  if (!groups.length) return <span className={muted}>لسه ما نشرش مجموعاته</span>;
   const from = startingPrice(groups, mode === 'ALL' ? undefined : mode);
   if (!from) return <span className={muted}>شوف المجموعات في صفحة المدرس</span>;
   const online = startingPrice(groups, 'ONLINE');
@@ -278,7 +278,7 @@ export function ExplorePage() {
         <section className="rounded-3xl bg-gradient-to-l from-[#0F172A] to-[#1E3A8A] text-white p-6 sm:p-8 shadow-lg">
           <h1 className="text-2xl sm:text-3xl font-black">لاقي مدرسك واحجز مكانك</h1>
           <p className="text-sm text-blue-100 mt-2 max-w-2xl">
-            شوف المدرسين المعتمدين على Nexora Edu، أونلاين أو في السنتر، وقارن المواعيد والأسعار وابعت طلب اشتراكك على طول.
+            شوف المدرسين المعتمدين على NexoraEdu، أونلاين أو في السنتر، وقارن المواعيد والأسعار وابعت طلب اشتراكك على طول.
           </p>
           <div className="mt-4">
             {user ? (

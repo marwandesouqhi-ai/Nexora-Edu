@@ -33,6 +33,8 @@ export function TeacherWelcome({
     { icon: UserPlus, title: 'ضيف أول طالب', text: 'واحد واحد، أو من ملف إكسل مرة واحدة.', go: onNewStudent, label: 'ضيف طالب', done: Boolean(students.data) },
   ];
   const done = steps.filter((s) => s.done).length;
+  /** Until all three reads answer, "0 من 3" would be a lie: the workspace may already have everything. */
+  const checking = pay.isLoading || groups.isLoading || students.isLoading;
 
   return (
     <section aria-label="الترحيب" className="rounded-[26px] glass-card p-5 space-y-4 border border-[var(--accent-border)]">
@@ -40,7 +42,7 @@ export function TeacherWelcome({
         <div className="min-w-0">
           <h2 className="font-black text-lg text-[var(--text-main)] break-words">{greeting(name, email)}</h2>
           <p className="text-xs text-[var(--text-muted)] mt-1 leading-relaxed">
-            تلات خطوات وتبدأ شغلك. أول 30 يوم مجانًا، وفلوس الطلاب بتوصلك إنت مباشرة.{' '}
+            تلات خطوات وتبدأ شغلك. أول 15 يوم مجانًا، وفلوس الطلاب بتوصلك إنت مباشرة.{' '}
             <a href="/for-teachers" target="_blank" rel="noopener" className="font-bold text-[var(--accent)] hover:underline">اعرف أكتر عن المنصة</a>
           </p>
         </div>
@@ -53,7 +55,7 @@ export function TeacherWelcome({
         <div role="progressbar" aria-label="تقدم البداية" aria-valuemin={0} aria-valuemax={3} aria-valuenow={done} className="flex-1 h-2 rounded-full bg-[var(--glass-bg-soft)] overflow-hidden">
           <div className="h-full rounded-full bg-[var(--accent)] transition-all" style={{ width: `${(done / 3) * 100}%` }} />
         </div>
-        <span className="tabular-nums">{done} من 3</span>
+        <span className="tabular-nums">{checking ? 'جارٍ التحقق…' : `${done} من 3`}</span>
       </div>
 
       <ol className="grid gap-2.5 md:grid-cols-3">
@@ -68,7 +70,9 @@ export function TeacherWelcome({
                 <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">{s.text}</p>
               </div>
             </div>
-            {s.done ? (
+            {checking ? (
+              <span className="mt-auto min-h-11 flex items-center justify-center text-xs font-bold text-[var(--text-muted)]" aria-busy="true">…</span>
+            ) : s.done ? (
               <span className="mt-auto min-h-11 flex items-center justify-center text-xs font-black text-emerald-700 dark:text-emerald-300">تمت</span>
             ) : (
               <button type="button" onClick={s.go} className="mt-auto min-h-11 px-4 rounded-xl accent-btn text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer">
@@ -79,7 +83,7 @@ export function TeacherWelcome({
           </li>
         ))}
       </ol>
-      {done === 3 ? (
+      {!checking && done === 3 ? (
         <button type="button" onClick={onClose} className="w-full min-h-11 rounded-xl accent-btn text-sm font-black cursor-pointer">كله تمام، ابدأ الشغل</button>
       ) : null}
     </section>

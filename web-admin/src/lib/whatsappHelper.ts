@@ -104,12 +104,12 @@ export function buildTicketWhatsAppMessage(
   const role = getTicketSenderRole(ticket);
 
   if (options?.forParent) {
-    return `أهلاً ولي أمر الطالب ${senderName}، نتواصل معكم من فريق دعم Nexora Edu بخصوص طلب الدعم الفني رقم #${ticketRef} (${title}).`;
+    return `أهلاً ولي أمر الطالب ${senderName}، نتواصل معكم من فريق دعم NexoraEdu بخصوص طلب الدعم الفني رقم #${ticketRef} (${title}).`;
   }
 
   if (role === 'student') {
     return `أهلاً ${senderName}، بخصوص طلب الدعم الفني رقم #${ticketRef} (${title})، `;
   }
 
-  return `أهلاً ${withTitle(senderName)}، نتواصل معكم من فريق دعم Nexora Edu بخصوص التذكرة رقم #${ticketRef} (${title}).`;
+  return `أهلاً ${withTitle(senderName)}، نتواصل معكم من فريق دعم NexoraEdu بخصوص التذكرة رقم #${ticketRef} (${title}).`;
 }

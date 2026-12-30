@@ -29,7 +29,7 @@ export function InstallGuideModal({
   if (!open) return null;
 
   const whatsappGuideMsg =
-    `أهلاً بكم في منصة Nexora Edu لمتابعة الحضور والاشتراكات والامتحانات!\n\n` +
+    `أهلاً بكم في منصة NexoraEdu لمتابعة الحضور والاشتراكات والامتحانات!\n\n` +
     `📌 رابط البوابة: ${portalUrl}\n\n` +
     `📱 لتثبيت التطبيق على موبايلك وتفعيل الإشعارات:\n` +
     `1️⃣ للأندرويد (Chrome): افتح الرابط من متصفح Chrome ← اضغط على الثلاث نقاط (⋮) ← اختر "تثبيت التطبيق" (Install App) ← افتح التطبيق واضغط "سماح" للإشعارات.\n` +
@@ -80,7 +80,7 @@ export function InstallGuideModal({
                 تثبيت التطبيق وتفعيل الإشعارات
               </h3>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                دليل سريع لتشغيل Nexora Edu كتطبيق على هاتفك
+                دليل سريع لتشغيل NexoraEdu كتطبيق على هاتفك
               </p>
             </div>
           </div>
@@ -187,7 +187,7 @@ export function InstallGuideModal({
                     <span>افتح المنصة من متصفح Chrome أو Edge</span>
                   </div>
                   <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                    على ويندوز أو ماك، يمكنك تثبيت Nexora Edu كبرنامج مستقل على سطح المكتب.
+                    على ويندوز أو ماك، يمكنك تثبيت NexoraEdu كبرنامج مستقل على سطح المكتب.
                   </div>
                 </div>
               </div>
@@ -201,7 +201,7 @@ export function InstallGuideModal({
                     <span>اضغط أيقونة التثبيت في شريط العنوان بالأعلى</span>
                   </div>
                   <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                    أو افتح القائمة <b>(⋮)</b> واختر <b>&quot;تثبيت التطبيق&quot; (Install Nexora Edu)</b>.
+                    أو افتح القائمة <b>(⋮)</b> واختر <b>&quot;تثبيت التطبيق&quot; (Install NexoraEdu)</b>.
                     في <b>Safari (macOS)</b> اختر <b>File ← Add to Dock</b>.
                   </div>
                 </div>

@@ -17,7 +17,7 @@ const CONTENT: Record<Lang, { title: string; intro: string; updated: string; sec
     updated: `آخر تحديث: ${UPDATED}`,
     back: 'العودة للرئيسية',
     intro:
-      'تصف هذه السياسة كيف تجمع منصة Nexora Edu البيانات وتستخدمها وتحميها عبر بوابة المدرسين والمساعدين، ودليل المدرسين العام، وبوابة الطلاب وأولياء الأمور.',
+      'تصف هذه السياسة كيف تجمع منصة NexoraEdu البيانات وتستخدمها وتحميها عبر بوابة المدرسين والمساعدين، ودليل المدرسين العام، وبوابة الطلاب وأولياء الأمور.',
     sections: [
       {
         h: '1. البيانات التي نجمعها',
@@ -94,7 +94,7 @@ const CONTENT: Record<Lang, { title: string; intro: string; updated: string; sec
     updated: `Last updated: ${UPDATED}`,
     back: 'Back to home',
     intro:
-      'This policy explains how Nexora Edu collects, uses, and protects data across the Teacher & Assistant Dashboard, the Public Teacher Directory, and the Student & Parent Portal.',
+      'This policy explains how NexoraEdu collects, uses, and protects data across the Teacher & Assistant Dashboard, the Public Teacher Directory, and the Student & Parent Portal.',
     sections: [
       {
         h: '1. Data we collect',

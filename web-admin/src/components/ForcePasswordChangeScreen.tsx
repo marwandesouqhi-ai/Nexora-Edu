@@ -11,7 +11,7 @@ import { functions } from '../lib/firebase';
 import type { UserProfile } from '../types/models';
 import { PASSWORD_HINT, WEAK_PASSWORD, isStrongPassword, isWeakPasswordCode } from '../lib/passwordRule';
 
-const PRODUCT_NAME = 'Nexora Edu';
+const PRODUCT_NAME = 'NexoraEdu';
 
 interface ForcePasswordChangeScreenProps {
   user: User;
