@@ -365,9 +365,22 @@ export function OnlineLessonsSection({
     }
   }
 
+  /** A live Jitsi lesson is held in the room the server names, not at the saved `url`: copy that one. */
+  async function shareableUrl(l: LessonDoc): Promise<string> {
+    if (l.type !== 'LIVE' || l.provider !== 'JITSI' || !canModerateRoom) return l.url;
+    const room = (await httpsCallable<{ lessonId: string }, { domain: string; roomName: string }>(functions, 'getTeacherLessonRoom')({ lessonId: l.id })).data;
+    return `https://${room.domain}/${room.roomName}`;
+  }
+
   async function handleCopyUrl(l: LessonDoc) {
     try {
-      await navigator.clipboard.writeText(l.url);
+      const text = shareableUrl(l);
+      // Safari only allows a copy started by the click itself, so the clipboard is given the pending link.
+      if (typeof ClipboardItem !== 'undefined' && navigator.clipboard.write) {
+        await navigator.clipboard.write([new ClipboardItem({ 'text/plain': text.then((t) => new Blob([t], { type: 'text/plain' })) })]);
+      } else {
+        await navigator.clipboard.writeText(await text);
+      }
       setToast({ ok: true, text: 'تم نسخ رابط الحصة بنجاح' });
     } catch {
       setToast({ ok: false, text: 'تعذر نسخ الرابط تلقائياً' });
