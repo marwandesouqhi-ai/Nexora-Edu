@@ -223,11 +223,12 @@ async function recordPlanPayment(db, uid, data = {}, now = Date.now()) {
   const plan = await loadPlan(db, planId);
   const amount = Number(data.amount);
   if (!Number.isFinite(amount) || amount !== plan.price) throw fail('invalid-argument', `المبلغ لازم يساوي سعر الباقة (${plan.price})`);
-  const method = clean(data.method, 40);
+  const method = clean(data.method, 40).replace(/\s+/g, ' ');
   if (!method) throw fail('invalid-argument', 'اكتب طريقة الدفع');
   const reference = clean(data.reference, 80).replace(/\s+/g, ' ');
   if (reference.length < 3) throw fail('invalid-argument', 'اكتب رقم العملية');
-  const referenceRef = db.collection('plan_payment_references').doc(crypto.createHash('sha256').update(reference.toLowerCase()).digest('hex'));
+  const referenceKey = `${method.toLowerCase()}|${reference.toLowerCase()}`;
+  const referenceRef = db.collection('plan_payment_references').doc(crypto.createHash('sha256').update(referenceKey).digest('hex'));
   const ref = await workspaceRef(db, data);
 
   return db.runTransaction(async (tx) => {
@@ -239,6 +240,11 @@ async function recordPlanPayment(db, uid, data = {}, now = Date.now()) {
     if (students > plan.students) throw fail('failed-precondition', `عنده ${students} طالب، والباقة دي حدها ${plan.students}`);
 
     const current = P.millis(ws.planExpiresAt);
+    const hasDaysLeft = current !== null && current > now;
+    const isTrial = ['trial', 'starter'].includes(ws.planId);
+    if (hasDaysLeft && !isTrial && typeof ws.planMaxStudents === 'number' && plan.students < ws.planMaxStudents) {
+      throw fail('failed-precondition', `باقتك الحالية (${ws.planName || ws.planId}) لسه فيها أيام. مينفعش تنزل لباقة أقل (${plan.name}) قبل ما تخلص`);
+    }
     const start = Math.max(now, current ?? now);
     const end = start + MONTH_DAYS * DAY;
     const at = Timestamp.fromMillis(now);
@@ -268,7 +274,7 @@ async function recordPlanPayment(db, uid, data = {}, now = Date.now()) {
       recordedByUid: uid,
       createdAt: at,
     });
-    tx.create(referenceRef, { reference, paymentId: paymentRef.id, workspaceCode: ref.id, createdAt: at });
+    tx.create(referenceRef, { method, reference, paymentId: paymentRef.id, workspaceCode: ref.id, createdAt: at });
     auditEntry(db, tx, { action: 'teacher.payment', actorUid: uid, teacherId: ws.ownerUid || null, workspaceCode: ref.id, teacherName: ws.teacherName || '', reason: null, planId, amount }, now);
     return { ok: true, paymentId: paymentRef.id, planId, planExpiresAt: end };
   });

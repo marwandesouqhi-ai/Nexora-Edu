@@ -137,3 +137,50 @@ test('a plan smaller than the students he has is refused', async () => {
   await refuses(T.recordPlanPayment(db, cashier, { ...data, planId: 'plus_100', amount: 550, reference: uniq('R') }), 'failed-precondition');
   await T.recordPlanPayment(db, cashier, { ...data, planId: 'plus_250', amount: 1500, reference: uniq('R') });
 });
+
+test('the same reference is accepted for a different method and refused for the same method', async () => {
+  const t = await signUp();
+  await T.verifyTeacher(db, await admin('canManageTeachers'), { action: 'confirm', teacherId: t.uid });
+  const cashier = await admin('canManageBilling');
+  const rawRef = uniq('TXN  ');
+  await T.recordPlanPayment(db, cashier, { teacherId: t.uid, planId: 'plus_100', amount: 550, method: 'InstaPay', reference: rawRef });
+  // Same method with different case and spacing -> refused
+  await refuses(
+    T.recordPlanPayment(db, cashier, {
+      teacherId: t.uid,
+      planId: 'plus_100',
+      amount: 550,
+      method: '  instapay  ',
+      reference: rawRef.replace(/\s+/g, ' ').toLowerCase(),
+    }),
+    'already-exists',
+  );
+  // Different method with the exact same reference -> accepted
+  await T.recordPlanPayment(db, cashier, { teacherId: t.uid, planId: 'plus_100', amount: 550, method: 'Vodafone Cash', reference: rawRef });
+});
+
+test('a lower paid plan is refused while the current paid plan has days left, and allowed after expiry or on trial', async () => {
+  const t = await signUp();
+  await T.verifyTeacher(db, await admin('canManageTeachers'), { action: 'confirm', teacherId: t.uid });
+  const cashier = await admin('canManageBilling');
+
+  // Trial is never treated as a paid plan to downgrade from (even if planMaxStudents > plan.students).
+  await t.ref.update({ planId: 'trial', planMaxStudents: 250 });
+  await T.recordPlanPayment(db, cashier, { teacherId: t.uid, planId: 'plus_100', amount: 550, method: 'CASH', reference: uniq('TR') });
+
+  // Active paid plan with empty planMaxStudents is not blocked.
+  await t.ref.update({ planId: 'plus_250', planMaxStudents: null, planExpiresAt: Timestamp.fromMillis(Date.now() + 10 * DAY) });
+  await T.recordPlanPayment(db, cashier, { teacherId: t.uid, planId: 'plus_100', amount: 550, method: 'CASH', reference: uniq('EMPTY') });
+
+  // Upgrade to plus_250 with days remaining, then try downgrading to plus_100 -> refused.
+  await T.recordPlanPayment(db, cashier, { teacherId: t.uid, planId: 'plus_250', amount: 1500, method: 'CASH', reference: uniq('UP') });
+  await refuses(
+    T.recordPlanPayment(db, cashier, { teacherId: t.uid, planId: 'plus_100', amount: 550, method: 'CASH', reference: uniq('DOWN') }),
+    'failed-precondition',
+  );
+
+  // After expiry, moving down to plus_100 is allowed.
+  await t.ref.update({ planExpiresAt: Timestamp.fromMillis(Date.now() - DAY) });
+  await T.recordPlanPayment(db, cashier, { teacherId: t.uid, planId: 'plus_100', amount: 550, method: 'CASH', reference: uniq('AFTER') });
+  assert.equal((await ws(t)).planId, 'plus_100');
+});
