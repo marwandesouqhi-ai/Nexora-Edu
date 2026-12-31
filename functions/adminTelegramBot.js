@@ -124,6 +124,7 @@ async function notifyNewTeacher(data, opts) {
     data.educationalStage ? `🎓 <b>المرحلة:</b> ${escapeHtml(data.educationalStage)}` : '',
     data.teacherPhone ? `📱 <b>الهاتف:</b> ${escapeHtml(data.teacherPhone)}` : '',
     data.workspaceCode ? `🏷️ <b>كود المساحة:</b> <code>${escapeHtml(data.workspaceCode)}</code>` : '',
+    data.verified === false ? '📞 <b>محتاج مكالمة ترحيب وتأكيد</b>' : '',
   ].filter(Boolean);
 
   return broadcastToAdmins({ ...opts, htmlText: lines.join('\n') });

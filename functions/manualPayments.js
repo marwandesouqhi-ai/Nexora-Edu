@@ -16,6 +16,7 @@
  * check and the student's page read nothing extra. Everything here is written by the server only.
  */
 const nodeCrypto = require('node:crypto');
+const PLAN = require('./plan');
 const { FieldValue, Timestamp } = require('firebase-admin/firestore');
 const ENR = require('./enrollment');
 const ACT = require('./activity');
@@ -455,6 +456,9 @@ async function reviewManualPayment(db, uid, data = {}) {
 
 /** The teacher did not answer in time: the student keeps the access and the receipt stays in the queue, marked. */
 async function autoConfirm(db, ref, nowMs) {
+  // a workspace that is out of time or suspended takes no new payment: the receipt waits
+  const teacher = (await ref.get()).data()?.teacherId;
+  if (teacher && (await PLAN.lockFor(db, teacher, nowMs))) return null;
   return db.runTransaction(async (tx) => {
     const p = (await tx.get(ref)).data();
     if (p.status !== 'pending_review' || p.reviewDueAt.toMillis() > nowMs) return null;

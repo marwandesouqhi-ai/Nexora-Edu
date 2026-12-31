@@ -9,6 +9,7 @@
  * Pure helpers are exported for unit tests; the handlers take a Firestore instance and plain data.
  */
 const { FieldValue, Timestamp } = require('firebase-admin/firestore');
+const PLAN = require('./plan');
 const P = require('./portal');
 const { groupNamesOf } = require('./enrollment');
 const { allDocs } = require('./paging');
@@ -477,6 +478,8 @@ async function startExamAttempt(db, data, now = Date.now(), callerUid = null) {
     return startPayload(exam, a, now);
   }
 
+  // No new attempt for a workspace that is out of time or suspended. One already open (above) may finish.
+  if (await PLAN.lockFor(db, card.teacherId, now)) throw new ExamError('failed-precondition', 'الامتحان مش متاح دلوقتي. كلّم المدرس');
   if (!examAvailable(exam, card, now)) {
     throw new ExamError('failed-precondition', windowState(exam, now) === 'not_started' ? 'الامتحان لم يبدأ بعد' : 'الامتحان غير متاح');
   }
@@ -664,11 +667,12 @@ async function logExamViolation(db, data, now = Date.now(), callerUid = null) {
 
 /** Grading and publishing: the teacher, or an active assistant holding the exams permission. */
 async function assertCanManageExams(db, uid, teacherId) {
-  if (teacherId === uid) return;
-  const snap = await db.collection('staff_access').doc(uid).get();
-  const staff = snap.exists ? snap.data() : null;
-  if (staff?.active === true && staff.teacherId === teacherId && staff.canManageExams === true) return;
-  throw new ExamError('permission-denied', 'غير مسموح');
+  if (teacherId !== uid) {
+    const snap = await db.collection('staff_access').doc(uid).get();
+    const staff = snap.exists ? snap.data() : null;
+    if (!(staff?.active === true && staff.teacherId === teacherId && staff.canManageExams === true)) throw new ExamError('permission-denied', 'غير مسموح');
+  }
+  await PLAN.assertOpen(db, teacherId, (code, message) => new ExamError(code, message));
 }
 
 /** Teacher/assistant approves an attempt that had essay questions: adds the manual essay score and publishes the grade. */

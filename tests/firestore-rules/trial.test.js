@@ -1,5 +1,4 @@
-// Self-signup opens a free, unlimited workspace (no plans) once the sign-up email is confirmed.
-// The legacy Starter trial (daily limits, read-only once expired) still applies to workspaces that have not been moved to 'free' yet.
+// The legacy Starter trial (daily limits, read-only once expired) still applies to workspaces that are on it.
 const { test, before, after, beforeEach } = require('node:test');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -36,40 +35,11 @@ beforeEach(async () => {
   await seed((f) => f.doc('platform_plans/starter').set(starter()));
 });
 
-test('signup opens a free workspace with no student cap, no assistant cap and no expiry', async () => {
-  await assertSucceeds(signup({}));
-});
-
-test('signup needs a confirmed email address', async () => {
-  await assertFails(signup({}, as('T1'))); // the token carries no email_verified claim
-  await assertFails(signup({}, env.authenticatedContext('T1', { email_verified: false }).firestore(DB)));
-  await assertSucceeds(signup({}));
-});
-
-test('signup cannot pick another plan, set a cap, add an expiry or change the status', async () => {
-  await assertFails(signup({ planId: 'starter' }));
-  await assertFails(signup({ planId: 'pro-monthly' }));
-  await assertFails(signup({ planMaxStudents: 50 }));
-  await assertFails(signup({ planMaxAssistants: 1 }));
-  await assertFails(signup({ planExpiresAt: inDays(15) }));
-  await assertFails(signup({ subscriptionStatus: 'active_free' }));
-  const { planId, ...noPlan } = free();
-  await assertFails(setDoc(doc(asVerified('T1'), 'teacher_workspaces', 'TCH-ABCDE'), noPlan));
-  await assertSucceeds(signup({})); // the honest shape passes, so the denials above are about the claims
-});
-
-test('signup is created with every feature on, not a partial, missing or extended set', async () => {
-  await assertFails(signup({ planFeatures: off }));
-  await assertFails(signup({ planFeatures: { examsModule: true } }));
-  await assertFails(signup({ planFeatures: { ...allOn, extra: true } }));
-  const { planFeatures, ...none } = free();
-  await assertFails(setDoc(doc(asVerified('T1'), 'teacher_workspaces', 'TCH-ABCDE'), none));
-  await assertSucceeds(signup({}));
-});
-
-test('signup no longer depends on the old Starter plan document', async () => {
-  await seed((f) => f.doc('platform_plans/starter').delete());
-  await assertSucceeds(signup({}));
+// A teacher's own workspace is opened by the createTeacherWorkspace function (plans.test.js), never by the client.
+test('no client can open its own workspace: not the old free shape, not a trial', async () => {
+  await assertFails(signup({}));
+  await assertFails(signup({ planId: 'trial', planMaxStudents: 100, planExpiresAt: inDays(7), verified: false }));
+  await assertFails(signup({}, as('T1')));
 });
 
 const student = (id, o) => ({ teacherId: 'T1', teacherName: 'a', fullName: id, gradeLevel: 'g', groupName: 'g', monthlyFee: 100, currency: 'EGP', joinCode: 'STU-AAAAA', status: 'ACTIVE', createdAt: t, updatedAt: t, ...o });
@@ -119,9 +89,9 @@ test('an expired trial can read and ask for support but cannot change data', asy
   await assertSucceeds(setDoc(doc(d, 'support_tickets', 'TKT1'), { reporterUid: 'T1', reporterName: 'a', reporterEmail: '', reporterRole: 'TEACHER', category: 'SUBSCRIPTION', subject: 's', description: 'd', status: 'OPEN', createdAt: now(), updatedAt: now() }));
 });
 
-test('an expired paid plan is not turned read-only by the trial rule', async () => {
-  await workspaceWith({ planId: 'pro-monthly', planExpiresAt: inDays(-1) });
-  await assertSucceeds(setDoc(doc(as('T1'), 'attendance', 'S1_2026-12-16'), attendance()));
+test('an expired paid plan is read-only too', async () => {
+  await workspaceWith({ planId: 'plus_100', planExpiresAt: inDays(-1) });
+  await assertFails(setDoc(doc(as('T1'), 'attendance', 'S1_2026-12-16'), attendance()));
 });
 
 test('trial writes must be listed in today usage', async () => {

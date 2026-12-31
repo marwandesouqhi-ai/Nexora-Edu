@@ -1,6 +1,7 @@
 'use strict';
 
 const crypto = require('node:crypto');
+const PLAN = require('./plan');
 const ENR = require('./enrollment');
 const { createPaymentIntent } = require('./payments/provider');
 
@@ -208,6 +209,10 @@ async function submitEnrollmentRequest(db, { FieldValue }, uid, payload = {}, en
 
   const settings = await loadMarketplaceSettings(db);
   const paymentRef = sanitizeStr(payload.paymentRef, 120);
+  const offered = (await offeringRef.get()).data();
+  if (offered && (await PLAN.lockFor(db, String(offered.teacherId)))) {
+    throw makeError('failed-precondition', 'المدرس لا يستقبل طلبات اشتراك جديدة حالياً');
+  }
 
   // SEC-03: Run duplicate check, pending quota check, seat check, and write atomically in a single transaction.
   return db.runTransaction(async (tx) => {
@@ -372,6 +377,7 @@ async function approveEnrollmentRequest(db, { FieldValue }, actorUid, requestId,
   if (!(await canActForTeacher(db, actorUid, peekData.teacherId))) {
     throw makeError('permission-denied', 'لا تملك صلاحية قبول هذا الطلب');
   }
+  await PLAN.assertOpen(db, peekData.teacherId, makeError);
 
   // SEC-02: Load teacher AES-256-GCM key material inside approval; fail closed if invalid,
   // or refuse cleanly if missing so no phone/note is ever stored as plaintext.
@@ -450,6 +456,12 @@ async function approveEnrollmentRequest(db, { FieldValue }, actorUid, requestId,
     ]);
     const ws = comesBack || !existing ? await tx.get(ENR.workspaceQuery(db, r.teacherId)) : null;
     // ---- every read is above this line ----
+
+    // A new record, or one coming back, adds a student to the plan.
+    const plan = ws && !ws.empty ? ws.docs[0].data() : null;
+    if (PLAN.studentsFull(plan, Number(plan?.studentsCount) || 0)) {
+      throw makeError('resource-exhausted', PLAN.studentLimitMessage(plan.planMaxStudents));
+    }
 
     if (offSnap.exists && !isMember) {
       const off = offSnap.data();
@@ -619,6 +631,7 @@ async function rejectEnrollmentRequest(db, { FieldValue }, actorUid, requestId, 
   if (!(await canActForTeacher(db, actorUid, d.teacherId))) {
     throw makeError('permission-denied', 'لا تملك صلاحية رفض هذا الطلب');
   }
+  await PLAN.assertOpen(db, d.teacherId, makeError);
   if (!['PENDING', 'AWAITING_PAYMENT'].includes(d.status)) {
     throw makeError('failed-precondition', 'تم البت في هذا الطلب بالفعل');
   }

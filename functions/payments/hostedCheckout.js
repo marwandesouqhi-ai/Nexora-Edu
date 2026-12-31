@@ -2,6 +2,7 @@
 
 const crypto = require('node:crypto');
 const { computeHmacHex, safeHexEqual } = require('./provider');
+const { assertOpen } = require('../plan');
 
 /**
  * Hosted Checkout (EasyKash / Kashier) + Monthly Subscriptions Engine for NexoraEdu.
@@ -254,6 +255,8 @@ async function createPaymentSession(
         : 'لا يمكن الدفع قبل موافقة المدرس على الطلب'
     );
   }
+
+  await assertOpen(db, enr.teacherId, makeHostedError);
 
   const settings = await readPaymentSettings(db);
   const selectedGateway = normalizeHostedGateway(gatewayName) || settings.defaultGateway;

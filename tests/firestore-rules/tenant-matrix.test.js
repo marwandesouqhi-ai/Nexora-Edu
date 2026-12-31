@@ -32,7 +32,7 @@ const OTHER = [
   'platform_ads', 'device_sessions', 'login_events', 'security_logs', 'push_tokens', 'broadcast_messages', 'email_templates', 'inbox_threads',
   'inbox_state', 'inbox_message_ids', 'whatsapp_conversations', 'whatsapp_state', 'mail', 'auth_email_daily', 'auth_email_log', 'auth_email_limits',
   'payment_transactions', 'payments', 'receipts', 'teacher_payment_settings', 'payment_references', 'receipt_images', 'payment_day_limits',
-  'notification_state', 'lesson_codes', 'billing_alerts', 'student_push_tokens', 'teachers',
+  'notification_state', 'lesson_codes', 'billing_alerts', 'student_push_tokens', 'teachers', 'teacher_trials', 'admin_audit', 'plan_payment_references',
 ];
 const PRIVATE = [...LISTED, ...CLOSED];
 

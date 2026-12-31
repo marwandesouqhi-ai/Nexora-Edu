@@ -1,5 +1,6 @@
 'use strict';
 const nodeCrypto = require('node:crypto');
+const PLAN = require('./plan');
 const P = require('./portal');
 const { groupNamesOf } = require('./enrollment');
 const { guardiansOf } = require('./dashboards');
@@ -42,6 +43,7 @@ async function assertCanManageStudent(db, callerUid, studentId) {
     throw httpError('not-found', 'الطالب غير متاح');
   }
   if (callerUid === student.teacherId) {
+    await PLAN.assertOpen(db, student.teacherId, httpError);
     return { student, teacherId: student.teacherId };
   }
   // staff_access is the source of truth for assistant activation and permissions.
@@ -53,6 +55,7 @@ async function assertCanManageStudent(db, callerUid, studentId) {
   if (!isAssistant) {
     throw httpError('permission-denied', 'غير مصرح لك بإدارة رابط هذا الطالب');
   }
+  await PLAN.assertOpen(db, student.teacherId, httpError);
   return { student, teacherId: student.teacherId };
 }
 

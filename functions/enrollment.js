@@ -17,6 +17,7 @@
  * `paidAmount` on a charge is derived (0 or the final amount) so month totals can be summed by a query.
  */
 const nodeCrypto = require('node:crypto');
+const PLAN = require('./plan');
 const { FieldValue } = require('firebase-admin/firestore');
 const CARDS = require('./cards');
 const ACT = require('./activity');
@@ -85,11 +86,7 @@ async function authorize(db, uid, teacherId, perm) {
       throw fail('permission-denied', 'ليس لديك صلاحية لهذا الإجراء');
     }
   }
-  const ws = await db.collection('teacher_workspaces').where('ownerUid', '==', teacherId).limit(1).get();
-  const w = ws.empty ? null : ws.docs[0].data();
-  if (w?.status === 'SUSPENDED') throw fail('failed-precondition', 'حساب المدرس موقوف مؤقتاً');
-  const trialEnd = w?.planId === 'starter' && w.planExpiresAt?.toMillis ? w.planExpiresAt.toMillis() : null;
-  if (trialEnd && trialEnd <= Date.now()) throw fail('failed-precondition', 'انتهت الفترة التجريبية لهذا الحساب');
+  await PLAN.assertOpen(db, teacherId, fail); // suspended, or out of time
   return uid === teacherId ? 'TEACHER' : 'ASSISTANT';
 }
 
@@ -393,6 +390,9 @@ async function setStudentStatus(db, uid, data = {}) {
     const { ref, student } = await txStudent(tx, db, studentId);
     if ((student.status || 'ACTIVE') === status) return { ok: true, changed: false, status };
     const ws = await tx.get(workspaceQuery(db, student.teacherId));
+    // a stopped student does not count against the plan: bringing one back adds one
+    const plan = ws.empty ? null : ws.docs[0].data();
+    if (data.active && PLAN.studentsFull(plan, Number(plan?.studentsCount) || 0)) throw fail('resource-exhausted', PLAN.studentLimitMessage(plan.planMaxStudents));
     tx.update(ref, { status, statusChangedAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() });
     writeActiveCount(tx, db, { teacherId: student.teacherId, studentId, fee: student.monthlyFee, ws, delta: data.active ? 1 : -1 });
     ACT.logIn(tx, db, { teacherId: student.teacherId, type: data.active ? 'STUDENT_RESUMED' : 'STUDENT_STOPPED', studentId, studentName: student.fullName, details: data.active ? '' : 'الحضور والدرجات والإيصالات محفوظة', actorUid: uid, actorRole: role });

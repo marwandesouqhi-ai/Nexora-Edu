@@ -23,24 +23,13 @@ const all = { whatsappAlerts: true, qrAttendance: true, nfcAttendance: true, exa
 const asVerified = (u) => env.authenticatedContext(u, { email_verified: true }).firestore(DB);
 const free = (uid, o) => ({ createdByUid: uid, ownerUid: uid, teacherName: 'a', subject: 'x', workspaceCode: 'TCH-ZZZZZ', status: 'ACTIVE', planId: 'free', planName: 'مجاني', planMaxStudents: null, planMaxAssistants: null, planFeatures: all, subscriptionStatus: 'active', createdAt: t, updatedAt: t, ...o });
 
-test('H1 self-signup cannot claim a paid plan, a cap, an expiry or extra feature flags', async () => {
+test('H1 no client can open its own workspace, whatever it claims: only createTeacherWorkspace does', async () => {
   await env.clearFirestore();
   const d = asVerified('T9');
   const mine = (o) => setDoc(doc(d, 'teacher_workspaces', 'TCH-ZZZZZ'), free('T9', o));
-  await assertFails(mine({ planId: 'pro-monthly' }));
-  await assertFails(mine({ planId: 'starter', planMaxStudents: 100, planMaxAssistants: 0, planExpiresAt: new Date(Date.now() + 14 * 86_400_000), subscriptionStatus: 'active_free' }));
-  await assertFails(mine({ planFeatures: { examsModule: true, financialReports: true } }));
-  await assertFails(mine({ planFeatures: { ...all, customBranding: true } }));
-  await assertFails(mine({ planMaxStudents: 100 }));
-  await assertFails(mine({ planMaxAssistants: 2 }));
-  await assertFails(mine({ planExpiresAt: new Date(Date.now() + 14 * 86_400_000) }));
-  await assertFails(mine({ studentsCount: 50 }));
-  await assertSucceeds(mine({})); // the honest shape passes, so the denials above are about the claims
-});
-
-test('H1b honest self-signup still works', async () => {
-  await env.clearFirestore();
-  await assertSucceeds(setDoc(doc(asVerified('T9'), 'teacher_workspaces', 'TCH-ZZZZZ'), free('T9')));
+  await assertFails(mine({}));
+  await assertFails(mine({ planId: 'trial', planMaxStudents: 100, planExpiresAt: new Date(Date.now() + 7 * 86_400_000), verified: false }));
+  await assertFails(mine({ planId: 'premium_500', planMaxStudents: 500, verified: true }));
 });
 
 test('H2 borrowing another teacher paid workspace is denied', async () => {
@@ -90,14 +79,12 @@ test('S2 a teacher cannot hop to a second self-made workspace', async () => {
   await assertSucceeds(updateDoc(doc(d, 'users', 'T1'), { workspaceCode: 'TCH-OWNER', updatedAt: now() }));
 });
 
-test('S2 honest signup writes profile and workspace together; a foreign code is denied', async () => {
+test('S2 a profile may point only at the signer own workspace', async () => {
   await env.clearFirestore();
   const d = asVerified('T9');
   const user = { userId: 'T9', displayName: 'a', accountMode: 'TEACHER', webPortalAllowed: true, workspaceCode: 'TCH-ZZZZZ', createdAt: now(), updatedAt: now() };
-  const b = writeBatch(d);
-  b.set(doc(d, 'users', 'T9'), user);
-  b.set(doc(d, 'teacher_workspaces', 'TCH-ZZZZZ'), free('T9'));
-  await assertSucceeds(b.commit());
+  await seed((f) => f.doc('teacher_workspaces/TCH-ZZZZZ').set(free('T9'))); // as the server writes it
+  await assertSucceeds(setDoc(doc(d, 'users', 'T9'), user));
   // T8 has a confirmed email as well, so this is refused because the workspace belongs to T9.
   await assertFails(setDoc(doc(asVerified('T8'), 'users', 'T8'), { ...user, userId: 'T8' }));
 });

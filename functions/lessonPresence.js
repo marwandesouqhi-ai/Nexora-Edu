@@ -11,6 +11,7 @@
  * identifying the student again, so a beat costs one read and one write.
  */
 const nodeCrypto = require('node:crypto');
+const PLAN = require('./plan');
 const { FieldValue } = require('firebase-admin/firestore');
 const ENR = require('./enrollment');
 const ACT = require('./activity');
@@ -122,6 +123,7 @@ async function lessonHeartbeat(db, data, nowMs = Date.now()) {
     const snap = await tx.get(ref);
     const log = snap.exists ? snap.data() : null;
     if (!log || log.ticketHash !== ticketHash) throw fail('permission-denied', 'ادخل الحصة تاني');
+    if (await PLAN.lockFor(db, log.teacherId, nowMs)) throw fail('failed-precondition', 'الحصة مش متاحة دلوقتي. كلّم المدرس');
     if (recorded) {
       const watchedMs = (log.watchedMs || 0) + creditFor(log.lastBeatMs, nowMs, 0, Infinity);
       tx.update(ref, { watchedMs, watchedMinutes: minutes(watchedMs), lastBeatMs: nowMs });
@@ -168,6 +170,7 @@ async function submitLessonCode(db, data, nowMs = Date.now()) {
     const [snap, codeSnap] = await ENR.getMany(tx, [ref, db.collection('lesson_codes').doc(lessonId)]);
     const log = snap.exists ? snap.data() : null;
     if (!log || log.ticketHash !== ticketHash) throw fail('permission-denied', 'ادخل الحصة الأول');
+    if (await PLAN.lockFor(db, log.teacherId, nowMs)) throw fail('failed-precondition', 'الحصة مش متاحة دلوقتي. كلّم المدرس');
     if (log.codeOk) return { presence: log.presence };
     const c = codeSnap.exists ? codeSnap.data() : null;
     if (!c || c.expiresMs < nowMs) throw fail('failed-precondition', 'الكود خلص وقته. اطلب من المدرس كود جديد');

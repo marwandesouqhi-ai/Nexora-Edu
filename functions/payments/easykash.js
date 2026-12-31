@@ -14,6 +14,7 @@
  */
 
 const crypto = require('node:crypto');
+const { assertOpen } = require('../plan');
 const {
   encryptAES256GCM,
   verifyHmacSignature,
@@ -243,6 +244,7 @@ async function createEasyKashPayment(
     );
   }
 
+  await assertOpen(db, teacherId, (code, msg) => new EasyKashError(code, msg));
   const resolved = await resolveTeacherAndGroup(db, teacherId, groupId, deliveryMode);
   const fees = 0; // the student pays the teacher's exact price
   const totalAmount = resolved.amount;

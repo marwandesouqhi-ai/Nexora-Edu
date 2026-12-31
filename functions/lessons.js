@@ -12,6 +12,7 @@
  */
 
 const { verifyStudent } = require('./onlineExam');
+const PLAN = require('./plan');
 const ENR = require('./enrollment');
 const PRES = require('./lessonPresence');
 const JITSI = require('./jitsiRoom');
@@ -197,6 +198,7 @@ async function getLessonAccess(db, { FieldValue }, data, nowMs = Date.now(), cal
   const studentId = card.studentId;
   const teacherId = card.teacherId;
   const groups = ENR.groupsOf(student);
+  if (await PLAN.lockFor(db, teacherId, nowMs)) throw makeErr('failed-precondition', 'الحصة مش متاحة دلوقتي. كلّم المدرس');
 
   const lessonRef = db.collection('online_lessons').doc(lessonId);
   const lessonSnap = await lessonRef.get();

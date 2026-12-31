@@ -1,5 +1,7 @@
 'use strict';
 const { initializeApp } = require('firebase-admin/app');
+const PLAN = require('./plan');
+const PLANS = require('./teacherPlans');
 const { getFirestore, FieldValue, Timestamp } = require('firebase-admin/firestore');
 const { getAuth } = require('firebase-admin/auth');
 const { onDocumentWritten, onDocumentCreated, onDocumentUpdated } = require('firebase-functions/v2/firestore');
@@ -1027,6 +1029,8 @@ exports.notifyLessonLive = onCall(
     if (!isOwner && !isTeacher && !isAuthorizedAssistant) {
       throw new HttpsError('permission-denied', 'غير مصرح لك بإرسال إشعار لهذه الحصة');
     }
+    const locked = await PLAN.lockFor(db, lesson.teacherId);
+    if (locked) throw new HttpsError('failed-precondition', locked);
     await rateLimit(`live-push:${lessonId}`, 3, 10 * 60_000); // each call reaches every phone in the group
     const { getMessaging } = require('firebase-admin/messaging');
     return LESSONS.sendLiveLessonNotifications(
@@ -1110,6 +1114,8 @@ exports.getTeacherLessonRoom = onCall({ region: REGION, timeoutSeconds: 20, cors
   if (!JITSI.canModerateRoom(role)) {
     throw new HttpsError('permission-denied', 'غير مصرح لك بإدارة غرفة هذه الحصة');
   }
+  const locked = await PLAN.lockFor(db, lesson.teacherId);
+  if (locked) throw new HttpsError('failed-precondition', locked);
   const profile = await db.collection('users').doc(lesson.teacherId).get().catch(() => null);
   const teacherName = profile?.exists ? String(profile.data()?.displayName || profile.data()?.name || '') : '';
   const room = JITSI.describeRoom(
@@ -1507,6 +1513,11 @@ function accountCall(handler) {
     }
   });
 }
+
+// New teachers and their plans (teacherPlans.js): the server sets the trial, confirms, suspends and records payments.
+exports.createTeacherWorkspace = accountCall((uid, data, request) => PLANS.createTeacherWorkspace(db, request.auth, data));
+exports.verifyTeacher = accountCall((uid, data) => PLANS.verifyTeacher(db, uid, data));
+exports.recordPlanPayment = accountCall((uid, data) => PLANS.recordPlanPayment(db, uid, data));
 
 exports.createStudentInviteLink = onCall(
   { region: REGION, timeoutSeconds: 30, cors: PORTAL_ORIGINS },

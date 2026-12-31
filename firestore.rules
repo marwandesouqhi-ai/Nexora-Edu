@@ -236,16 +236,27 @@ service cloud.firestore {
              (!('subscriptionExpiresAt' in ws) || ws.subscriptionExpiresAt == null || ws.subscriptionExpiresAt > request.time);
     }
 
-    // A free trial that ran out turns the workspace read-only for its teacher and assistants.
-    function isTrialExpired(tId) {
-      return hasTeacherWorkspace(tId) &&
-             teacherWs(tId).get('planId', null) == 'starter' &&
-             teacherWs(tId).get('planExpiresAt', null) != null &&
-             teacherWs(tId).planExpiresAt <= request.time;
+    // A suspended workspace, or one whose trial or paid month ran out, is read-only for its teacher and assistants.
+    // functions/plan.js holds the same rule for Cloud Functions: change both together.
+    function isWorkspaceLocked(ws) {
+      return ws.status == 'SUSPENDED' ||
+             (ws.get('planExpiresAt', null) != null && ws.planExpiresAt <= request.time);
     }
 
+    function isPlanLocked(tId) {
+      return hasTeacherWorkspace(tId) && isWorkspaceLocked(teacherWs(tId));
+    }
+
+    // Named for the free trial it started with; it now covers every plan.
     function trialAllowsWrite(tId) {
-      return !isTrialExpired(tId) || isPlatformOwner();
+      return !isPlanLocked(tId) || isPlatformOwner();
+    }
+
+    // Egyptian mobile numbers only (docs/SUBSCRIPTIONS.md, section 6). Checked when the number is new or changed,
+    // so an account saved before this rule can still edit its other fields.
+    function isPhoneAllowed(data, old, field) {
+      return !(field in data) || data[field] == null || data[field] == '' || data[field] == old.get(field, null) ||
+             (data[field] is string && data[field].matches('^01[0125][0-9]{8}$'));
     }
 
     // --- FREE TRIAL DAILY LIMITS ---
@@ -313,10 +324,8 @@ service cloud.firestore {
 
     function workspaceAllowsAttendance(ws, tId, entryKey, dateKey) {
       let trial = ws.get('planId', null) == 'starter';
-      return ws.status != 'SUSPENDED' &&
-             (!trial ||
-              ((ws.get('planExpiresAt', null) == null || ws.planExpiresAt > request.time) &&
-               entryKey in usageAfter(tId).get('attendance', {}).get(dateKey, [])));
+      return !isWorkspaceLocked(ws) &&
+             (!trial || entryKey in usageAfter(tId).get('attendance', {}).get(dateKey, []));
     }
 
     function workspaceHasFeature(ws, featureKey) {
@@ -390,6 +399,7 @@ service cloud.firestore {
              (!('teacherPhone' in data) || data.teacherPhone == null || (data.teacherPhone is string && data.teacherPhone.size() <= 30)) &&
              data.workspaceCode is string && data.workspaceCode.size() >= 4 && data.workspaceCode.size() <= 20 && data.workspaceCode.matches('^[A-Z0-9\\-]+$') &&
              data.status in ['ACTIVE', 'SUSPENDED'] &&
+             (!('verified' in data) || data.verified is bool) &&
              (!('ownerUid' in data) || data.ownerUid == null || (data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128)) &&
              (!('studentsCount' in data) || (data.studentsCount is int && data.studentsCount >= 0 && data.studentsCount <= 1000000)) &&
              (!('assistantsCount' in data) || (data.assistantsCount is int && data.assistantsCount >= 0 && data.assistantsCount <= 10000)) &&
@@ -709,12 +719,15 @@ service cloud.firestore {
                         getAfter(/databases/$(database)/documents/teacher_workspaces/$(incoming().workspaceCode)).data.get('ownerUid', null) == request.auth.uid) &&
                        // Teachers sign up with email + password: the address must be confirmed first.
                        (incoming().accountMode != 'TEACHER' || request.auth.token.email_verified == true) &&
+                       isPhoneAllowed(incoming(), {}, 'phone') && isPhoneAllowed(incoming(), {}, 'guardianPhone') &&
                        isValidUserProfile(incoming());
 
       // mustChangePassword is cleared by functions/passwordChange.js only, after the password really changed
       allow update: if isSignedIn() &&
                        isValidId(userId) &&
                        isValidUserProfile(incoming()) &&
+                       isPhoneAllowed(incoming(), existing(), 'phone') &&
+                       isPhoneAllowed(incoming(), existing(), 'guardianPhone') &&
                        (request.auth.uid == userId || isPlatformOwner()) &&
                        (isPlatformOwner() ||
                         (incoming().accountMode == existing().accountMode &&
@@ -754,7 +767,11 @@ service cloud.firestore {
                                request.auth.uid == uid &&
                                incoming().userId == uid &&
                                incoming().keys().hasAll(['userId', 'displayName', 'subject', 'createdAt', 'updatedAt']) &&
-                               incoming().keys().hasOnly(['userId', 'displayName', 'email', 'subject', 'educationalStage', 'phone', 'referralCode', 'createdAt', 'updatedAt']) &&
+                               incoming().keys().hasOnly(['userId', 'displayName', 'email', 'subject', 'educationalStage', 'phone', 'governorate', 'city', 'workplace', 'referralCode', 'createdAt', 'updatedAt']) &&
+                               isPhoneAllowed(incoming(), resource == null ? {} : resource.data, 'phone') &&
+                               (!('governorate' in incoming()) || (incoming().governorate is string && incoming().governorate.size() <= 60)) &&
+                               (!('city' in incoming()) || (incoming().city is string && incoming().city.size() <= 60)) &&
+                               (!('workplace' in incoming()) || (incoming().workplace is string && incoming().workplace.size() <= 80)) &&
                                incoming().displayName is string && incoming().displayName.size() >= 1 && incoming().displayName.size() <= 80 &&
                                incoming().subject is string && incoming().subject.size() >= 1 && incoming().subject.size() <= 80 &&
                                (!('email' in incoming()) || (incoming().email is string && incoming().email.size() <= 160)) &&
@@ -854,7 +871,11 @@ service cloud.firestore {
       return isSignedIn() &&
              isValidId(workspaceCode) &&
              isValidTimestamp(inc.updatedAt) &&
-             ((changed.hasOnly(['ownerUid', 'updatedAt']) &&
+             ((changed.hasOnly(['teacherPhone', 'updatedAt']) && 'teacherPhone' in changed &&
+               ext.get('ownerUid', null) == request.auth.uid &&
+               isPhoneAllowed(inc, ext, 'teacherPhone') &&
+               !isWorkspaceLocked(ext)) ||
+              (changed.hasOnly(['ownerUid', 'updatedAt']) &&
                ext.status == 'ACTIVE' &&
                !('ownerUid' in ext) &&
                'ownerUid' in inc &&
@@ -892,27 +913,9 @@ service cloud.firestore {
                        incoming().keys().hasOnly(['createdByUid', 'teacherName', 'subject', 'educationalStage', 'teacherPhone', 'workspaceCode', 'status', 'planId', 'planName', 'planMaxStudents', 'planMaxAssistants', 'planFeatures', 'subscriptionStatus', 'studentsCount', 'assistantsCount', 'createdAt', 'updatedAt']) &&
                        (!('studentsCount' in incoming()) || incoming().studentsCount == 0) &&
                        (!('assistantsCount' in incoming()) || incoming().assistantsCount == 0) &&
-                       isValidTeacherWorkspace(incoming())) ||
-                      (isSignedIn() &&
-                       // A teacher can only open a workspace after confirming the sign-up email address.
-                       request.auth.token.email_verified == true &&
-                       isValidId(workspaceCode) &&
-                       incoming().createdByUid == request.auth.uid &&
-                       incoming().ownerUid == request.auth.uid &&
-                       incoming().workspaceCode == workspaceCode &&
-                       incoming().status == 'ACTIVE' &&
-                       // No plans: every new teacher gets a free, unlimited, non-expiring workspace.
-                       // The platform earns a commission per enrolled student instead (platform_settings/marketplace).
-                       incoming().planId == 'free' &&
-                       incoming().planMaxStudents == null &&
-                       incoming().planMaxAssistants == null &&
-                       incoming().subscriptionStatus == 'active' &&
-                       isTrialFeatures(incoming().planFeatures) &&
-                       incoming().keys().hasAll(['createdByUid', 'ownerUid', 'teacherName', 'subject', 'workspaceCode', 'status', 'planId', 'planName', 'planMaxStudents', 'planMaxAssistants', 'planFeatures', 'subscriptionStatus', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['createdByUid', 'ownerUid', 'teacherName', 'subject', 'educationalStage', 'teacherPhone', 'workspaceCode', 'status', 'planId', 'planName', 'planMaxStudents', 'planMaxAssistants', 'planFeatures', 'subscriptionStatus', 'studentsCount', 'assistantsCount', 'createdAt', 'updatedAt']) &&
-                       (!('studentsCount' in incoming()) || incoming().studentsCount == 0) &&
-                       (!('assistantsCount' in incoming()) || incoming().assistantsCount == 0) &&
                        isValidTeacherWorkspace(incoming()));
+      // A teacher's own sign-up goes through the createTeacherWorkspace function, which sets the trial: the client
+      // never chooses the plan, its length or its limit.
 
       allow update: if canUpdateTeacherWorkspace(workspaceCode);
 
@@ -2019,9 +2022,12 @@ service cloud.firestore {
       // google_meet: which platform account is connected (metadata only, no token). The owner reads it; the
       // server alone writes it through the Admin SDK, so `create, update` below never covers it.
       allow get: if (isSignedIn() && docId == 'payment') || docId == 'marketplace' || docId == 'landing_content' ||
+                    (isSignedIn() && docId == 'plans') ||
                     (docId == 'google_meet' && isPlatformOwner());
       allow list: if false;
-      allow create, update: if (isOwnerOrPerm('canManageBilling') && docId == 'payment' &&
+      allow create, update: if (isPlatformOwner() && docId == 'plans' &&
+                                incoming().keys().hasOnly(['plans', 'updatedAt']) && incoming().plans is map) ||
+                               (isOwnerOrPerm('canManageBilling') && docId == 'payment' &&
                                 incoming().keys().hasOnly(['instapay', 'vodafoneCash', 'gatewayUrl', 'instructions', 'updatedAt']) &&
                                 (!('instapay' in incoming()) || (incoming().instapay is string && incoming().instapay.size() <= 120)) &&
                                 (!('vodafoneCash' in incoming()) || (incoming().vodafoneCash is string && incoming().vodafoneCash.size() <= 40)) &&
@@ -2050,6 +2056,17 @@ service cloud.firestore {
                                 (!('successPartners' in incoming()) || (incoming().successPartners is list && incoming().successPartners.size() <= 50)));
       allow delete: if false;
     }
+
+    // --- SIGN-UP RECORDS (one trial per account) AND THE ADMIN AUDIT TRAIL: written by Cloud Functions only ---
+    match /teacher_trials/{uid} {
+      allow get, list: if isOwnerOrPerm('canManageTeachers');
+      allow write: if false;
+    }
+    match /admin_audit/{entryId} {
+      allow get, list: if isOwnerOrPerm('canManageTeachers') || isOwnerOrPerm('canManageBilling');
+      allow write: if false;
+    }
+    match /plan_payment_references/{id} { allow read, write: if false; }
 
     // --- TEACHER PLAN UPGRADE REQUESTS (teacher creates, owner reviews) ---
     match /plan_requests/{requestId} {
@@ -2387,6 +2404,7 @@ service cloud.firestore {
                        isValidId(teacherId) &&
                        (isTeacherAccount(request.auth.uid) || isPlatformOwner()) &&
                        request.auth.uid == teacherId &&
+                       trialAllowsWrite(teacherId) &&
                        incoming().teacherId == request.auth.uid &&
                        incoming().listingStatus in ['DRAFT', 'PENDING_REVIEW', 'HIDDEN'] &&
                        incoming().get('verified', false) == false &&
@@ -2407,8 +2425,11 @@ service cloud.firestore {
                            'updatedAt'
                          ]) &&
                          isOwnerOrPerm('canManageTeachers') &&
+                         (incoming().listingStatus != 'PUBLISHED' || !hasTeacherWorkspace(teacherId) ||
+                          teacherWs(teacherId).get('verified', true) == true) &&
                          validReviewFields(incoming())) ||
                         (request.auth.uid == teacherId &&
+                         trialAllowsWrite(teacherId) &&
                          incoming().diff(existing()).affectedKeys().hasOnly([
                            'displayName', 'bio', 'phone', 'subjects', 'gradeLevels',
                            'serviceModes', 'governorate', 'city', 'area',
@@ -2477,6 +2498,7 @@ service cloud.firestore {
                        (isTeacherAccount(request.auth.uid) || isPlatformOwner()) &&
                        incoming().teacherId == request.auth.uid &&
                        incoming().get('seatsTaken', 0) == 0 &&
+                       trialAllowsWrite(request.auth.uid) &&
                        isValidPublicOffering(incoming()) &&
                        incoming().get('teacherPublished', false) == isTeacherPublished(request.auth.uid);
 
@@ -2484,6 +2506,7 @@ service cloud.firestore {
                        isValidId(offeringId) &&
                        isValidPublicOffering(incoming()) &&
                        ((existing().teacherId == request.auth.uid &&
+                         trialAllowsWrite(existing().teacherId) &&
                          incoming().teacherId == existing().teacherId &&
                          incoming().get('seatsTaken', 0) == existing().get('seatsTaken', 0) &&
                          !incoming().diff(existing()).affectedKeys().hasAny(['teacherId', 'seatsTaken']) &&
@@ -2500,7 +2523,8 @@ service cloud.firestore {
                          incoming().diff(existing()).affectedKeys().hasOnly(['teacherPublished', 'isOpenForEnrollment', 'updatedAt'])));
 
       allow delete: if isSignedIn() &&
-                       (existing().teacherId == request.auth.uid || isOwnerOrPerm('canManageTeachers'));
+                       ((existing().teacherId == request.auth.uid && trialAllowsWrite(existing().teacherId)) ||
+                        isOwnerOrPerm('canManageTeachers'));
     }
 
     match /enrollment_requests/{requestId} {
@@ -2571,6 +2595,7 @@ service cloud.firestore {
                        (incoming().teacherId == request.auth.uid ||
                         assistantCanManageLessons(incoming().teacherId) ||
                         isPlatformOwner()) &&
+                       trialAllowsWrite(incoming().teacherId) &&
                        isValidLesson(incoming());
 
       allow update: if isSignedIn() &&
@@ -2580,6 +2605,7 @@ service cloud.firestore {
                        (existing().teacherId == request.auth.uid ||
                         assistantCanManageLessons(existing().teacherId) ||
                         isPlatformOwner()) &&
+                       trialAllowsWrite(existing().teacherId) &&
                        incoming().diff(existing()).affectedKeys().hasOnly([
                          'title', 'groupId', 'type', 'provider', 'url',
                          'startsAt', 'durationMinutes', 'notes',
@@ -2589,7 +2615,8 @@ service cloud.firestore {
 
       allow delete: if isSignedIn() &&
                        (existing().teacherId == request.auth.uid ||
-                        isPlatformOwner());
+                        isPlatformOwner()) &&
+                       trialAllowsWrite(existing().teacherId);
     }
 
     match /lesson_attendance_logs/{logId} {
@@ -2655,6 +2682,7 @@ service cloud.firestore {
                        isValidId(enrollmentId) &&
                        incoming().studentId == request.auth.uid &&
                        incoming().status == 'pending_approval' &&
+                       trialAllowsWrite(incoming().teacherId) &&
                        !('paidAt' in incoming()) &&
                        !('startDate' in incoming()) &&
                        !('endDate' in incoming()) &&
@@ -2671,6 +2699,7 @@ service cloud.firestore {
       allow update: if isSignedIn() &&
                        isValidId(enrollmentId) &&
                        existing().teacherId == request.auth.uid &&
+                       trialAllowsWrite(existing().teacherId) &&
                        existing().status == 'pending_approval' &&
                        incoming().status in ['approved_awaiting_payment', 'rejected'] &&
                        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'rejectionReason', 'updatedAt']) &&

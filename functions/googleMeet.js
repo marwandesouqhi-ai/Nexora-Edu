@@ -24,6 +24,7 @@
  */
 
 const crypto = require('node:crypto');
+const PLAN = require('./plan');
 
 const MEET_SCOPE = 'https://www.googleapis.com/auth/meetings.space.created';
 const CALENDAR_SCOPE = 'https://www.googleapis.com/auth/calendar.events';
@@ -528,6 +529,7 @@ async function assertMayTouchLesson(db, uid, lesson) {
 async function createMeetLesson(db, { FieldValue, Timestamp }, meet, data, uid) {
   const input = validateLessonInput(data);
   const teacherId = await resolveTeacherId(db, uid, data?.teacherId);
+  await PLAN.assertOpen(db, teacherId, makeErr);
   const space = await meet.createSpace({
     title: input.title,
     startsAtMs: input.startsAtMs,
@@ -563,6 +565,7 @@ async function attachMeetLink(db, { FieldValue }, meet, lessonId, uid, { force =
   if (!snap.exists) throw makeErr('not-found', 'الحصة غير موجودة');
   const lesson = snap.data() || {};
   await assertMayTouchLesson(db, uid, lesson);
+  await PLAN.assertOpen(db, lesson.teacherId, makeErr);
 
   const current = String(lesson.url || '');
   if (!force && MEET_URI.test(current)) return { lessonId: id, url: current, source: String(lesson.meetLinkSource || '') };

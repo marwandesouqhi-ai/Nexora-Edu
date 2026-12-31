@@ -37,12 +37,12 @@ before(async () => {
 after(async () => env && env.cleanup());
 beforeEach(async () => env.clearFirestore());
 
-test('a workspace can be opened only by a signer whose email is confirmed', async () => {
+test('no signer opens a workspace from the client, confirmed or not: the server does', async () => {
   const open = (d, uid) => d.doc('teacher_workspaces/TCH-AAAAA').set(workspace(uid));
-  await assertFails(open(noClaim('T1'), 'T1')); // the token has no email_verified claim
-  await assertFails(open(unverified('T1'), 'T1')); // email_verified: false
+  await assertFails(open(noClaim('T1'), 'T1'));
+  await assertFails(open(unverified('T1'), 'T1'));
   await assertFails(open(anon(), 'T1'));
-  await assertSucceeds(open(verified('T1'), 'T1'));
+  await assertFails(open(verified('T1'), 'T1'));
 });
 
 test('the TEACHER profile can be created only by a signer whose email is confirmed', async () => {
@@ -50,26 +50,6 @@ test('the TEACHER profile can be created only by a signer whose email is confirm
   await assertFails(profile(noClaim('T1'), 'T1'));
   await assertFails(profile(unverified('T1'), 'T1'));
   await assertSucceeds(profile(verified('T1'), 'T1'));
-});
-
-test('finishing the sign-up (profile + workspace + parked form removed) works only after confirmation', async () => {
-  const finish = (d, uid) => {
-    const b = d.batch();
-    b.set(d.doc(`users/${uid}`), user(uid));
-    b.set(d.doc('teacher_workspaces/TCH-AAAAA'), workspace(uid));
-    b.delete(parkedRef(d, uid));
-    return b.commit();
-  };
-  await seed((f) => f.doc('pending_teacher_signups/T1').set(parked('T1')));
-  await assertFails(finish(unverified('T1'), 'T1'));
-  // all or nothing: the form is still parked and neither document was written
-  assert.equal(await exists('users/T1'), false);
-  assert.equal(await exists('teacher_workspaces/TCH-AAAAA'), false);
-  assert.equal(await exists('pending_teacher_signups/T1'), true);
-  await assertSucceeds(finish(verified('T1'), 'T1'));
-  assert.equal(await exists('users/T1'), true);
-  assert.equal(await exists('teacher_workspaces/TCH-AAAAA'), true);
-  assert.equal(await exists('pending_teacher_signups/T1'), false);
 });
 
 test('confirming the email does not let a signer take someone else workspace or profile', async () => {
@@ -145,5 +125,5 @@ test('pending_teacher_signups: only the expected fields, sizes, types and a vali
   await assertSucceeds(put({})); // the honest shape passes, so the denials above are about the fields
   await assertSucceeds(put({ referralCode: 'REF-AB12' }));
   await assertSucceeds(put({ referralCode: 'REF-ABCDEFGHIJKL' }));
-  await assertSucceeds(put({ displayName: 'x'.repeat(80), subject: 'x'.repeat(80), email: 'x'.repeat(160), educationalStage: 'x'.repeat(80), phone: '1'.repeat(30) }));
+  await assertSucceeds(put({ displayName: 'x'.repeat(80), subject: 'x'.repeat(80), email: 'x'.repeat(160), educationalStage: 'x'.repeat(80), phone: '01512345678' }));
 });
