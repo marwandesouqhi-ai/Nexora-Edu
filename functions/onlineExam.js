@@ -723,9 +723,31 @@ async function publishExamResults(db, uid, data, now = Date.now()) {
   return { published: todo.length };
 }
 
+/** Reopens a student's exam attempt so they may retake it (teacher or canManageExams assistant). */
+async function reopenExamAttempt(db, uid, data) {
+  const examId = String(data?.examId ?? '');
+  const studentId = String(data?.studentId ?? '');
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(examId) || !/^[A-Za-z0-9_-]{1,128}$/.test(studentId)) {
+    throw new ExamError('invalid-argument', 'بيانات المحاولة غير صحيحة');
+  }
+  const examSnap = await db.collection('generated_exams').doc(examId).get();
+  if (!examSnap.exists) throw new ExamError('not-found', 'الامتحان غير موجود');
+  await assertCanManageExams(db, uid, examSnap.data().teacherId);
+  const id = attemptId(examId, studentId);
+  const attRef = db.collection('exam_attempts').doc(id);
+  const resRef = db.collection('exam_results').doc(`attempt_${id}`);
+  return db.runTransaction(async (tx) => {
+    const attSnap = await tx.get(attRef);
+    if (!attSnap.exists) return { ok: true, reopened: false };
+    tx.delete(attRef);
+    tx.delete(resRef);
+    return { ok: true, reopened: true };
+  });
+}
+
 module.exports = {
   ExamError, GRACE_MS, COUNTED, VIOLATION_TYPES, attemptId, seededRandom, shuffled, windowState, computeExpiresAtMs, submitTiming,
   examAvailable, workspaceHasFeature, buildPaper, sanitizeQuestions, gradeAnswers, cleanAnswers,
   normalizeAnswerText, resultView, resultsVisible, resultsMode, autoPublishResult, resultDoc, finalizeAttempt, examQuestionCount,
-  verifyStudent, listStudentExams, startExamAttempt, submitExamAttempt, saveExamAnswers, logExamViolation, approveExamAttempt, publishExamResults,
+  verifyStudent, listStudentExams, startExamAttempt, submitExamAttempt, saveExamAnswers, logExamViolation, approveExamAttempt, publishExamResults, reopenExamAttempt,
 };

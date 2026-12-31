@@ -234,6 +234,15 @@ exports.publishExamResults = onCall({ region: REGION, timeoutSeconds: 60, cors: 
     throw e;
   }
 });
+exports.reopenExamAttempt = onCall({ region: REGION, timeoutSeconds: 60, cors: PORTAL_ORIGINS }, async (request) => {
+  if (!request.auth?.uid) throw new HttpsError('unauthenticated', 'sign in required');
+  try {
+    return await EXAM.reopenExamAttempt(db, request.auth.uid, request.data);
+  } catch (e) {
+    if (e instanceof EXAM.ExamError) throw new HttpsError(e.code, e.message);
+    throw e;
+  }
+});
 
 const STAFF = require('./staffClaims');
 /** Assistant permissions changed: keep the file permissions in their sign-in token in step (used by storage.rules). */
