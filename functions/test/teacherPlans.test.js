@@ -6,6 +6,7 @@ const assert = require('node:assert/strict');
 const { initializeApp, getApps } = require('firebase-admin/app');
 const { getFirestore, Timestamp } = require('firebase-admin/firestore');
 const T = require('../teacherPlans');
+const ENR = require('../enrollment');
 const P = require('../plan');
 
 const DAY = 86_400_000;
@@ -38,15 +39,28 @@ async function admin(perm) {
 }
 const ws = async (t) => (await t.ref.get()).data();
 
-test('the server opens a 7-day trial for 100 students, whatever the caller sends', async () => {
+test('the server opens a 7-day trial for 40 students, whatever the caller sends', async () => {
   const before = Date.now();
   const t = await signUp({}, { deviceId: device(), planId: 'premium_500', planMaxStudents: 500, verified: true });
   const w = await ws(t);
-  assert.partialDeepStrictEqual(w, { ownerUid: t.uid, status: 'ACTIVE', verified: false, planId: 'trial', planMaxStudents: 100, studentsCount: 0, governorate: 'القاهرة', workplace: 'سنتر النور' });
+  assert.partialDeepStrictEqual(w, { ownerUid: t.uid, status: 'ACTIVE', verified: false, planId: 'trial', planMaxStudents: 40, studentsCount: 0, governorate: 'القاهرة', workplace: 'سنتر النور' });
   assert.ok(Math.abs(w.planExpiresAt.toMillis() - before - 7 * DAY) < 60_000);
   assert.equal((await db.doc(`users/${t.uid}`).get()).data().accountMode, 'TEACHER');
   assert.equal((await db.doc(`pending_teacher_signups/${t.uid}`).get()).exists, false);
   assert.equal(await P.lockFor(db, t.uid), null);
+});
+
+test('the trial has two groups, and a paid plan has no group limit', async () => {
+  const t = await signUp();
+  const make = (name) => ENR.createGroup(db, t.uid, { teacherId: t.uid, name });
+  await make('a');
+  await make('b');
+  await refuses(make('c'), 'resource-exhausted');
+  await db.doc(`students/${t.uid}-s`).set({ teacherId: t.uid, fullName: 'x', groupName: 'a', groupNames: ['a'] });
+  await refuses(ENR.addStudentToGroup(db, t.uid, { studentId: `${t.uid}-s`, groupName: 'c' }), 'resource-exhausted');
+  await ENR.addStudentToGroup(db, t.uid, { studentId: `${t.uid}-s`, groupName: 'b' }); // an existing group is fine
+  await t.ref.update({ planId: 'plus_100' });
+  await make('c');
 });
 
 test('the trial cannot start twice, needs a confirmed email, and needs a valid phone', async () => {

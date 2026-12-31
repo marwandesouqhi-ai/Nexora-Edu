@@ -126,6 +126,15 @@ function writeGroup(tx, ref, snap, teacherId, name) {
   );
 }
 
+/** Refuses a group that would take a free trial over its limit. It only reads: call it before the transaction writes. */
+async function assertGroupRoom(tx, db, teacherId, groupSnap) {
+  if (groupSnap.exists && groupSnap.data().status === 'ACTIVE') return;
+  const ws = await tx.get(workspaceQuery(db, teacherId));
+  if (ws.empty || ws.docs[0].data().planId !== 'trial') return;
+  const active = await tx.get(db.collection('groups').where('teacherId', '==', teacherId).where('status', '==', 'ACTIVE'));
+  if (PLAN.groupsFull(ws.docs[0].data(), active.size)) throw fail('resource-exhausted', PLAN.groupLimitMessage);
+}
+
 /** Opens (or re-opens) a membership; an earlier period of the same group moves to `history`. */
 function writeJoin(tx, ref, snap, { teacherId, studentId, studentName, group, source }) {
   const old = snap.exists ? snap.data() : null;
@@ -175,6 +184,7 @@ async function createGroup(db, uid, data = {}) {
     const ref = groupRef(db, id);
     const snap = await tx.get(ref);
     if (snap.exists && snap.data().status === 'ACTIVE') throw fail('already-exists', 'توجد مجموعة بنفس الاسم');
+    await assertGroupRoom(tx, db, teacherId, snap);
     writeGroup(tx, ref, snap, teacherId, name);
     return { ok: true, groupId: id, name };
   });
@@ -209,6 +219,7 @@ async function addStudentToGroup(db, uid, data = {}) {
     if (groups.some((g) => g.id === group.id)) return { ok: true, already: true, ...groupFields(groups), monthlyFee: student.monthlyFee };
     if (groups.length >= MAX_GROUPS_PER_STUDENT) throw fail('failed-precondition', 'وصل الطالب لأقصى عدد مجموعات');
     const [gSnap, mSnap] = await getMany(tx, [groupRef(db, group.id), memberRef(db, studentId, group.id)]);
+    await assertGroupRoom(tx, db, student.teacherId, gSnap);
     writeGroup(tx, gSnap.ref, gSnap, student.teacherId, name);
     writeJoin(tx, mSnap.ref, mSnap, { teacherId: student.teacherId, studentId, studentName: student.fullName, group });
     const fields = groupFields([...groups, group]);
@@ -248,6 +259,7 @@ async function transferStudentGroup(db, uid, data = {}) {
     const to = { id: groupIdFor(student.teacherId, name), name };
     if (groups.some((g) => g.id === to.id)) throw fail('already-exists', 'الطالب موجود بالفعل في المجموعة المنقول إليها');
     const [gSnap, oldM, newM] = await getMany(tx, [groupRef(db, to.id), memberRef(db, studentId, from.id), memberRef(db, studentId, to.id)]);
+    await assertGroupRoom(tx, db, student.teacherId, gSnap);
     writeGroup(tx, gSnap.ref, gSnap, student.teacherId, name);
     writeLeave(tx, oldM.ref, oldM, 'TRANSFERRED', { transferredToGroupId: to.id });
     writeJoin(tx, newM.ref, newM, {
@@ -730,7 +742,7 @@ module.exports = {
   attendanceId, sessionKey, getMany,
   NO_GROUP, fail, round2, cairoDateKey, currentMonthKey, isMonthKey, isId, arabicMonthLabel, cleanGroupName, groupIdFor, groupsOf, groupNamesOf, groupFields,
   authorize, managesLessons, managesRequests, groupRef, memberRef, chargeRef, counterRef, writeGroup, writeJoin, writePayment, chargeDoc, countsForStudent, settlePartPaid, writeFeeOnCharge, bumpExpectedFee, writeActiveCount, workspaceQuery,
-  createGroup, addStudentToGroup, removeStudentFromGroup, transferStudentGroup,
+  assertGroupRoom, createGroup, addStudentToGroup, removeStudentFromGroup, transferStudentGroup,
   setStudentStatus, setMonthlyFee, setChargeDiscount, payCharge, cancelPayment,
   issueCharge, reconcileStudent, issueMonthlyCharges, hasAccessFor, removeStudent,
   loadStudentFor, txStudent, resolveChargeId, chargeOrNew, writeCancel, cleanText,

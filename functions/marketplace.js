@@ -462,6 +462,7 @@ async function approveEnrollmentRequest(db, { FieldValue }, actorUid, requestId,
     if (PLAN.studentsFull(plan, Number(plan?.studentsCount) || 0)) {
       throw makeError('resource-exhausted', PLAN.studentLimitMessage(plan.planMaxStudents));
     }
+    if (!isMember) await ENR.assertGroupRoom(tx, db, r.teacherId, groupSnap);
 
     if (offSnap.exists && !isMember) {
       const off = offSnap.data();

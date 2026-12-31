@@ -298,6 +298,15 @@ service cloud.firestore {
       return !isDailyLimited(tId) || id in usageAfter(tId).get(kind, []);
     }
 
+    // The free trial has two groups, made by createGroup (functions/plan.js): here a student may only be put in one
+    // that exists. The id MUST match groupIdFor() in functions/enrollment.js.
+    function trialGroupAllowed(tId, name) {
+      return name == 'بدون مجموعة' ||
+             !hasTeacherWorkspace(tId) ||
+             teacherWs(tId).get('planId', null) != 'trial' ||
+             exists(/databases/$(database)/documents/groups/$('g' + hashing.sha256(tId + ':' + name).toHexString().lower()[0:20]));
+    }
+
     // Plan state, student cap and daily limit in one function: the rules engine allows
     // only 1000 expressions per write, so the workspace is read once here.
     function canAddStudent(tId, studentId) {
@@ -1086,7 +1095,8 @@ service cloud.firestore {
                        incoming().keys().hasAll(['teacherId', 'teacherName', 'fullName', 'gradeLevel', 'groupName', 'monthlyFee', 'currency', 'joinCode', 'status', 'createdAt', 'updatedAt']) &&
                        incoming().keys().hasOnly(['teacherId', 'teacherName', 'subject', 'fullName', 'normalizedFullName', 'gradeLevel', 'groupName', 'phone', 'guardianPhone', 'monthlyFee', 'currency', 'joinCode', 'guardianCode', 'status', 'notes', 'encrypted', 'createdAt', 'updatedAt']) &&
                        isValidStudent(incoming()) &&
-                       (isPlatformOwner() || canAddStudent(incoming().teacherId, studentId));
+                       (isPlatformOwner() || (canAddStudent(incoming().teacherId, studentId) &&
+                                             trialGroupAllowed(incoming().teacherId, incoming().groupName)));
 
       allow update: if isSignedIn() &&
                        isValidId(studentId) &&
@@ -1100,6 +1110,8 @@ service cloud.firestore {
                            ((existing().teacherId == request.auth.uid || assistantCanManageStudents(existing().teacherId)) &&
                             isTeacherNotSuspended(existing().teacherId))) &&
                           trialAllowsWrite(existing().teacherId) &&
+                          (incoming().groupName == existing().groupName ||
+                           trialGroupAllowed(existing().teacherId, incoming().groupName)) &&
                           // what a student pays is a money decision: an assistant needs the subscriptions permission too
                           (incoming().monthlyFee == existing().monthlyFee || existing().teacherId == request.auth.uid ||
                            isPlatformOwner() || assistantCanManageSubscriptions(existing().teacherId)) &&

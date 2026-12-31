@@ -12,7 +12,7 @@ const { FieldValue, Timestamp } = require('firebase-admin/firestore');
 const P = require('./plan');
 
 const DAY = 86_400_000;
-const TRIAL = { days: 7, students: 100, id: 'trial', name: 'تجربة مجانية' };
+const TRIAL = { days: 7, students: 40, id: 'trial', name: 'تجربة مجانية' };
 const MONTH_DAYS = 30;
 /** `payg` and `center` are not decided yet: they cannot be recorded. */
 const SELLABLE = ['plus_100', 'plus_250', 'premium_500'];

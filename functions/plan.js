@@ -36,4 +36,9 @@ async function assertOpen(db, teacherId, fail) {
 const studentsFull = (ws, count) => typeof ws?.planMaxStudents === 'number' && count >= ws.planMaxStudents;
 const studentLimitMessage = (max) => `وصلت لـ ${max} طالب، وده حد باقتك`;
 
-module.exports = { millis, lockReason, workspaceOf, lockFor, assertOpen, studentsFull, studentLimitMessage };
+/** The free trial alone limits how many groups there are; firestore.rules holds a student to the existing ones. */
+const TRIAL_GROUPS = 2;
+const groupsFull = (ws, count) => ws?.planId === 'trial' && count >= TRIAL_GROUPS;
+const groupLimitMessage = 'وصلت لمجموعتين، وده حد التجربة المجانية';
+
+module.exports = { millis, lockReason, workspaceOf, lockFor, assertOpen, studentsFull, studentLimitMessage, groupsFull, groupLimitMessage };
